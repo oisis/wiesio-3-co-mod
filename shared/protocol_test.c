@@ -1,0 +1,121 @@
+#undef NDEBUG
+#include <assert.h>
+#include <stdio.h>
+
+#include "protocol.h"
+
+static struct w3c_packet make(uint8_t type)
+{
+    struct w3c_packet p;
+    memset(&p, 0, sizeof p);
+    p.type = type;
+    p.player = 3;
+    p.mod_version = W3C_MOD_VERSION;
+    p.session = 0xA1B2C3D4u;
+    p.seq = 77;
+    return p;
+}
+
+static void roundtrip(struct w3c_packet in, size_t expect_len)
+{
+    uint8_t buf[W3C_MAX_PACKET];
+    struct w3c_packet out;
+    assert(w3c_encode(&in, buf, sizeof buf) == expect_len);
+    assert(w3c_decode(buf, expect_len, &out) == 0);
+    assert(out.type == in.type && out.player == in.player && out.mod_version == in.mod_version);
+    assert(out.session == in.session && out.seq == in.seq);
+    if (in.type == W3C_JOIN_REJECT)
+        assert(out.reason == in.reason);
+    if (in.type == W3C_STATE) {
+        assert(out.state.x == in.state.x && out.state.y == in.state.y);
+        assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
+    }
+}
+
+static size_t encode_state(uint8_t *buf)
+{
+    struct w3c_packet p = make(W3C_STATE);
+    p.state.x = 1.5f;
+    return w3c_encode(&p, buf, W3C_MAX_PACKET);
+}
+
+int main(void)
+{
+    struct w3c_packet p, out;
+    uint8_t buf[W3C_MAX_PACKET + 1];
+    size_t len;
+
+    for (int t = W3C_JOIN; t <= W3C_PONG; t++) {
+        if (t == W3C_JOIN_REJECT || t == W3C_STATE)
+            continue;
+        roundtrip(make((uint8_t)t), W3C_HEADER_SIZE);
+    }
+    p = make(W3C_JOIN_REJECT);
+    p.reason = W3C_REJECT_VERSION;
+    roundtrip(p, W3C_HEADER_SIZE + 1);
+    p.reason = W3C_REJECT_FULL;
+    roundtrip(p, W3C_HEADER_SIZE + 1);
+
+    p = make(W3C_STATE);
+    p.state.x = -1234.5f;
+    p.state.y = 0.0f;
+    p.state.z = 98.25f;
+    p.state.yaw = -3.14159f;
+    roundtrip(p, W3C_MAX_PACKET);
+
+    /* layout: little-endian, magic bytes "W3CO" */
+    p = make(W3C_PING);
+    p.player = 2;
+    p.mod_version = 0x00010203u;
+    p.session = 0x11223344u;
+    p.seq = 0xAABBCCDDu;
+    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', 1, 0, W3C_PING, 2, 0x03, 0x02, 0x01, 0x00,
+                                           0x44, 0x33, 0x22, 0x11, 0xDD, 0xCC, 0xBB, 0xAA};
+    assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE);
+    assert(memcmp(buf, want, sizeof want) == 0);
+
+    /* header rejects */
+    len = encode_state(buf);
+    assert(len == W3C_MAX_PACKET);
+    buf[0] ^= 0xFF;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_MAGIC);
+    len = encode_state(buf);
+    buf[4] = 2;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL);
+    len = encode_state(buf);
+    buf[6] = 0;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
+    buf[6] = 99;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
+
+    /* every truncation, then a trailing byte */
+    len = encode_state(buf);
+    for (size_t n = 0; n < len; n++) {
+        int r = w3c_decode(buf, n, &out);
+        assert(r == (n < W3C_HEADER_SIZE ? W3C_ERR_SHORT : W3C_ERR_LENGTH));
+    }
+    buf[len] = 0;
+    assert(w3c_decode(buf, len + 1, &out) == W3C_ERR_LENGTH);
+
+    /* value rejects */
+    const uint32_t bad_floats[] = {0x7FC00000u /* NaN */, 0x7F800000u /* +inf */, 0xFF800000u /* -inf */};
+    for (size_t i = 0; i < sizeof bad_floats / sizeof bad_floats[0]; i++) {
+        len = encode_state(buf);
+        w3c_put_u32(buf + 28, bad_floats[i]);
+        assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    }
+    p = make(W3C_JOIN_REJECT);
+    p.reason = 3;
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(len == W3C_HEADER_SIZE + 1);
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+
+    /* encode limits */
+    p = make(W3C_STATE);
+    assert(w3c_encode(&p, buf, W3C_MAX_PACKET - 1) == 0);
+    p = make(0);
+    assert(w3c_encode(&p, buf, sizeof buf) == 0);
+
+    puts("protocol_test: ok");
+    return 0;
+}

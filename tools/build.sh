@@ -8,9 +8,15 @@ ZIG=${ZIG:-zig}
 "$ZIG" version >/dev/null 2>&1 || { echo "build: zig not runnable (set ZIG)" >&2; exit 1; }
 
 VERSION=$(<VERSION)
-[[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "build: bad VERSION '$VERSION'" >&2; exit 1; }
+# Each part 0-255 without leading zeros: they become C integer literals and one byte each of W3C_MOD_VERSION.
+part='(0|[1-9][0-9]{0,2})'
+IFS=. read -r V_MAJOR V_MINOR V_PATCH <<<"$VERSION"
+if ! [[ $VERSION =~ ^$part\.$part\.$part$ ]] || ((V_MAJOR > 255 || V_MINOR > 255 || V_PATCH > 255)); then
+    echo "build: bad VERSION '$VERSION'" >&2; exit 1
+fi
 
-CFLAGS=(-std=c11 -Wall -Wextra -Werror -O2 "-DW3C_VERSION=\"$VERSION\"" -I shared)
+CFLAGS=(-std=c11 -Wall -Wextra -Werror -O2 "-DW3C_VERSION=\"$VERSION\"" -DW3C_VERSION_MAJOR="$V_MAJOR"
+        -DW3C_VERSION_MINOR="$V_MINOR" -DW3C_VERSION_PATCH="$V_PATCH" -I shared)
 WIN=(-target x86_64-windows-gnu)
 LINUX=(-target x86_64-linux-musl)
 

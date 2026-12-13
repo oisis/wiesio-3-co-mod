@@ -1,0 +1,188 @@
+/* The only wire protocol definition. Header-only; included by client, relay, fakeclient and tests.
+ * Build must define W3C_VERSION_MAJOR / _MINOR / _PATCH (tools/build.sh does, from VERSION).
+ *
+ * Header, little-endian, 20 bytes:
+ *   off  size  field
+ *     0    4   magic (W3C_MAGIC; bytes "W3CO" on the wire)
+ *     4    2   protocol version (W3C_PROTOCOL_VERSION)
+ *     6    1   type (enum w3c_type)
+ *     7    1   player id (0 = none)
+ *     8    4   mod version (W3C_MOD_VERSION)
+ *    12    4   session id
+ *    16    4   seq
+ * Payload after the header:
+ *   JOIN, JOIN_ACK, LEAVE, PING, PONG: none
+ *   JOIN_REJECT: u8 reason (enum w3c_reject)
+ *   STATE: f32 x, y, z, yaw (IEEE-754 bits, little-endian), 16 bytes
+ */
+#ifndef W3C_PROTOCOL_H
+#define W3C_PROTOCOL_H
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#if !defined(W3C_VERSION_MAJOR) || !defined(W3C_VERSION_MINOR) || !defined(W3C_VERSION_PATCH)
+#error "define W3C_VERSION_MAJOR, W3C_VERSION_MINOR and W3C_VERSION_PATCH"
+#endif
+#define W3C_MOD_VERSION \
+    (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
+
+#define W3C_MAGIC 0x4F433357u
+#define W3C_PROTOCOL_VERSION 1
+#define W3C_DEFAULT_PORT 40100
+#define W3C_MAX_PLAYERS 5
+
+#define W3C_HEADER_SIZE 20
+#define W3C_STATE_SIZE 16
+#define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
+
+enum w3c_type { W3C_JOIN = 1, W3C_JOIN_ACK, W3C_JOIN_REJECT, W3C_LEAVE, W3C_STATE, W3C_PING, W3C_PONG };
+
+enum w3c_reject { W3C_REJECT_VERSION = 1, W3C_REJECT_FULL = 2 };
+
+enum w3c_err {
+    W3C_ERR_SHORT = -1,
+    W3C_ERR_MAGIC = -2,
+    W3C_ERR_PROTOCOL = -3,
+    W3C_ERR_TYPE = -4,
+    W3C_ERR_LENGTH = -5,
+    W3C_ERR_VALUE = -6
+};
+
+struct w3c_packet {
+    uint8_t type, player;
+    uint32_t mod_version, session, seq;
+    union {
+        uint8_t reason;
+        struct {
+            float x, y, z, yaw;
+        } state;
+    };
+};
+
+static inline void w3c_put_u16(uint8_t *b, uint16_t v)
+{
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+}
+
+static inline void w3c_put_u32(uint8_t *b, uint32_t v)
+{
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+    b[2] = (uint8_t)(v >> 16);
+    b[3] = (uint8_t)(v >> 24);
+}
+
+static inline uint16_t w3c_get_u16(const uint8_t *b)
+{
+    return (uint16_t)(b[0] | (b[1] << 8));
+}
+
+static inline uint32_t w3c_get_u32(const uint8_t *b)
+{
+    return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
+}
+
+static inline void w3c_put_f32(uint8_t *b, float f)
+{
+    uint32_t v;
+    memcpy(&v, &f, sizeof v);
+    w3c_put_u32(b, v);
+}
+
+static inline float w3c_get_f32(const uint8_t *b)
+{
+    uint32_t v = w3c_get_u32(b);
+    float f;
+    memcpy(&f, &v, sizeof f);
+    return f;
+}
+
+/* Payload size of a type, or -1 if the type is unknown. */
+static inline int w3c_payload_size(uint8_t type)
+{
+    switch (type) {
+    case W3C_JOIN:
+    case W3C_JOIN_ACK:
+    case W3C_LEAVE:
+    case W3C_PING:
+    case W3C_PONG:
+        return 0;
+    case W3C_JOIN_REJECT:
+        return 1;
+    case W3C_STATE:
+        return W3C_STATE_SIZE;
+    default:
+        return -1;
+    }
+}
+
+/* Returns bytes written; 0 if cap is too small or the type is unknown. */
+static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t cap)
+{
+    int payload = w3c_payload_size(p->type);
+    if (payload < 0)
+        return 0;
+    size_t len = W3C_HEADER_SIZE + (size_t)payload;
+    if (cap < len)
+        return 0;
+    w3c_put_u32(buf, W3C_MAGIC);
+    w3c_put_u16(buf + 4, W3C_PROTOCOL_VERSION);
+    buf[6] = p->type;
+    buf[7] = p->player;
+    w3c_put_u32(buf + 8, p->mod_version);
+    w3c_put_u32(buf + 12, p->session);
+    w3c_put_u32(buf + 16, p->seq);
+    if (p->type == W3C_JOIN_REJECT) {
+        buf[20] = p->reason;
+    } else if (p->type == W3C_STATE) {
+        w3c_put_f32(buf + 20, p->state.x);
+        w3c_put_f32(buf + 24, p->state.y);
+        w3c_put_f32(buf + 28, p->state.z);
+        w3c_put_f32(buf + 32, p->state.yaw);
+    }
+    return len;
+}
+
+/* Returns 0 or a negative enum w3c_err. Does not check the mod version (the relay does). */
+static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *p)
+{
+    if (len < W3C_HEADER_SIZE)
+        return W3C_ERR_SHORT;
+    if (w3c_get_u32(buf) != W3C_MAGIC)
+        return W3C_ERR_MAGIC;
+    if (w3c_get_u16(buf + 4) != W3C_PROTOCOL_VERSION)
+        return W3C_ERR_PROTOCOL;
+    int payload = w3c_payload_size(buf[6]);
+    if (payload < 0)
+        return W3C_ERR_TYPE;
+    if (len != W3C_HEADER_SIZE + (size_t)payload)
+        return W3C_ERR_LENGTH;
+
+    struct w3c_packet out;
+    memset(&out, 0, sizeof out);
+    out.type = buf[6];
+    out.player = buf[7];
+    out.mod_version = w3c_get_u32(buf + 8);
+    out.session = w3c_get_u32(buf + 12);
+    out.seq = w3c_get_u32(buf + 16);
+    if (out.type == W3C_JOIN_REJECT) {
+        out.reason = buf[20];
+        if (out.reason != W3C_REJECT_VERSION && out.reason != W3C_REJECT_FULL)
+            return W3C_ERR_VALUE;
+    } else if (out.type == W3C_STATE) {
+        out.state.x = w3c_get_f32(buf + 20);
+        out.state.y = w3c_get_f32(buf + 24);
+        out.state.z = w3c_get_f32(buf + 28);
+        out.state.yaw = w3c_get_f32(buf + 32);
+        if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw))
+            return W3C_ERR_VALUE;
+    }
+    *p = out;
+    return 0;
+}
+
+#endif
