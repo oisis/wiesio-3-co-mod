@@ -59,7 +59,9 @@ pfx/drive_c/users/steamuser/
 `--launcher-skip`, `--launcher-headless`, `--launcher-force-reinstall` and others, and logs
 `Skipping REDlauncher due to commandline options.` (V-local, strings in `REDprelauncher.exe`). It also contains
 `Failed to adapt arguments before directly starting the game` and `Unknown arguments: {}` (V-local). This suggests it
-forwards unknown arguments such as `-debugscripts` to `witcher3.exe`. **U**: confirm in `REDprelauncher.log` after the first run.
+forwards unknown arguments such as `-debugscripts` to `witcher3.exe`. **V-local (2026-12-13, T2 run)**: `linux.sh run`
+logged `Skipping REDlauncher due to commandline options.` / `Requested to launch the game.` in `REDprelauncher.log`, and the
+running process was `witcher3.exe -debugscripts` (`pgrep -af`): `--launcher-skip` is consumed, other args are forwarded.
 
 **Ways a script can start the game**
 
@@ -299,14 +301,16 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 
 ## Open questions to verify on first run
 
-1. Does REDprelauncher forward unknown args (`-debugscripts` etc.) to `witcher3.exe` with `--launcher-skip`? Check the `Processing commandline arguments` / `Unknown arguments` lines in `REDprelauncher.log`.
+1. ~~Does REDprelauncher forward unknown args with `--launcher-skip`?~~ **Answered (V-local, 2026-12-13)**: yes, see §1.1.
 2. With `--launcher-skip`, do loose mods in `<game>/mods` load? Is `mods.settings` created, and where?
 3. Where is `scriptslog.txt` written (Documents vs `DebugScriptsLogDir`)? Is it created without `-net`?
 4. Does `-verifyscriptsandexit` compile all mods and exit with a usable exit code or log? Does `-forcescriptcompilation` work?
 5. Where does the compiled script cache go (`%s.%s.redscripts`, e.g. `x64.final.redscripts`?): `find <game> <pfx> -newer <stamp> -name '*.redscripts*'`.
 6. Does `DBGConsoleOn=true` work from `bin/config/base/general.ini` (WitcherOnline docs) and/or `dx12user.settings [General]` on our build?
 7. Is a Steam `-applaunch`/`steam://run` launch with args blocked by a confirmation dialog in the current client?
-8. Does `dinput8` show as native in `PROTON_LOG=1` + `WINEDEBUG=+loaddll`? Does `dinput8.log` (ASI loader `DebugLog=1`) list both `.asi` files?
+8. Does `dinput8.log` (ASI loader `DebugLog=1`) list both `.asi` files? **Partly answered (V-local, 2026-12-13)**: with the
+   `dinput8=native,builtin` override and `--launcher-skip`, Ultimate ASI Loader v10.1.2 loads our `.asi` (plugin log
+   `exe ok` 0.3 s after the prelauncher started the game). Without an ini the loader writes no `dinput8.log`.
 9. Does the registry `dinput8` override survive a Proton update (`compatdata/292030/version` change)?
 10. Do `-windowed -width 1280 -height 720`, `-silentcrash` and `-noninteractivecrash` work, and does the crash dialog stay suppressed?
 11. Is there a `commandline.txt` the game reads (next to the exe?) as an alternative way to inject args?
