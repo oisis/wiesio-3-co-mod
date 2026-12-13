@@ -52,11 +52,11 @@ case_relay-state() {
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 201 --seconds 5 >"$a" & pa=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
-    local ida idb sent got
+    local ida idb sent got  # A sends 20/s for 5 s: ~100 states
     ida=$(player_of "$a") idb=$(player_of "$b")
     sent=$(awk '/^SENT/ {print $2}' "$a")
     got=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {seen[$3]} END {print length(seen)}' "$b")  # distinct seq: duplicates cannot mask loss
-    ((sent > 0 && got * 100 >= sent * 95)) || { echo "B got $got of $sent from A"; return 1; }
+    ((sent >= 80 && got * 100 >= sent * 95)) || { echo "B got $got of $sent from A"; return 1; }
     [[ $(count "^STATE $ida " "$a") == 0 && $(count "^STATE $idb " "$b") == 0 ]] || { echo "STATE echoed to sender"; return 1; }
     [[ $(count "^STATE $idb " "$a") -gt 0 ]] || { echo "A got nothing from B"; return 1; }
 }
