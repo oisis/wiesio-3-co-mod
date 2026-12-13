@@ -18,6 +18,9 @@ static uint32_t mod_version = W3C_MOD_VERSION;
 static uint32_t session = 1;
 static uint32_t join_seq;
 
+#define PI 3.14159265358979323846
+#define ORBIT_SPEED 1.6 /* m/s, walking */
+
 static int64_t now_ms(void)
 {
     struct timespec ts;
@@ -73,7 +76,8 @@ static int join(void)
 static void print_packet(const struct w3c_packet *p)
 {
     if (p->type == W3C_STATE)
-        printf("STATE %u %u\n", p->player, p->seq);
+        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
+               p->state.yaw, p->state.speed, p->state.area);
     else if (p->type == W3C_LEAVE)
         printf("LEAVE %u\n", p->player);
     else if (p->type == W3C_PONG)
@@ -82,7 +86,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R]\n");
     return 2;
 }
 
@@ -90,10 +94,16 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0;
+    double orbit_radius = 0;
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
             silent = 1;
+        } else if (!strcmp(argv[i], "--orbit") && has_arg) {
+            char *end;
+            orbit_radius = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(orbit_radius > 0) || !isfinite(orbit_radius))
+                return usage();
         } else if (!strcmp(argv[i], "--port") && has_arg) {
             char *end;
             port = strtol(argv[++i], &end, 10);
@@ -138,22 +148,41 @@ int main(int argc, char **argv)
     printf("ACK %d\n", join());
 
     uint32_t sent = 0;
+    struct w3c_packet centre;
+    int have_centre = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms();
     while (now_ms() < end) {
-        if (!silent && now_ms() >= next_tick) {
+        if (!silent && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
-            s.state.x = (float)(5 * cos(t));
-            s.state.y = (float)(5 * sin(t));
-            s.state.yaw = (float)((t + 1.5707963267948966) * 180 / 3.14159265358979323846);
-            s.state.speed = 5; /* radius 5 m, 1 rad/s */
+            if (orbit_radius) {
+                double angle = t * ORBIT_SPEED / orbit_radius;
+                s.state = centre.state;
+                s.state.x += (float)(orbit_radius * cos(angle));
+                s.state.y += (float)(orbit_radius * sin(angle));
+                s.state.yaw = (float)((angle + PI / 2) * 180 / PI);
+                s.state.speed = ORBIT_SPEED;
+            } else {
+                s.state.x = (float)(5 * cos(t));
+                s.state.y = (float)(5 * sin(t));
+                s.state.yaw = (float)((t + PI / 2) * 180 / PI);
+                s.state.speed = 5; /* radius 5 m, 1 rad/s */
+            }
+            if (sent == 1)
+                printf("SELF %.3f %.3f %.3f\n", s.state.x, s.state.y, s.state.z);
             send_packet(&s);
             next_tick += 50;
         }
         struct w3c_packet r;
-        int64_t wake = silent || next_tick > end ? end : next_tick;
-        if (receive(&r, wake - now_ms()))
+        int64_t wake = silent || (next_tick > end) || (orbit_radius && !have_centre) ? end : next_tick;
+        if (receive(&r, wake - now_ms())) {
             print_packet(&r);
+            if (orbit_radius && !have_centre && r.type == W3C_STATE) {
+                centre = r;
+                have_centre = 1;
+                next_tick = now_ms();
+            }
+        }
     }
     if (!silent) {
         struct w3c_packet leave = {.type = W3C_LEAVE};

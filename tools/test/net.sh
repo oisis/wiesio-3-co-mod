@@ -129,12 +129,27 @@ case_stale-join() {
     [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want exactly one join s=801"; return 1; }
 }
 
+case_orbit() {
+    local a=$TMP/ob-a b=$TMP/ob-b pa pb idb
+    # B waits for A's first STATE and circles 5 m around it
+    fc --session 901 --seconds 7 --orbit 5 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 901 --seconds 5 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    idb=$(player_of "$b")
+    awk -v id="$idb" '
+        $1 == "SELF" {cx = $2; cy = $3}
+        $1 == "STATE" && $2 == id {n++; d = sqrt(($4 - cx) ^ 2 + ($5 - cy) ^ 2); if (d < 4.9 || d > 5.1) bad++}
+        END {if (n < 40) {print "A saw only " n+0 " states from B"; exit 1}
+             if (bad) {print bad " of " n " positions not 5 m from A start"; exit 1}}' "$a"
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join)
+cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
