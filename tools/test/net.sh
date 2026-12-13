@@ -3,23 +3,19 @@
 # Env: W3C_TEST_PORT (default 40199).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
+# shellcheck source=tools/test/relay.sh
+source tools/test/relay.sh
 
 PORT=${W3C_TEST_PORT:-40199}
-NAME=w3c-relay-test-$$
 TMP=$(mktemp -d)
-trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+trap 'relay_stop; rm -rf "$TMP"' EXIT
 
 for f in out/relay out/fakeclient; do
     [[ -x $f ]] || { echo "net: $f missing, run tools/build.sh first" >&2; exit 1; }
 done
 
-docker build -q -f server/Dockerfile -t witcher3-coop-relay out >/dev/null
-docker run -d --name "$NAME" -p "127.0.0.1:$PORT:40100/udp" witcher3-coop-relay >/dev/null
-for _ in $(seq 50); do
-    docker logs "$NAME" 2>&1 | grep -q '^listening' && break
-    sleep 0.2
-done
-docker logs "$NAME" 2>&1 | grep -q '^listening' || { echo "net: relay did not start" >&2; docker logs "$NAME" >&2; exit 1; }
+relay_start "$PORT"
+NAME=$RELAY_NAME
 
 fc() { out/fakeclient --port "$PORT" "$@"; }
 player_of() { awk '/^ACK/ {print $2}' "$1"; }

@@ -7,24 +7,30 @@
 
 static FILE *log_file;
 
+int exe_dir_path(const wchar_t *file, wchar_t *out, size_t cap)
+{
+    DWORD len = GetModuleFileNameW(NULL, out, (DWORD)cap);
+    if (len == 0 || len >= cap) {
+        return 0;
+    }
+    wchar_t *name = wcsrchr(out, L'\\');
+    if (name == NULL) {
+        return 0;
+    }
+    name++;
+    if ((size_t)(out + cap - name) < wcslen(file) + 1) {  /* wcscpy_s would terminate the game */
+        return 0;
+    }
+    wmemcpy(name, file, wcslen(file) + 1);
+    return 1;
+}
+
 void log_open(void)
 {
     wchar_t path[MAX_PATH];
-    DWORD len = GetModuleFileNameW(NULL, path, MAX_PATH);
-    if (len == 0 || len >= MAX_PATH) {
-        return;
+    if (exe_dir_path(L"witcher3-coop.log", path, MAX_PATH)) {
+        log_file = _wfopen(path, L"w");
     }
-    wchar_t *name = wcsrchr(path, L'\\');
-    if (name == NULL) {
-        return;
-    }
-    name++;
-    static const wchar_t log_name[] = L"witcher3-coop.log";
-    if ((size_t)(path + MAX_PATH - name) < wcslen(log_name) + 1) {  /* wcscpy_s would terminate the game */
-        return;
-    }
-    wmemcpy(name, log_name, wcslen(log_name) + 1);
-    log_file = _wfopen(path, L"w");
 }
 
 void log_line(const char *fmt, ...)

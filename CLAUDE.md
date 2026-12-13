@@ -75,7 +75,7 @@ docs/    re/ (verified facts), testing docs
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
 - `tools/install.sh [--dry-run] [--uninstall]`: installs ASI loader, WitcherNativeBridge, plugin and scripts into the game dir, tracked in `witcher3-coop.install` (backups as `*.w3c-backup`). `GAME_DIR` env overrides the detected game dir; pins (sha256, url) only in `tools/third_party.txt`, archives in `vendor/`.
-- Planned: `tools/test/ingame.sh`. Update this section when it lands.
+- `tools/test/ingame.sh <scenario> [timeout_s]`: runs `compile` or `smoke` in the real game (Linux, Steam + Proton); exit 0 PASS, 1 FAIL, 2 timeout or mod not loaded; logs in `test-results/`.
 
 ## Testing
 

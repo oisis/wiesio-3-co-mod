@@ -47,6 +47,18 @@ static int parse_ipv4(const char *s, uint8_t out[4])
     return 1;
 }
 
+static int valid_scenario(const char *s)
+{
+    size_t n = strlen(s);
+    if (n < 1 || n >= W3C_TEST_NAME_SIZE)
+        return 0;
+    for (; *s != '\0'; s++) {
+        if (!islower((unsigned char)*s) && !isdigit((unsigned char)*s) && *s != '_' && *s != '-')
+            return 0;
+    }
+    return 1;
+}
+
 static void set_key(struct w3c_config *c, const char *key, const char *val)
 {
     uint32_t v;
@@ -71,6 +83,13 @@ static void set_key(struct w3c_config *c, const char *key, const char *val)
             c->session_state = W3C_CFG_OK;
         } else {
             c->session_state = W3C_CFG_INVALID;
+        }
+    } else if (strcmp(key, "test") == 0) {
+        if (valid_scenario(val)) {
+            strcpy(c->test, val);
+            c->test_state = W3C_CFG_OK;
+        } else {
+            c->test_state = W3C_CFG_INVALID;
         }
     }
 }
@@ -117,15 +136,11 @@ void config_parse(struct w3c_config *c, const char *text)
     }
 }
 
-int config_load(struct w3c_config *c, const char *path)
+void config_load(struct w3c_config *c, FILE *f)
 {
-    FILE *f = fopen(path, "rb");
-    if (f == NULL)
-        return -1;
     char buf[MAX_FILE];
     size_t n = fread(buf, 1, sizeof buf - 1, f);
     fclose(f);
     buf[n] = '\0';
     config_parse(c, buf);
-    return 0;
 }

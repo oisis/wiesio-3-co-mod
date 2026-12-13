@@ -1,6 +1,8 @@
+#include <stdio.h>
 #include <windows.h>
 
 #include "bridge.h"
+#include "config.h"
 #include "log.h"
 
 /* witcher3.exe 5.0.17.31492; source of truth: docs/re/native-bridge.md */
@@ -21,6 +23,21 @@ static int exe_timestamp(DWORD *out)
     return 1;
 }
 
+static struct w3c_config config;
+
+/* A missing file is normal. */
+static void load_config_file(const wchar_t *name)
+{
+    wchar_t path[MAX_PATH];
+    if (!exe_dir_path(name, path, MAX_PATH)) {
+        return;
+    }
+    FILE *f = _wfopen(path, L"rb");
+    if (f != NULL) {
+        config_load(&config, f);
+    }
+}
+
 static DWORD WINAPI worker(LPVOID arg)
 {
     (void)arg;
@@ -34,7 +51,13 @@ static DWORD WINAPI worker(LPVOID arg)
         return 0;
     }
     log_line("exe ok");
-    bridge_init();
+    config_init(&config);
+    load_config_file(L"witcher3-coop.ini");
+    load_config_file(L"witcher3-coop.test");  /* overrides the ini */
+    if (config.test[0] != '\0') {
+        log_line("config test=%s", config.test);
+    }
+    bridge_init(config.test);
     return 0;
 }
 

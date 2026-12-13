@@ -28,18 +28,18 @@ One-time setup:
    (game file: back it up first; a Steam "verify files" reverts it).
 7. The game window must not need input: scenarios are driven from scripts, no keyboard or mouse injection.
 
-How a run works (`tools/test/ingame.sh <scenario>`, *planned*):
+How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, no relay, fixture save or fakeclients yet):
 1. Start the relay container and the fakeclients the scenario needs.
-2. Write the scenario name into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
+2. Write `test=<scenario>` (`key=value`, same parser as `witcher3-coop.ini`) into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
    it to scripts through a native function; no file means normal play.
 3. Copy the fixture save into the prefix's `gamesaves/`.
 4. `tools/launch/linux.sh run -silentcrash -noninteractivecrash` (flags' effect U, verify on first run).
 5. Scripts in test mode load the newest save, run the scenario, log `W3C-TEST PASS <name>` or
    `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`.
-6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 300 s), kills the game on
-   timeout, removes the control file, stops the containers and copies all logs to `test-results/<timestamp>-<scenario>/`.
-7. Exit code: 0 PASS, 1 FAIL, 2 timeout or the build marker never appeared (mod not loaded).
+6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: intro movies take ~3 min), kills the game 20 s after the result or on
+   timeout, removes our `mods.settings` section before launch (patch 5.02 keeps a mod disabled after a compile error), removes the control file, stops the containers and copies all logs to `test-results/<timestamp>-<scenario>/`.
+7. Exit code: 0 PASS, 1 FAIL, 2 timeout, the build marker never appeared (mod not loaded) or the mod was disabled by a script compile error.
 
 Scripts are compiled at game start, and a launch that compiled them should not be used for testing (item data
 can be incomplete). The harness therefore does one compile launch whenever `scripts/` changed since the last run.
@@ -58,6 +58,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C-PING 41 -> 42` | scripts, channel `W3C`, on the main menu | script → WitcherNativeBridge → plugin → script round trip works |
 | `W3C-TEST PASS <scenario>` | scripts in test mode | scenario passed |
 | `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
+| `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
 
 ## Scenarios

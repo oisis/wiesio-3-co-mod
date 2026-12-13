@@ -39,7 +39,28 @@ int main(void)
     config_parse(&c, "session=7\n");
     assert(c.session_state == W3C_CFG_OK && c.session == 7);
 
-    assert(config_load(&c, "/nonexistent/witcher3-coop.ini") == -1);
+    /* test scenario name */
+    config_init(&c);
+    assert(c.test_state == W3C_CFG_UNSET && c.test[0] == '\0');
+    config_parse(&c, "test=smoke\n");
+    assert(c.test_state == W3C_CFG_OK && strcmp(c.test, "smoke") == 0);
+    config_parse(&c, "test=Bad Name\n");
+    assert(c.test_state == W3C_CFG_INVALID && strcmp(c.test, "smoke") == 0);
+    config_parse(&c, "test=0123456789012345678901234567890\n");  /* 31 chars */
+    assert(c.test_state == W3C_CFG_OK && strlen(c.test) == 31);
+    config_parse(&c, "test=01234567890123456789012345678901\n");  /* 32 chars */
+    assert(c.test_state == W3C_CFG_INVALID && strlen(c.test) == 31);
+    config_parse(&c, "test=a_b-1\n");
+    assert(c.test_state == W3C_CFG_OK && strcmp(c.test, "a_b-1") == 0);
+    config_parse(&c, "test=\n");
+    assert(c.test_state == W3C_CFG_INVALID && strcmp(c.test, "a_b-1") == 0);
+
+    FILE *f = tmpfile();
+    assert(f != NULL);
+    fputs("port=6000\n", f);
+    rewind(f);
+    config_load(&c, f);
+    assert(c.port == 6000);
     puts("config_test ok");
     return 0;
 }

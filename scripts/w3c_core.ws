@@ -1,6 +1,31 @@
 // Co-op core: build marker and native bridge smoke check on the main menu, w3cping console command.
 
 import function W3C_Ping(v : int) : int;
+import function W3C_TestScenario() : name;
+
+// Test mode (docs/test-automation.md): run the scenario named in witcher3-coop.test, report, quit the game.
+function W3CRunTestScenario(scenario : name) : void
+{
+	var ping : int;
+
+	if (scenario == 'compile')
+	{
+		LogChannel('W3C', "W3C-TEST PASS compile");
+	}
+	else if (scenario == 'smoke')
+	{
+		ping = W3C_Ping(41);
+		if (ping == 42)
+			LogChannel('W3C', "W3C-TEST PASS smoke");
+		else
+			LogChannel('W3C', "W3C-TEST FAIL smoke: ping " + IntToString(ping));
+	}
+	else
+	{
+		LogChannel('W3C', "W3C-TEST FAIL " + NameToString(scenario) + ": unknown scenario");
+	}
+	theGame.RequestExit();
+}
 
 @wrapMethod(CR4GuiManager)
 function OnEnteredMainMenu() : void
@@ -9,6 +34,8 @@ function OnEnteredMainMenu() : void
 	LogChannel('W3C', "W3C-BUILD @W3C_VERSION@");
 	// Bridge smoke check without the console (the console key does not work over remote desktop).
 	LogChannel('W3C', "W3C-PING 41 -> " + IntToString(W3C_Ping(41)));
+	if (W3C_TestScenario() != '')
+		W3CRunTestScenario(W3C_TestScenario());
 }
 
 exec function w3cping(v : int)

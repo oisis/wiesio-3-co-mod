@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Sourced by tools/test/*.sh: relay container start/stop. Needs the caller's cwd to be the repo root.
+# relay_start <host_port> builds and starts the container RELAY_NAME and waits until it listens; relay_stop removes it.
+
+RELAY_NAME=w3c-relay-test-$$
+
+relay_start() {
+    local port=$1
+    docker build -q -f server/Dockerfile -t witcher3-coop-relay out >/dev/null
+    docker run -d --name "$RELAY_NAME" -p "127.0.0.1:$port:40100/udp" witcher3-coop-relay >/dev/null
+    local _
+    for _ in $(seq 50); do
+        docker logs "$RELAY_NAME" 2>&1 | grep -q '^listening' && break
+        sleep 0.2
+    done
+    docker logs "$RELAY_NAME" 2>&1 | grep -q '^listening' || { echo "relay did not start" >&2; docker logs "$RELAY_NAME" >&2; return 1; }
+}
+
+relay_stop() {
+    docker rm -f "$RELAY_NAME" >/dev/null 2>&1 || true
+}
