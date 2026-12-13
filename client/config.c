@@ -42,7 +42,8 @@ static int parse_ipv4(const char *s, uint8_t out[4])
         if (!parse_number(part, 255, &v))
             return 0;
         out[i] = (uint8_t)v;
-        part = dot + 1;
+        if (dot != NULL)
+            part = dot + 1;
     }
     return 1;
 }
@@ -53,7 +54,7 @@ static int valid_scenario(const char *s)
     if (n < 1 || n >= W3C_TEST_NAME_SIZE)
         return 0;
     for (; *s != '\0'; s++) {
-        if (!islower((unsigned char)*s) && !isdigit((unsigned char)*s) && *s != '_' && *s != '-')
+        if (!(*s >= 'a' && *s <= 'z') && !(*s >= '0' && *s <= '9') && *s != '_' && *s != '-')
             return 0;
     }
     return 1;

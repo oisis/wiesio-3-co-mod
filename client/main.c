@@ -58,11 +58,13 @@ static DWORD WINAPI worker(LPVOID arg)
     if (config.test_state == W3C_CFG_INVALID) {
         log_line("config test invalid");
     }
-    if (config.test[0] != '\0') {
-        log_line("config test=%s", config.test);
+    const char *scenario = config.test_state == W3C_CFG_OK ? config.test : "";  /* an invalid override must not run the ini's scenario */
+    if (scenario[0] != '\0') {
+        log_line("config test=%s", scenario);
     }
-    bridge_init(config.test);
-    net_start(&config);
+    if (bridge_init(scenario) == 0) {
+        net_start(&config);
+    }
     return 0;
 }
 

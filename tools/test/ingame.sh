@@ -10,6 +10,7 @@ cd "$(dirname "$0")/../.."
 SCENARIO=${1:-}
 TIMEOUT=${2:-420}
 [[ $SCENARIO =~ ^[a-z0-9_-]{1,31}$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
+[[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
 
 paths=$(tools/launch/linux.sh paths)
 GAME_DIR=$(sed -n 's/^game  *//p' <<<"$paths")  # the dir linux.sh run launches
@@ -29,6 +30,8 @@ cleanup() {
     local f
     rm -f "$CONTROL"
     pkill -f witcher3.exe || true
+    for _ in $(seq 10); do pgrep -f witcher3.exe >/dev/null || break; sleep 1; done
+    pkill -KILL -f witcher3.exe || true
     for f in "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" "$BIN/WitcherNativeBridge.log" "$SETTINGS"; do
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
@@ -63,17 +66,23 @@ for _ in $(seq 120); do
 done
 pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
 
+find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
-    result=$(fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) $SCENARIO" "$SLOG" | tail -n 1 || true)
+    result=$(find_result)
     [[ -n $result ]] && break
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     pgrep -f witcher3.exe >/dev/null || break
     sleep 2
 done
 
+if [[ -z $result ]]; then  # the game may have written the result and exited between the last check and now
+    result=$(find_result)
+fi
 if [[ -z $result ]]; then
+    mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     { fresh "$SLOG" && grep -q 'W3C-BUILD' "$SLOG"; } || finish 2 "ingame: no W3C-BUILD line (mod not loaded)"
     finish 2 "ingame: no result before the game ended or the ${TIMEOUT} s timeout"
 fi

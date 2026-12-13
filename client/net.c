@@ -76,6 +76,14 @@ static void receive_one(void)
     ReleaseSRWLockExclusive(&lock);
 }
 
+/* A failed startup must show as off to the scripts, not as joining forever. */
+static void set_status_off(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    session.status = W3C_OFF;
+    ReleaseSRWLockExclusive(&lock);
+}
+
 static DWORD WINAPI net_thread(LPVOID arg)
 {
     (void)arg;
@@ -83,6 +91,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
     int err = WSAStartup(MAKEWORD(2, 2), &wsa);
     if (err != 0) {
         log_line("net failed: WSAStartup %d", err);
+        set_status_off();
         return 0;
     }
     sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
@@ -93,12 +102,14 @@ static DWORD WINAPI net_thread(LPVOID arg)
         if (sock != INVALID_SOCKET) {
             closesocket(sock);
         }
+        set_status_off();
         return 0;
     }
     /* Connected UDP: datagrams from any address but the relay are discarded. */
     if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
         log_line("net failed: connect %d", WSAGetLastError());
         closesocket(sock);
+        set_status_off();
         return 0;
     }
 
@@ -168,10 +179,13 @@ void net_start(const struct w3c_config *c)
     memcpy(&relay_addr.sin_addr, c->relay, 4);
     relay_addr.sin_port = htons(c->port);
     session_id = c->session;
+    AcquireSRWLockExclusive(&lock);
     session_start(&session, session_id);
+    ReleaseSRWLockExclusive(&lock);
     HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
     if (h == NULL) {
         log_line("net failed: CreateThread %lu", GetLastError());
+        set_status_off();
         return;
     }
     CloseHandle(h);
@@ -214,50 +228,52 @@ int net_player_id(void)
     return id;
 }
 
-/* Copies the peer's last state; 0 when id is not a present remote peer. */
-static int copy_peer(int id, uint32_t *peer_seq, struct w3c_packet *state)
-{
-    int found = 0;
-    AcquireSRWLockShared(&lock);
-    if (session_peer_alive(&session, id, (uint32_t)GetTickCount64())) {
-        *peer_seq = session.peers[id].last_seq;
-        *state = session.peers[id].last_state;
-        found = 1;
-    }
-    ReleaseSRWLockShared(&lock);
-    return found;
-}
+/* Peer snapshot taken by net_peer_seq and read by net_peer_field. Only the script thread calls the natives, so it
+ * needs no lock. It keeps the fields of one state together although packets arrive between the script's calls. */
+static struct {
+    int present;
+    uint32_t seq;
+    struct w3c_packet state;
+} peer_snapshot[W3C_MAX_PLAYERS + 1];
 
 int net_peer_seq(int id)
 {
-    uint32_t peer_seq;
-    struct w3c_packet state;
-    if (!copy_peer(id, &peer_seq, &state)) {
+    if (id < 1 || id > W3C_MAX_PLAYERS) {
         return 0;
     }
-    return (int)(peer_seq != 0 ? peer_seq : 1u); /* wraps above INT_MAX; scripts only compare for change */
+    AcquireSRWLockShared(&lock);
+    int alive = session_peer_alive(&session, id, (uint32_t)GetTickCount64());
+    if (alive) {
+        peer_snapshot[id].seq = session.peers[id].last_seq;
+        peer_snapshot[id].state = session.peers[id].last_state;
+    }
+    ReleaseSRWLockShared(&lock);
+    peer_snapshot[id].present = alive;
+    if (!alive) {
+        return 0;
+    }
+    return (int)(peer_snapshot[id].seq != 0 ? peer_snapshot[id].seq : 1u); /* wraps above INT_MAX; scripts only compare for change */
 }
 
 float net_peer_field(int id, int field)
 {
-    uint32_t peer_seq;
-    struct w3c_packet state;
-    if (!copy_peer(id, &peer_seq, &state)) {
+    if (id < 1 || id > W3C_MAX_PLAYERS || !peer_snapshot[id].present) {
         return 0.0f;
     }
+    const struct w3c_packet *st = &peer_snapshot[id].state;
     switch (field) {
     case 0:
-        return state.state.x;
+        return st->state.x;
     case 1:
-        return state.state.y;
+        return st->state.y;
     case 2:
-        return state.state.z;
+        return st->state.z;
     case 3:
-        return state.state.yaw;
+        return st->state.yaw;
     case 4:
-        return state.state.speed;
+        return st->state.speed;
     case 5:
-        return (float)state.state.area;
+        return (float)st->state.area;
     default:
         return 0.0f;
     }

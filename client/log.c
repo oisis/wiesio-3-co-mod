@@ -2,6 +2,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <string.h>
 #include <wchar.h>
 #include <windows.h>
 
@@ -38,14 +39,18 @@ void log_line(const char *fmt, ...)
     if (log_file == NULL) {
         return;
     }
+    char line[512];  /* one buffer, one write: lines from different threads must not interleave */
     SYSTEMTIME t;
     GetLocalTime(&t);
-    fprintf(log_file, "%04u-%02u-%02u %02u:%02u:%02u.%03u ", t.wYear, t.wMonth, t.wDay,
-            t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
+    int n = snprintf(line, sizeof line, "%04u-%02u-%02u %02u:%02u:%02u.%03u ", t.wYear, t.wMonth, t.wDay,
+                     t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
     va_list args;
     va_start(args, fmt);
-    vfprintf(log_file, fmt, args);
+    vsnprintf(line + n, sizeof line - (size_t)n - 1, fmt, args);  /* -1 keeps room for the newline */
     va_end(args);
-    fputc('\n', log_file);
+    size_t len = strlen(line);
+    line[len] = '\n';
+    line[len + 1] = '\0';
+    fputs(line, log_file);
     fflush(log_file);
 }

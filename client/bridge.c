@@ -1,3 +1,4 @@
+#include <string.h>
 #include <windows.h>
 
 #include "bridge.h"
@@ -16,19 +17,21 @@ static wnb_return_int_fn return_int;
 static wnb_return_name_from_string_fn return_name_from_string;
 static const char *scenario = "";
 
+_Static_assert(sizeof(FARPROC) == sizeof(wnb_get_api_version_fn), "all bridge function pointers have the size of FARPROC");
+
 /* Exports the bridge must have; the table is walked once in bridge_init. */
 static const struct {
     const char *name;
-    void **target;
+    void *target;  /* address of the typed pointer above */
 } exports[] = {
-    {"WNB_GetApiVersion", (void **)&get_api_version},
-    {"WNB_RegisterNative", (void **)&register_native},
-    {"WNB_ReadIntParameter", (void **)&read_int_parameter},
-    {"WNB_ReadFloatParameter", (void **)&read_float_parameter},
-    {"WNB_ReturnVoid", (void **)&return_void},
-    {"WNB_ReturnFloat", (void **)&return_float},
-    {"WNB_ReturnInt", (void **)&return_int},
-    {"WNB_ReturnNameFromString", (void **)&return_name_from_string},
+    {"WNB_GetApiVersion", &get_api_version},
+    {"WNB_RegisterNative", &register_native},
+    {"WNB_ReadIntParameter", &read_int_parameter},
+    {"WNB_ReadFloatParameter", &read_float_parameter},
+    {"WNB_ReturnVoid", &return_void},
+    {"WNB_ReturnFloat", &return_float},
+    {"WNB_ReturnInt", &return_int},
+    {"WNB_ReturnNameFromString", &return_name_from_string},
 };
 
 static void native_ping(void *ctx, void *frame, void *result)
@@ -46,7 +49,7 @@ static void native_test_scenario(void *ctx, void *frame, void *result)
     wchar_t name[W3C_TEST_NAME_SIZE];
     size_t i = 0;
     for (; scenario[i] != '\0'; i++) {  /* config.c guarantees [a-z0-9_-], so ASCII widening is exact */
-        name[i] = (wchar_t)scenario[i];
+        name[i] = (wchar_t)(unsigned char)scenario[i];
     }
     name[i] = L'\0';
     return_name_from_string(frame, result, name);
@@ -107,10 +110,11 @@ int bridge_init(const char *test_scenario)
     }
 
     for (size_t i = 0; i < sizeof exports / sizeof *exports; i++) {
-        *exports[i].target = (void *)(void (*)(void))GetProcAddress(mod, exports[i].name);  /* via fn ptr: -Wcast-function-type */
-        if (*exports[i].target == NULL) {
+        FARPROC fn = GetProcAddress(mod, exports[i].name);
+        if (fn == NULL) {
             return fail("missing export ", exports[i].name);
         }
+        memcpy(exports[i].target, &fn, sizeof fn);
     }
 
     uint32_t version = get_api_version();
