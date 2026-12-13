@@ -76,6 +76,9 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 - Result on our build (V-local): WNB logs `registration sites=279 consensus=279`, `string marshalling resolution OK`,
   `native registration: W3C_Ping=OK`; our plugin logs `bridge ok api 2`; script call `W3C_Ping(41)` returns 42.
   Registering from the plugin's worker thread right after load is early enough.
+- Without the bridge (VERIFIED 2026-12-13): our plugin logs `bridge failed: not loaded` and stays up; the game
+  disables our script mod because the `import function` does not resolve (runtime-and-platforms.md, question 15).
+  So a missing or broken bridge never crashes the game, but it switches the mod off persistently.
 
 ### How it finds the engine (VERIFIED, `src/NativeBridge.cpp:74-80, 590-660`)
 

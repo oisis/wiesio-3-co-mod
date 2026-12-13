@@ -112,12 +112,22 @@ static void reject(const struct sockaddr_in *to, uint32_t session, uint8_t reaso
     send_packet(to, &p);
 }
 
+static int session_size(uint32_t session)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_MEMBERS; i++)
+        n += members[i].used && members[i].session == session;
+    return n;
+}
+
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
     if (p->mod_version != W3C_MOD_VERSION)
         return reject(from, p->session, W3C_REJECT_VERSION);
     struct member *m = find_member(from);
     if (m && m->session != p->session) {
+        if (session_size(p->session) >= W3C_MAX_PLAYERS)  /* keep the old membership */
+            return reject(from, p->session, W3C_REJECT_FULL);
         remove_member(m, "leave");
         m = NULL;
     }

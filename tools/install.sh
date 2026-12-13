@@ -4,6 +4,7 @@
 #   install.sh [--dry-run] [--uninstall]
 #
 # Env: GAME_DIR overrides the game dir from `tools/launch/linux.sh paths` (used for tests against a fake dir).
+#      PREFIX is the Proton prefix for the VC++ runtime check; with GAME_DIR set and no PREFIX the check is skipped.
 # Pins (version, sha256, url): tools/third_party.txt. Archives live in vendor/ (gitignored).
 #
 # Manifest $GAME_DIR/witcher3-coop.install, one line per thing we put there, paths relative to the game dir:
@@ -11,6 +12,7 @@
 #   <file>                  file we added
 #   <file><TAB><backup>     file that replaced an existing one; the old file is kept as <backup>
 # Uninstall works from the manifest only.
+# Dry-run after an existing install shows the uninstall, then predicts against the current state.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -29,7 +31,9 @@ log() { if ((DRY)); then echo "[dry-run] $*"; else echo "$*"; fi; }
 do_() { [[ $DRY == 1 ]] || "$@"; }
 
 if [[ -z ${GAME_DIR:-} ]]; then
-    GAME_DIR=$(tools/launch/linux.sh paths | sed -n 's/^game  *//p')
+    paths=$(tools/launch/linux.sh paths)
+    GAME_DIR=$(sed -n 's/^game  *//p' <<<"$paths")
+    PREFIX=${PREFIX:-$(sed -n 's/^prefix  *//p' <<<"$paths")}
 fi
 [[ -f $GAME_DIR/bin/x64_dx12/witcher3.exe ]] || die "no bin/x64_dx12/witcher3.exe in '$GAME_DIR'"
 MANIFEST=$GAME_DIR/witcher3-coop.install
@@ -67,6 +71,33 @@ uninstall() {
 if ((UNINSTALL)); then uninstall; exit 0; fi
 
 # ---- plan and verify everything before touching the game dir
+for tool in unzip sha256sum python3; do
+    command -v "$tool" >/dev/null || die "missing tool: $tool"
+done
+
+# WitcherNativeBridge 2.0.2 is built with MSVC 14.40 and crashes on an older VC++ runtime (docs/re/native-bridge.md)
+if [[ -z ${PREFIX:-} ]]; then
+    echo "skip runtime check (no PREFIX)"
+else
+    fix=$'\n'"fix: protontricks 292030 -q vcrun2022 (from a desktop terminal; over SSH/RDP set DISPLAY=:0 and XAUTHORITY to /run/user/<uid>/xauth_*)"
+    dll=$PREFIX/drive_c/windows/system32/msvcp140.dll
+    ver=
+    [[ ! -f $dll ]] || ver=$(python3 -I -c '
+import struct, sys
+d = open(sys.argv[1], "rb").read()
+i = d.find(struct.pack("<I", 0xFEEF04BD))
+if i >= 0:
+    ms, ls = struct.unpack_from("<II", d, i + 8)
+    print("%d.%d" % (ms >> 16, ms & 0xFFFF))
+' "$dll")
+    [[ -n $ver ]] || die "no VC++ runtime version in '$dll'$fix"
+    IFS=. read -r vmajor vminor <<<"$ver"
+    if ((vmajor < 14 || (vmajor == 14 && vminor < 40))); then
+        die "msvcp140.dll is $ver, WitcherNativeBridge needs >= 14.40$fix"
+    fi
+    log "verify runtime msvcp140 $ver"
+fi
+
 REL=() SRC=() MEM=()  # destination (relative), source file, zip member ('' = plain file)
 notes=
 while IFS= read -r line; do
@@ -111,12 +142,17 @@ done
 # ---- install
 [[ ! -f $MANIFEST ]] || uninstall  # a re-install must never back up our own files
 
+pending_tmp=
+trap '[[ -z $pending_tmp ]] || rm -f "$pending_tmp"' EXIT
+
 manifest_add() { log "write manifest: ${1//$'\t'/ <- }"; if ((!DRY)); then printf '%s\n' "$1" >>"$MANIFEST"; fi; }
 
-# create missing parent dirs of $1 (relative), recording each one
+# create missing parent dirs of $1 (relative), recording each one; a dry run creates nothing, so it remembers what it announced
+declare -A announced=()
 ensure_dir() {
     local rel=$1 parent
-    [[ $rel != . && ! -d $GAME_DIR/$rel ]] || return 0
+    [[ $rel != . && ! -d $GAME_DIR/$rel && -z ${announced[$rel]:-} ]] || return 0
+    announced[$rel]=1
     parent=$(dirname "$rel")
     ensure_dir "$parent"
     log "mkdir $rel"
@@ -137,8 +173,10 @@ for i in "${!REL[@]}"; do
     log "copy ${SRC[i]}${MEM[i]:+:${MEM[i]}} -> $rel"
     if ((!DRY)); then
         tmp=$GAME_DIR/$rel.w3c-tmp  # write then rename: the game never sees a half-written DLL
+        pending_tmp=$tmp
         if [[ -n ${MEM[i]} ]]; then unzip -p "${SRC[i]}" "${MEM[i]}" >"$tmp"; else cp "${SRC[i]}" "$tmp"; fi
         mv -f "$tmp" "$GAME_DIR/$rel"
+        pending_tmp=
     fi
 done
 
@@ -146,3 +184,9 @@ done
 for rel in bin/x64_dx12/witcher3-coop.log bin/x64_dx12/WitcherNativeBridge.log; do
     manifest_add "$rel"
 done
+
+# The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled.
+settings=${PREFIX:+$PREFIX/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings}
+if [[ -n $settings ]] && tr -d '\r' <"$settings" 2>/dev/null | grep -A1 -ixF '[modwitcher3coop]' | grep -qixF 'Enabled=false'; then
+    echo "warning: the game has disabled the mod in '$settings'; delete that section (or the file) to re-enable it" >&2
+fi

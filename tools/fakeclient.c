@@ -92,14 +92,17 @@ int main(int argc, char **argv)
         if (!strcmp(argv[i], "--silent")) {
             silent = 1;
         } else if (!strcmp(argv[i], "--port") && has_arg) {
-            port = atol(argv[++i]);
+            char *end;
+            port = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || port < 1 || port > 65535)
+                return usage();
         } else if (!strcmp(argv[i], "--session") && has_arg) {
             session = (uint32_t)strtoul(argv[++i], NULL, 10);
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
             seconds = atol(argv[++i]);
         } else if (!strcmp(argv[i], "--version") && has_arg) {
             unsigned a, b, c;
-            if (sscanf(argv[++i], "%u.%u.%u", &a, &b, &c) != 3)
+            if (sscanf(argv[++i], "%u.%u.%u", &a, &b, &c) != 3 || a > 255 || b > 255 || c > 255)
                 return usage();
             mod_version = (a << 16) | (b << 8) | c;
         } else {

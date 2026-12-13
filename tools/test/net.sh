@@ -79,6 +79,16 @@ case_timeout() {
     docker logs "$NAME" 2>&1 | grep -q '^timeout s=401 ' || { echo "no timeout line in relay log"; return 1; }
 }
 
+case_leave() {
+    local a=$TMP/lv-a b=$TMP/lv-b pa pb
+    fc --session 701 --seconds 4 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 701 --seconds 1 >"$a" & pa=$!
+    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q '^leave s=701 ' || { echo "no leave line in relay log"; return 1; }
+}
+
 case_full-party() {
     local i rc=0
     for i in 1 2 3 4 5; do
@@ -107,7 +117,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout full-party garbage)
+cases=(join version-reject relay-state isolation timeout leave full-party garbage)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

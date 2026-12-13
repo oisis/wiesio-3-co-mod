@@ -76,6 +76,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |
 | `timeout` | A goes silent | relay drops A after 10 s; B gets `LEAVE` |
+| `leave` | A and B join, A quits after 1 s | B gets `LEAVE` for A; the relay logs a leave, not a timeout |
 | `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |
 | `netem` (not yet automated) | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |

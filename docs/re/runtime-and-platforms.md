@@ -322,5 +322,9 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 12. Can a second instance run in a separate prefix via `umu-run` while the Steam instance runs (Steam API ownership, `Game is already running.`)?
 13. Does the game run under `gamescope --backend headless` (for a self-hosted CI runner)? Does `gamescopectl` offer a screenshot command?
 14. Which patch label does the local build show (WitcherOnline requires 5.02; WitcherNativeBridge targets 5.01c, see native-bridge.md)?
-15. Does 5.02 auto-disable our mod on a compile error, and where is the warning logged? Does "Script Compilation Window Restored" change that?
+15. ~~Does 5.02 auto-disable our mod on a compile error?~~ **Answered (V-local, 2026-12-13)**: yes. With
+   `WitcherNativeBridge.asi` removed, `import function W3C_Ping` does not resolve; the game writes
+   `[modwitcher3coop] Enabled=false` to `Documents/The Witcher 3/mods.settings`, logs nothing about it in
+   `scriptslog.txt`, and runs vanilla (intro movie, no crash, no dialog seen). The entry stays after the cause is
+   fixed: the mod remains off until the section is deleted. `tools/install.sh` warns about it.
 16. Does Steam Cloud rewrite fixture saves in `gamesaves/`? Decide whether to disable Cloud for the test account.
