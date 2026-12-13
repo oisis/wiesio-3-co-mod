@@ -1,0 +1,44 @@
+#include "session.h"
+
+#include <string.h>
+
+void session_start(struct w3c_session *s, uint32_t session)
+{
+    memset(s, 0, sizeof *s);
+    s->status = W3C_JOINING;
+    s->session = session;
+}
+
+static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
+{
+    struct w3c_peer *peer = &s->peers[p->player];
+    int silent = !peer->present || now_ms - peer->last_heard_ms > W3C_PEER_SILENCE_MS;
+    if (!silent && (int32_t)(p->seq - peer->last_seq) <= 0)
+        return;
+    peer->present = 1;
+    peer->last_seq = p->seq;
+    peer->last_heard_ms = now_ms;
+    peer->last_state = *p;
+}
+
+void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
+{
+    if (s->status == W3C_OFF || p->session != s->session)
+        return;
+    if (p->type == W3C_JOIN_REJECT && s->status == W3C_JOINING) {
+        s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
+        return;
+    }
+    if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
+        return;
+    if (p->type == W3C_JOIN_ACK && s->status == W3C_JOINING) {
+        s->status = W3C_JOINED;
+        s->own_id = p->player;
+    } else if (s->status != W3C_JOINED || p->player == s->own_id) {
+        return;
+    } else if (p->type == W3C_STATE) {
+        on_state(s, p, now_ms);
+    } else if (p->type == W3C_LEAVE) {
+        memset(&s->peers[p->player], 0, sizeof s->peers[0]);
+    }
+}

@@ -1,0 +1,45 @@
+#undef NDEBUG
+#include <assert.h>
+#include <stdio.h>
+
+#include "config.c"
+
+int main(void)
+{
+    struct w3c_config c;
+    config_init(&c);
+    assert(c.port == W3C_DEFAULT_PORT && c.relay_state == W3C_CFG_UNSET);
+
+    config_parse(&c, "# comment\n\n  relay = 10.1.2.3  \nport=4000\nsession=4000000000\nunknown=1\nno equals sign\n");
+    assert(c.relay_state == W3C_CFG_OK && c.relay[0] == 10 && c.relay[1] == 1 && c.relay[2] == 2 && c.relay[3] == 3);
+    assert(c.port_state == W3C_CFG_OK && c.port == 4000);
+    assert(c.session_state == W3C_CFG_OK && c.session == 4000000000u);
+
+    /* the second load (.test over .ini) overrides only the keys it sets */
+    config_parse(&c, "port=5000\r\nrelay=127.0.0.1");
+    assert(c.port == 5000 && c.relay[0] == 127 && c.relay[3] == 1 && c.session == 4000000000u);
+
+    /* invalid values */
+    const char *bad_relay[] = {"relay=1.2.3", "relay=1.2.3.4.5", "relay=1.2.3.256", "relay=a.b.c.d", "relay=1..2.3",
+                               "relay=example.com", "relay=", "relay=1.2.3.4."};
+    for (size_t i = 0; i < sizeof bad_relay / sizeof *bad_relay; i++) {
+        config_init(&c);
+        config_parse(&c, bad_relay[i]);
+        assert(c.relay_state == W3C_CFG_INVALID);
+    }
+    const char *bad_port[] = {"port=0", "port=65536", "port=-1", "port=abc", "port=", "port=99999999999999999999"};
+    for (size_t i = 0; i < sizeof bad_port / sizeof *bad_port; i++) {
+        config_init(&c);
+        config_parse(&c, bad_port[i]);
+        assert(c.port_state == W3C_CFG_INVALID && c.port == W3C_DEFAULT_PORT);
+    }
+    config_init(&c);
+    config_parse(&c, "session=4294967296\n");
+    assert(c.session_state == W3C_CFG_INVALID);
+    config_parse(&c, "session=7\n");
+    assert(c.session_state == W3C_CFG_OK && c.session == 7);
+
+    assert(config_load(&c, "/nonexistent/witcher3-coop.ini") == -1);
+    puts("config_test ok");
+    return 0;
+}

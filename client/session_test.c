@@ -1,0 +1,109 @@
+#undef NDEBUG
+#include <assert.h>
+#include <stdio.h>
+
+#include "session.c"
+
+#define SESSION 42u
+
+static struct w3c_packet pkt(uint8_t type, uint8_t player, uint32_t seq)
+{
+    struct w3c_packet p;
+    memset(&p, 0, sizeof p);
+    p.type = type;
+    p.player = player;
+    p.session = SESSION;
+    p.seq = seq;
+    return p;
+}
+
+static void feed(struct w3c_session *s, struct w3c_packet p, uint32_t now)
+{
+    session_on_packet(s, &p, now);
+}
+
+static void joined(struct w3c_session *s)
+{
+    session_start(s, SESSION);
+    feed(s, pkt(W3C_JOIN_ACK, 2, 0), 0);
+    assert(s->status == W3C_JOINED && s->own_id == 2);
+}
+
+int main(void)
+{
+    struct w3c_session s;
+
+    /* ids outside 1..5 are ignored, incl. an ACK */
+    session_start(&s, SESSION);
+    feed(&s, pkt(W3C_JOIN_ACK, 0, 0), 0);
+    feed(&s, pkt(W3C_JOIN_ACK, 6, 0), 0);
+    assert(s.status == W3C_JOINING);
+    feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
+    assert(s.status == W3C_JOINED && s.own_id == 2);
+    feed(&s, pkt(W3C_STATE, 0, 1), 0);
+    feed(&s, pkt(W3C_STATE, 6, 1), 0);
+    feed(&s, pkt(W3C_STATE, 255, 1), 0);
+    for (int i = 0; i <= W3C_MAX_PLAYERS; i++)
+        assert(!s.peers[i].present);
+
+    /* own STATE ignored; another session ignored */
+    feed(&s, pkt(W3C_STATE, 2, 1), 0);
+    assert(!s.peers[2].present);
+    struct w3c_packet other = pkt(W3C_STATE, 3, 1);
+    other.session = SESSION + 1;
+    feed(&s, other, 0);
+    assert(!s.peers[3].present);
+
+    /* seq: wrap-safe, equal and older dropped */
+    struct w3c_packet st = pkt(W3C_STATE, 3, 0xFFFFFFF0u);
+    st.state.x = 1.0f;
+    feed(&s, st, 100);
+    assert(s.peers[3].present && s.peers[3].last_seq == 0xFFFFFFF0u && s.peers[3].last_state.state.x == 1.0f);
+    st.seq = 5;
+    st.state.x = 2.0f;
+    feed(&s, st, 200);
+    assert(s.peers[3].last_seq == 5 && s.peers[3].last_state.state.x == 2.0f);
+    st.seq = 0xFFFFFFF1u;
+    st.state.x = 3.0f;
+    feed(&s, st, 300);
+    assert(s.peers[3].last_seq == 5 && s.peers[3].last_state.state.x == 2.0f);
+    st.seq = 5;
+    feed(&s, st, 300);
+    assert(s.peers[3].last_state.state.x == 2.0f);
+    assert(s.peers[3].last_heard_ms == 200); /* dropped packets do not refresh the silence timer */
+
+    /* seq tracking resets after 2 s of silence; exactly 2 s is not yet silence */
+    st.seq = 1;
+    feed(&s, st, 200 + W3C_PEER_SILENCE_MS);
+    assert(s.peers[3].last_seq == 5);
+    feed(&s, st, 200 + W3C_PEER_SILENCE_MS + 1);
+    assert(s.peers[3].last_seq == 1);
+
+    /* LEAVE clears the peer (and a restarted peer is accepted at once) */
+    feed(&s, pkt(W3C_LEAVE, 3, 9), 5000);
+    assert(!s.peers[3].present && s.peers[3].last_seq == 0);
+    feed(&s, pkt(W3C_STATE, 3, 1), 5001);
+    assert(s.peers[3].present);
+
+    /* REJECT sets the status */
+    session_start(&s, SESSION);
+    struct w3c_packet rej = pkt(W3C_JOIN_REJECT, 0, 0);
+    rej.reason = W3C_REJECT_VERSION;
+    feed(&s, rej, 0);
+    assert(s.status == W3C_REJECTED_VERSION);
+    session_start(&s, SESSION);
+    rej.reason = W3C_REJECT_FULL;
+    feed(&s, rej, 0);
+    assert(s.status == W3C_REJECTED_FULL);
+
+    /* STATE before the ACK is ignored; a REJECT after joining is ignored */
+    session_start(&s, SESSION);
+    feed(&s, pkt(W3C_STATE, 3, 1), 0);
+    assert(!s.peers[3].present);
+    joined(&s);
+    feed(&s, rej, 0);
+    assert(s.status == W3C_JOINED);
+
+    puts("session_test ok");
+    return 0;
+}

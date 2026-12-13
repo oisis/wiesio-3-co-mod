@@ -1,0 +1,26 @@
+#ifndef W3C_CONFIG_H
+#define W3C_CONFIG_H
+
+#include <stdint.h>
+
+/* State of one key: never seen, seen with a valid value, or seen with a bad value. */
+enum w3c_cfg_state { W3C_CFG_UNSET, W3C_CFG_OK, W3C_CFG_INVALID };
+
+/* A later parse/load overrides keys of an earlier one. A bad value marks the key INVALID and keeps the
+ * previous value; a later good value fixes it. Unknown keys are ignored. */
+struct w3c_config {
+    uint8_t relay[4]; /* IPv4 dotted literal, no DNS */
+    uint16_t port;    /* 1..65535, default W3C_DEFAULT_PORT */
+    uint32_t session;
+    enum w3c_cfg_state relay_state, port_state, session_state;
+};
+
+void config_init(struct w3c_config *c);
+
+/* Parses NUL-terminated "key=value" lines; '#' starts a comment line; whitespace is trimmed. */
+void config_parse(struct w3c_config *c, const char *text);
+
+/* Reads a file (at most 4095 bytes) and parses it. Returns 0, or -1 if it cannot be opened. */
+int config_load(struct w3c_config *c, const char *path);
+
+#endif

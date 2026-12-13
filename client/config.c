@@ -1,0 +1,131 @@
+#include "config.h"
+
+#include <ctype.h>
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "protocol.h"
+
+#define MAX_FILE 4096
+#define MAX_LINE 128
+
+/* Strict decimal: digits only, no sign, no spaces, at most max. */
+static int parse_number(const char *s, uint32_t max, uint32_t *out)
+{
+    if (!isdigit((unsigned char)*s))
+        return 0;
+    char *end;
+    errno = 0;
+    unsigned long long v = strtoull(s, &end, 10);
+    if (*end != '\0' || errno != 0 || v > max)
+        return 0;
+    *out = (uint32_t)v;
+    return 1;
+}
+
+static int parse_ipv4(const char *s, uint8_t out[4])
+{
+    char buf[16];
+    if (strlen(s) >= sizeof buf)
+        return 0;
+    strcpy(buf, s);
+    char *part = buf;
+    for (int i = 0; i < 4; i++) {
+        char *dot = strchr(part, '.');
+        if ((dot == NULL) != (i == 3))
+            return 0;
+        if (dot != NULL)
+            *dot = '\0';
+        uint32_t v;
+        if (!parse_number(part, 255, &v))
+            return 0;
+        out[i] = (uint8_t)v;
+        part = dot + 1;
+    }
+    return 1;
+}
+
+static void set_key(struct w3c_config *c, const char *key, const char *val)
+{
+    uint32_t v;
+    if (strcmp(key, "relay") == 0) {
+        uint8_t ip[4];
+        if (parse_ipv4(val, ip)) {
+            memcpy(c->relay, ip, sizeof ip);
+            c->relay_state = W3C_CFG_OK;
+        } else {
+            c->relay_state = W3C_CFG_INVALID;
+        }
+    } else if (strcmp(key, "port") == 0) {
+        if (parse_number(val, 65535, &v) && v >= 1) {
+            c->port = (uint16_t)v;
+            c->port_state = W3C_CFG_OK;
+        } else {
+            c->port_state = W3C_CFG_INVALID;
+        }
+    } else if (strcmp(key, "session") == 0) {
+        if (parse_number(val, UINT32_MAX, &v)) {
+            c->session = v;
+            c->session_state = W3C_CFG_OK;
+        } else {
+            c->session_state = W3C_CFG_INVALID;
+        }
+    }
+}
+
+static char *trim(char *s)
+{
+    while (isspace((unsigned char)*s))
+        s++;
+    char *end = s + strlen(s);
+    while (end > s && isspace((unsigned char)end[-1]))
+        *--end = '\0';
+    return s;
+}
+
+static void parse_line(struct w3c_config *c, char *line)
+{
+    line = trim(line);
+    char *eq = strchr(line, '=');
+    if (line[0] == '#' || eq == NULL)
+        return;
+    *eq = '\0';
+    set_key(c, trim(line), trim(eq + 1));
+}
+
+void config_init(struct w3c_config *c)
+{
+    memset(c, 0, sizeof *c);
+    c->port = W3C_DEFAULT_PORT;
+}
+
+void config_parse(struct w3c_config *c, const char *text)
+{
+    while (*text != '\0') {
+        size_t len = strcspn(text, "\n");
+        if (len < MAX_LINE) { /* ponytail: over-long lines are skipped whole */
+            char line[MAX_LINE];
+            memcpy(line, text, len);
+            line[len] = '\0';
+            parse_line(c, line);
+        }
+        text += len;
+        if (*text == '\n')
+            text++;
+    }
+}
+
+int config_load(struct w3c_config *c, const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (f == NULL)
+        return -1;
+    char buf[MAX_FILE];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    config_parse(c, buf);
+    return 0;
+}
