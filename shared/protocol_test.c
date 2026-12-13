@@ -29,6 +29,7 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
     if (in.type == W3C_STATE) {
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
         assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
+        assert(out.state.speed == in.state.speed && out.state.area == in.state.area);
     }
 }
 
@@ -60,7 +61,9 @@ int main(void)
     p.state.x = -1234.5f;
     p.state.y = 0.0f;
     p.state.z = 98.25f;
-    p.state.yaw = -3.14159f;
+    p.state.yaw = -179.5f;
+    p.state.speed = 5.5f;
+    p.state.area = 0xDEADBEEFu;
     roundtrip(p, W3C_MAX_PACKET);
 
     /* layout: little-endian, magic bytes "W3CO" */
@@ -69,7 +72,7 @@ int main(void)
     p.mod_version = 0x00010203u;
     p.session = 0x11223344u;
     p.seq = 0xAABBCCDDu;
-    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', 1, 0, W3C_PING, 2, 0x03, 0x02, 0x01, 0x00,
+    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', W3C_PROTOCOL_VERSION, 0, W3C_PING, 2, 0x03, 0x02, 0x01, 0x00,
                                            0x44, 0x33, 0x22, 0x11, 0xDD, 0xCC, 0xBB, 0xAA};
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE);
     assert(memcmp(buf, want, sizeof want) == 0);
@@ -80,13 +83,17 @@ int main(void)
     buf[0] ^= 0xFF;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_MAGIC);
     len = encode_state(buf);
-    buf[4] = 2;
+    buf[4] = 1; /* v1 packet */
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL);
     len = encode_state(buf);
     buf[6] = 0;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
+
+    /* old 16-byte STATE payload */
+    len = encode_state(buf);
+    assert(w3c_decode(buf, len - 8, &out) == W3C_ERR_LENGTH);
 
     /* every truncation, then a trailing byte */
     len = encode_state(buf);
@@ -99,10 +106,13 @@ int main(void)
 
     /* value rejects */
     const uint32_t bad_floats[] = {0x7FC00000u /* NaN */, 0x7F800000u /* +inf */, 0xFF800000u /* -inf */};
+    const size_t float_offsets[] = {20, 24, 28, 32, 36}; /* x, y, z, yaw, speed */
     for (size_t i = 0; i < sizeof bad_floats / sizeof bad_floats[0]; i++) {
-        len = encode_state(buf);
-        w3c_put_u32(buf + 28, bad_floats[i]);
-        assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+        for (size_t o = 0; o < sizeof float_offsets / sizeof float_offsets[0]; o++) {
+            len = encode_state(buf);
+            w3c_put_u32(buf + float_offsets[o], bad_floats[i]);
+            assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+        }
     }
     p = make(W3C_JOIN_REJECT);
     p.reason = 3;

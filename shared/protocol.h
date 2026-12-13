@@ -13,7 +13,8 @@
  * Payload after the header:
  *   JOIN, JOIN_ACK, LEAVE, PING, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
- *   STATE: f32 x, y, z, yaw (IEEE-754 bits, little-endian), 16 bytes
+ *   STATE: f32 x, y, z, yaw (degrees), speed (m/s), then u32 area code; 24 bytes
+ *     (floats are IEEE-754 bits, little-endian)
  */
 #ifndef W3C_PROTOCOL_H
 #define W3C_PROTOCOL_H
@@ -30,12 +31,12 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 1
+#define W3C_PROTOCOL_VERSION 2
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20
-#define W3C_STATE_SIZE 16
+#define W3C_STATE_SIZE 24
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
 
 enum w3c_type { W3C_JOIN = 1, W3C_JOIN_ACK, W3C_JOIN_REJECT, W3C_LEAVE, W3C_STATE, W3C_PING, W3C_PONG };
@@ -57,7 +58,8 @@ struct w3c_packet {
     union {
         uint8_t reason;
         struct {
-            float x, y, z, yaw;
+            float x, y, z, yaw, speed;
+            uint32_t area;
         } state;
     };
 };
@@ -143,6 +145,8 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_f32(buf + 24, p->state.y);
         w3c_put_f32(buf + 28, p->state.z);
         w3c_put_f32(buf + 32, p->state.yaw);
+        w3c_put_f32(buf + 36, p->state.speed);
+        w3c_put_u32(buf + 40, p->state.area);
     }
     return len;
 }
@@ -178,7 +182,10 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.state.y = w3c_get_f32(buf + 24);
         out.state.z = w3c_get_f32(buf + 28);
         out.state.yaw = w3c_get_f32(buf + 32);
-        if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw))
+        out.state.speed = w3c_get_f32(buf + 36);
+        out.state.area = w3c_get_u32(buf + 40);
+        if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw) ||
+            !isfinite(out.state.speed))
             return W3C_ERR_VALUE;
     }
     *p = out;

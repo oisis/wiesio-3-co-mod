@@ -128,7 +128,8 @@ int main(int argc, char **argv)
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
             s.state.x = (float)(5 * cos(t));
             s.state.y = (float)(5 * sin(t));
-            s.state.yaw = (float)(t + 1.5707963267948966);
+            s.state.yaw = (float)((t + 1.5707963267948966) * 180 / 3.14159265358979323846);
+            s.state.speed = 5; /* radius 5 m, 1 rad/s */
             send_packet(&s);
             next_tick += 50;
         }
