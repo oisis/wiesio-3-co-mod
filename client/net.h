@@ -6,4 +6,21 @@
 /* Starts the UDP thread if relay and session are configured, otherwise logs why not. Call after bridge_init. */
 void net_start(const struct w3c_config *c);
 
+/* Thread-safe access for the script natives (bridge.c). */
+
+/* Stores the local player state; the net thread sends it while it is fresh. Non-finite values are ignored. */
+void net_set_state(float x, float y, float z, float yaw, float speed, int area);
+
+/* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full). */
+int net_status(void);
+
+/* Own player id, 0 until joined. */
+int net_player_id(void);
+
+/* Last accepted state seq of a peer as an int; 0 means no such peer (a real seq of 0 is reported as 1). */
+int net_peer_seq(int id);
+
+/* Field of the peer's last state: 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area. 0.0 for no peer or bad field. */
+float net_peer_field(int id, int field);
+
 #endif

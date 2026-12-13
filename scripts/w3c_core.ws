@@ -3,6 +3,15 @@
 import function W3C_Ping(v : int) : int;
 import function W3C_TestScenario() : name;
 
+// Network state (T15). Status: 0 off, 1 joining, 2 joined, -1 version rejected, -2 relay full.
+// W3C_PeerSeq: 0 = no such peer, otherwise changes whenever a new state arrives.
+// W3C_Peer field: 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area; 0.0 for no peer or bad field.
+import function W3C_SetState(x, y, z, yaw, speed : float, area : int);
+import function W3C_Status() : int;
+import function W3C_PlayerId() : int;
+import function W3C_PeerSeq(id : int) : int;
+import function W3C_Peer(id : int, field : int) : float;
+
 // Test mode (docs/test-automation.md): run the scenario named in witcher3-coop.test, report, quit the game.
 function W3CRunTestScenario(scenario : name) : void
 {

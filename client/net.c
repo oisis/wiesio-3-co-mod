@@ -2,6 +2,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <math.h>
 #include <ws2tcpip.h>
 
 #include "log.h"
@@ -13,7 +14,7 @@
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
 #define RECV_TIMEOUT_MS 10
 
-/* Latest local state from the scripts; updated_ms == 0 means never written. T15 fills it under lock. */
+/* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
     float x, y, z, yaw, speed;
     uint32_t area;
@@ -174,4 +175,90 @@ void net_start(const struct w3c_config *c)
         return;
     }
     CloseHandle(h);
+}
+
+void net_set_state(float x, float y, float z, float yaw, float speed, int area)
+{
+    if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
+        return;
+    }
+    AcquireSRWLockExclusive(&lock);
+    local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, GetTickCount64()};
+    ReleaseSRWLockExclusive(&lock);
+}
+
+int net_status(void)
+{
+    AcquireSRWLockShared(&lock);
+    enum w3c_status status = session.status;
+    ReleaseSRWLockShared(&lock);
+    switch (status) {
+    case W3C_JOINING:
+        return 1;
+    case W3C_JOINED:
+        return 2;
+    case W3C_REJECTED_VERSION:
+        return -1;
+    case W3C_REJECTED_FULL:
+        return -2;
+    default:
+        return 0;
+    }
+}
+
+int net_player_id(void)
+{
+    AcquireSRWLockShared(&lock);
+    int id = session.own_id;
+    ReleaseSRWLockShared(&lock);
+    return id;
+}
+
+/* Copies the peer's last state; 0 when id is not a present remote peer. */
+static int copy_peer(int id, uint32_t *peer_seq, struct w3c_packet *state)
+{
+    int found = 0;
+    AcquireSRWLockShared(&lock);
+    if (id >= 1 && id <= W3C_MAX_PLAYERS && id != session.own_id && session.peers[id].present) {
+        *peer_seq = session.peers[id].last_seq;
+        *state = session.peers[id].last_state;
+        found = 1;
+    }
+    ReleaseSRWLockShared(&lock);
+    return found;
+}
+
+int net_peer_seq(int id)
+{
+    uint32_t peer_seq;
+    struct w3c_packet state;
+    if (!copy_peer(id, &peer_seq, &state)) {
+        return 0;
+    }
+    return (int)(peer_seq != 0 ? peer_seq : 1u); /* wraps above INT_MAX; scripts only compare for change */
+}
+
+float net_peer_field(int id, int field)
+{
+    uint32_t peer_seq;
+    struct w3c_packet state;
+    if (!copy_peer(id, &peer_seq, &state)) {
+        return 0.0f;
+    }
+    switch (field) {
+    case 0:
+        return state.state.x;
+    case 1:
+        return state.state.y;
+    case 2:
+        return state.state.z;
+    case 3:
+        return state.state.yaw;
+    case 4:
+        return state.state.speed;
+    case 5:
+        return (float)state.state.area;
+    default:
+        return 0.0f;
+    }
 }
