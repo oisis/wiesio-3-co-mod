@@ -1,15 +1,24 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke. Default timeout 420 s (intro movies, ~3 min).
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect. Default timeout 420 s (intro movies,
+#                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
-# Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled. Logs go to test-results/<timestamp>-<scenario>/.
+# Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
+# Logs go to test-results/<timestamp>-<scenario>/.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 SCENARIO=${1:-}
-TIMEOUT=${2:-420}
 [[ $SCENARIO =~ ^[a-z0-9_-]{1,31}$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
+
+# Scenario -> fixture save and relay (empty = none)
+FIXTURE=""
+RELAY=""
+case $SCENARIO in
+    connect) FIXTURE=white-orchard RELAY=1 ;;
+esac
+TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
 
 paths=$(tools/launch/linux.sh paths)
@@ -26,16 +35,45 @@ RESULTS=test-results/$(date +%Y%m%d_%H%M%S)-$SCENARIO
 MARK=$RESULTS/mark
 mkdir -p "$RESULTS"
 
+FIXTURE_DIR=$HOME/.local/share/witcher3-coop/fixtures/$FIXTURE
+FIXTURE_SAV=$DOCS/gamesaves/w3cfixture.sav
+FIXTURE_PNG=$DOCS/gamesaves/w3cfixture.png
+SAVES_BEFORE=$RESULTS/saves.sha256
+placed=""
+relay_up=""
+
+save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
+
+if [[ -n $FIXTURE ]]; then
+    for f in fixture.sav fixture.png; do
+        [[ -f $FIXTURE_DIR/$f ]] || { echo "fixture $FIXTURE not found in $FIXTURE_DIR" >&2; exit 2; }
+    done
+    if [[ -e $FIXTURE_SAV || -e $FIXTURE_PNG ]]; then
+        echo "ingame: $FIXTURE_SAV or .png already exists, remove it by hand" >&2
+        exit 2
+    fi
+    save_hashes >"$SAVES_BEFORE"
+fi
+
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
-    local f
+    local f rc=$?
     rm -f "$CONTROL"
+    [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
     pkill -f witcher3.exe || true
     for _ in $(seq 10); do pgrep -f witcher3.exe >/dev/null || break; sleep 1; done
     pkill -KILL -f witcher3.exe || true
     for f in "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" "$BIN/WitcherNativeBridge.log" "$SETTINGS"; do
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
+    if [[ -n $placed ]]; then
+        rm -f "$FIXTURE_SAV" "$FIXTURE_PNG"
+        if [[ $(save_hashes) != "$(cat "$SAVES_BEFORE")" ]]; then
+            echo "ingame: user saves changed" >&2
+            rc=2
+        fi
+    fi
+    exit "$rc"
 }
 trap cleanup EXIT
 
@@ -46,7 +84,19 @@ if [[ -f $SETTINGS ]]; then
     mv "$SETTINGS.w3c-tmp" "$SETTINGS"
 fi
 
+if [[ -n $FIXTURE ]]; then
+    placed=1  # the targets did not exist at the start, so cleanup may remove them
+    cp "$FIXTURE_DIR/fixture.sav" "$FIXTURE_SAV"
+    cp "$FIXTURE_DIR/fixture.png" "$FIXTURE_PNG"
+fi
 echo "test=$SCENARIO" >"$CONTROL"
+if [[ -n $RELAY ]]; then
+    # shellcheck source=tools/test/relay.sh
+    source tools/test/relay.sh
+    relay_up=1
+    relay_start 40198
+    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$(shuf -i 1-999999 -n 1)" >>"$CONTROL"
+fi
 touch "$MARK"
 tools/launch/linux.sh run
 

@@ -44,7 +44,9 @@ function OnEnteredMainMenu() : void
 	LogChannel('W3C', "W3C-BUILD @W3C_VERSION@");
 	// Bridge smoke check without the console (the console key does not work over remote desktop).
 	LogChannel('W3C', "W3C-PING 41 -> " + IntToString(W3C_Ping(41)));
-	if (W3C_TestScenario() != '')
+	if (W3CIsWorldScenario(W3C_TestScenario()))
+		theGame.W3CTestOnMenu(W3C_TestScenario());
+	else if (W3C_TestScenario() != '')
 		W3CRunTestScenario(W3C_TestScenario());
 }
 
