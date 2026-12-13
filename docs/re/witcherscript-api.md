@@ -132,6 +132,33 @@ Driving approach for now: per-frame `TeleportWithRotation` toward the interpolat
 no walk animation). Speed → move type from the player's own `GetRelativeMoveSpeed()`: < 0.3 idle, < 0.8 walk,
 < 1.25 run, else sprint (values 0.6 / 1.0 / 1.5 measured above). Animated locomotion is T19's problem.
 
+### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
+
+Setup: one save in White Orchard (village by the notice board), loaded twice in two launches on the dev
+machine; `FindGameplayEntitiesInRange(ents, thePlayer, 30.0, 1000, '', FLAG_ExcludePlayer)` dumped 20 s and
+60 s after the load (186 entities). Entities matched by template path and position (< 1 m).
+
+| Kind (by cast) | n | Hash shape | Within a launch | Across launches |
+|---|---|---|---|---|
+| `W3Container` (layer-placed decoration sets, shelves, crates) | 37 | large, full int range | 37/37 same | **37/37 same** |
+| Other gameplay entities (notice board, doors, interactive objects; most layer-placed) | 124 | large, full int range | 124/124 same | **124/124 same** |
+| `CNewNPC` (community villagers, animals, a quest NPC `quests\secondary_npcs\prologue_smith.w2ent`) | 25 | small, ~66 600–68 400 | same while matched | **11 same, 8 differ by 2–4, 6 moved** |
+| Dynamically created gameplay entity (`food_1_40m_vegetable_nomesh.w2ent` at 0,0,0) | 1 | small (68 181) | — | — |
+| The player | 1 | small (67 443) | same | same (by chance of spawn order) |
+
+Reading (INFERRED from the shape): entities placed in a layer carry a GUID from the world data, so their hash
+is stable; runtime-spawned entities (community NPCs, animals, quest-spawned NPCs, the player) get a small
+sequential id in spawn order, which shifts as soon as spawn order differs (the 8 that differ are the ones that
+spawned after streaming: the smith, chickens, a group of villagers). No duplicate hashes within one dump.
+Consequence: `GetGuidHash` can name layer-placed objects (containers, doors, boards) between peers if part 2
+confirms it across machines; it **cannot** name NPCs. NPC identity needs another key (e.g. template path +
+spawn point, or host-assigned ids).
+
+Also verified with this spike: an `@addMethod(CR4Game)` method can be called from another class as
+`theGame.Method()`, and that method reads and writes an `@addField(CR4Game)` field (only direct
+`theGame.field` access fails to compile, §1.7). A pure-script autoload works this way: mark the time in
+`OnEnteredMainMenu`, call `LoadLastGameInit()` from the `CR4Game.OnTick` wrap 12 s later.
+
 ### 1.5 Time sources
 `CGame.GetEngineTimeAsSeconds()` (`engine/game.ws:58`), `GetLocalTimeAsMilliseconds()` (:79),
 `GetGameTime()/SetGameTime(time, callEvents)` (:82/:85), `SetHoursPerMinute` (:88; vanilla sets 0.25 at
@@ -324,7 +351,7 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 | Enumerate | `CCommonGame.GetAllNPCs(out npcs)` | `commonGame.ws:147` | native, VERIFIED |
 | By tag | `GetNPCByTag/GetNPCsByTag/GetActorByTag/GetActorsByTag`, `CGame.GetEntitiesByTag/GetNodesByTags` | `commonGame.ws:159-164`, `engine/game.ws:140-146` | native |
 | Spatial | `FindGameplayEntitiesInRange(out ents, center : CNode, range, maxResults, tag, queryFlags, target, className)` (+ Sphere/Cylinder/Cone/Box) | `game/actorsStorage.ws:84-140` | native |
-| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. INFERRED: stable across clients for layer-placed (editor) entities; random for dynamically spawned ones (community/encounter) |
+| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. Same-machine result in §1.8. Earlier INFERRED: stable across clients for layer-placed (editor) entities; random for dynamically spawned ones (community/encounter) |
 | Identity | `GetTags()`, `CActor.GetVoicetag() : name`, `GetDisplayName()` | `node.ws:48`, `actor.ws:995`, `gameplayEntity.ws:81` | native |
 | Persistent ref | `PersistentRefSetNode/GetEntity/...` | `engine/persistentReference.ws:11-26` | native |
 | Spawn hook | `CNewNPC.OnSpawned(spawnData)` | `npc.ws:420` | script: register NPCs with the network layer here (host) |
@@ -536,7 +563,7 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 4. Partly answered in §1.7: spawns with `PM_DontPersist`, starts in `NewIdle`, bald and unarmoured. Open:
    why re-issued `ActionMoveTo*` returns false, `IssueRequiredItems`/`SetAppearance`, quest/scene isolation.
 5. Is `GetGuidHash()` identical across machines for (a) layer-placed NPCs, (b) community-spawned NPCs,
-   (c) encounter spawns, (d) containers?
+   (c) encounter spawns, (d) containers? Part 1 (same machine, two launches) answered in §1.8; across machines: U.
 6. Can a remote dialog choice be injected reliably with `SendSignal(SSST_Accept, idx)` on a client running the
    same scene? Are scenes deterministic across clients?
 7. Facts DB: is there a native way (exe) to enumerate all facts for a JIP snapshot? Is a `GEC_Fact` listener
