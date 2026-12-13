@@ -21,10 +21,9 @@ General rules seen in code (VERIFIED):
   (`game/player/states/swimming.ws:425`), and `Unconscious`/`UseVehicle` do too without calling the parent.
   A wrap on `CR4Player.OnPlayerTickTimer` therefore does not fire in every state. Hook timer functions or
   `CR4Game.OnTick` instead.
-- No vanilla file uses annotations. `@wrapMethod` on a script method of an `import class` type works
-  (VERIFIED 2026-12-13: `@wrapMethod(CR4GuiManager) function OnEnteredMainMenu()` in `scripts/w3c_core.ws`).
-  Events are wrapped with the keyword `function`, not `event` (seen in WitcherOnline scripts, not yet run by us).
-  Events and `timer function`s: INFERRED (see Open questions).
+- No vanilla file uses annotations. What works in loose scripts is in §1.7 (VERIFIED in game, T7/T8).
+  In short: wrap events and timer functions with the keyword `function`; `timer function` in a wrap and
+  reading an added field through `theGame.` do not compile.
 - Main-menu hook: `CR4GuiManager.OnEnteredMainMenu()` (`game/gui/r4guimanager.ws:714`), called from
   `CR4CommonMainMenuBase.OnConfigUI` (`commonMainMenuBase.ws:25`); runs on every launch before any save is loaded.
 
@@ -88,6 +87,50 @@ General rules seen in code (VERIFIED):
 Frequency limits (INFERRED): there is no explicit cap in scripts. Timers run at most once per frame of their
 tick group and do not run while the game is paused (menus pause the game, see 1.2). For network send rate,
 throttle in script (accumulate `dt`, send at 10–20 Hz) or let the ASI decide.
+
+### 1.7 Runtime findings (VERIFIED in game 2026-12-13, spikes T7/T8, build 5.0.17)
+
+Each annotation was compiled in its own mod; a compile error makes 5.02 write `Enabled=false` for that mod only
+(runtime-and-platforms.md, question 15). Dev machine: in-world ~9–15 fps (iGPU 780M over RDP), main menu 60 fps.
+
+| What | Result |
+|---|---|
+| `@wrapMethod(CR4Game) function OnGameStarted(restored : bool)` (an `event`) | **VERIFIED**, fires on a loaded save with `restored=1`. Events are wrapped with `function`. |
+| `@wrapMethod(CR4Game) function OnAfterLoadingScreenGameStart()` | **VERIFIED**, fires after the loading video. |
+| `@wrapMethod(CPlayer) function PlayerTick(deltaTime : float, id : int)` (a `timer function`) | **VERIFIED** with the keyword `function`. |
+| Same wrap declared as `timer function PlayerTick(...)` | **REFUTED**: compile error, mod disabled. |
+| `@wrapMethod(CR4Game) function OnTick()` | **VERIFIED**: called natively once per frame in the world, on the main menu (60/s) and while paused. |
+| `@addMethod(CR4Player) timer function X(dt : float, id : int)` + `AddTimer('X', 0.f, true)` in a wrapped `CR4Player.OnSpawned` | **VERIFIED**, once per frame. `AddTimer('X', 0.05, true)` also ran once per frame at 9 fps; whether it caps at 20 Hz on a fast machine is UNKNOWN. |
+| `@addField(CR4Game) var x : int;` alone | **VERIFIED** compiles. |
+| Reading/writing that field as `theGame.x` | **REFUTED**: compile error. Use added fields only from methods of the class itself. |
+| `@addField(CR4Player) var x : int;` used inside a wrapped `CR4Player` method | **VERIFIED**. Also holds a script-class instance (`var s : MyClass;`, `s = new MyClass in this;`). |
+| Tick sources while paused (tutorial popup, Esc menu) | Only `CR4Game.OnTick` runs; `PlayerTick` and player timers stop. On the main menu only `OnTick` exists (no player). |
+| `theGame.GetEngineTimeAsSeconds()` | Engine time; at 9 fps it advanced ~0.6 s per wall second (frame dt is clamped, INFERRED 1/15 s). Not a wall clock: rate-limit network sends in the plugin. |
+| `thePlayer.GetHeading()` | Degrees, −180..180, equal to `GetWorldRotation().Yaw`. |
+| `GetMovingAgentComponent().GetSpeed()` / `GetRelativeMoveSpeed()` | Target speed of the move type, not measured velocity: walk 2.0 / rel 0.6, run 5.38 / rel 1.0, sprint 6.66 / rel 1.5, idle 0 (0.33 / rel 0.1 when pushing into a wall). `VecLength(GetVelocity())` is the real velocity: walk ~1.7–1.9 m/s, run ~3–7 m/s (noisy at 9 fps). `GetIsWalking/Running/Sprinting` agree. `GetCurrentMoveSpeedAbs()` returned a constant 5.38: useless. |
+| `theGame.LoadLastGameInit()` from a `CR4Game.OnTick` wrap ~12 s after `OnEnteredMainMenu` | **VERIFIED**: loads the newest save (non-latent call, result arrives via `OnGameStarted`). A tutorial popup (`TutorialPOIAppeared`) then pauses the world until Enter. |
+| `theGame.RequestExit()` in the world | **VERIFIED**: process gone 1.4 s later; our plugin got `DLL_PROCESS_DETACH` with `reserved != NULL` (process exit), log complete. |
+| **Tick hook for T17** | `@addMethod(CR4Player) timer function` + `AddTimer(name, 0.f, true)` registered in a wrapped `CR4Player.OnSpawned` (re-registers on every spawn, runs in every player state, stops while paused). The plugin rate-limits sending to 20 Hz. |
+
+Remote-player puppet (T8):
+
+| What | Result |
+|---|---|
+| `LoadResource("characters\npc_entities\main_npc\geralt_npc.w2ent", true)` + `CreateEntity(..., PM_DontPersist, tags)` | **VERIFIED**: a `CNewNPC`, appearance `geralt_npc`, voicetag `None`, AI on, state `NewIdle`, sync load without a visible hitch (max frame dt 0.07 s). |
+| Geralt's look | **REFUTED** as-is: Geralt's face and body, short hair instead of the ponytail, bare-chested, no armour or swords. Needs items/appearance (T18). |
+| `SetImmortalityMode(AIM_Invulnerable, AIC_Default, true)`, `SetAttackableByPlayerPersistent(false)`, `SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default)`, `DisableTalking(true)` + `GetComponent("talk").SetEnabled(false)` | **VERIFIED** applied: `imm=2 attackable=0 group=friendly_to_player`, attitude to player Friendly, `CanStartTalk()=false`, never in combat during ~60 s next to the player. Fleeing and scene pull-in were not exercised (needs a sword draw / a scene). |
+| `EnableCharacterCollisions(false)` | Returns false (probably the previous state). Player push measured 0 m, but the puppet never walked through the player, so collisions are UNKNOWN. |
+| `Kill('reason')` on the invulnerable puppet | Kills it (`IsAlive()=false`) even without `ignoreImmortalityMode` (`CNewNPC.Kill`, `npc/npc.ws:2331`). Path not traced; it says nothing about damage from the player. |
+| `ActionMoveToAsync` / `ActionMoveToWithHeadingAsync` right after spawn (target 6 m ahead, radius 0.5) | Returns true, before and after neutralising. |
+| The same, re-issued every 0.1 s on a 3–5 m circle (radius 0.3, target Z from `NavigationComputeZ`), with `MT_Walk/Run/Sprint` or `MT_AbsSpeed`, with or without `ForceAIBehavior(CAIDoNothingAction, BTAP_AboveCombat)`; also `ActionMoveToChangeTargetAsync` | **Always false, the puppet never moved** (3 runs). Cause UNKNOWN: suspects are the 0.3 m radius, the computed Z, or re-issuing while a move is pending. To isolate in T19. |
+| `TeleportWithRotation(pos, EulerAngles(0, yaw, 0))` every frame | **VERIFIED** smooth along the path: measured 1.50 / 4.00 m/s for 1.5 / 4.0 m/s, error 0.1–0.26 m. Idle pose slides (no step animation) and passes through walls. |
+| `SetRawPlacement(pos, rot)` every frame | **REFUTED**: jumps (0–75 m/s, error up to 10 m). |
+| Nameplate: `(CR4HudModuleOneliners)hud.GetHudModule("OnelinersModule")`, `OnCreateOneliner(puppet, "Player 2", 90002)` / `OnRemoveOneliner(90002)` | **VERIFIED**: text above the puppet, follows it, stays until removed. |
+| `Destroy()` | **VERIFIED**: `GetEntityByTag` returns nothing afterwards. |
+
+Driving approach for now: per-frame `TeleportWithRotation` toward the interpolated network position (works,
+no walk animation). Speed → move type from the player's own `GetRelativeMoveSpeed()`: < 0.3 idle, < 0.8 walk,
+< 1.25 run, else sprint (values 0.6 / 1.0 / 1.5 measured above). Animated locomotion is T19's problem.
 
 ### 1.5 Time sources
 `CGame.GetEngineTimeAsSeconds()` (`engine/game.ws:58`), `GetLocalTimeAsMilliseconds()` (:79),
@@ -171,7 +214,9 @@ Templates (VERIFIED in scripts unless noted):
   are VERIFIED to exist in the file table of `content0/bundles/blob.bundle` (not referenced by scripts).
   **Recommended remote-player proxy** (CNewNPC with Geralt's model). INFERRED: needs a runtime test that it
   spawns without quest-only AI or scene locks.
-- Generic NPC presets: `gameplay\templates\characters\presets\<faction>\*.w2ent` (many in `temp.ws`).
+- Generic NPC presets: `gameplay\templates\characters\presets\<faction>\*.w2ent` (listed in `game/tmp_templates.ws`,
+  e.g. `novigrad\nov_1h_club.w2ent` at :1083).
+- In-game result for `geralt_npc`: §1.7.
 
 ### 3.2 Moving proxies
 | API | file:line | Kind | Use |
@@ -483,14 +528,13 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 
 ## Open questions (runtime testing or exe-level RE)
 
-1. Do loose-script annotations work on (a) `event`s, (b) `timer function`s, (c) script methods of
-   `import class` types (`CR4Game.OnGameStarted`, `CPlayer.PlayerTick`; **(c) VERIFIED** with `CR4GuiManager`), (d) `@addMethod` of a new
-   `timer function` on `CR4Player` so `AddTimer` can call it?
-2. Is `CR4Game.OnTick()` called once per frame, and does it run while paused or loading?
-3. Real frequency of `AddTimer(name, 0, true)`: every frame? Capped? Does `TICK_PrePhysics` vs `TICK_Main` change it?
-4. Does `characters\npc_entities\main_npc\geralt_npc.w2ent` spawn cleanly via `CreateEntity` with
-   `PM_DontPersist`, accept `ActionMoveToAsync`, `IssueRequiredItems`, `SetAppearance`, and stay out of
-   quest logic? Which AI tree does it start with?
+1. ~~Annotations on events, timer functions, import-class methods, `@addMethod` timer?~~ Answered in §1.7: all work
+   when written with `function`.
+2. ~~Is `CR4Game.OnTick()` per frame, and does it run while paused?~~ Answered in §1.7: yes and yes. Loading: U.
+3. ~~Frequency of `AddTimer(name, 0, true)`?~~ Every frame (§1.7). A 0.05 s period capping at 20 Hz above 20 fps: U.
+   `TICK_PrePhysics` vs `TICK_Main`: U.
+4. Partly answered in §1.7: spawns with `PM_DontPersist`, starts in `NewIdle`, bald and unarmoured. Open:
+   why re-issued `ActionMoveTo*` returns false, `IssueRequiredItems`/`SetAppearance`, quest/scene isolation.
 5. Is `GetGuidHash()` identical across machines for (a) layer-placed NPCs, (b) community-spawned NPCs,
    (c) encounter spawns, (d) containers?
 6. Can a remote dialog choice be injected reliably with `SendSignal(SSST_Accept, idx)` on a client running the
@@ -498,14 +542,12 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 7. Facts DB: is there a native way (exe) to enumerate all facts for a JIP snapshot? Is a `GEC_Fact` listener
    possible without a per-name filter?
 8. ~~Where does `LogChannel` write?~~ Answered: `scriptslog.txt`, see runtime-and-platforms.md. Debug console: still U.
-9. Does `ExitGame()` exit cleanly (flushing our ASI) compared with `RequestExit()`?
-10. Does `LoadGameInit`/`LoadLastGameInit` work when called from `CR4IngameMenu.OnConfigUI` on the main menu
-    (automation)?
+9. ~~Does the game exit cleanly?~~ `RequestExit()` does (§1.7); `ExitGame()` untested and not needed.
+10. ~~Does `LoadLastGameInit` work from the main menu?~~ Yes, from a `CR4Game.OnTick` wrap (§1.7).
 11. Can `Pause("menus")` be suppressed without breaking menu input, given that UI code expects a paused world?
-12. Is `SetRawPlacement` safe on a CNewNPC every frame (physics/IK artefacts), compared with `ActionMoveTo` plus
-    `CMovementAdjustor` correction?
-13. Do `ShowOneliner`/`OnCreateOneliner` stay visible permanently (no auto-timeout) and render at long range?
-    What is the distance limit in `IsTargetCloseEnough`?
+12. ~~`SetRawPlacement` every frame?~~ No: it jumps (§1.7). `TeleportWithRotation` every frame is smooth.
+13. ~~Oneliner timeout and range?~~ No timeout, stays until `OnRemoveOneliner` (VERIFIED in game). Hidden beyond 45 m
+    (`VISIBILITY_DISTANCE_SQUARED = 2025`, `hudModuleOneliners.ws:21`, VERIFIED in source).
 14. Is `SetGameTime(t, false)` safe to call often on clients (quest time conditions, NPC schedules)?
 15. Does `EnableDynamicMappin` work for a dynamically spawned tagged entity (remote players on the minimap)?
 
@@ -519,12 +561,12 @@ Goal: two clients, each sees the other's Geralt walking around. No combat, no NP
 |---|---|---|---|
 | 1. Session init | `@wrapMethod(CR4Game) OnGameStarted(restored)` → `wrappedMethod(restored)`, then `W3C_SessionStart()` | `r4Game.ws:784` | Fallback if event wrapping fails: wrap `CR4Player.OnSpawned`. |
 | 2. Ready flag | `@wrapMethod(CR4Game) OnAfterLoadingScreenGameStart()` | `r4Game.ws:846` | Start sending only after this. |
-| 3. Tick | `@wrapMethod(CPlayer) PlayerTick(dt, id)`: call wrapped, then `coopTick(theTimer.timeDeltaUnscaled)` | `player.ws:541` (registered at :234) | Fallback: `@wrapMethod(CR4Game) OnTick()` (`r4Game.ws:754`), or `@addMethod(CR4Player) timer function CoopTick` + `AddTimer('CoopTick', 0.05, true)` in a wrapped `CR4Player.OnSpawned`. |
+| 3. Tick | `@addMethod(CR4Player) timer function CoopTick(dt : float, id : int)` + `AddTimer('CoopTick', 0.f, true)` in a wrapped `CR4Player.OnSpawned` (chosen, §1.7) | `entity.ws:19`, `r4Player.ws:490` | Alternatives that also work: `@wrapMethod(CPlayer) function PlayerTick(...)`, `@wrapMethod(CR4Game) function OnTick()` (also runs paused and on the main menu). |
 | 4. Send (10–20 Hz) | `pos = thePlayer.GetWorldPosition()`, `yaw = thePlayer.GetHeading()`, `spd = thePlayer.GetMovingAgentComponent().GetRelativeMoveSpeed()`, `st = thePlayer.GetCurrentStateName()` → `W3C_SendPose(pos.X, pos.Y, pos.Z, yaw, spd, st)` | `node.ws:24/39`, `movingAgentComponent.ws:84`, `object.ws:30` | Floats and a name only, all bridge-safe. Add the area: `theGame.GetCommonMapManager().GetCurrentArea()` (`commonMapManager.ws:148`). |
 | 5. Receive | Each tick: `W3C_PollPeer(i) : int` plus `W3C_PeerX(i)/Y/Z/Yaw/Speed : float` | native bridge | Pull model; no callbacks into script needed. |
 | 6. Spawn proxy | `tpl = (CEntityTemplate)LoadResource("characters\npc_entities\main_npc\geralt_npc.w2ent", true)`; `CreateEntity(tpl, pos, EulerAngles(0,yaw,0), true, false, false, PM_DontPersist, tags=['coop_peer_N'])` | `resource.ws:6`, `engine/game.ws:129` | Fallback template: a preset NPC from `gameplay\templates\characters\presets\...`. |
 | 7. Neutralise proxy | `SetImmortalityMode(AIM_Invulnerable, AIC_Default, true)`; `SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default)`; `isAttackableByPlayer = false`; `EnableCharacterCollisions(false)`; `GetComponent('talk').SetEnabled(false)`; optionally `ForceAIBehavior(new CAIIdleTree, BTAP_AboveEmergency2)` | `actor.ws:416/557/9/1030`, `npc.ws:446`, `actor.ws:1039` | Verify each in-game. |
-| 8. Drive proxy | Error > 5 m → `TeleportWithRotation`; else `ActionMoveToWithHeadingAsync(target, yaw, moveTypeFromSpeed, absSpeed, 0.3)`, re-targeting with `ActionMoveToChangeTargetAsync` | `entity.ws:47`, `actor.ws:783/785` | Map relative speed to `EMoveType` (walk/run/sprint). |
+| 8. Drive proxy | Per-frame `TeleportWithRotation` toward the interpolated position (VERIFIED smooth, no step animation). Re-issued `ActionMoveTo*` returned false in T8 (§1.7); animated locomotion is open (T19) | `entity.ws:47`, `actor.ws:783/785` | Speed → move type thresholds in §1.7. |
 | 9. Nameplate | `module = (CR4HudModuleOneliners)((CR4ScriptedHud)theGame.GetHud()).GetHudModule("OnelinersModule"); module.OnCreateOneliner(proxy, "P2", 9000+N)` | `hudModuleOneliners.ws:86` | Text built in script from an int peer id. |
 | 10. Feedback | `((CR4ScriptedHud)theGame.GetHud()).HudConsoleMsg("Peer N joined")`, `LogChannel('W3Coop', ...)` | `hud.ws:1511`, `misc.ws:9` | |
 | 11. Teardown | `@wrapMethod(CR4Game) OnBeforeWorldChange(world)` and `OnGameEnded()` → `proxy.Destroy()` | `r4Game.ws:832/1200`, `entity.ws:34` | Respawn after `OnAfterLoadingScreenGameStart`. |

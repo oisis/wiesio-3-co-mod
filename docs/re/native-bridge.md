@@ -40,6 +40,11 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 ```
 
 - Script side: `import function W3C_Ping(v : int) : int;`. The name must match the registered name.
+- VERIFIED in game (2026-12-13, T7): int param/return, two float params + float return (`1.5 + 0.25*7 -> 3.25`),
+  `WNB_ReturnVoid` for a script function without a return type, `WNB_ReadNameParameter` (a process-local
+  name index, e.g. 9689 for `'Exploration'`) and `WNB_ReturnNameFromString(L"W3CSpikeOk")` compared equal to
+  `'W3CSpikeOk'` in script. `WNB_Name` is `int32_t`. Name indices are local to one process: never send them over
+  the network, send ints.
 - Parameters must be read in declaration order, then exactly one `WNB_Return*` call.
 - The shipped header is C++ only (`inline constexpr`, `<cstdint>`). We keep our own C header (`client/wnb.h`).
 - A VS build produces `WitcherNativeBridge.asi` + an MSVC import `.lib` (DLL name `WitcherNativeBridge.asi`).
