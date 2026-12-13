@@ -1,0 +1,95 @@
+# Test automation: environment and scenarios
+
+Everything below is the plan for levels 2–4 of [testing.md](testing.md). Tooling marked *planned* gets
+built together with the first code that needs it. Facts about the game runtime come from
+[re/runtime-and-platforms.md](re/runtime-and-platforms.md); items marked U there are verified on the first run.
+
+## Environment
+
+### Any machine (levels 0–2)
+
+- Linux with Docker (relay image, shellcheck `koalaman/shellcheck:stable`, PowerShell parse
+  `mcr.microsoft.com/powershell`).
+- Zig, version and targets in [CLAUDE.md](../CLAUDE.md#toolchain-and-commands).
+- Python 3 (tools under `tools/re/`).
+- GitHub-hosted `ubuntu-latest` can run this level unchanged.
+
+### Game machine (levels 3–4), currently the dev machine
+
+One-time setup:
+1. The Witcher 3 Remastered installed through Steam (app 292030), started once without mods so the Proton prefix exists.
+2. `tools/launch/linux.sh setup`: adds a `dinput8=native,builtin` override to the game's Proton prefix.
+3. Mod installed with `tools/install.sh` (*planned*): ASI loader, WitcherNativeBridge, our plugin, our scripts.
+4. **Steam Cloud off for The Witcher 3** (Steam → game properties → General). Otherwise Cloud can overwrite
+   fixture saves in `Documents/The Witcher 3/gamesaves`.
+5. Fixture saves in `~/.local/share/witcher3-coop/fixtures/` (not in the repo: saves are large and personal).
+   Each scenario names the save it needs (see below).
+6. Optional debug console: `DBGConsoleOn=true` under `[General]` in `bin/config/base/general.ini`
+   (game file: back it up first; a Steam "verify files" reverts it).
+7. The game window must not need input: scenarios are driven from scripts, no keyboard or mouse injection.
+
+How a run works (`tools/test/ingame.sh <scenario>`, *planned*):
+1. Start the relay container and the fakeclients the scenario needs.
+2. Write the scenario name into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
+   the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
+   it to scripts through a native function; no file means normal play.
+3. Copy the fixture save into the prefix's `gamesaves/`.
+4. `tools/launch/linux.sh run -silentcrash -noninteractivecrash` (flags' effect U, verify on first run).
+5. Scripts in test mode load the newest save, run the scenario, log `W3C-TEST PASS <name>` or
+   `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`.
+6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 300 s), kills the game on
+   timeout, removes the control file, stops the containers and copies all logs to `test-results/<timestamp>-<scenario>/`.
+7. Exit code: 0 PASS, 1 FAIL, 2 timeout or the build marker never appeared (mod not loaded).
+
+Scripts are compiled at game start, and a launch that compiled them should not be used for testing (item data
+can be incomplete). The harness therefore does one compile launch whenever `scripts/` changed since the last run.
+
+Later options, not needed now: a self-hosted GitHub runner on the game machine running levels 3–4 under
+`gamescope --backend headless`; a second game instance in a separate prefix via `umu-run` (needs a GOG copy or
+works around Steam's single-instance rule, U).
+
+## Log contract
+
+The only place these strings are defined; scripts, the harness and the `w3-run` skill use them as written here.
+
+| Line | Written by | Meaning |
+|---|---|---|
+| `W3C-BUILD <mod version>` | scripts, channel `W3C`, at game start | our scripts compiled and run |
+| `W3C-TEST PASS <scenario>` | scripts in test mode | scenario passed |
+| `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
+| `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
+
+## Scenarios
+
+Scenario details below are a draft. Packet names, limits and timeouts follow `shared/protocol.h` once it exists.
+
+Each scenario lists the fixture save, the peers it starts and the assertions. "Since" is the first feature
+that needs it; scenarios are written when that feature starts, not earlier.
+
+### Level 2 (relay + fakeclients, no game)
+
+| Name | Steps | Pass when |
+|---|---|---|
+| `join` | client joins session 1 | `JOIN_ACK` with a player id |
+| `version-reject` | client with another mod version joins | `JOIN_REJECT`, reason "version" |
+| `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
+| `isolation` | A in session 1, B in session 2 | no packets cross sessions |
+| `timeout` | A goes silent | relay drops A after 10 s; B gets `LEAVE` |
+| `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |
+| `netem` | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
+| `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
+
+### Level 3–4 (in game)
+
+| Name | Since | Fixture save | Peers | Pass when |
+|---|---|---|---|---|
+| `compile` | first build | none (main menu) | — | build marker in `scriptslog.txt`; the mod is not disabled in `mods.settings` |
+| `smoke` | first build | none | — | build marker; native call `W3C_Ping(41)` returns 42; plugin log shows `exe ok` |
+| `connect` | position sync | `white-orchard` | relay | plugin joins, script sees player id |
+| `ghost` | position sync | `white-orchard` | relay + 1 fakeclient walking a 5 m circle | one remote entity spawned; its position stays within 1 m of the fakeclient's for 30 s |
+| `ghost-leave` | position sync | `white-orchard` | relay + 1 fakeclient that quits after 10 s | remote entity removed within 12 s |
+| `send-state` | position sync | `white-orchard` | relay + 1 recording fakeclient | script teleports the player along 3 points; fakeclient receives matching positions |
+| `version-mismatch` | position sync | none | relay set to another version | the game shows the version message, no crash |
+
+Fixture saves (create once, by hand, at the named spot; record the save's in-game location in the fixtures folder):
+- `white-orchard`: start of the game, White Orchard, outside combat, daytime.

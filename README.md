@@ -1,0 +1,84 @@
+# witcher3-coop
+
+A co-op mod for The Witcher 3: Wild Hunt Remastered on PC. Two to five players share one world: you see each
+other, travel together and later fight, talk and finish quests together. PvP (invasions and similar) comes
+after co-op works.
+
+The project is in planning and there is no playable build yet. So far the repository has research notes, a
+test plan and helper scripts for launching the game.
+
+## How it will work
+
+- Scripts (WitcherScript, loose `.ws` files) hold the game logic: who the other players are, where
+  they stand, what NPCs and quests do.
+- A native plugin (`.asi`, written in C) does the networking. Scripts talk to it through
+  [WitcherNativeBridge](https://github.com/rejuvenate7/WitcherNativeBridge).
+- A relay server (C, runs in Docker) puts players into sessions and forwards their packets. It does not
+  simulate the game. The party host is authoritative over NPCs and quests.
+- The network layer does not depend on Steam, so Steam, GOG and Epic copies can play together.
+
+## Platforms
+
+| Platform | Status |
+|---|---|
+| Windows (Steam, GOG, Epic) | planned |
+| Linux (Proton) | planned, primary dev platform |
+| Steam Deck | planned |
+| macOS (CrossOver) | not supported; experimental launch script only |
+| Consoles | out of scope: console mods cannot ship native code |
+
+The mod targets the current Remastered patch. It checks the game build at startup and stays off on a build
+it does not know.
+
+## Repository layout
+
+```
+client/    ASI plugin (planned)
+scripts/   WitcherScript, our own code only (planned)
+server/    relay server and Dockerfile (planned)
+shared/    network protocol shared by client and server (planned)
+tools/     launch scripts, RE helpers, later build and test scripts
+docs/      research notes and test plans
+```
+
+## Launching the game with the mod
+
+Each platform has a launch script in `tools/launch/`. The scripts add the arguments the mod needs, warn when
+a file is missing and show where the logs are.
+
+On Linux and Steam Deck (Steam + Proton):
+
+```bash
+tools/launch/linux.sh paths     # what was detected
+tools/launch/linux.sh setup     # once: let Proton load the ASI loader
+tools/launch/linux.sh run       # start the game
+tools/launch/linux.sh logs      # follow the logs
+```
+
+On Windows, double-click `tools\launch\windows.cmd`, or run `windows.cmd paths|run|logs` (extra game arguments go after `run`). For GOG or Epic,
+add `-GameDir "C:\path\to\The Witcher 3"`.
+
+On macOS, `tools/launch/macos.sh` launches the game in a CrossOver bottle. It is untested, and the game
+itself needs community fixes to run there.
+
+## Documentation
+
+- [docs/re/native-bridge.md](docs/re/native-bridge.md): the game executable, WitcherNativeBridge, loading ASI plugins
+- [docs/re/witcherscript-api.md](docs/re/witcherscript-api.md): the vanilla script API a co-op mod needs
+- [docs/re/runtime-and-platforms.md](docs/re/runtime-and-platforms.md): launching, logs and mod loading on every platform
+- [docs/testing.md](docs/testing.md): which tests run when
+- [docs/test-automation.md](docs/test-automation.md): automated test environment and scenarios
+- [docs/release-testing.md](docs/release-testing.md): scenarios for testers before a release
+
+## Credits
+
+- [WitcherNativeBridge](https://github.com/rejuvenate7/WitcherNativeBridge) (MIT) by rejuvenate7, used at runtime.
+- [Witcher Online](https://github.com/rejuvenate7/WitcherOnline) by rejuvenate7, an existing co-op mod we
+  studied for ideas. This project uses none of its code.
+- [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG.
+
+The Witcher 3 is a trademark of CD PROJEKT S.A. This project is not affiliated with or endorsed by CD PROJEKT RED.
+
+## License
+
+[MIT](LICENSE)

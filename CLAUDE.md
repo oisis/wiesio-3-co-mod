@@ -1,0 +1,88 @@
+# CLAUDE.md: witcher3-coop
+
+Seamless co-op mod (2–5 players, PvP later) for The Witcher 3: Wild Hunt Remastered, PC only
+(Steam, GOG and Epic in one session). The global `~/.claude/CLAUDE.md` workflow applies. This file adds
+the project rules.
+
+## Architecture
+
+```
+witcher3.exe
+  ├─ scripts/  WitcherScript (.ws)    co-op logic; host is authoritative for NPCs and quests
+  │      │ import function W3C_*      int/float/bool/name only (strings unreliable, see docs/re/native-bridge.md)
+  ├─ WitcherNativeBridge.asi          third-party, loaded at runtime, never linked
+  └─ client/  ASI plugin (C, zig cc)  UDP transport, packet queues, version check
+         │ UDP, binary packets
+     server/  relay (C, Docker)       sessions, party, forwarding; no game simulation
+shared/  protocol.h                   the only protocol definition, compiled by client, server and tools
+tools/   build, test, launch, RE helpers
+docs/    re/ (verified facts), testing docs
+```
+
+## Principles
+
+- **YAGNI.** Build what the current ticket needs. No code, options, abstraction layers or tests "for
+  later". An abstraction appears at its second real use, not the first.
+- **Single source of truth.** Each fact lives in one place; everything else links to it or is generated from it:
+
+  | Fact | Source |
+  |---|---|
+  | Wire protocol (packet types, layout, protocol version) | `shared/protocol.h` |
+  | Supported exe build (PE timestamp, version) | `docs/re/native-bridge.md` + one constant in `client/` |
+  | Bridge byte patterns | `tools/re/exe_check.py` |
+  | Pinned third-party binaries (URL, version, sha256) | one manifest read by `tools/install.sh` |
+  | Game script API facts | `docs/re/witcherscript-api.md` |
+  | Launch, logs, platform facts | `docs/re/runtime-and-platforms.md` |
+  | What to test and when | `docs/testing.md` |
+  | Mod version | one place, read by build, plugin and relay |
+
+- **KISS and DRY.** Boring C, short functions, the smallest diff that solves the ticket. Fix broken
+  logic where it is; never layer a workaround on top.
+- **Verify, then write.** Never call a game API, engine flag or path from memory: check the vanilla
+  scripts, the docs in `docs/re/` or the running game first, and record new findings there with
+  VERIFIED / UNKNOWN status.
+
+## Hard rules
+
+1. No CDPR files in the repo: vanilla scripts, game assets and binaries stay in the game folder. Our
+   scripts change the game only through annotations (`@wrapMethod`, `@addMethod`, `@addField`) in our own
+   files. Never ship a modified vanilla `.ws`; avoid `@replaceMethod`.
+2. License is MIT. WitcherOnline is GPL-3.0: read it for ideas, never copy its code or scripts.
+3. Third-party binaries (Ultimate ASI Loader, WitcherNativeBridge) are fetched by `tools/install.sh` from
+   pinned URLs with sha256 checks. Never commit them.
+4. The plugin stays inert on an unknown exe build (PE timestamp check), logs why, and never crashes the game.
+5. Native functions are registered with WitcherNativeBridge right at plugin load; later registrations are
+   silently lost.
+6. Protocol is designed for PvP from day one: a client never decides hits against itself; the host does
+   not decide hits against the host.
+7. Never touch the user's saves without a backup. Tests use fixture saves and Steam Cloud off.
+8. `docs/tickets.md` and `docs/tickets/` are local planning files (gitignored). Never commit them.
+
+## Toolchain and commands
+
+- Zig 0.17.1 (`ZIG` env var or `zig` on `PATH`), target `x86_64-windows-gnu` for the plugin,
+  `x86_64-linux-musl` for the relay and the fakeclient. Docker for the relay and for linters
+  (`koalaman/shellcheck:stable`, `mcr.microsoft.com/powershell`).
+- Game on the dev machine: Steam + Proton, `~/.local/share/Steam/steamapps/common/The Witcher 3`.
+- `tools/launch/linux.sh paths|setup|run|logs` (Linux, Steam Deck), `tools/launch/windows.cmd`,
+  `tools/launch/macos.sh` (CrossOver, experimental).
+- `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
+- Planned with the first code: `tools/build.sh`, `tools/test.sh` (incl. linters), `tools/install.sh` (install and `--uninstall`), `tools/test/ingame.sh`.
+  Update this section when each one lands.
+
+## Testing
+
+What to run and when: `docs/testing.md` (the only source). Log lines tests rely on: `docs/test-automation.md`, "Log contract".
+
+## Project skills
+
+- `w3-script-api`: look up and verify vanilla WitcherScript APIs before using them.
+- `w3-run`: launch the game with the mod, follow logs, judge PASS/FAIL.
+- `w3-game-update`: after a game patch, check the exe against the bridge patterns.
+
+## Conventions
+
+- C: C11, 4-space indent, `snake_case`, warnings as errors, no dynamic allocation in per-frame paths.
+- WitcherScript: tabs, our symbols prefixed `W3C_` (natives) / `W3C` (classes) / `w3c` (exec functions).
+- Shell scripts: bash, `set -euo pipefail`, shellcheck-clean. PowerShell for Windows tools.
+- Commands handed to the user must work in fish.

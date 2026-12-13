@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# Launch The Witcher 3 (Steam, Proton) with witcher3-coop. Linux desktop and Steam Deck.
+#
+#   linux.sh paths            show detected Steam, game and prefix paths
+#   linux.sh setup            one-time: dinput8=native,builtin override in the game's Proton prefix
+#   linux.sh unsetup          remove that override
+#   linux.sh run [args...]    start the game: --launcher-skip -debugscripts + extra args
+#   linux.sh logs             follow script, plugin and ASI loader logs
+#
+# Env: STEAM_ROOT (Steam dir) overrides auto-detection.
+# Background: docs/re/runtime-and-platforms.md (section 1.1, 1.2).
+set -euo pipefail
+
+APP_ID=292030
+DEFAULT_ARGS=(--launcher-skip -debugscripts)
+
+die() { echo "error: $*" >&2; exit 1; }
+
+find_steam_root() {
+    [[ -n ${STEAM_ROOT:-} ]] && { echo "$STEAM_ROOT"; return; }
+    local d
+    for d in ~/.local/share/Steam ~/.steam/steam ~/.var/app/com.valvesoftware.Steam/.local/share/Steam; do
+        [[ -f $d/steamapps/libraryfolders.vdf ]] && { echo "$d"; return; }
+    done
+    die "Steam not found, set STEAM_ROOT"
+}
+
+# Steam library (any of libraryfolders.vdf) that holds the game.
+find_library() {
+    local root=$1 lib
+    while read -r lib; do
+        [[ -f $lib/steamapps/appmanifest_$APP_ID.acf ]] && { echo "$lib"; return; }
+    done < <(sed -n 's/^[[:space:]]*"path"[[:space:]]*"\(.*\)"$/\1/p' "$root/steamapps/libraryfolders.vdf")
+    die "The Witcher 3 (app $APP_ID) not installed in any Steam library"
+}
+
+STEAM_ROOT=$(find_steam_root)
+LIBRARY=$(find_library "$STEAM_ROOT")
+GAME_DIR="$LIBRARY/steamapps/common/The Witcher 3"
+PREFIX=$LIBRARY/steamapps/compatdata/$APP_ID/pfx
+DOCS="$PREFIX/drive_c/users/steamuser/Documents/The Witcher 3"
+BIN="$GAME_DIR/bin/x64_dx12"
+
+steam_cmd() {
+    if command -v steam >/dev/null; then steam "$@"
+    elif flatpak info com.valvesoftware.Steam >/dev/null 2>&1; then flatpak run com.valvesoftware.Steam "$@"
+    else die "steam command not found"
+    fi
+}
+
+protontricks_cmd() {
+    if command -v protontricks >/dev/null; then protontricks "$@"
+    elif flatpak info com.github.Matoking.protontricks >/dev/null 2>&1; then flatpak run com.github.Matoking.protontricks "$@"
+    else die "protontricks not found (Arch: pacman -S protontricks, Steam Deck: install it from Discover)"
+    fi
+}
+
+override_set() { grep -q '^"dinput8"="native,builtin"' "$PREFIX/user.reg" 2>/dev/null; }  # ponytail: not scoped to the [DllOverrides] section
+
+cmd_paths() {
+    printf '%-10s %s\n' steam "$STEAM_ROOT" library "$LIBRARY" game "$GAME_DIR" prefix "$PREFIX" docs "$DOCS"
+    printf '%-10s %s\n' override "$(override_set && echo set || echo 'not set (run: setup)')"
+    printf '%-10s %s\n' loader "$([[ -f $BIN/dinput8.dll ]] && echo present || echo missing)"
+    printf '%-10s %s\n' mod "$([[ -d $GAME_DIR/mods/modWitcher3Coop ]] && echo present || echo missing)"
+}
+
+cmd_setup() {
+    [[ -d $PREFIX ]] || die "no Proton prefix at $PREFIX, start the game once from Steam first"
+    override_set && { echo "dinput8 override already set"; return; }
+    protontricks_cmd -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' "$APP_ID"
+    # wineserver writes user.reg a few seconds after protontricks returns
+    for _ in {1..15}; do override_set && { echo "dinput8 override set"; return; }; sleep 1; done
+    die "override not visible in user.reg after 15 s, check protontricks output"
+}
+
+cmd_unsetup() {
+    override_set || { echo "dinput8 override not set"; return; }
+    protontricks_cmd -c 'wine reg delete "HKCU\Software\Wine\DllOverrides" /v dinput8 /f' "$APP_ID"
+    echo "dinput8 override removed"
+}
+
+cmd_run() {
+    # Without a running client, "steam -applaunch" starts Steam in the foreground and blocks.
+    pgrep -x steam >/dev/null || die "start Steam first"
+    override_set || echo "warning: dinput8 override not set, ASI plugins will not load (run: setup)" >&2
+    [[ -f $BIN/dinput8.dll ]] || echo "warning: ASI loader missing in $BIN" >&2
+    [[ -d $GAME_DIR/mods/modWitcher3Coop ]] || echo "warning: mod not installed in $GAME_DIR/mods" >&2
+    steam_cmd -applaunch "$APP_ID" "${DEFAULT_ARGS[@]}" "$@"
+}
+
+cmd_logs() {
+    # tail -F waits for files that do not exist yet.
+    tail -n 50 -F "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" 2>/dev/null
+}
+
+case ${1:-} in
+    paths)   cmd_paths ;;
+    setup)   cmd_setup ;;
+    unsetup) cmd_unsetup ;;
+    run)     shift; cmd_run "$@" ;;
+    logs)    cmd_logs ;;
+    *)       sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

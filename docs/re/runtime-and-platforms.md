@@ -1,0 +1,317 @@
+# Runtime and platforms: launching, observing and testing TW3 Remastered with mods
+
+Scope: The Witcher 3: Wild Hunt Remastered (PC, Steam app 292030), local `bin/x64_dx12/witcher3.exe`
+build: see [native-bridge.md](native-bridge.md#target-build). Mod layout: loose scripts in
+`<game>/mods/modWitcher3Coop/content/scripts/`, ASI plugins loaded by Ultimate ASI Loader as `bin/x64_dx12/dinput8.dll`.
+
+Research date: 2026-12-13. Nothing was launched or modified. All local checks were read-only.
+
+**Legend**
+- **V-local**: verified on the dev machine (file, string in a binary, log line).
+- **V-src**: stated by the cited source. Community sources are marked as such.
+- **U**: unknown or inferred. Must be checked on first run (see the last section).
+
+---
+
+## 0. Local facts (dev machine, CachyOS)
+
+| Fact | Evidence | Status |
+|---|---|---|
+| Game root: `~/.local/share/Steam/steamapps/common/The Witcher 3` | `ls` | V-local |
+| Remastered is **DX12 only**. Only `bin/x64_dx12/` exists, and `launcher-configuration.json` lists one executable (`bin\x64_dx12\witcher3.exe`, `"editions": [{"name": "remasteredEdition"}]`) | file | V-local |
+| Steam's launch config runs `redprelauncher.exe` (one "Launch" entry) | `appcache/appinfo.vdf` strings | V-local |
+| No `mods/` directory, no `dinput8.dll`, no `*.asi` yet | `ls` | V-local |
+| Prefix: `~/.local/share/Steam/steamapps/compatdata/292030/pfx`, Proton `11.0-100` (Proton - Experimental), Wine 11.0 | `compatdata/292030/version`, `config_info`, REDlauncher.log | V-local |
+| No Steam launch options set for 292030 (no `LaunchOptions` key in `userdata/<steamid3>/config/localconfig.vdf`) | grep | V-local |
+| `user.reg` `[Software\\Wine\\DllOverrides]` holds only Proton's `api-ms-win-crt-*` entries, no `dinput8` | grep | V-local |
+| Installed tools: `protontricks 1.14.1`, `umu-run 1.4.3`, `gamescope 3.17.1` (has `--backend headless`), `gamescopectl`, `spectacle`, ImageMagick `import`. **Not installed:** `xdotool`, `ydotool`, flatpak | `which` | V-local |
+| GPU: AMD HawkPoint iGPU (Radeon 780M class). Relevant for running two instances | `lspci` | V-local |
+| Launcher mod toggle already on: `REDlauncher/config/launcher.ini` → `[UserGameModsEnabled] 0\witcher3=true` | file | V-local |
+| `dx12user.settings` has `[ContentManager/Mods] Enabled=true` and `[Scripts] DebugScriptsForceFlush=true`, `DebugScriptsLogDir=` (empty) | file | V-local |
+| Vanilla script sources ship loose in `content/content0/scripts/{core,engine,game}`, plus `content/content0/cookedfinal.redscripts` | `ls` | V-local |
+
+### Prefix file map (read-only listing, no secrets printed)
+
+```
+pfx/drive_c/users/steamuser/
+  Documents/The Witcher 3/
+    dx12user.settings(.bak)   # user settings, INI-like, [Section] key=value
+    input.settings            # key bindings
+    profile.settings(.bak)    # [Telemetry] ids only
+    gamesaves/*.sav + *.png   # saves (Steam Cloud: steam_autocloud.vdf present)
+    steam_autocloud.vdf       # => this folder is Steam Cloud synced
+  AppData/Roaming/The Witcher 3/CrashInfo.json   # empty, crash bookkeeping
+  AppData/Local/REDEngine/ReportQueue/           # empty, crash report queue
+  AppData/Local/Programs/CD Projekt Red/REDlauncher/
+    config/launcher.ini       # UserGameModsEnabled, ExecutablesLastPlayed
+    logs/REDprelauncher.log   # prelauncher argument parsing
+    logs/REDlauncher.log      # launcher (mods-mode, headless flags)
+```
+`mods.settings` and `scriptslog.txt` do not exist yet. They are expected in `Documents/The Witcher 3/` (see §3 and §4).
+
+---
+
+## 1. Launching per platform
+
+### 1.1 Linux, native Steam + Proton (dev machine)
+
+**How Steam starts the game.** Steam runs `REDprelauncher.exe` under Proton (V-local). The prelauncher understands
+`--launcher-skip`, `--launcher-headless`, `--launcher-force-reinstall` and others, and logs
+`Skipping REDlauncher due to commandline options.` (V-local, strings in `REDprelauncher.exe`). It also contains
+`Failed to adapt arguments before directly starting the game` and `Unknown arguments: {}` (V-local). This suggests it
+forwards unknown arguments such as `-debugscripts` to `witcher3.exe`. **U**: confirm in `REDprelauncher.log` after the first run.
+
+**Ways a script can start the game**
+
+| Method | Command | Env from calling shell reaches game? | Notes |
+|---|---|---|---|
+| `steam -applaunch` | `steam -applaunch 292030 --launcher-skip -debugscripts` | **No**, while a Steam client is already running: the request goes over IPC and the game inherits the client's environment. If Steam is *not* running, this starts Steam with the caller's env, and the game inherits it | Args are appended after Steam's launch options (V-src: [Valve wiki: Command line options](https://developer.valvesoftware.com/wiki/Command_line_options_(Steam))). Env behaviour: V-src community ([Proton PR #2605](https://github.com/ValveSoftware/Proton/pull/2605), [Steam forum](https://steamcommunity.com/app/221410/discussions/8/3887225762855226571)). Re-check with an `env` dump wrapper (U) |
+| `steam://run/292030//<args>/` | `xdg-open 'steam://run/292030//--launcher-skip -debugscripts/'` | No | Steam may show a "launch with custom arguments" confirmation dialog (V-src community, [Steam forum](https://steamcommunity.com/discussions/forum/0/4625856213666517789/?l=english)). That blocks automation. U for the current client |
+| Steam launch option + wrapper script | Launch option set once: `<repo>/tools/w3-wrap.sh %command%` | Yes, the wrapper sets env itself | Fallback, not used now: `tools/launch/linux.sh` uses the prefix override plus `steam -applaunch` with args, and test mode goes through a control file (see [test-automation.md](../test-automation.md)). The wrapper runs on the host before `reaper`/pressure-vessel/proton, so it can read a control file (env, extra args, test mode) written by the test script. It can also rewrite `REDprelauncher.exe` to `bin/x64_dx12/witcher3.exe` to bypass the launcher. V-src: [Arch wiki: Launch option](https://wiki.archlinux.org/title/Launch_option) for `%command%` semantics |
+| Proton or umu directly | `umu-run "<game>/bin/x64_dx12/witcher3.exe" -debugscripts` with `WINEPREFIX`, `PROTONPATH`, `GAMEID=umu-292030`, `STORE=steam` | Yes | Runs in the Steam Runtime container without Steam's launch path (V-src: [umu README](https://cdn.jsdelivr.net/gh/open-wine-components/umu-launcher@main/README.md)). Steam DRM: `steam_api64.dll` most likely needs the Steam client running and logged in (U). Do **not** point umu at Steam's `compatdata/292030` (prefix layout/version clash, U). Use a copied prefix |
+| `protontricks-launch` | `protontricks-launch --appid 292030 "<game>/bin/x64_dx12/witcher3.exe" -debugscripts` | Yes | Uses the game's own prefix and Proton (V-local `--help`). Meant for tools such as `wcc_lite` (V-src: [v1ld gist](https://gist.github.com/v1ld/2b9bad413bc7fc3d1c453a58ea7c153e)). Running the game itself this way is U |
+
+**Making Wine load our `dinput8.dll`.** Wine ships a builtin `dinput8`, so an override to `native,builtin` is required.
+Every ASI-on-Proton guide relies on this, and WitcherOnline troubleshooting covers dinput8/winmm (V-src).
+
+| Mechanism | How | Robust? | Reversible? |
+|---|---|---|---|
+| Launch-option env `WINEDLLOVERRIDES="dinput8=n,b"` | In launch options or exported by the wrapper | Yes. Proton keeps user overrides and appends its own | Remove the option |
+| Prefix registry | `protontricks -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' 292030` | Yes. Persists across launches, independent of how the game is started (Steam, protontricks, a copied prefix). Survives Proton updates in practice (U for this prefix: re-check after a Proton update) | `... reg delete "HKCU\Software\Wine\DllOverrides" /v dinput8 /f` |
+| Edit `user.reg` by hand | Add `"dinput8"="native,builtin"` under `[Software\\Wine\\DllOverrides]` | Works only while wineserver is stopped. Wine rewrites the file on exit | Fragile. Prefer `reg add` |
+| `winmm.dll` / `version.dll` loader name | Same override with that DLL name | Fallback if dinput8 conflicts (V-src: [WitcherOnline troubleshooting](https://rejuvenate.gitbook.io/witcheronline/guides/troubleshooting)) | Same |
+
+**Most robust and reversible:** the prefix registry override via `protontricks -c ... reg add`. It is idempotent and
+easy to undo, and it does not depend on the launch path. Combine it with one wrapper-script launch option for args and env.
+
+**Steam launch options storage.** They live in `~/.local/share/Steam/userdata/<steamid3>/config/localconfig.vdf` →
+`UserLocalConfigStore > Software > Valve > Steam > apps > 292030 > LaunchOptions` (V-local: file present; the key is absent
+until set). Editing it from a script is fragile:
+- Steam holds the file in memory and rewrites it on exit, so edits must be made with Steam fully closed.
+- The file is large, hand-written VDF with per-account state and some cloud-synced settings.
+- The format and location can change with any client update.
+
+Set the launch option **once**, by hand, to the wrapper, and control everything else through the wrapper's control file.
+
+**Proton diagnostics:** `PROTON_LOG=1` (set by the wrapper) writes `~/steam-292030.log`. Add `WINEDEBUG=+loaddll` to
+confirm that `dinput8.dll` loads as native (V-src: [Proton README](https://github.com/ValveSoftware/Proton#runtime-config-options)).
+
+### 1.2 Steam Deck (SteamOS)
+
+- The mechanisms are the same: Proton prefix, launch options, `WINEDLLOVERRIDES`, `protontricks` (Desktop Mode only;
+  available as a flatpak/Discover app). Launch options and prefix registry apply in both Game Mode and Desktop Mode
+  (V-src: same Steam client). Game Mode runs the game under gamescope.
+- Paths: internal `/home/deck/.local/share/Steam/steamapps/{common,compatdata}/...`. For a game on an SD card, `compatdata`
+  lives in that library: `/run/media/<mount>/steamapps/compatdata/292030` (mount name varies by SteamOS version, U).
+- Flatpak Steam (desktop Linux, not the Deck default): `~/.var/app/com.valvesoftware.Steam/.local/share/Steam/...`. Use
+  `flatpak run com.github.Matoking.protontricks` and grant filesystem access to the library (U, not installed here).
+
+### 1.3 Linux, GOG and Epic copies
+
+| Launcher | Args | Env / DLL override | Script control |
+|---|---|---|---|
+| Heroic (GOG via gogdl, Epic via legendary) | Game settings → "Launch options / arguments" | Game settings → environment variables; WINEDLLOVERRIDES works. Prefix default `~/Games/Heroic/Prefixes/default/<game>` | Heroic URL scheme `heroic://launch/...` exact syntax U. For GOG: skip Heroic and run `umu-run` on the exe with Heroic's prefix. **GOG is DRM-free** (V-src: GOG policy), so direct launch works |
+| Lutris | Game options → Arguments | System options → env, Runner options → DLL overrides | `lutris lutris:rungame/<slug>` (U for exact slug) |
+| Epic direct | `legendary launch <app> --dry-run` prints the full command (U for exact flags) | via legendary/Heroic env | The Epic copy may need EOS auth args from legendary. Running the exe bare is U |
+| umu-run (any store) | argv | env, `GAMEID`, `STORE=gog|egs` | Fully scriptable (V-src: umu README) |
+
+### 1.4 Windows
+
+- No DLL override is needed. Windows loads `dinput8.dll` from the exe directory before System32 (standard DLL search order).
+- Steam: `steam://run/292030//--launcher-skip -debugscripts/` or `steam.exe -applaunch 292030 --launcher-skip -debugscripts`.
+  Same caveats as on Linux: the possible confirmation dialog, and env is not passed.
+- Directly: `"<game>\bin\x64_dx12\witcher3.exe" -debugscripts` (the cwd does not matter for most REDengine titles; U).
+  - Steam copy: the Steam client must be running. If `SteamAPI_RestartAppIfNecessary` relaunches through Steam,
+    a dev-only `steam_appid.txt` containing `292030` next to the exe prevents that (Steamworks behaviour, V-src;
+    whether TW3 calls it is U).
+  - GOG copy is DRM-free and runs directly.
+- GOG Galaxy: Manage installation → Configure → custom arguments (community, U for the current Galaxy build).
+  Epic: Library → game → Manage → launch arguments.
+- WitcherOnline's install guide uses a GOG path (`C:\Program Files (x86)\GOG Galaxy\Games\The Witcher 3 Wild Hunt GOTY`) and
+  only ASI + loader files. No launch flags are required (V-src: [Installing Witcher Online](https://rejuvenate.gitbook.io/witcheronline/guides/client-setup/installing-witcher-online)).
+
+### 1.5 macOS
+
+- **There is no native or official Mac version**, neither classic nor Remastered (V-src community: [Mac Game Guide 2026](https://macgameguide.com/blog/the-witcher-3-on-mac-2026)).
+- Remastered is DX12-only (V-local). On macOS that means **D3DMetal** (CrossOver / Apple GPTK). DXMT and DXVK are D3D11
+  translation layers, so they do not cover the Remastered exe. Guides that recommend DXMT predate Remastered or describe DX11 (V-src: inferred from the Dellety and TOSA pages, which use D3DMetal only).
+- Status on 5.01: it needs a community fix on CrossOver 26.x with D3DMetal (V-src: [Dellety/witcher3-501-crossover-fix](https://github.com/Dellety/witcher3-501-crossover-fix), [TOSA notes](https://tosa.io/notes/witcher-3-crossover-debugging-quest/)):
+  - a `d3d12.dll` proxy in `bin/x64_dx12` with a `d3d12=native,builtin` override
+  - an `amd_fidelityfx_loader_dx12.dll` proxy
+  - a `bin/x64 → x64_dx12` symlink, because CrossOver rewrites the launch path
+  - FSR and DLSS do not work
+
+  5.02 compatibility is U.
+- ASI loading: Wine-based like Proton, so `dinput8` with a `native,builtin` override in the bottle should work (U). The
+  existing fix already proxies `d3d12.dll` and the FFX loader, so our loader must not use those names (dinput8 is fine).
+- Whisky was archived in 2025. Its developer recommends CrossOver (V-src: [MacRumors](https://www.macrumors.com/2025/04/23/whisky-ends-mac-gaming-tool-crossover/)). Kegworks looks superseded by Sikarugir (V-src community, U). GPTK 3/4 is a developer evaluation tool, not a player runtime.
+- Settings path in CrossOver: `~/Library/Application Support/CrossOver/Bottles/<bottle>/drive_c/users/crossover/Documents/The Witcher 3/` (U for the user name).
+- **Realistic support status: unsupported, best effort only.** Do not promise macOS. Revisit after the Linux and Windows builds are stable.
+
+---
+
+## 2. witcher3.exe arguments relevant to dev and testing
+
+Source for all "string present" entries: `strings` on the local `witcher3.exe` (V-local that the string exists). Semantics
+come from the classic REDengine/community and are **U on Remastered** unless noted.
+
+| Arg | Meaning | Status |
+|---|---|---|
+| `--launcher-skip` | REDprelauncher arg: skip REDlauncher and start the game | V-local (prelauncher strings) |
+| `--launcher-headless` | Run REDlauncher headless | V-local string, effect U |
+| `-debugscripts` | Enable script log output (`scriptslog.txt`) and debugger hooks | V-local string. Classic: `-net -debugscripts` → `Documents\The Witcher 3\scriptslog.txt` (V-src community: [Fandom Script Studio](https://witcher.gamepedia.com/Script_Studio)) |
+| `-net` | Network debug channel for Script Studio | V-local (`-net` string). U on Remastered |
+| `-forcescriptcompilation` | Force recompilation of scripts | V-local string, U |
+| `-verifyscriptsandexit` (also misspelled `-verifyscripsandexit`) | Compile scripts and exit, which would make a **headless compile check** possible | V-local string, **U, high value: test first** |
+| `-disablemods` | Start without mods | V-local string, U |
+| `-silentscripts`, `-show_script_log_channels`, `-scriptdefines=`, `-undefines=`, `-noscriptcrc`, `-compile_nonstrict`, `-dumpscripts` | Script compiler/log controls | V-local strings, U |
+| `-windowed`, `-window`, `-borderless`, `-noborder`, `-width`, `-height` | Window mode and resolution | V-local strings, U (Settings: `[Viewport] Resolution="3840x2160"`, `FullScreenMode=2` in dx12user.settings, V-local) |
+| `-silentcrash`, `-noninteractivecrash`, `-silentassert`, `-noassert` | Suppress crash/assert dialogs, **needed so CI does not block on a dialog** | V-local strings, U |
+| `-nolog`, `-logpriority` | Engine log control | V-local strings, U |
+| `-displayfps`, `-performancetest`, `-memstats` | Perf overlays and benchmark mode | V-local strings, U |
+| `-world`, `-position`, `-noplayer` | Dev: start directly in a world at a position (classic editor flags) | V-local strings, U (likely needs uncooked data; do not rely on it) |
+| `-ignoreCommandLineTxt` | Implies the game reads extra args from a **`commandline.txt`** | V-local strings (`commandline.txt` present). Location U (likely next to the exe). Useful when the launch path cannot pass args |
+| `-modiologverbose` | Verbose mod.io logging | V-local string |
+| Skip intro / load a save by CLI | No dedicated flag found. Saves load from script: `theGame.LoadLastGameInit()` / `LoadGameInit(SSavegameInfo, bool)` + `ListSavedGames()` | V-local: `content0/scripts/game/commonGame.ws:89-106` |
+
+**Debug console**
+- WitcherOnline (Remastered docs): add `DBGConsoleOn=true` to `bin\config\base\general.ini`, then open the console with the
+  backtick key. V-src: [In-Game Debug Console](https://rejuvenate.gitbook.io/witcheronline/general-information/commands/in-game-debug-console).
+- Local `general.ini` contains only `[General] ConfigVersion=7` (V-local). The `DBGConsoleOn` string exists in the exe (V-local).
+- `hud.ini` already has `ConsoleModule=true` (V-local).
+- Alternative: `[General] DBGConsoleOn=true` in `Documents/The Witcher 3/dx12user.settings`. Community reports say the game
+  may rewrite the file and drop the key (V-src community, [Nexus thread](https://forums.nexusmods.com/topic/13123983-debug-console-with-v404)). U on 5.02.
+- Note: editing `general.ini` modifies a game file. A Steam "verify files" or a game update reverts it. Back it up first.
+- Settings file locations:
+
+| Platform | Path |
+|---|---|
+| Windows | `%USERPROFILE%\Documents\The Witcher 3\` (OneDrive may redirect Documents, U) |
+| Proton (Steam) | `compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3/` (V-local) |
+| Heroic/umu | `<prefix>/drive_c/users/steamuser/Documents/The Witcher 3/` (U) |
+| CrossOver | see §1.5 |
+
+---
+
+## 3. Mod loading on Remastered
+
+- **Launcher toggle:** REDlauncher keeps `[UserGameModsEnabled] 0\witcher3=true` (V-local, already on) and logs
+  `mods-mode parameter 'not passed'` / `GogModsMode=no` (V-local). `REDprelauncher.exe` also reads `UserGameModsEnabled`
+  (V-local string). Whether `--launcher-skip` honours or bypasses that toggle is **U**. Check whether loose mods load when the launcher is skipped.
+- **In-game flag:** `dx12user.settings [ContentManager/Mods] Enabled=true`, `MaxNameLength=64` (V-local). The `AreModsEnabled`
+  string and the message "Mod management is disabled and mod collection is locked" are in the exe (V-local). Keep `Enabled=true`.
+  Folder names must stay ≤ 64 characters (`modWitcher3Coop` is fine).
+- **mod.io integration:** Remastered has a built-in mod.io client (V-local strings: `disableModio`, `modsList`, `mods_enabled`).
+  The in-game Mods screen only browses mod.io and does not manage local mods (V-src: [v1ld gist](https://gist.github.com/v1ld/2b9bad413bc7fc3d1c453a58ea7c153e)).
+- **Local mods:** `<game>/mods/<modName>/content/scripts/**.ws` are compiled by the game at launch. Changed scripts are
+  recompiled automatically and there is no cache to delete (V-src gist). The exe contains `\mods\`, `\content\scripts\`,
+  `precompiled.rsblob` and `-forcescriptcompilation` (V-local).
+- **Load order / priority:** `Documents/The Witcher 3/mods.settings`, one section per mod with `Enabled=` and `Priority=`.
+  The lower Priority number wins when two mods ship the same vanilla file (V-src gist and the [Nexus 5.02 thread](https://forums.nexusmods.com/topic/13549987-witcher-3-%E2%80%94-502-mod-compatibility-findings-and-solutions/), community). The file is created on first launch with mods (U).
+  **Check disabled entries.** The game can disable mods by itself.
+- **5.02 auto-disable:** since 5.02, outdated or failing mods are **disabled with a warning instead of a compile-error crash**
+  (V-src: [TechTimes on 5.02 patch notes](https://www.techtimes.com/articles/331666/20261127/witcher-3-remastered-patch-502-fixes-mod-installs-that-emptied-geralts-inventory.htm)).
+  WitcherOnline recommends "Script Compilation Window Restored" ([Nexus 15972](https://www.nexusmods.com/witcher3/mods/15972)) "to see more script
+  compilation errors and not have mods automatically disabled on startup" (V-src). **Consequence for testing:** a
+  successful launch does **not** mean our mod loaded. Every test must assert a build-marker log line from our scripts.
+- **Compile errors:** the exe contains `Script compilation error`, `Retry Script Compilation`, `ScriptPopupWindow` and
+  `Compiling scripts (parsing file %i/%i)...` (V-local). Errors show in a popup (pre-5.02) or as a warning plus auto-disable (5.02).
+  The game's compile log names the file. Whether it goes to `scriptslog.txt` is U.
+- **Offline compile check without the game:** REDkit `wcc_lite compilescripts <vanilla+mods> -out=<dir>`, run under Proton with
+  `protontricks-launch --appid 292030 ./wcc_lite.exe ...`. It needs `..\gameconf.cfg` relative to the cwd. To suppress the EULA dialog, set
+  `HKCU\Software\CD Projekt Red\Mod Tools\1.0\DoNotShowEula=1` (V-src gist). **This is the best CI-able script check.**
+- **Do not test in the launch that compiled the scripts:** launch, compile, quit, relaunch, then test. Item values can be
+  missing otherwise (V-src gist, community).
+- Mod-related scripts constraints (wrap/replace rules, natives): see `docs/re/witcherscript-api.md`.
+- WitcherOnline layout for reference: `bin/x64_dx12/WitcherOnlineClient.asi` + `dinput8.dll`, config `bin/WitcherOnline/config.xml`,
+  and a requirement for **v5.02** (V-src: [Getting Started](https://rejuvenate.gitbook.io/witcheronline/guides/getting-started)). Our local
+  build's patch label (5.00/5.01/5.02) cannot be read from FileVersion `5.0.17.31492`. Check the main menu version string (U).
+
+---
+
+## 4. Logs and crash artefacts
+
+| Artefact | Location | Status |
+|---|---|---|
+| Script log `scriptslog.txt` (`LogChannel(...)` output) | Default: `Documents/The Witcher 3/scriptslog.txt` when started with `-debugscripts`. Remastered adds `[Scripts] DebugScriptsLogDir=` (set to redirect) and `DebugScriptsForceFlush=true` (unbuffered, good for tailing) | String `scriptslog.txt` + settings keys V-local. Default dir U |
+| Engine breadcrumbs | `breadcrumbs.log` (dir U, probably Documents or AppData) | V-local string |
+| Crash info | `AppData/Roaming/The Witcher 3/CrashInfo.json` (exists, 0 bytes) | V-local |
+| Minidump | `Witcher3.dmp` (dir U), sent via `bin/x64_dx12/crashreporter/CrashReporter.exe`; queue `AppData/Local/REDEngine/ReportQueue/` | V-local strings/dirs |
+| Prelauncher / launcher | `AppData/Local/Programs/CD Projekt Red/REDlauncher/logs/REDprelauncher.log`, `REDlauncher.log` | V-local |
+| ASI loader | `[GlobalSets] DebugLog=1` in `dinput8.ini` (or `global.ini`) → `dinput8.log` next to the loader. Also has a `CrashDumps` folder option | V-src: [Ultimate-ASI-Loader README](https://github.com/ThirteenAG/Ultimate-ASI-Loader) |
+| Our ASI plugin | Our own file log, e.g. `bin/x64_dx12/witcher3-coop.log` (we control this) | design |
+| WitcherNativeBridge | README says nothing about logs | V-src: [repo](https://github.com/rejuvenate7/WitcherNativeBridge) |
+| Proton | `~/steam-292030.log` with `PROTON_LOG=1` | V-src Proton README |
+| Game screenshots | `bin/screenshots/` exists (empty). Exe has `screenshots\take%i\frame0000.png` | V-local |
+
+On Proton, every Windows path above is under `compatdata/292030/pfx/drive_c/users/steamuser/`. Tail the script log from
+the host: `tail -F ".../Documents/The Witcher 3/scriptslog.txt"`.
+
+---
+
+## 5. Test automation feasibility
+
+| Step | Approach | Feasibility |
+|---|---|---|
+| Start | Wrapper launch option + `steam -applaunch 292030` (Steam), or `umu-run` (GOG / copied prefix). Args `--launcher-skip -debugscripts -silentcrash -noninteractivecrash` | High (flag effects U) |
+| Skip menus, load save | **Script-side:** in test mode, our mod calls `theGame.LoadLastGameInit()` or `ListSavedGames()` + `LoadGameInit(...)` once the main menu is up (`commonGame.ws:89-106`). Intro movies: no flag found. Skip them via script or a settings key (U) | Medium-high (U where main-menu hooks can run) |
+| Pick save | Copy a fixture `.sav` (+ `.png`, `.json` sidecar) into `gamesaves/` before the run. **Disable Steam Cloud for 292030 on the test account**, or Cloud may overwrite fixtures | High |
+| Run scenario | Script state machine driven by a test-mode flag. The flag comes from an env var or file read by our ASI and exposed through the native bridge, or from `-scriptdefines=` if it works (U) | High |
+| Assert | log lines defined in [test-automation.md](../test-automation.md#log-contract) → `scriptslog.txt`; ASI log; relay-server logs (Docker) | High |
+| Quit | `theGame.RequestExit()` (`commonGame.ws:138`) or `ExitGame()` (`engine/game.ws:46`). Watchdog: `timeout` in the harness, then `kill` | High |
+| Compile-only check | `wcc_lite compilescripts` (V-src) or `witcher3.exe -verifyscriptsandexit` (U) | High / U |
+| Input injection | Not needed if the scenario is script-driven. If required: `xdotool` (not installed) works only on XWayland windows (Proton default) with focus issues. `ydotool` needs `ydotoold` + `/dev/uinput` (global, risky). Best option: run inside nested `gamescope` and target its private Xwayland `DISPLAY` | Low-medium, avoid |
+| Screenshots | Script `theGame.TakeScreenshot()` (`r4Game.ws:316`, writes `bin/screenshots`?, U). gamescope `Super+S` (V-local help). `spectacle -b -n -o file.png` (KDE) / `import -window root` (X11 only) | Medium |
+| Two instances, one machine | Steam refuses a second launch of the same appid. The exe has `Game is already running.` and a `Global\PH71828182845_%x` mutex (V-local). Named mutexes are per wineserver, so **instance 2 in a separate prefix** (umu-run, copied prefix) avoids the mutex. Whether the Steam API accepts a second process for 292030 is **U**. GOG copy has no DRM, which makes this easier. iGPU 780M: two DX12 instances at 720p/low is the realistic ceiling (U) | Medium, verify early |
+| Headless / CI | Needs a real GPU + Vulkan (vkd3d-proton), the Steam client logged in (Steam copy) and a Steam license. GitHub-hosted runners: not feasible. **Self-hosted runner on the dev machine:** feasible as a user service in the logged-in session, running the game under `gamescope --backend headless -w 1280 -h 720 -- <launch>` (V-local: backend exists; game under headless is U). Lavapipe (CPU Vulkan) is not realistic for DX12 | Medium |
+
+The chosen harness design is in [test-automation.md](../test-automation.md).
+
+---
+
+## 6. Steam Deck specifics
+
+- **Performance target:** CDPR reportedly targets 800p / 30 fps, no RT, FSR Performance. Reviews report about 40–60 fps on
+  the default preset (V-src low-authority: [gamingonsteam](https://gamingonsteam.com/2026/09/29/the-witcher-3-remastered-on-steam-deck-performance-and-settings/), [games.gg](https://games.gg/news/witcher-3-remastered-steam-deck-confirmed/)).
+  Deck Verified status for the Remastered build is disputed (U). Budget: the co-op ASI + scripts must not cost more than a few ms/frame at 30 fps.
+- **Desktop Mode vs Game Mode:** develop and deploy in Desktop Mode (KDE, terminal, protontricks, file access). Run
+  acceptance tests in **Game Mode**, because that is how players run it: gamescope, Steam Input, the performance overlay. Launch
+  options and prefix overrides are shared between modes.
+- **Where to put mods:** the same as desktop, in `<library>/steamapps/common/The Witcher 3/mods/...` and `bin/x64_dx12/`.
+  Plus the `dinput8` override in that library's `compatdata/292030` prefix.
+- **SSH for logs:** in Desktop Mode run `passwd` (set the deck user's password), then `sudo systemctl enable --now sshd`.
+  Then `rsync deck@steamdeck:"~/.local/share/Steam/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3/scriptslog.txt" .`
+  (standard SteamOS/Arch; exact steps U per SteamOS version). sshd keeps running in Game Mode.
+- Deck as the **second co-op client** is the cheapest way to get two real instances (it avoids the same-machine issues in §5).
+
+---
+
+## Recommended launch strategy per platform
+
+| Platform | Primary | Fallback |
+|---|---|---|
+| Linux Steam (dev) | One-time: `protontricks -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' 292030`. `tools/launch/linux.sh setup` (prefix override `dinput8=native,builtin` via protontricks), then `tools/launch/linux.sh run` (`steam -applaunch 292030 --launcher-skip -debugscripts`) | Launch option `WINEDLLOVERRIDES="dinput8=n,b" %command% --launcher-skip -debugscripts`, then `steam -applaunch 292030` |
+| Linux, 2nd instance / GOG | `umu-run` with a **separate** prefix (copy of the Steam prefix or a fresh one), `WINEDLLOVERRIDES=dinput8=n,b`, exe `bin/x64_dx12/witcher3.exe` + args | Heroic with per-game env and args |
+| Steam Deck | Same as Linux Steam (registry override + launch option), deploy over SSH/rsync, test in Game Mode | Desktop Mode + the same launch option |
+| Windows Steam | Drop the files in. `steam.exe -applaunch 292030 --launcher-skip -debugscripts`, or Steam launch options `--launcher-skip -debugscripts` | Run `bin\x64_dx12\witcher3.exe -debugscripts` directly with Steam running (+ dev-only `steam_appid.txt` if it relaunches) |
+| Windows GOG/Epic | GOG: run `witcher3.exe -debugscripts` directly. Epic: launch args in the Epic launcher | Galaxy custom arguments; `winmm.dll` loader name if dinput8 is blocked |
+| macOS | Not supported. If attempted: CrossOver 26.x, D3DMetal, the community 5.0x fix, `dinput8` native override in the bottle | Remote Windows/Linux machine. Cloud streaming services cannot load our mod |
+
+## Open questions to verify on first run
+
+1. Does REDprelauncher forward unknown args (`-debugscripts` etc.) to `witcher3.exe` with `--launcher-skip`? Check the `Processing commandline arguments` / `Unknown arguments` lines in `REDprelauncher.log`.
+2. With `--launcher-skip`, do loose mods in `<game>/mods` load? Is `mods.settings` created, and where?
+3. Where is `scriptslog.txt` written (Documents vs `DebugScriptsLogDir`)? Is it created without `-net`?
+4. Does `-verifyscriptsandexit` compile all mods and exit with a usable exit code or log? Does `-forcescriptcompilation` work?
+5. Where does the compiled script cache go (`%s.%s.redscripts`, e.g. `x64.final.redscripts`?): `find <game> <pfx> -newer <stamp> -name '*.redscripts*'`.
+6. Does `DBGConsoleOn=true` work from `bin/config/base/general.ini` (WitcherOnline docs) and/or `dx12user.settings [General]` on our build?
+7. Is a Steam `-applaunch`/`steam://run` launch with args blocked by a confirmation dialog in the current client?
+8. Does `dinput8` show as native in `PROTON_LOG=1` + `WINEDEBUG=+loaddll`? Does `dinput8.log` (ASI loader `DebugLog=1`) list both `.asi` files?
+9. Does the registry `dinput8` override survive a Proton update (`compatdata/292030/version` change)?
+10. Do `-windowed -width 1280 -height 720`, `-silentcrash` and `-noninteractivecrash` work, and does the crash dialog stay suppressed?
+11. Is there a `commandline.txt` the game reads (next to the exe?) as an alternative way to inject args?
+12. Can a second instance run in a separate prefix via `umu-run` while the Steam instance runs (Steam API ownership, `Game is already running.`)?
+13. Does the game run under `gamescope --backend headless` (for a self-hosted CI runner)? Does `gamescopectl` offer a screenshot command?
+14. Which patch label does the local build show (WitcherOnline requires 5.02; WitcherNativeBridge targets 5.01c, see native-bridge.md)?
+15. Does 5.02 auto-disable our mod on a compile error, and where is the warning logged? Does "Script Compilation Window Restored" change that?
+16. Does Steam Cloud rewrite fixture saves in `gamesaves/`? Decide whether to disable Cloud for the test account.

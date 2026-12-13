@@ -1,0 +1,62 @@
+# Release testing for testers
+
+How to test a new witcher3-coop release before it is published. Every scenario says which feature it covers
+and from which release it applies. Skip scenarios for features the release does not have yet.
+
+## Before you start
+
+- The Witcher 3: Wild Hunt Remastered on PC (Steam, GOG or Epic) or Steam Deck, updated to the latest patch.
+  Write down the version shown in the main menu.
+- A save you do not mind losing. Back up your `gamesaves` folder first; the paths are printed by
+  `tools/launch/linux.sh paths` (Linux, Steam Deck) or `tools/launch/windows.cmd paths` (Windows).
+- No other script mods installed, unless the scenario says otherwise.
+- The release package and its install instructions.
+- For co-op scenarios: a second tester (or a second PC or Steam Deck) and the relay address from the release notes.
+
+## How to report
+
+One report per failed scenario:
+- scenario name, platform (Windows / Linux / Steam Deck), store (Steam / GOG / Epic), game version, mod version
+- what you did, what you expected, what happened
+- logs: run `logs` with the launch script, or attach these files:
+  `scriptslog.txt` (in `Documents/The Witcher 3`), `witcher3-coop.log` and `dinput8.log` (in `bin/x64_dx12`)
+- a screenshot or short video if it is visual
+
+## Scenarios
+
+### A. Install and start (every release)
+
+| # | Scenario | Steps | Expected |
+|---|---|---|---|
+| A1 | Clean install | Install on a game without mods, start with the launch script | Game reaches the main menu; plugin log shows `exe ok`; script log shows the mod's build marker |
+| A2 | Mod stays enabled | After A1, look at the in-game mods warning and `Documents/The Witcher 3/mods.settings` | No warning about disabled mods; `modWitcher3Coop` not disabled |
+| A3 | Solo play | Load a save, play 5 minutes without joining a session | No difference from the unmodded game, no errors on screen |
+| A4 | Saves stay clean | Save with the mod, uninstall it, load the save | Save loads and plays normally |
+| A5 | Uninstall | Uninstall as the release instructions say (`tools/install.sh --uninstall` on Linux) | Game folder back to its original state; game starts without mods |
+| A6 | Wrong game version | (Only when the release notes ask for it) start on an older or newer game patch | Mod stays inactive and says why in the plugin log; game itself works |
+
+### B. Session (from the first co-op release)
+
+| # | Scenario | Steps | Expected |
+|---|---|---|---|
+| B1 | Host | Player 1 creates a session | Session code or confirmation shown |
+| B2 | Join | Player 2 joins with the code | Both see a message that the other joined |
+| B3 | See each other | Both walk, run and sprint around each other for 2 minutes | The other player moves smoothly at the right place; no teleporting more often than once a minute |
+| B4 | Leave | Player 2 quits to the menu | Player 1 sees a message; the other character disappears |
+| B5 | Rejoin | Player 2 joins again | Works as in B2 |
+| B6 | Version mismatch | Players use different mod versions | Joining fails with a clear message; nobody crashes |
+| B7 | Cross-store | One player on Steam, one on GOG (or Epic) | B2 and B3 pass |
+| B8 | Bad network | One player on mobile hotspot or Wi-Fi far from the router | Movement may lag, but no crashes or disconnects for 5 minutes |
+| B9 | Full party | 5 players join; a 6th tries | First five play together; the 6th gets "session full" |
+
+### C. Steam Deck (every release)
+
+| # | Scenario | Steps | Expected |
+|---|---|---|---|
+| C1 | Game Mode | Start through the launch script setup, then from Game Mode | Same as A1 |
+| C2 | Performance | Play B3 for 10 minutes with the performance overlay | Frame rate within 2 fps of the same spot without the mod |
+| C3 | Sleep | Suspend the Deck during a session, resume | Either reconnects or shows a clear disconnect message; no crash |
+
+### D. Later features
+
+Scenarios for combat, NPCs, quests, dialogs, loot and PvP are added here in the release that ships each feature.

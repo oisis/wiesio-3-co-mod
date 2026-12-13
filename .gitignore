@@ -1,0 +1,39 @@
+# Planning (kept local, never committed)
+docs/tickets.md
+docs/tickets/
+
+# Backups made before editing untracked files
+*.bkp
+
+# Build output
+out/
+.zig-cache/
+zig-out/
+compile_commands.json
+.cache/
+
+# Third-party binaries fetched by tools/install.sh (pinned + sha256, never committed)
+vendor/
+*.asi
+*.dll
+*.exe
+*.lib
+*.zip
+
+# Logs and local test artifacts
+*.log
+test-results/
+
+# Python
+__pycache__/
+*.pyc
+
+# Claude Code: personal settings stay local, shared ones (.claude/settings.json, skills) are committed
+.claude/settings.local.json
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db

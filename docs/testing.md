@@ -1,0 +1,57 @@
+# Testing strategy
+
+What to run, and when, while working on witcher3-coop. Automated scenarios and machine setup are in
+[test-automation.md](test-automation.md). Manual release scenarios for testers are in
+[release-testing.md](release-testing.md).
+
+Most of the code can be tested without the game. Only levels 3 and 4 need it, and they run on a single
+machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-hosted runners can do levels 0–2.
+
+## Levels
+
+| Level | What | Needs the game | Time | Tool |
+|---|---|---|---|---|
+| 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target | no | seconds | `tools/test.sh` (planned) |
+| 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux | no | seconds | `tools/test.sh` (planned) |
+| 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` (planned) |
+| 3 Script compile | the game compiles our `.ws` files and logs our build marker | yes | 1–2 min | `tools/test/ingame.sh compile` (planned) |
+| 4 In-game scenarios | the mod runs a scripted scenario in a real game against the relay and fakeclients, logs PASS/FAIL, quits | yes | 2–5 min each | `tools/test/ingame.sh <scenario>` (planned) |
+| 5 Manual | two real clients, gameplay feel, cross-store, Steam Deck | yes, ×2 | 15–60 min | [release-testing.md](release-testing.md) |
+
+## When to run what
+
+| Moment | Run |
+|---|---|
+| While editing C code | level 0 + 1 for the touched component |
+| Before each ticket commit | levels 0, 1, 2 (full suite, all must pass) |
+| A ticket that touches `scripts/` | + level 3 |
+| A ticket that touches the plugin ↔ script boundary (natives, test mode) | + level 4 `smoke` |
+| End of a ticket group, before review | levels 0–4, every scenario that exists |
+| Manual check of a group | the release scenarios that cover the group's features |
+| After a game or Steam update | `w3-game-update` skill (`tools/re/exe_check.py`), then levels 3 and 4 `smoke` |
+| After a Proton update | `tools/launch/linux.sh paths` (is the override still set?), then level 4 `smoke` |
+| Release candidate | levels 0–4 + full [release-testing.md](release-testing.md) on Linux, Windows and Steam Deck |
+
+Rules:
+- A new behaviour ships with the smallest test that fails if it breaks: unit test for logic, a fakeclient
+  case for protocol and relay behaviour, an in-game scenario only for behaviour that exists only in the game.
+- A bug fix ships with a test that reproduced the bug.
+- Do not write tests for code that does not exist yet. Each level gets its tooling when the first code that needs it lands.
+- A launch that reaches the main menu does **not** mean the mod loaded: since patch 5.02 the game silently
+  disables mods whose scripts fail to compile. Level 3 and 4 always assert our build marker in the log.
+
+## What each component is tested with
+
+| Component | Level 1 | Level 2 | Level 3–4 |
+|---|---|---|---|
+| `shared/` protocol | round-trip every packet type; reject bad magic, version, truncated packets | used by all | — |
+| `server/` relay | session table, version check, peer timeout as pure functions | fakeclients through the Docker image | relay in Docker during in-game scenarios |
+| `client/` plugin | queue and protocol glue (built natively, no Windows calls) | fakeclient talks to the relay the same way the plugin does | `smoke`, `connect` |
+| `scripts/` | — | — | compile check, all in-game scenarios |
+| `tools/launch/` | shellcheck, PowerShell parse | — | used by level 3–4 harness |
+
+## Network conditions
+
+Level 2 runs every case on a clean network, then the state-relay cases again with loss and latency:
+`tc netem` inside the relay container (`delay 80ms 20ms loss 5% reorder 2%`). The unreliable channel must
+tolerate it; the reliable channel must deliver every event exactly once and in order.
