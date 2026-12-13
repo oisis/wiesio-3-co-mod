@@ -21,8 +21,12 @@ General rules seen in code (VERIFIED):
   (`game/player/states/swimming.ws:425`), and `Unconscious`/`UseVehicle` do too without calling the parent.
   A wrap on `CR4Player.OnPlayerTickTimer` therefore does not fire in every state. Hook timer functions or
   `CR4Game.OnTick` instead.
-- No vanilla file uses annotations. Whether `@wrapMethod` works on `event`s, `timer function`s and
-  script methods of `import class` types is INFERRED (see Open questions).
+- No vanilla file uses annotations. `@wrapMethod` on a script method of an `import class` type works
+  (VERIFIED 2026-12-13: `@wrapMethod(CR4GuiManager) function OnEnteredMainMenu()` in `scripts/w3c_core.ws`).
+  Events are wrapped with the keyword `function`, not `event` (seen in WitcherOnline scripts, not yet run by us).
+  Events and `timer function`s: INFERRED (see Open questions).
+- Main-menu hook: `CR4GuiManager.OnEnteredMainMenu()` (`game/gui/r4guimanager.ws:714`), called from
+  `CR4CommonMainMenuBase.OnConfigUI` (`commonMainMenuBase.ws:25`); runs on every launch before any save is loaded.
 
 ---
 
@@ -480,7 +484,7 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 ## Open questions (runtime testing or exe-level RE)
 
 1. Do loose-script annotations work on (a) `event`s, (b) `timer function`s, (c) script methods of
-   `import class` types (`CR4Game.OnGameStarted`, `CPlayer.PlayerTick`), (d) `@addMethod` of a new
+   `import class` types (`CR4Game.OnGameStarted`, `CPlayer.PlayerTick`; **(c) VERIFIED** with `CR4GuiManager`), (d) `@addMethod` of a new
    `timer function` on `CR4Player` so `AddTimer` can call it?
 2. Is `CR4Game.OnTick()` called once per frame, and does it run while paused or loading?
 3. Real frequency of `AddTimer(name, 0, true)`: every frame? Capped? Does `TICK_PrePhysics` vs `TICK_Main` change it?
@@ -493,8 +497,7 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
    same scene? Are scenes deterministic across clients?
 7. Facts DB: is there a native way (exe) to enumerate all facts for a JIP snapshot? Is a `GEC_Fact` listener
    possible without a per-name filter?
-8. Where do `Log`/`LogChannel` write on retail 5.0 (needs `-debugscripts`? which file?), and how is the debug
-   console enabled on this build?
+8. ~~Where does `LogChannel` write?~~ Answered: `scriptslog.txt`, see runtime-and-platforms.md. Debug console: still U.
 9. Does `ExitGame()` exit cleanly (flushing our ASI) compared with `RequestExit()`?
 10. Does `LoadGameInit`/`LoadLastGameInit` work when called from `CR4IngameMenu.OnConfigUI` on the main menu
     (automation)?

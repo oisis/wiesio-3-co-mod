@@ -58,6 +58,25 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 - Planned source, once the project has a GitHub repo: build WNB `master` with MSVC in GitHub Actions
   (`windows-latest`) and pin that artifact.
 
+### WNB 2.0.2 needs VC++ runtime >= 14.40 (VERIFIED 2026-12-13, T4)
+
+- Observed (V-local): with Ultimate ASI Loader + `WitcherNativeBridge.asi` 2.0.2 the game process exits ~2 s after
+  start, no crash report, no `WitcherNativeBridge.log`. Same with our plugin removed (WNB alone). Loader + our plugin
+  without WNB runs fine (T2). Our plugin logs `exe ok` and never returns from `LoadLibraryA("WitcherNativeBridge.asi")`.
+- Cause (VERIFIED: fixed by updating the runtime, nothing else changed): WNB 2.0.2 is linked with MSVC 14.40 (VS 2022 17.10, `MinorLinkerVersion 40`) and
+  imports `_Mtx_lock`/`_Mtx_unlock` (`std::mutex`). The Proton prefix has `msvcp140.dll` 14.28.29334. Binaries
+  built with VS 17.10+ crash in `std::mutex::lock` on a runtime older than 14.40 (constexpr `mutex` constructor
+  change in the MSVC STL).
+- Fix options, cheapest first: (1) VC++ 2015–2022 runtime >= 14.40 in the prefix (`protontricks 292030 vcrun2022`),
+  and document it as a player requirement; (2) build WNB master ourselves with
+  `_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` (works on any 14.x runtime); (3) own C reimplementation (see Strings).
+- Applied (1) on the dev prefix: `msvcp140.dll` 14.44.35211. Under protontricks the VC redist installer needs a
+  display: run it from the desktop session, or set `DISPLAY` and `XAUTHORITY` (else `Failed to create window`,
+  exit 0x582, `dd_vcredist_*.log` in the prefix `Temp`). Player requirement: VC++ 2015–2022 x64 >= 14.40.
+- Result on our build (V-local): WNB logs `registration sites=279 consensus=279`, `string marshalling resolution OK`,
+  `native registration: W3C_Ping=OK`; our plugin logs `bridge ok api 2`; script call `W3C_Ping(41)` returns 42.
+  Registering from the plugin's worker thread right after load is early enough.
+
 ### How it finds the engine (VERIFIED, `src/NativeBridge.cpp:74-80, 590-660`)
 
 - Pattern scan, no hardcoded addresses. Needs >= 32 matches of the "registration" pattern, all resolving to the

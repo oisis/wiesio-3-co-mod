@@ -55,6 +55,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | Line | Written by | Meaning |
 |---|---|---|
 | `W3C-BUILD <mod version>` | scripts, channel `W3C`, at game start | our scripts compiled and run |
+| `W3C-PING 41 -> 42` | scripts, channel `W3C`, on the main menu | script → WitcherNativeBridge → plugin → script round trip works |
 | `W3C-TEST PASS <scenario>` | scripts in test mode | scenario passed |
 | `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |

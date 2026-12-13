@@ -199,7 +199,7 @@ come from the classic REDengine/community and are **U on Remastered** unless not
 
 - **Launcher toggle:** REDlauncher keeps `[UserGameModsEnabled] 0\witcher3=true` (V-local, already on) and logs
   `mods-mode parameter 'not passed'` / `GogModsMode=no` (V-local). `REDprelauncher.exe` also reads `UserGameModsEnabled`
-  (V-local string). Whether `--launcher-skip` honours or bypasses that toggle is **U**. Check whether loose mods load when the launcher is skipped.
+  (V-local string). With `--launcher-skip`, loose mods in `<game>/mods` load (**V-local 2026-12-13**: `W3C-BUILD` from `mods/modWitcher3Coop`).
 - **In-game flag:** `dx12user.settings [ContentManager/Mods] Enabled=true`, `MaxNameLength=64` (V-local). The `AreModsEnabled`
   string and the message "Mod management is disabled and mod collection is locked" are in the exe (V-local). Keep `Enabled=true`.
   Folder names must stay ≤ 64 characters (`modWitcher3Coop` is fine).
@@ -302,11 +302,16 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 ## Open questions to verify on first run
 
 1. ~~Does REDprelauncher forward unknown args with `--launcher-skip`?~~ **Answered (V-local, 2026-12-13)**: yes, see §1.1.
-2. With `--launcher-skip`, do loose mods in `<game>/mods` load? Is `mods.settings` created, and where?
-3. Where is `scriptslog.txt` written (Documents vs `DebugScriptsLogDir`)? Is it created without `-net`?
+2. ~~Do loose mods load with `--launcher-skip`?~~ **Answered (V-local, 2026-12-13)**: yes. `mods.settings` was not
+   created by a launch with one loose mod. Compiling changed scripts rewrites `content/content0/x64.final.redscripts`
+   in the game dir (a game-managed cache, not tracked by `tools/install.sh`).
+3. ~~Where is `scriptslog.txt` written?~~ **Answered (V-local, 2026-12-13)**: `Documents/The Witcher 3/scriptslog.txt` in
+   the prefix, with `-debugscripts` and an empty `DebugScriptsLogDir`; lines look like `[W3C] W3C-BUILD 0.1.0`.
 4. Does `-verifyscriptsandexit` compile all mods and exit with a usable exit code or log? Does `-forcescriptcompilation` work?
 5. Where does the compiled script cache go (`%s.%s.redscripts`, e.g. `x64.final.redscripts`?): `find <game> <pfx> -newer <stamp> -name '*.redscripts*'`.
 6. Does `DBGConsoleOn=true` work from `bin/config/base/general.ini` (WitcherOnline docs) and/or `dx12user.settings [General]` on our build?
+   Still U: tried both on 2026-12-13, but the owner drives the machine over RDP and the console key does not reach the
+   game. Tests therefore never depend on the console (script-driven checks in the log instead).
 7. Is a Steam `-applaunch`/`steam://run` launch with args blocked by a confirmation dialog in the current client?
 8. Does `dinput8.log` (ASI loader `DebugLog=1`) list both `.asi` files? **Partly answered (V-local, 2026-12-13)**: with the
    `dinput8=native,builtin` override and `--launcher-skip`, Ultimate ASI Loader v10.1.2 loads our `.asi` (plugin log

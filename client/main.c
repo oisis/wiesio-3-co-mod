@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include "bridge.h"
 #include "log.h"
 
 /* witcher3.exe 5.0.17.31492; source of truth: docs/re/native-bridge.md */
@@ -33,6 +34,7 @@ static DWORD WINAPI worker(LPVOID arg)
         return 0;
     }
     log_line("exe ok");
+    bridge_init();
     return 0;
 }
 
