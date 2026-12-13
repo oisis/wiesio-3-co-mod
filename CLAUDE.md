@@ -73,7 +73,8 @@ docs/    re/ (verified facts), testing docs
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
-- Planned: `tools/install.sh` (install and `--uninstall`), `tools/test/ingame.sh`. Update this section when each one lands.
+- `tools/install.sh [--dry-run] [--uninstall]`: installs ASI loader, WitcherNativeBridge, plugin and scripts into the game dir, tracked in `witcher3-coop.install` (backups as `*.w3c-backup`). `GAME_DIR` env overrides the detected game dir; pins (sha256, url) only in `tools/third_party.txt`, archives in `vendor/`.
+- Planned: `tools/test/ingame.sh`. Update this section when it lands.
 
 ## Testing
 

@@ -1,0 +1,14 @@
+# Pinned third-party binaries, the only place the pins live. Read by tools/install.sh.
+# name version sha256 member destination url
+#   archive:     vendor/<name>-<version>.zip (sha256 is of this zip)
+#   member:      path inside the zip
+#   destination: path relative to the game dir
+#   url:         '-' when the archive cannot be downloaded automatically (see the comment above the entry)
+
+# Ultimate ASI Loader (MIT)
+asi-loader 10.1.2 b0ba9ddb919ea41f206c3acfbb016264bfecbb4a1683a8c3529ce02eec330c9f dinput8.dll bin/x64_dx12/dinput8.dll https://github.com/ThirteenAG/Ultimate-ASI-Loader/releases/download/v10.1.2/Ultimate-ASI-Loader-NoPDB_x64.zip
+
+# WitcherNativeBridge (MIT) has no binary on GitHub. Download "Witcher Native Bridge API - Remastered" 2.0.2 (2026-10-29)
+# by hand from https://www.nexusmods.com/witcher3/mods/13743 (Nexus needs a login) and save it as vendor/wnb-2.0.2.zip.
+# Details: docs/re/native-bridge.md. (Its zip also contains a dinput8.dll and a modNativeBridge script; we use neither.)
+wnb 2.0.2 d6bcbb0911b2264683f3244ea0f1cd4b8c5ee8ffd5938ee51a9951d93c5535b4 bin/x64_dx12/WitcherNativeBridge.asi bin/x64_dx12/WitcherNativeBridge.asi -

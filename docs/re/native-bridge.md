@@ -42,7 +42,21 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 - Script side: `import function W3C_Ping(v : int) : int;`. The name must match the registered name.
 - Parameters must be read in declaration order, then exactly one `WNB_Return*` call.
 - The shipped header is C++ only (`inline constexpr`, `<cstdint>`). We keep our own C header (`client/wnb.h`).
-- Shipped as `WitcherNativeBridge.asi` + MSVC import `.lib` (DLL name `WitcherNativeBridge.asi`).
+- A VS build produces `WitcherNativeBridge.asi` + an MSVC import `.lib` (DLL name `WitcherNativeBridge.asi`).
+
+### Where the `.asi` comes from (VERIFIED 2026-12-13, GitHub API)
+
+- The GitHub releases carry **no binary**: `v2.0.0-remastered` has only `Remastered.zip` (2236 B,
+  sha256 `6386aa6e…`), `v1.0.0-4.04` only `4.04.zip` (2236 B). The repo has no prebuilt `.asi` and no CI.
+  WitcherOnline publishes no GitHub releases either.
+- M1 source (owner decision 2026-12-13): the separate Nexus mod 13743
+  <https://www.nexusmods.com/witcher3/mods/13743>, file "Witcher Native Bridge API - Remastered" (named in the
+  WitcherOnline client setup guide), downloaded by hand into `vendor/`. `tools/third_party.txt` pins its sha256
+  without a URL; `tools/install.sh` only verifies it. Which WNB commit that build comes from is UNKNOWN.
+- The WitcherOnline package (Nexus 11590, 5.02) does **not** contain the bridge: it ships only
+  `bin/x64_dx12/WitcherOnlineClient.asi`, which imports `WNB_*` from `WitcherNativeBridge.asi` (`objdump -p`). VERIFIED.
+- Planned source, once the project has a GitHub repo: build WNB `master` with MSVC in GitHub Actions
+  (`windows-latest`) and pin that artifact.
 
 ### How it finds the engine (VERIFIED, `src/NativeBridge.cpp:74-80, 590-660`)
 
@@ -54,7 +68,8 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 ### Strings (VERIFIED statically, UNKNOWN at runtime)
 
 - String marshalling uses a second pattern. Our exe: 5.01c pattern = 70 matches, old pattern = 0.
-- The `v2.0.0-remastered` release binary predates the 5.01c fix → string params/returns probably broken.
+- A WNB build from before `9c97ddf` lacks the 5.01c fix → string params/returns probably broken. Whether the
+  Nexus build has the fix is UNKNOWN, so we treat strings as broken.
   int/float/bool/name do not depend on that pattern (opcode table found separately, `NativeBridge.cpp:193-206`).
 - Options, cheapest first: (1) avoid strings, since the protocol is binary anyway; (2) build WNB master with MSVC
   in GitHub Actions (`windows-latest`), no RE needed; (3) reimplement WNB in C with vectored exception handling.
