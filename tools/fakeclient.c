@@ -1,6 +1,8 @@
 /* Test client for the relay (127.0.0.1). Exit: 0 ok, 2 usage, 3 rejected, 4 no reply. */
 #define _POSIX_C_SOURCE 200809L
 #include <arpa/inet.h>
+#include <ctype.h>
+#include <errno.h>
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -14,6 +16,7 @@
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION;
 static uint32_t session = 1;
+static uint32_t join_seq;
 
 static int64_t now_ms(void)
 {
@@ -49,7 +52,7 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
 static int join(void)
 {
     for (int attempt = 0; attempt < 6; attempt++) {
-        struct w3c_packet join = {.type = W3C_JOIN}, r;
+        struct w3c_packet join = {.type = W3C_JOIN, .seq = join_seq}, r;
         send_packet(&join);
         int64_t end = now_ms() + 500;
         while (now_ms() < end) {
@@ -79,13 +82,13 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--session N] [--version X.Y.Z] [--seconds N] [--silent]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent]\n");
     return 2;
 }
 
 int main(int argc, char **argv)
 {
-    long port = W3C_DEFAULT_PORT, seconds = 0;
+    long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0;
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
@@ -96,6 +99,18 @@ int main(int argc, char **argv)
             port = strtol(argv[++i], &end, 10);
             if (*argv[i] == '\0' || *end != '\0' || port < 1 || port > 65535)
                 return usage();
+        } else if (!strcmp(argv[i], "--local-port") && has_arg) {
+            char *end;
+            local_port = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || local_port < 1 || local_port > 65535)
+                return usage();
+        } else if (!strcmp(argv[i], "--join-seq") && has_arg) {
+            char *end;
+            errno = 0;
+            unsigned long v = strtoul(argv[++i], &end, 10);
+            if (!isdigit((unsigned char)*argv[i]) || *end != '\0' || errno == ERANGE || v > UINT32_MAX)
+                return usage();
+            join_seq = (uint32_t)v;
         } else if (!strcmp(argv[i], "--session") && has_arg) {
             session = (uint32_t)strtoul(argv[++i], NULL, 10);
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
@@ -114,7 +129,9 @@ int main(int argc, char **argv)
     struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
     relay.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
     sock = socket(AF_INET, SOCK_DGRAM, 0);
-    if (sock < 0 || connect(sock, (struct sockaddr *)&relay, sizeof relay) < 0) {
+    struct sockaddr_in local = {.sin_family = AF_INET, .sin_port = htons((uint16_t)local_port)};
+    local.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    if (sock < 0 || (local_port && bind(sock, (struct sockaddr *)&local, sizeof local) < 0) || connect(sock, (struct sockaddr *)&relay, sizeof relay) < 0) {
         perror("fakeclient: socket/connect");
         return 1;
     }

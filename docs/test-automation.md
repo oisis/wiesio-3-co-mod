@@ -79,6 +79,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `leave` | A and B join, A quits after 1 s | B gets `LEAVE` for A; the relay logs a leave, not a timeout |
 | `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |
 | `netem` (not yet automated) | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
+| `stale-join` | one client (fixed local port) joins session 801 (id 10), then 802 (id 11), then resends the JOIN for 801 (id 10) | the old JOIN gets no reply; the peer in 802 gets no `LEAVE`; the relay logs no move back |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
 
 ### Level 3–4 (in game)

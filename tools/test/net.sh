@@ -113,12 +113,28 @@ case_garbage() {
     grep -q '^ACK' "$TMP/garbage" || { echo "no ACK after garbage"; return 1; }
 }
 
+case_stale-join() {
+    # fixed local port below the Linux ephemeral range, so no concurrent client can hold it
+    local port=30211 a=$TMP/sj-a b=$TMP/sj-b pb rc=0
+    fc --session 802 --seconds 5 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "peer got no ACK"; return 1; }
+    fc --local-port $port --session 801 --join-seq 10 --silent >"$a" || { echo "JOIN 801 exit $?"; return 1; }
+    fc --local-port $port --session 802 --join-seq 11 --silent >>"$a" || { echo "JOIN 802 exit $?"; return 1; }
+    fc --local-port $port --session 801 --join-seq 10 --silent >>"$a" || rc=$?
+    wait "$pb" || { echo "peer failed"; return 1; }
+    [[ $rc == 4 ]] || { echo "stale JOIN: rc=$rc, want 4 (no reply)"; return 1; }
+    [[ $(count '^ACK' "$a") == 2 ]] || { echo "want exactly 2 ACKs"; return 1; }
+    [[ $(count '^LEAVE' "$b") == 0 ]] || { echo "peer got LEAVE for the moved client"; return 1; }
+    # session 801 is used by this case only; a move back would log a second join
+    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want exactly one join s=801"; return 1; }
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout leave full-party garbage)
+cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
