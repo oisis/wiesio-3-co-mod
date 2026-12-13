@@ -24,6 +24,7 @@ docker logs "$NAME" 2>&1 | grep -q '^listening' || { echo "net: relay did not st
 fc() { out/fakeclient --port "$PORT" "$@"; }
 player_of() { awk '/^ACK/ {print $2}' "$1"; }
 count() { grep -c "$1" "$2" || true; }  # grep -c prints 0 but exits 1 on no match
+wait_both() { local rc=0; wait "$1" || rc=1; wait "$2" || rc=1; return $rc; }  # plain `wait a b` reports only b
 wait_ack() {
     for _ in $(seq 50); do
         grep -q '^ACK' "$1" 2>/dev/null && return 0
@@ -50,11 +51,11 @@ case_relay-state() {
     fc --session 201 --seconds 6 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 201 --seconds 5 >"$a" & pa=$!
-    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     local ida idb sent got
     ida=$(player_of "$a") idb=$(player_of "$b")
     sent=$(awk '/^SENT/ {print $2}' "$a")
-    got=$(count "^STATE $ida " "$b")
+    got=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {seen[$3]} END {print length(seen)}' "$b")  # distinct seq: duplicates cannot mask loss
     ((sent > 0 && got * 100 >= sent * 95)) || { echo "B got $got of $sent from A"; return 1; }
     [[ $(count "^STATE $ida " "$a") == 0 && $(count "^STATE $idb " "$b") == 0 ]] || { echo "STATE echoed to sender"; return 1; }
     [[ $(count "^STATE $idb " "$a") -gt 0 ]] || { echo "A got nothing from B"; return 1; }
@@ -64,7 +65,7 @@ case_isolation() {
     local pa pb
     fc --session 301 --seconds 3 >"$TMP/iso-a" & pa=$!
     fc --session 302 --seconds 3 >"$TMP/iso-b" & pb=$!
-    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     if ! grep -q '^ACK' "$TMP/iso-a" || ! grep -q '^ACK' "$TMP/iso-b"; then echo "no ACK"; return 1; fi
     [[ $(count '^STATE' "$TMP/iso-a") == 0 && $(count '^STATE' "$TMP/iso-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
 }
@@ -74,9 +75,9 @@ case_timeout() {
     fc --session 401 --silent --seconds 13 >"$a" & pa=$!
     wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
     fc --session 401 --seconds 14 >"$b" & pb=$!
-    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q '^timeout s=401 ' || { echo "no timeout line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^timeout s=401 p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
 }
 
 case_leave() {
@@ -84,9 +85,9 @@ case_leave() {
     fc --session 701 --seconds 4 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 701 --seconds 1 >"$a" & pa=$!
-    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q '^leave s=701 ' || { echo "no leave line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^leave s=701 p=$(player_of "$a") " || { echo "no leave line in relay log"; return 1; }
 }
 
 case_full-party() {
@@ -101,11 +102,11 @@ case_full-party() {
 
 case_garbage() {
     local udp=/dev/udp/127.0.0.1/$PORT
-    head -c 36 /dev/urandom >"$udp"
-    head -c 20 /dev/zero >"$udp"                      # header-sized, wrong magic
-    printf 'W3CO\x01\x00\x01' >"$udp"                 # truncated header
-    printf 'WXCO\x01\x00\x01\x00%12s' '' >"$udp"      # wrong magic, full length
-    printf 'x' >"$udp"
+    head -c 36 /dev/urandom >"$udp" || { echo "send failed"; return 1; }
+    head -c 20 /dev/zero >"$udp" || { echo "send failed"; return 1; }  # header-sized, wrong magic
+    printf 'W3CO\x01\x00\x01' >"$udp" || { echo "send failed"; return 1; }  # truncated header
+    printf 'WXCO\x01\x00\x01\x00%12s' '' >"$udp" || { echo "send failed"; return 1; }  # wrong magic, full length
+    printf 'x' >"$udp" || { echo "send failed"; return 1; }
     sleep 0.5
     [[ $(docker inspect -f '{{.State.Running}}' "$NAME") == true ]] || { echo "relay died"; return 1; }
     fc --session 601 >"$TMP/garbage" || { echo "client exit $?"; return 1; }

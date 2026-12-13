@@ -40,10 +40,14 @@ MANIFEST=$GAME_DIR/witcher3-coop.install
 
 uninstall() {
     if [[ ! -f $MANIFEST ]]; then echo "nothing installed (no $MANIFEST)"; return; fi
-    local lines=() line rel backup i
+    local lines=() line rel backup field i
     mapfile -t lines <"$MANIFEST"
     for line in "${lines[@]}"; do
-        [[ /$line/ != */../* ]] || die "bad manifest line: $line"
+        IFS=$'\t' read -r rel backup <<<"$line"
+        [[ -n $rel ]] || die "bad manifest line: $line"
+        for field in "$rel" "$backup"; do
+            [[ -z $field || ( $field != /* && /$field/ != */../* ) ]] || die "bad manifest line: $line"
+        done
     done
     for line in "${lines[@]}"; do
         [[ $line == */ ]] && continue
@@ -109,6 +113,7 @@ while IFS= read -r line; do
     zip=vendor/$name-$version.zip
     if [[ ! -f $zip ]]; then
         [[ $url != - ]] || die "$zip is missing, get it by hand:"$'\n'"$notes"
+        command -v curl >/dev/null || die "missing tool: curl"
         log "download $url -> $zip"
         if ((!DRY)); then
             mkdir -p vendor
@@ -127,11 +132,10 @@ done <tools/third_party.txt
 
 [[ -f out/witcher3-coop.asi ]] || die "out/witcher3-coop.asi missing, run tools/build.sh first"
 REL+=(bin/x64_dx12/witcher3-coop.asi); SRC+=(out/witcher3-coop.asi); MEM+=('')
-if [[ -d out/scripts ]]; then
-    while IFS= read -r -d '' f; do
-        REL+=("mods/modWitcher3Coop/content/scripts/${f#out/scripts/}"); SRC+=("$f"); MEM+=('')
-    done < <(find out/scripts -type f -print0 | sort -z)
-fi
+[[ -n $(find out/scripts -name '*.ws' -print -quit 2>/dev/null) ]] || die "out/scripts missing, run tools/build.sh first"
+while IFS= read -r -d '' f; do
+    REL+=("mods/modWitcher3Coop/content/scripts/${f#out/scripts/}"); SRC+=("$f"); MEM+=('')
+done < <(find out/scripts -type f -print0 | sort -z)
 
 for rel in "${REL[@]}"; do
     [[ -e $GAME_DIR/$rel.w3c-backup || -L $GAME_DIR/$rel.w3c-backup ]] || continue
@@ -180,13 +184,15 @@ for i in "${!REL[@]}"; do
     fi
 done
 
-# Logs the plugin and the bridge write at runtime: ours, removed on uninstall.
+# Logs the plugin and the bridge write at runtime: ours (removed on uninstall) unless they existed before this
+# install; a re-install has already uninstalled above, so an existing log belongs to someone else.
 for rel in bin/x64_dx12/witcher3-coop.log bin/x64_dx12/WitcherNativeBridge.log; do
-    manifest_add "$rel"
+    [[ -e $GAME_DIR/$rel || -L $GAME_DIR/$rel ]] || manifest_add "$rel"
 done
 
 # The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled.
 settings=${PREFIX:+$PREFIX/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings}
-if [[ -n $settings ]] && tr -d '\r' <"$settings" 2>/dev/null | grep -A1 -ixF '[modwitcher3coop]' | grep -qixF 'Enabled=false'; then
+if [[ -n $settings && -f $settings ]] && tr -d '\r' <"$settings" |
+    awk 'tolower($0) == "[modwitcher3coop]" {in_sec = 1; next} /^\[/ {in_sec = 0} in_sec && tolower($0) == "enabled=false" {found = 1} END {exit !found}'; then
     echo "warning: the game has disabled the mod in '$settings'; delete that section (or the file) to re-enable it" >&2
 fi

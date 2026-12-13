@@ -122,19 +122,25 @@ static int session_size(uint32_t session)
 
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
-    if (p->mod_version != W3C_MOD_VERSION)
-        return reject(from, p->session, W3C_REJECT_VERSION);
+    if (p->mod_version != W3C_MOD_VERSION) {
+        reject(from, p->session, W3C_REJECT_VERSION);
+        return;
+    }
     struct member *m = find_member(from);
     if (m && m->session != p->session) {
-        if (session_size(p->session) >= W3C_MAX_PLAYERS)  /* keep the old membership */
-            return reject(from, p->session, W3C_REJECT_FULL);
+        if (session_size(p->session) >= W3C_MAX_PLAYERS) {  /* keep the old membership */
+            reject(from, p->session, W3C_REJECT_FULL);
+            return;
+        }
         remove_member(m, "leave");
         m = NULL;
     }
     if (!m) {
         m = add_member(from, p->session, now);
-        if (!m)
-            return reject(from, p->session, W3C_REJECT_FULL);
+        if (!m) {
+            reject(from, p->session, W3C_REJECT_FULL);
+            return;
+        }
         printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
     }
     m->last_seen = now;
@@ -144,14 +150,18 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
 
 static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, int64_t now)
 {
-    if (p->type == W3C_JOIN)
-        return handle_join(from, p, now);
+    if (p->type == W3C_JOIN) {
+        handle_join(from, p, now);
+        return;
+    }
+    if (p->type != W3C_STATE && p->type != W3C_PING && p->type != W3C_LEAVE)
+        return;
     struct member *m = find_member(from);
-    if (!m)
+    /* a delayed packet from a previous session must not act on the current membership */
+    if (!m || p->session != m->session || p->mod_version != W3C_MOD_VERSION)
         return;
     m->last_seen = now;
     p->player = m->player;
-    p->session = m->session;
     if (p->type == W3C_STATE) {
         broadcast(m, p);
     } else if (p->type == W3C_PING) {

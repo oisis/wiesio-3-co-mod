@@ -2,6 +2,7 @@
 
 #include <stdarg.h>
 #include <stdio.h>
+#include <wchar.h>
 #include <windows.h>
 
 static FILE *log_file;
@@ -18,9 +19,11 @@ void log_open(void)
         return;
     }
     name++;
-    if (wcscpy_s(name, (size_t)(path + MAX_PATH - name), L"witcher3-coop.log") != 0) {
+    static const wchar_t log_name[] = L"witcher3-coop.log";
+    if ((size_t)(path + MAX_PATH - name) < wcslen(log_name) + 1) {  /* wcscpy_s would terminate the game */
         return;
     }
+    wmemcpy(name, log_name, wcslen(log_name) + 1);
     log_file = _wfopen(path, L"w");
 }
 
