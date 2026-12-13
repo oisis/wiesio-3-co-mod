@@ -1,7 +1,7 @@
 # Roadmap
 
 Direction, not a schedule. Work runs in sprints; milestones below show the order and what "done" looks like at
-each stage. Order and scope change in sprint reviews, and this file changes only when a milestone changes.
+each stage. Order and scope change in sprint reviews, and this file changes when a milestone or the sprint process changes.
 
 ## How we work (Scrum, small team)
 
@@ -11,12 +11,13 @@ each stage. Order and scope change in sprint reviews, and this file changes only
 - Sprint planning picks the next group and refines its tickets (files, change, done-when check). A ticket is
   ready when someone else could run its done-when check.
 - During the sprint we take one ticket at a time: implement, test at the levels in
-  [docs/testing.md](docs/testing.md), commit locally on the feature branch.
+  [docs/testing.md](docs/testing.md), commit locally on the feature branch. Review gates run once per feature.
 - The sprint review demos the goal in the game, runs the manual check scenarios and merges to `main` if accepted.
 - The retro looks at what slowed us down. Lessons about how we work go into `CLAUDE.md`, facts about the game
   into `docs/re/`.
-- A ticket is done when it builds, the automated tests at its level pass, it is reviewed and the docs it touches
-  are updated. A group is done when, on top of that, the review gates and the manual check pass and it is merged.
+- A ticket is done when it builds, the automated tests at its level pass and the docs it touches are updated.
+  A feature is done when it has passed the review gates and game tests of the workflow in
+  [CLAUDE.md](CLAUDE.md#workflow-overrides-the-global-ticket-workflow-where-they-differ) and is merged.
 
 ## Principles for ordering work
 
@@ -41,17 +42,19 @@ Goal: every layer of the stack talks to the next one.
 
 Answers these open questions from `docs/re/`: do launch args reach the game past the launcher, do loose mods load
 with `--launcher-skip`, where `scriptslog.txt` is written, does registration through the bridge work on our build.
-Exit: demo of `w3cping(41)` → `42` in game, relay echo between two fakeclients.
+- In-game `compile` and `smoke` checks, run by hand with the `w3-run` skill.
+
+Exit: console command `w3cping(41)` (calls the native `W3C_Ping`) prints `42` in game; relay echo between two fakeclients.
 
 ### M2: See each other
 
 Goal: two players see each other walk around White Orchard.
 - Plugin network thread, position and heading at 10–20 Hz on the unreliable channel.
 - Remote player as an NPC puppet (`geralt_npc`), interpolation, teleport on large error, nameplate.
-- In-game test harness (levels 3–4): `compile`, `smoke`, `ghost` scenarios.
+- In-game test harness (levels 3–4) automates `compile` and `smoke`, adds `ghost`.
 - Second real client: Steam Deck or a GOG copy.
 
-Spikes: puppet spawning, tick frequency, `GetGuidHash` stability (needed by M5).
+Spikes: puppet spawning, tick frequency, `GetGuidHash` stability (needed by M4).
 Exit: demo with two real clients; first internal build for testers.
 
 ### M3: Move together
@@ -62,13 +65,14 @@ Goal: playing side by side feels right outside combat.
 - Reliable channel (events in order, exactly once).
 - Public test relay (not on a home IP).
 
-Exit: first public alpha on GitHub Releases, release scenarios A–C pass on Linux, Windows and Steam Deck.
+Exit: first public alpha on GitHub Releases, release scenarios A–B pass on Linux, Windows and Steam Deck, and C on Steam Deck.
 
 ### M4: Fight together
 
 Goal: two players fight the same monsters.
 - Attack and hit animations on puppets, signs.
-- Damage to NPCs decided by the host; health of players and NPCs synced.
+- The monsters in a fight are the same for everyone: identity, position and health synced, the host runs their AI.
+- Damage to NPCs decided by the host; health of players synced.
 - Player death without the vanilla reload of the last save.
 - Hit authority model in the protocol that PvP can reuse.
 
@@ -77,7 +81,7 @@ Exit: two players clear a monster nest together.
 ### M5: Shared world
 
 Goal: NPCs and loot are the same for everyone.
-- NPC sync with the host as authority; local AI stopped on clients.
+- All NPCs synced with the host as authority (M4 covers only those in combat); local AI stopped on clients.
 - Loot and containers, money.
 - Host migration when the host leaves.
 
@@ -107,10 +111,13 @@ Goal: something anyone can install and play.
 - One-click installers per platform, auto-update check, public relay hosting with monitoring.
 - Player docs, release process, crash reports.
 
+Exit: on every supported platform a new player installs from the release page, joins a session and passes
+release scenarios A–B.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
-- Proximity voice chat (reuse from nightreign-pvp, needs a new transport).
+- Proximity voice chat (reuse from [nightreign-pvp](https://github.com/oisis/nightreign-pvp), the owner's earlier mod; needs a new transport).
 - String support in natives (WitcherNativeBridge master build or own C implementation), only if binary packets stop being enough.
 - Precompiled script blob and mod.io distribution (REDkit, Windows only).
 - macOS support beyond the experimental launch script.
@@ -121,6 +128,6 @@ Ideas with no milestone yet. Each needs a reason before it moves into the backlo
 |---|---|---|
 | WitcherNativeBridge breaks after a game patch | all | `w3-game-update` skill after every patch; fallback options in `docs/re/native-bridge.md` |
 | Puppet NPCs cannot look and move like a player | M2–M4 | spike in M2 before building on it |
-| NPC identity differs between machines | M5 | `GetGuidHash` spike in M2 |
+| NPC identity differs between machines | M4–M5 | `GetGuidHash` spike in M2 |
 | Quest state cannot be captured for join-in-progress | M6 | facts spike before M6 planning |
 | One dev machine, one Steam account | M2+ | Steam Deck or GOG copy as second client; fakeclients for automation |

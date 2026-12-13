@@ -35,6 +35,7 @@ docs/    re/ (verified facts), testing docs
   | Launch, logs, platform facts | `docs/re/runtime-and-platforms.md` |
   | What to test and when | `docs/testing.md` |
   | Milestones, sprint process | `ROADMAP.md` (backlog: local `docs/tickets.md`) |
+  | Feature workflow, review gates | `CLAUDE.md`, "Workflow" |
   | Mod version | one place, read by build, plugin and relay |
 
 - **KISS and DRY.** Boring C, short functions, the smallest diff that solves the ticket. Fix broken
@@ -74,6 +75,35 @@ docs/    re/ (verified facts), testing docs
 ## Testing
 
 What to run and when: `docs/testing.md` (the only source). Log lines tests rely on: `docs/test-automation.md`, "Log contract".
+
+## Workflow (overrides the global ticket workflow where they differ)
+
+One feature = one ticket group = one branch `feature/<name>`. Reviews run in sequence, not in parallel:
+the external models only see code that already passed our own review.
+
+1. **Research**: verify facts (vanilla scripts, `docs/re/`, docs, web), record new ones in `docs/re/`.
+2. **Analysis**: scope, acceptance criteria, tickets in `docs/tickets.md`. **STOP**: the owner approves.
+3. **Implementation**, ticket by ticket. Each ticket: automated tests at its level pass (`docs/testing.md`),
+   then a local commit on the feature branch. Local commits are checkpoints; nothing reaches `main` or a
+   remote before step 9.
+4. **`/code-review <base>..HEAD`** on the whole feature once all its tickets are done and the full
+   automated suite passes.
+5. **Fix** confirmed findings (verify each one in the code first), as separate commits, tests green.
+6. **`/code-review` again** on the same range. Max 2 rounds of steps 4–6; if findings remain, **STOP** and
+   show them to the owner.
+7. **External review** with the `cross-review` skill: Codex (ChatGPT) and Antigravity (Gemini) on
+   `<base>..HEAD`, both in parallel. They see only the diff and changed files, so verify every finding in
+   the code: confirmed / rejected (one-line reason) / owner decision.
+8. **Fix** confirmed findings as separate commits, tests green. Run step 7 again only if the fixes changed
+   behaviour; max 2 rounds.
+9. **Hand over** to the owner: one table of all review findings and their status, what is not verified,
+   and copy-paste manual test instructions. **STOP**.
+10. **Game tests**: automated in-game scenarios (levels 3–4) first, then the owner's manual check. A bug
+    found here goes back to step 3. Merge to `main` (and push, once a remote exists) only after the owner's OK.
+
+Trivial changes (typo, docs wording, a few lines without behaviour risk) skip steps 4–8: one `/code-review`
+is enough. Never send secrets to external reviewers: `cross-review.sh` refuses a diff that matches secret
+patterns; never work around it.
 
 ## Project skills
 
