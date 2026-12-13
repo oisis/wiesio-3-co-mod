@@ -63,6 +63,7 @@ itself needs community fixes to run there.
 
 ## Documentation
 
+- [ROADMAP.md](ROADMAP.md): milestones and how we work
 - [docs/re/native-bridge.md](docs/re/native-bridge.md): the game executable, WitcherNativeBridge, loading ASI plugins
 - [docs/re/witcherscript-api.md](docs/re/witcherscript-api.md): the vanilla script API a co-op mod needs
 - [docs/re/runtime-and-platforms.md](docs/re/runtime-and-platforms.md): launching, logs and mod loading on every platform

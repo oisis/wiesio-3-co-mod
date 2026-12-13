@@ -34,6 +34,7 @@ docs/    re/ (verified facts), testing docs
   | Game script API facts | `docs/re/witcherscript-api.md` |
   | Launch, logs, platform facts | `docs/re/runtime-and-platforms.md` |
   | What to test and when | `docs/testing.md` |
+  | Milestones, sprint process | `ROADMAP.md` (backlog: local `docs/tickets.md`) |
   | Mod version | one place, read by build, plugin and relay |
 
 - **KISS and DRY.** Boring C, short functions, the smallest diff that solves the ticket. Fix broken
