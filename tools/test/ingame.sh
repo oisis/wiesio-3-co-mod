@@ -15,6 +15,7 @@ TIMEOUT=${2:-420}
 paths=$(tools/launch/linux.sh paths)
 GAME_DIR=$(sed -n 's/^game  *//p' <<<"$paths")  # the dir linux.sh run launches
 DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
+[[ -n $GAME_DIR && -n $DOCS ]] || { echo "ingame: game or Documents dir not found (tools/launch/linux.sh paths)" >&2; exit 2; }
 BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
 SETTINGS=$DOCS/mods.settings

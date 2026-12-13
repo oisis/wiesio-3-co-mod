@@ -123,6 +123,8 @@ void config_init(struct w3c_config *c)
 
 void config_parse(struct w3c_config *c, const char *text)
 {
+    if (strncmp(text, "\xEF\xBB\xBF", 3) == 0) /* UTF-8 BOM from Windows editors */
+        text += 3;
     while (*text != '\0') {
         size_t len = strcspn(text, "\n");
         if (len < MAX_LINE) { /* ponytail: over-long lines are skipped whole */

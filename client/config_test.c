@@ -17,6 +17,9 @@ int main(void)
 
     /* the second load (.test over .ini) overrides only the keys it sets */
     config_parse(&c, "port=5000\r\nrelay=127.0.0.1");
+    config_parse(&c, "\xEF\xBB\xBFport=5001\n");
+    assert(c.port_state == W3C_CFG_OK && c.port == 5001);
+    config_parse(&c, "port=5000\n");
     assert(c.port == 5000 && c.relay[0] == 127 && c.relay[3] == 1 && c.session == 4000000000u);
 
     /* invalid values */

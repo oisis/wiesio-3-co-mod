@@ -114,6 +114,14 @@ int main(void)
     feed(&s, pkt(W3C_STATE, 3, 2), 1001 + W3C_PEER_TIMEOUT_MS);
     assert(session_peer_alive(&s, 3, 1001 + W3C_PEER_TIMEOUT_MS));
 
+    /* both timeouts are wrap-safe across the 32-bit millisecond clock */
+    joined(&s);
+    feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100);
+    assert(session_peer_alive(&s, 3, 100));
+    assert(!session_peer_alive(&s, 3, W3C_PEER_TIMEOUT_MS));
+    feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1); /* silence restarts seq tracking */
+    assert(s.peers[3].last_heard_ms == UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1);
+
     puts("session_test ok");
     return 0;
 }

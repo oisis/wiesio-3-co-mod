@@ -38,7 +38,7 @@ static void send_packet(struct w3c_packet *p)
     p->seq = seq++;
     size_t len = w3c_encode(p, buf, sizeof buf);
     if (len > 0) {
-        sendto(sock, (const char *)buf, (int)len, 0, (const struct sockaddr *)&relay_addr, sizeof relay_addr);
+        send(sock, (const char *)buf, (int)len, 0); /* connected to the relay in net_thread */
     }
 }
 

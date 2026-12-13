@@ -155,8 +155,13 @@ int main(int argc, char **argv)
     uint32_t sent = 0;
     struct w3c_packet centre;
     int have_centre = 0;
-    int64_t end = now_ms() + seconds * 1000, next_tick = now_ms();
+    int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms();
     while (now_ms() < end) {
+        if (orbit_radius && !have_centre && now_ms() >= next_ping) { /* keep membership while the peer loads */
+            struct w3c_packet ping = {.type = W3C_PING};
+            send_packet(&ping);
+            next_ping += 1000;
+        }
         if (!silent && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
@@ -179,7 +184,9 @@ int main(int argc, char **argv)
             next_tick += 50;
         }
         struct w3c_packet r;
-        int64_t wake = silent || (next_tick > end) || (orbit_radius && !have_centre) ? end : next_tick;
+        int64_t wake = silent || next_tick > end ? end : next_tick;
+        if (orbit_radius && !have_centre)
+            wake = next_ping < end ? next_ping : end;
         if (receive(&r, wake - now_ms())) {
             print_packet(&r);
             if (orbit_radius && !have_centre && r.type == W3C_STATE) {
