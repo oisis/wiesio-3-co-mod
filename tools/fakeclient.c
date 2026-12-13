@@ -1,0 +1,143 @@
+/* Test client for the relay (127.0.0.1). Exit: 0 ok, 2 usage, 3 rejected, 4 no reply. */
+#define _POSIX_C_SOURCE 200809L
+#include <arpa/inet.h>
+#include <math.h>
+#include <poll.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "protocol.h"
+
+static int sock;
+static uint32_t mod_version = W3C_MOD_VERSION;
+static uint32_t session = 1;
+
+static int64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static void send_packet(struct w3c_packet *p)
+{
+    uint8_t buf[W3C_MAX_PACKET];
+    p->mod_version = mod_version;
+    p->session = session;
+    size_t len = w3c_encode(p, buf, sizeof buf);
+    if (len)
+        send(sock, buf, len, 0);
+}
+
+/* Waits up to timeout_ms; 1 if a decodable packet arrived. */
+static int receive(struct w3c_packet *p, int64_t timeout_ms)
+{
+    struct pollfd pfd = {.fd = sock, .events = POLLIN};
+    uint8_t buf[W3C_MAX_PACKET + 1];
+    if (timeout_ms < 0)
+        timeout_ms = 0;
+    if (poll(&pfd, 1, (int)timeout_ms) <= 0)
+        return 0;
+    ssize_t n = recv(sock, buf, sizeof buf, 0);
+    return n >= 0 && w3c_decode(buf, (size_t)n, p) == 0;
+}
+
+/* JOIN every 500 ms for 3 s. Returns the player id, or exits. */
+static int join(void)
+{
+    for (int attempt = 0; attempt < 6; attempt++) {
+        struct w3c_packet join = {.type = W3C_JOIN}, r;
+        send_packet(&join);
+        int64_t end = now_ms() + 500;
+        while (now_ms() < end) {
+            if (!receive(&r, end - now_ms()))
+                continue;
+            if (r.type == W3C_JOIN_REJECT) {
+                printf("REJECT %s\n", r.reason == W3C_REJECT_VERSION ? "version" : "full");
+                exit(3);
+            }
+            if (r.type == W3C_JOIN_ACK)
+                return r.player;
+        }
+    }
+    printf("NOREPLY\n");
+    exit(4);
+}
+
+static void print_packet(const struct w3c_packet *p)
+{
+    if (p->type == W3C_STATE)
+        printf("STATE %u %u\n", p->player, p->seq);
+    else if (p->type == W3C_LEAVE)
+        printf("LEAVE %u\n", p->player);
+    else if (p->type == W3C_PONG)
+        printf("PONG %u\n", p->seq);
+}
+
+static int usage(void)
+{
+    fprintf(stderr, "usage: fakeclient [--port N] [--session N] [--version X.Y.Z] [--seconds N] [--silent]\n");
+    return 2;
+}
+
+int main(int argc, char **argv)
+{
+    long port = W3C_DEFAULT_PORT, seconds = 0;
+    int silent = 0;
+    for (int i = 1; i < argc; i++) {
+        int has_arg = i + 1 < argc;
+        if (!strcmp(argv[i], "--silent")) {
+            silent = 1;
+        } else if (!strcmp(argv[i], "--port") && has_arg) {
+            port = atol(argv[++i]);
+        } else if (!strcmp(argv[i], "--session") && has_arg) {
+            session = (uint32_t)strtoul(argv[++i], NULL, 10);
+        } else if (!strcmp(argv[i], "--seconds") && has_arg) {
+            seconds = atol(argv[++i]);
+        } else if (!strcmp(argv[i], "--version") && has_arg) {
+            unsigned a, b, c;
+            if (sscanf(argv[++i], "%u.%u.%u", &a, &b, &c) != 3)
+                return usage();
+            mod_version = (a << 16) | (b << 8) | c;
+        } else {
+            return usage();
+        }
+    }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+
+    struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+    relay.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (sock < 0 || connect(sock, (struct sockaddr *)&relay, sizeof relay) < 0) {
+        perror("fakeclient: socket/connect");
+        return 1;
+    }
+    printf("ACK %d\n", join());
+
+    uint32_t sent = 0;
+    int64_t end = now_ms() + seconds * 1000, next_tick = now_ms();
+    while (now_ms() < end) {
+        if (!silent && now_ms() >= next_tick) {
+            double t = sent * 0.05;
+            struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
+            s.state.x = (float)(5 * cos(t));
+            s.state.y = (float)(5 * sin(t));
+            s.state.yaw = (float)(t + 1.5707963267948966);
+            send_packet(&s);
+            next_tick += 50;
+        }
+        struct w3c_packet r;
+        int64_t wake = silent || next_tick > end ? end : next_tick;
+        if (receive(&r, wake - now_ms()))
+            print_packet(&r);
+    }
+    if (!silent) {
+        struct w3c_packet leave = {.type = W3C_LEAVE};
+        send_packet(&leave);
+    }
+    printf("SENT %u\n", sent);
+    return 0;
+}

@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Level 2: relay in Docker + fakeclients. Run via tools/test.sh --net (needs out/relay, out/fakeclient).
+# Env: W3C_TEST_PORT (default 40199).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+PORT=${W3C_TEST_PORT:-40199}
+NAME=w3c-relay-test-$$
+TMP=$(mktemp -d)
+trap 'docker rm -f "$NAME" >/dev/null 2>&1 || true; rm -rf "$TMP"' EXIT
+
+for f in out/relay out/fakeclient; do
+    [[ -x $f ]] || { echo "net: $f missing, run tools/build.sh first" >&2; exit 1; }
+done
+
+docker build -q -f server/Dockerfile -t witcher3-coop-relay out >/dev/null
+docker run -d --name "$NAME" -p "127.0.0.1:$PORT:40100/udp" witcher3-coop-relay >/dev/null
+for _ in $(seq 50); do
+    docker logs "$NAME" 2>&1 | grep -q '^listening' && break
+    sleep 0.2
+done
+docker logs "$NAME" 2>&1 | grep -q '^listening' || { echo "net: relay did not start" >&2; docker logs "$NAME" >&2; exit 1; }
+
+fc() { out/fakeclient --port "$PORT" "$@"; }
+player_of() { awk '/^ACK/ {print $2}' "$1"; }
+count() { grep -c "$1" "$2" || true; }  # grep -c prints 0 but exits 1 on no match
+wait_ack() {
+    for _ in $(seq 50); do
+        grep -q '^ACK' "$1" 2>/dev/null && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+# Each case prints the failure reason and returns 1, or returns 0.
+case_join() {
+    fc --session 101 >"$TMP/join" || { echo "exit $?"; return 1; }
+    grep -Eq '^ACK [1-5]$' "$TMP/join" || { echo "no ACK with id 1..5"; return 1; }
+}
+
+case_version-reject() {
+    local rc=0
+    fc --session 102 --version 9.9.9 >"$TMP/vr" || rc=$?
+    if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/vr"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
+}
+
+case_relay-state() {
+    local a=$TMP/rs-a b=$TMP/rs-b pa pb
+    # B joins first and stays longer, so B is in the session for every STATE A sends.
+    fc --session 201 --seconds 6 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 201 --seconds 5 >"$a" & pa=$!
+    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    local ida idb sent got
+    ida=$(player_of "$a") idb=$(player_of "$b")
+    sent=$(awk '/^SENT/ {print $2}' "$a")
+    got=$(count "^STATE $ida " "$b")
+    ((sent > 0 && got * 100 >= sent * 95)) || { echo "B got $got of $sent from A"; return 1; }
+    [[ $(count "^STATE $ida " "$a") == 0 && $(count "^STATE $idb " "$b") == 0 ]] || { echo "STATE echoed to sender"; return 1; }
+    [[ $(count "^STATE $idb " "$a") -gt 0 ]] || { echo "A got nothing from B"; return 1; }
+}
+
+case_isolation() {
+    local pa pb
+    fc --session 301 --seconds 3 >"$TMP/iso-a" & pa=$!
+    fc --session 302 --seconds 3 >"$TMP/iso-b" & pb=$!
+    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    if ! grep -q '^ACK' "$TMP/iso-a" || ! grep -q '^ACK' "$TMP/iso-b"; then echo "no ACK"; return 1; fi
+    [[ $(count '^STATE' "$TMP/iso-a") == 0 && $(count '^STATE' "$TMP/iso-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
+}
+
+case_timeout() {
+    local a=$TMP/to-a b=$TMP/to-b pa pb
+    fc --session 401 --silent --seconds 13 >"$a" & pa=$!
+    wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
+    fc --session 401 --seconds 14 >"$b" & pb=$!
+    wait "$pa" "$pb" || { echo "client failed"; return 1; }
+    grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q '^timeout s=401 ' || { echo "no timeout line in relay log"; return 1; }
+}
+
+case_full-party() {
+    local i rc=0
+    for i in 1 2 3 4 5; do
+        fc --session 501 --silent >"$TMP/fp$i" || { echo "client $i exit $?"; return 1; }
+        grep -q '^ACK' "$TMP/fp$i" || { echo "client $i no ACK"; return 1; }
+    done
+    fc --session 501 >"$TMP/fp6" || rc=$?
+    if [[ $rc != 3 ]] || ! grep -q '^REJECT full$' "$TMP/fp6"; then echo "6th: rc=$rc, want 3 and REJECT full"; return 1; fi
+}
+
+case_garbage() {
+    local udp=/dev/udp/127.0.0.1/$PORT
+    head -c 36 /dev/urandom >"$udp"
+    head -c 20 /dev/zero >"$udp"                      # header-sized, wrong magic
+    printf 'W3CO\x01\x00\x01' >"$udp"                 # truncated header
+    printf 'WXCO\x01\x00\x01\x00%12s' '' >"$udp"      # wrong magic, full length
+    printf 'x' >"$udp"
+    sleep 0.5
+    [[ $(docker inspect -f '{{.State.Running}}' "$NAME") == true ]] || { echo "relay died"; return 1; }
+    fc --session 601 >"$TMP/garbage" || { echo "client exit $?"; return 1; }
+    grep -q '^ACK' "$TMP/garbage" || { echo "no ACK after garbage"; return 1; }
+}
+
+run_case() {
+    local msg
+    if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
+}
+
+cases=(join version-reject relay-state isolation timeout full-party garbage)
+for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
+wait
+
+failed=0
+for c in "${cases[@]}"; do
+    cat "$TMP/$c.res"
+    grep -q '^FAIL' "$TMP/$c.res" && failed=1
+done
+if ((failed)); then
+    docker logs "$NAME" 2>&1 | tail -n 60
+    exit 1
+fi

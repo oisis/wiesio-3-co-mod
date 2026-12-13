@@ -1,0 +1,206 @@
+/* UDP relay: sessions, party, forwarding. No game simulation.
+ * A sender's identity is its source address only; header player/session are never trusted. */
+#define _POSIX_C_SOURCE 200809L
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <poll.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/socket.h>
+#include <time.h>
+#include <unistd.h>
+
+#include "protocol.h"
+
+#define MAX_MEMBERS 256
+#define TIMEOUT_MS 10000
+
+struct member {
+    int used;
+    uint32_t session;
+    uint8_t player;
+    struct sockaddr_in addr;
+    int64_t last_seen;
+};
+
+static struct member members[MAX_MEMBERS];
+static int sock;
+static volatile sig_atomic_t stop;
+
+static void on_signal(int sig)
+{
+    (void)sig;
+    stop = 1;
+}
+
+static int64_t now_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static const char *addr_str(const struct sockaddr_in *a)
+{
+    static char buf[32];
+    snprintf(buf, sizeof buf, "%s:%u", inet_ntoa(a->sin_addr), ntohs(a->sin_port));
+    return buf;
+}
+
+static void send_packet(const struct sockaddr_in *to, struct w3c_packet *p)
+{
+    uint8_t buf[W3C_MAX_PACKET];
+    p->mod_version = W3C_MOD_VERSION;
+    size_t len = w3c_encode(p, buf, sizeof buf);
+    if (len)
+        sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to);
+}
+
+/* Sends p to every other member of the sender's session; p carries the sender's table identity. */
+static void broadcast(const struct member *from, struct w3c_packet *p)
+{
+    for (int i = 0; i < MAX_MEMBERS; i++) {
+        struct member *m = &members[i];
+        if (m->used && m != from && m->session == from->session)
+            send_packet(&m->addr, p);
+    }
+}
+
+static struct member *find_member(const struct sockaddr_in *a)
+{
+    for (int i = 0; i < MAX_MEMBERS; i++) {
+        struct member *m = &members[i];
+        if (m->used && m->addr.sin_addr.s_addr == a->sin_addr.s_addr && m->addr.sin_port == a->sin_port)
+            return m;
+    }
+    return NULL;
+}
+
+static void remove_member(struct member *m, const char *why)
+{
+    printf("%s s=%u p=%u %s\n", why, m->session, m->player, addr_str(&m->addr));
+    struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = m->session};
+    m->used = 0;
+    broadcast(m, &leave);
+}
+
+/* Lowest free player id in the session; NULL when the session or the table is full. */
+static struct member *add_member(const struct sockaddr_in *from, uint32_t session, int64_t now)
+{
+    int taken[W3C_MAX_PLAYERS + 1] = {0};
+    struct member *slot = NULL;
+    for (int i = 0; i < MAX_MEMBERS; i++) {
+        if (!members[i].used)
+            slot = slot ? slot : &members[i];
+        else if (members[i].session == session)
+            taken[members[i].player] = 1;
+    }
+    int id = 1;
+    while (id <= W3C_MAX_PLAYERS && taken[id])
+        id++;
+    if (!slot || id > W3C_MAX_PLAYERS)
+        return NULL;
+    *slot = (struct member){1, session, (uint8_t)id, *from, now};
+    return slot;
+}
+
+static void reject(const struct sockaddr_in *to, uint32_t session, uint8_t reason)
+{
+    printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", session, addr_str(to));
+    struct w3c_packet p = {.type = W3C_JOIN_REJECT, .session = session, .reason = reason};
+    send_packet(to, &p);
+}
+
+static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
+{
+    if (p->mod_version != W3C_MOD_VERSION)
+        return reject(from, p->session, W3C_REJECT_VERSION);
+    struct member *m = find_member(from);
+    if (m && m->session != p->session) {
+        remove_member(m, "leave");
+        m = NULL;
+    }
+    if (!m) {
+        m = add_member(from, p->session, now);
+        if (!m)
+            return reject(from, p->session, W3C_REJECT_FULL);
+        printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
+    }
+    m->last_seen = now;
+    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session};
+    send_packet(from, &ack);
+}
+
+static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, int64_t now)
+{
+    if (p->type == W3C_JOIN)
+        return handle_join(from, p, now);
+    struct member *m = find_member(from);
+    if (!m)
+        return;
+    m->last_seen = now;
+    p->player = m->player;
+    p->session = m->session;
+    if (p->type == W3C_STATE) {
+        broadcast(m, p);
+    } else if (p->type == W3C_PING) {
+        struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = m->session, .seq = p->seq};
+        send_packet(from, &pong);
+    } else if (p->type == W3C_LEAVE) {
+        remove_member(m, "leave");
+    }
+}
+
+static void expire_members(int64_t now)
+{
+    for (int i = 0; i < MAX_MEMBERS; i++)
+        if (members[i].used && now - members[i].last_seen > TIMEOUT_MS)
+            remove_member(&members[i], "timeout");
+}
+
+static void receive_one(void)
+{
+    uint8_t buf[W3C_MAX_PACKET + 1];
+    struct sockaddr_in from;
+    socklen_t flen = sizeof from;
+    ssize_t n = recvfrom(sock, buf, sizeof buf, 0, (struct sockaddr *)&from, &flen);
+    struct w3c_packet p;
+    if (n >= 0 && w3c_decode(buf, (size_t)n, &p) == 0)
+        handle_packet(&from, &p, now_ms());
+}
+
+int main(int argc, char **argv)
+{
+    long port = W3C_DEFAULT_PORT;
+    if (argc > 1) {
+        char *end;
+        port = strtol(argv[1], &end, 10);
+        if (*argv[1] == '\0' || *end != '\0' || port < 1 || port > 65535) {
+            fprintf(stderr, "usage: relay [port 1-65535]\n");
+            return 2;
+        }
+    }
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */
+    struct sigaction sa = {.sa_handler = on_signal};  /* no SA_RESTART: poll must return */
+    sigaction(SIGTERM, &sa, NULL);
+    sigaction(SIGINT, &sa, NULL);
+
+    sock = socket(AF_INET, SOCK_DGRAM, 0);
+    struct sockaddr_in bind_addr = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
+    if (sock < 0 || bind(sock, (struct sockaddr *)&bind_addr, sizeof bind_addr) < 0) {
+        perror("relay: socket/bind");
+        return 1;
+    }
+
+    printf("listening %ld\n", port);
+    struct pollfd pfd = {.fd = sock, .events = POLLIN};
+    while (!stop) {
+        if (poll(&pfd, 1, 1000) > 0)
+            receive_one();
+        expire_members(now_ms());
+    }
+    printf("stopping\n");
+    return 0;
+}

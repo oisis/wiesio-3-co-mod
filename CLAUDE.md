@@ -68,6 +68,8 @@ docs/    re/ (verified facts), testing docs
 - Game on the dev machine: Steam + Proton, `~/.local/share/Steam/steamapps/common/The Witcher 3`.
 - `tools/launch/linux.sh paths|setup|run|logs` (Linux, Steam Deck), `tools/launch/windows.cmd`,
   `tools/launch/macos.sh` (CrossOver, experimental).
+- Relay image (after `tools/build.sh`): `docker build -f server/Dockerfile -t witcher3-coop-relay out`, then
+  `docker run -p 40100:40100/udp witcher3-coop-relay`.
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.

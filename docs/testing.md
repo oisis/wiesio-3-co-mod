@@ -13,7 +13,7 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 |---|---|---|---|---|
 | 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target | no | seconds | `tools/test.sh` |
 | 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux | no | seconds | `tools/test.sh` |
-| 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` (planned) |
+| 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` |
 | 3 Script compile | the game compiles our `.ws` files and logs our build marker | yes | 1–2 min | `tools/test/ingame.sh compile` (planned) |
 | 4 In-game scenarios | the mod runs a scripted scenario in a real game against the relay and fakeclients, logs PASS/FAIL, quits | yes | 2–5 min each | `tools/test/ingame.sh <scenario>` (planned) |
 | 5 Manual | two real clients, gameplay feel, cross-store, Steam Deck | yes, ×2 | 15–60 min | [release-testing.md](release-testing.md) |
