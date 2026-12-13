@@ -21,6 +21,13 @@ static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t
     peer->last_state = *p;
 }
 
+int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
+{
+    if (id < 1 || id > W3C_MAX_PLAYERS || id == s->own_id || !s->peers[id].present)
+        return 0;
+    return now_ms - s->peers[id].last_heard_ms <= W3C_PEER_TIMEOUT_MS;
+}
+
 void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     if (s->status == W3C_OFF || p->session != s->session)

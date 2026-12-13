@@ -55,6 +55,9 @@ static DWORD WINAPI worker(LPVOID arg)
     config_init(&config);
     load_config_file(L"witcher3-coop.ini");
     load_config_file(L"witcher3-coop.test");  /* overrides the ini */
+    if (config.test_state == W3C_CFG_INVALID) {
+        log_line("config test invalid");
+    }
     if (config.test[0] != '\0') {
         log_line("config test=%s", config.test);
     }

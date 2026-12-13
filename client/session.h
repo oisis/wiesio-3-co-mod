@@ -24,6 +24,13 @@ struct w3c_session {
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
 };
 
+/* A peer not heard from for this long counts as gone: the relay's single LEAVE may have been lost.
+ * Matches the relay's member timeout. */
+#define W3C_PEER_TIMEOUT_MS 10000
+
+/* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
+int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
+
 /* Status JOINING for the given session id; clears everything else. */
 void session_start(struct w3c_session *s, uint32_t session);
 

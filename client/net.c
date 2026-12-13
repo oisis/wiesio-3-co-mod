@@ -219,7 +219,7 @@ static int copy_peer(int id, uint32_t *peer_seq, struct w3c_packet *state)
 {
     int found = 0;
     AcquireSRWLockShared(&lock);
-    if (id >= 1 && id <= W3C_MAX_PLAYERS && id != session.own_id && session.peers[id].present) {
+    if (session_peer_alive(&session, id, (uint32_t)GetTickCount64())) {
         *peer_seq = session.peers[id].last_seq;
         *state = session.peers[id].last_state;
         found = 1;

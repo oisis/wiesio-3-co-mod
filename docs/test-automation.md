@@ -34,7 +34,7 @@ How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so f
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
    it to scripts through a native function; no file means normal play.
 3. Copy the fixture save into the prefix's `gamesaves/`.
-4. `tools/launch/linux.sh run -silentcrash -noninteractivecrash` (flags' effect U, verify on first run).
+4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U).
 5. Scripts in test mode load the newest save, run the scenario, log `W3C-TEST PASS <name>` or
    `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`.
 6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: intro movies take ~3 min), kills the game 20 s after the result or on
@@ -59,6 +59,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C-TEST PASS <scenario>` | scripts in test mode | scenario passed |
 | `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
 | `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
+| `config test invalid` | plugin, same log | a `test=` value is not 1..31 chars of `[a-z0-9_-]`; no scenario runs |
 | `net off: no config` / `net off: bad relay\|port\|session` | plugin, same log | network disabled (no ini, or a bad key); no thread started |
 | `config relay=<a.b.c.d>:<port> session=<n>` | plugin, same log | network enabled with these settings |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |

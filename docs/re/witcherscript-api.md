@@ -88,6 +88,26 @@ Frequency limits (INFERRED): there is no explicit cap in scripts. Timers run at 
 tick group and do not run while the game is paused (menus pause the game, see 1.2). For network send rate,
 throttle in script (accumulate `dt`, send at 10–20 Hz) or let the ASI decide.
 
+### 1.5 Time sources
+`CGame.GetEngineTimeAsSeconds()` (`engine/game.ws:58`), `GetLocalTimeAsMilliseconds()` (:79),
+`GetGameTime()/SetGameTime(time, callEvents)` (:82/:85), `SetHoursPerMinute` (:88; vanilla sets 0.25 at
+`r4Game.ws:694`), `CR4Game.GetUnixTimestamp()` (`r4Game.ws:318`). All native, VERIFIED.
+Co-op: the host broadcasts `GetGameTime` and clients `SetGameTime(t, false)` (INFERRED safe with `callEvents=false`).
+
+### 1.6 Area / world / fast travel
+| API | file:line | Kind |
+|---|---|---|
+| `CCommonMapManager.GetCurrentArea() : name` | `game/commonMapManager.ws:148` | native |
+| `CWorld.GetDepotPath() : string` | `engine/world.ws:80` | native (string, so encode it as an area enum for the bridge) |
+| `CCommonMapManager.PerformLocalFastTravelTeleport(pinTag)` | `commonMapManager.ws:690` | script (calls `thePlayer.TeleportWithRotation` + `RequestAutoSave`) |
+| `CCommonMapManager.PerformGlobalFastTravelTeleport(area, pinTag)` | `commonMapManager.ws:713` | script (calls `ScheduleWorldChangeToPosition/MapPin`) |
+| `CCommonMapManager.OnFastTravelInitiated(pinTag, areaID)` | `commonMapManager.ws:1205` | script |
+| `CCommonGame.ScheduleWorldChangeToMapPin(worldPath, pin)` / `...ToPosition(worldPath, pos, rot)` | `commonGame.ws:242/243` | native |
+| `CWorld.StaticTrace(a, b, out pos, out normal, ...)` | `engine/world.ws:18` | native (ground snap; see exec `xy` at `player/playerCheats.ws:325`) |
+| `CWorld.NavigationFindSafeSpot(pos, r, search, out spot)` / `NavigationComputeZ` | `engine/world.ws:70/74` | native |
+
+Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.
+
 ### 1.7 Runtime findings (VERIFIED in game 2026-12-13, spikes T7/T8, build 5.0.17)
 
 Each annotation was compiled in its own mod; a compile error makes 5.02 write `Enabled=false` for that mod only
@@ -158,26 +178,6 @@ Also verified with this spike: an `@addMethod(CR4Game)` method can be called fro
 `theGame.Method()`, and that method reads and writes an `@addField(CR4Game)` field (only direct
 `theGame.field` access fails to compile, §1.7). A pure-script autoload works this way: mark the time in
 `OnEnteredMainMenu`, call `LoadLastGameInit()` from the `CR4Game.OnTick` wrap 12 s later.
-
-### 1.5 Time sources
-`CGame.GetEngineTimeAsSeconds()` (`engine/game.ws:58`), `GetLocalTimeAsMilliseconds()` (:79),
-`GetGameTime()/SetGameTime(time, callEvents)` (:82/:85), `SetHoursPerMinute` (:88; vanilla sets 0.25 at
-`r4Game.ws:694`), `CR4Game.GetUnixTimestamp()` (`r4Game.ws:318`). All native, VERIFIED.
-Co-op: the host broadcasts `GetGameTime` and clients `SetGameTime(t, false)` (INFERRED safe with `callEvents=false`).
-
-### 1.6 Area / world / fast travel
-| API | file:line | Kind |
-|---|---|---|
-| `CCommonMapManager.GetCurrentArea() : name` | `game/commonMapManager.ws:148` | native |
-| `CWorld.GetDepotPath() : string` | `engine/world.ws:80` | native (string, so encode it as an area enum for the bridge) |
-| `CCommonMapManager.PerformLocalFastTravelTeleport(pinTag)` | `commonMapManager.ws:690` | script (calls `thePlayer.TeleportWithRotation` + `RequestAutoSave`) |
-| `CCommonMapManager.PerformGlobalFastTravelTeleport(area, pinTag)` | `commonMapManager.ws:713` | script (calls `ScheduleWorldChangeToPosition/MapPin`) |
-| `CCommonMapManager.OnFastTravelInitiated(pinTag, areaID)` | `commonMapManager.ws:1205` | script |
-| `CCommonGame.ScheduleWorldChangeToMapPin(worldPath, pin)` / `...ToPosition(worldPath, pos, rot)` | `commonGame.ws:242/243` | native |
-| `CWorld.StaticTrace(a, b, out pos, out normal, ...)` | `engine/world.ws:18` | native (ground snap; see exec `xy` at `player/playerCheats.ws:325`) |
-| `CWorld.NavigationFindSafeSpot(pos, r, search, out spot)` / `NavigationComputeZ` | `engine/world.ws:70/74` | native |
-
-Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.
 
 ---
 

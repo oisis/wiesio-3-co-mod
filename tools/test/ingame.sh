@@ -4,7 +4,6 @@
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke. Default timeout 420 s (intro movies, ~3 min).
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled. Logs go to test-results/<timestamp>-<scenario>/.
-# Env: GAME_DIR overrides the game dir from `tools/launch/linux.sh paths`.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -13,7 +12,7 @@ TIMEOUT=${2:-420}
 [[ $SCENARIO =~ ^[a-z0-9_-]{1,31}$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
 
 paths=$(tools/launch/linux.sh paths)
-GAME_DIR=${GAME_DIR:-$(sed -n 's/^game  *//p' <<<"$paths")}
+GAME_DIR=$(sed -n 's/^game  *//p' <<<"$paths")  # the dir linux.sh run launches
 DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
 BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test

@@ -122,7 +122,12 @@ int main(int argc, char **argv)
                 return usage();
             join_seq = (uint32_t)v;
         } else if (!strcmp(argv[i], "--session") && has_arg) {
-            session = (uint32_t)strtoul(argv[++i], NULL, 10);
+            char *end;
+            errno = 0;
+            unsigned long v = strtoul(argv[++i], &end, 10);
+            if (!isdigit((unsigned char)*argv[i]) || *end != '\0' || errno == ERANGE || v > UINT32_MAX)
+                return usage();
+            session = (uint32_t)v;
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
             seconds = atol(argv[++i]);
         } else if (!strcmp(argv[i], "--version") && has_arg) {

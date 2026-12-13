@@ -104,6 +104,16 @@ int main(void)
     feed(&s, rej, 0);
     assert(s.status == W3C_JOINED);
 
+    /* a peer whose LEAVE was lost expires after the timeout; our own id is never a peer */
+    joined(&s);
+    feed(&s, pkt(W3C_STATE, 3, 1), 1000);
+    assert(session_peer_alive(&s, 3, 1000));
+    assert(session_peer_alive(&s, 3, 1000 + W3C_PEER_TIMEOUT_MS));
+    assert(!session_peer_alive(&s, 3, 1001 + W3C_PEER_TIMEOUT_MS));
+    assert(!session_peer_alive(&s, 2, 1000) && !session_peer_alive(&s, 0, 1000) && !session_peer_alive(&s, 6, 1000));
+    feed(&s, pkt(W3C_STATE, 3, 2), 1001 + W3C_PEER_TIMEOUT_MS);
+    assert(session_peer_alive(&s, 3, 1001 + W3C_PEER_TIMEOUT_MS));
+
     puts("session_test ok");
     return 0;
 }
