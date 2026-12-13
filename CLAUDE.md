@@ -69,8 +69,9 @@ docs/    re/ (verified facts), testing docs
 - `tools/launch/linux.sh paths|setup|run|logs` (Linux, Steam Deck), `tools/launch/windows.cmd`,
   `tools/launch/macos.sh` (CrossOver, experimental).
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
-- Planned with the first code: `tools/build.sh`, `tools/test.sh` (incl. linters), `tools/install.sh` (install and `--uninstall`), `tools/test/ingame.sh`.
-  Update this section when each one lands.
+- `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
+- `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
+- Planned: `tools/install.sh` (install and `--uninstall`), `tools/test/ingame.sh`. Update this section when each one lands.
 
 ## Testing
 
