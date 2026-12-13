@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect';
+	return scenario == 'connect' || scenario == 'send_state';
 }
 
 @addField(CR4Game)
@@ -109,6 +109,63 @@ var w3cTestTime : float;
 @addField(CR4Player)
 var w3cTestDone : bool;
 
+// send_state: step 0 = not started, 1..3 = teleported to point <step>
+@addField(CR4Player)
+var w3cTestStep : int;
+
+@addField(CR4Player)
+var w3cTestStepTime : float;
+
+@addField(CR4Player)
+var w3cTestStepLogged : bool;
+
+@addField(CR4Player)
+var w3cTestStart : Vector;
+
+// Teleports to the next point, P0 + (5,0,0), (0,5,0), (5,5,0). Returns false after point 3.
+@addMethod(CR4Player)
+function W3CTestNextPoint() : bool
+{
+	var target : Vector;
+
+	if (w3cTestStep == 3)
+		return false;
+	if (w3cTestStep == 0)
+		w3cTestStart = GetWorldPosition();
+	w3cTestStep += 1;
+	target = w3cTestStart;
+	if (w3cTestStep != 2)
+		target.X += 5;
+	if (w3cTestStep != 1)
+		target.Y += 5;
+	Teleport(target);
+	w3cTestStepTime = w3cTestTime;
+	w3cTestStepLogged = false;
+	return true;
+}
+
+// The harness checks the STATEs the recording fakeclient got; this only proves the script ran.
+@addMethod(CR4Player)
+function W3CTestSendState() : bool
+{
+	var pos : Vector;
+
+	if (w3cTestStep == 0)
+		W3CTestNextPoint();
+	if (!w3cTestStepLogged && w3cTestTime - w3cTestStepTime >= 1.0)
+	{
+		pos = GetWorldPosition();
+		LogChannel('W3C', "W3C-TEST-INFO point " + IntToString(w3cTestStep) + " " + FloatToStringPrec(pos.X, 3) + " " + FloatToStringPrec(pos.Y, 3) + " " + FloatToStringPrec(pos.Z, 3));
+		w3cTestStepLogged = true;
+	}
+	if (w3cTestTime - w3cTestStepTime < 3.0)
+		return false;
+	if (W3CTestNextPoint())
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS send_state");
+	return true;
+}
+
 @addMethod(CR4Player)
 timer function W3CTestTick(dt : float, id : int) : void
 {
@@ -132,14 +189,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		else
 			return;
 	}
+	else if (scenario == 'send_state')
+	{
+		if (!W3CTestSendState())
+			return;
+	}
 	w3cTestDone = true;
 	theGame.RequestExit();
-}
-
-@wrapMethod(CR4Player)
-function OnSpawned(spawnData : SEntitySpawnData) : void
-{
-	wrappedMethod(spawnData);
-	if (theGame.W3CTestWorldScenario() != '')
-		AddTimer('W3CTestTick', 0.f, true);
 }

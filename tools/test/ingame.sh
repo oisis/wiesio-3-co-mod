@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect. Default timeout 420 s (intro movies,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -15,8 +15,10 @@ SCENARIO=${1:-}
 # Scenario -> fixture save and relay (empty = none)
 FIXTURE=""
 RELAY=""
+RECORDER=""  # a recording fakeclient joins the relay session
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
+    send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -41,6 +43,7 @@ FIXTURE_PNG=$DOCS/gamesaves/w3cfixture.png
 SAVES_BEFORE=$RESULTS/saves.sha256
 placed=""
 relay_up=""
+recorder_pid=""
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
 
@@ -59,6 +62,7 @@ fi
 cleanup() {
     local f rc=$?
     rm -f "$CONTROL"
+    [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
     pkill -f witcher3.exe || true
     for _ in $(seq 10); do pgrep -f witcher3.exe >/dev/null || break; sleep 1; done
@@ -95,7 +99,13 @@ if [[ -n $RELAY ]]; then
     source tools/test/relay.sh
     relay_up=1
     relay_start 40198
-    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$(shuf -i 1-999999 -n 1)" >>"$CONTROL"
+    session=$(shuf -i 1-999999 -n 1)
+    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$session" >>"$CONTROL"
+    if [[ -n $RECORDER ]]; then
+        out/fakeclient --port 40198 --session "$session" --record --seconds $((TIMEOUT + 60)) >"$RESULTS/fakeclient.log" 2>&1 &
+        recorder_pid=$!
+        recorder_start=$SECONDS
+    fi
 fi
 touch "$MARK"
 tools/launch/linux.sh run
@@ -144,7 +154,30 @@ for _ in $(seq 10); do  # RequestExit should end the game
 done
 pgrep -f witcher3.exe >/dev/null && echo "ingame: the game did not exit by itself, killing it"
 
+# send_state: the script only proves it ran; the recorder must have seen every point (+-0.5 m, area != 0) and
+# no more than 21 STATE/s (the plugin sends at most 20).
+check_send_state() {
+    local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log" seconds=$((SECONDS - recorder_start))
+    grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
+    [[ $(wc -l <"$points") -eq 3 ]] || { echo "send_state: expected 3 'W3C-TEST-INFO point' lines, got $(wc -l <"$points")"; return 1; }
+    awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$fc")" -v max=$((21 * seconds)) '
+        FNR == NR { px[$1] = $2; py[$1] = $3; next }
+        $1 == "STATE" && $2 != own {
+            n++
+            for (i in px)
+                if ($4 - px[i] <= 0.5 && px[i] - $4 <= 0.5 && $5 - py[i] <= 0.5 && py[i] - $5 <= 0.5 && $9 != 0) seen[i] = 1
+        }
+        END {
+            for (i in px) if (!seen[i]) { printf "send_state: no STATE near point %d (%s %s) with area != 0\n", i, px[i], py[i]; bad = 1 }
+            if (n > max) { printf "send_state: %d STATEs in %d s, more than 21/s\n", n, max / 21; bad = 1 }
+            exit bad
+        }' "$points" "$fc"
+}
+
 if [[ $result == *"W3C-TEST PASS"* ]]; then
+    if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
+        finish 1 "ingame: send_state passed in the script but $msg"
+    fi
     if [[ $SCENARIO == smoke ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'exe ok' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: smoke passed but the plugin log has no 'exe ok'"
     fi

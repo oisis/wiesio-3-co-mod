@@ -86,19 +86,21 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--record]\n");
     return 2;
 }
 
 int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
-    int silent = 0;
+    int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
     double orbit_radius = 0;
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
             silent = 1;
+        } else if (!strcmp(argv[i], "--record")) {
+            record = 1;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
             char *end;
             orbit_radius = strtod(argv[++i], &end);
@@ -139,6 +141,8 @@ int main(int argc, char **argv)
             return usage();
         }
     }
+    if (record && (silent || orbit_radius))
+        return usage();
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
@@ -157,12 +161,12 @@ int main(int argc, char **argv)
     int have_centre = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms();
     while (now_ms() < end) {
-        if (orbit_radius && !have_centre && now_ms() >= next_ping) { /* keep membership while the peer loads */
+        if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
             struct w3c_packet ping = {.type = W3C_PING};
             send_packet(&ping);
             next_ping += 1000;
         }
-        if (!silent && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
+        if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
             if (orbit_radius) {
@@ -184,8 +188,8 @@ int main(int argc, char **argv)
             next_tick += 50;
         }
         struct w3c_packet r;
-        int64_t wake = silent || next_tick > end ? end : next_tick;
-        if (orbit_radius && !have_centre)
+        int64_t wake = silent || record || next_tick > end ? end : next_tick;
+        if (record || (orbit_radius && !have_centre))
             wake = next_ping < end ? next_ping : end;
         if (receive(&r, wake - now_ms())) {
             print_packet(&r);
@@ -196,7 +200,7 @@ int main(int argc, char **argv)
             }
         }
     }
-    if (!silent) {
+    if (!silent && !record) {
         struct w3c_packet leave = {.type = W3C_LEAVE};
         send_packet(&leave);
     }

@@ -28,7 +28,7 @@ One-time setup:
    (game file: back it up first; a Steam "verify files" reverts it).
 7. The game window must not need input: scenarios are driven from scripts, no keyboard or mouse injection.
 
-How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, `connect`; no fakeclients yet):
+How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, `connect`, `send_state`; the only fakeclient so far is the recorder of `send_state`):
 1. Start the relay container (`tools/test/relay.sh`, host port 40198) and the fakeclients the scenario needs.
 2. Write `test=<scenario>` and, for a relay scenario, `relay=127.0.0.1`, `port=40198`, `session=<random>` (`key=value`, same parser as `witcher3-coop.ini`) into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
@@ -66,6 +66,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `rejected version` / `rejected full` | plugin, same log | relay rejected the JOIN; terminal, the net thread ends |
 | `net failed: <what> <code>` | plugin, same log | WSAStartup, socket, connect or thread creation failed; game keeps running without network |
 | `W3C-TEST-INFO tutorial unpaused` | scripts in a world scenario | the tutorial popup paused the world after the load and was unpaused (once per run) |
+| `W3C-TEST-INFO point <i> <x> <y> <z>` | scripts, `send_state` | position of the player 1 s after the teleport to point `i` (1..3), 3 decimals; the harness compares it with the STATEs the recorder received |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
 
 ## Scenarios
@@ -100,7 +101,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `connect` | position sync | `white-orchard` | relay | within 10 s of control: `W3C_Status() == 2` and `W3C_PlayerId() > 0` |
 | `ghost` | position sync | `white-orchard` | relay + 1 fakeclient walking a 5 m circle | one remote entity spawned; its position stays within 1 m of the fakeclient's for 30 s |
 | `ghost-leave` | position sync | `white-orchard` | relay + 1 fakeclient that quits after 10 s | remote entity removed within 12 s |
-| `send-state` | position sync | `white-orchard` | relay + 1 recording fakeclient | script teleports the player along 3 points; fakeclient receives matching positions |
+| `send_state` | position sync | `white-orchard` | relay + 1 recording fakeclient (`fakeclient --record`: joins, sends only a PING per second, prints every packet, never leaves; output in `fakeclient.log`) | script teleports the player to P0+(5,0), P0+(0,5), P0+(5,5), 3 s each; after the script's PASS the harness fails the run unless every `W3C-TEST-INFO point` has a STATE (other player id than the recorder's, x/y within 0.5 m, area != 0) in `fakeclient.log` and the recorder saw ≤ 21 STATE/s |
 | `version-mismatch` | position sync | none | relay set to another version | the game shows the version message, no crash |
 
 Fixture saves (create once, by hand, at the named spot; each folder holds `fixture.sav`, `fixture.png` and a `README.txt` with the in-game spot and the source of the save; the harness copies the first two to `gamesaves/w3cfixture.*` for a run):

@@ -106,6 +106,8 @@ Co-op: the host broadcasts `GetGameTime` and clients `SetGameTime(t, false)` (IN
 | `CWorld.StaticTrace(a, b, out pos, out normal, ...)` | `engine/world.ws:18` | native (ground snap; see exec `xy` at `player/playerCheats.ws:325`) |
 | `CWorld.NavigationFindSafeSpot(pos, r, search, out spot)` / `NavigationComputeZ` | `engine/world.ws:70/74` | native |
 
+STATE area codes (wire values, append only) are the `switch` in `scripts/w3c_net.ws` `W3CAreaCode`: 1..11 over the `AN_*` names in vanilla, 0 = none/unknown. UNKNOWN: which name White Orchard reports in game (expected `AN_Prologue_Village`).
+
 Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.
 
 ### 1.7 Runtime findings (VERIFIED in game 2026-12-13, spikes T7/T8, build 5.0.17)
@@ -133,6 +135,7 @@ Each annotation was compiled in its own mod; a compile error makes 5.02 write `E
 | `theGame.ListSavedGames(saves)` + `LoadGameInit(saves[i], false)` (T16 spike) | **VERIFIED**: a save copied into `gamesaves/` under any name (`w3cfix.sav` + `.png`) is listed (filename lowercased, no extension) and loads. Lets a test pick its fixture by name instead of "newest save". |
 | Tutorial popup after a load (`TutorialPOIAppeared` on the dev save) | Appears a few seconds after `OnAfterLoadingScreenGameStart`, pauses with reason `"tutorial"`. `theGame.Unpause("tutorial")` from a `CR4Game.OnTick` wrap **VERIFIED** to unpause the world (player usable, position as saved). Closing it with `(CR4TutorialPopup)GetGuiManager().GetPopup('TutorialPopup')` + `RequestClose(true)` (`tutorialPopup.ws:317`): UNKNOWN, not reached in the spike. |
 | Player timer and `RequestExit()` right after a load (T16) | A `CR4Player` timer added in `OnSpawned` already ticks while the loading screen is up; `RequestExit()` called then was ignored (game kept running, observed once). Gating on `!IsPaused() && !IsLoadingScreenVideoPlaying() && !IsFading() && !IsBlackscreen()` after `OnAfterLoadingScreenGameStart` fixed it: exit followed by itself. |
+| Name literal with a hyphen, e.g. `s == 'send-state'` (T17) | **REFUTED**: compile error, mod disabled (probe mod, 2026-12-13). Scenario names compared in scripts use `[a-z0-9_]` only. |
 | **Tick hook for T17** | `@addMethod(CR4Player) timer function` + `AddTimer(name, 0.f, true)` registered in a wrapped `CR4Player.OnSpawned` (re-registers on every spawn, runs in every player state, stops while paused). The plugin rate-limits sending to 20 Hz. |
 
 Remote-player puppet (T8):
