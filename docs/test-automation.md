@@ -59,6 +59,11 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C-TEST PASS <scenario>` | scripts in test mode | scenario passed |
 | `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
 | `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
+| `net off: no config` / `net off: bad relay\|port\|session` | plugin, same log | network disabled (no ini, or a bad key); no thread started |
+| `config relay=<a.b.c.d>:<port> session=<n>` | plugin, same log | network enabled with these settings |
+| `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
+| `rejected version` / `rejected full` | plugin, same log | relay rejected the JOIN; terminal, the net thread ends |
+| `net failed: <what> <code>` | plugin, same log | WSAStartup, socket, connect or thread creation failed; game keeps running without network |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
 
 ## Scenarios

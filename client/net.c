@@ -1,0 +1,177 @@
+#include "net.h"
+
+#include <winsock2.h>
+#include <windows.h>
+#include <ws2tcpip.h>
+
+#include "log.h"
+#include "session.h"
+
+#define JOIN_INTERVAL_MS 500
+#define PING_INTERVAL_MS 1000
+#define STATE_INTERVAL_MS 50  /* 20 Hz */
+#define STATE_MAX_AGE_MS 500  /* older script state is not sent */
+#define RECV_TIMEOUT_MS 10
+
+/* Latest local state from the scripts; updated_ms == 0 means never written. T15 fills it under lock. */
+struct local_state {
+    float x, y, z, yaw, speed;
+    uint32_t area;
+    uint64_t updated_ms;
+};
+
+static SRWLOCK lock = SRWLOCK_INIT;
+static struct w3c_session session;     /* guarded by lock */
+static struct local_state local_state; /* guarded by lock */
+
+static SOCKET sock = INVALID_SOCKET;
+static struct sockaddr_in relay_addr;
+static uint32_t session_id;
+static uint32_t seq; /* JOIN: join request id; later packets: send counter */
+
+static void send_packet(struct w3c_packet *p)
+{
+    uint8_t buf[W3C_MAX_PACKET];
+    p->mod_version = W3C_MOD_VERSION;
+    p->session = session_id;
+    p->seq = seq++;
+    size_t len = w3c_encode(p, buf, sizeof buf);
+    if (len > 0) {
+        sendto(sock, (const char *)buf, (int)len, 0, (const struct sockaddr *)&relay_addr, sizeof relay_addr);
+    }
+}
+
+static void send_state(void)
+{
+    struct w3c_packet p = {.type = W3C_STATE};
+    AcquireSRWLockShared(&lock);
+    p.state.x = local_state.x;
+    p.state.y = local_state.y;
+    p.state.z = local_state.z;
+    p.state.yaw = local_state.yaw;
+    p.state.speed = local_state.speed;
+    p.state.area = local_state.area;
+    uint64_t updated = local_state.updated_ms;
+    ReleaseSRWLockShared(&lock);
+    if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
+        send_packet(&p);
+    }
+}
+
+static void receive_one(void)
+{
+    uint8_t buf[W3C_MAX_PACKET + 1]; /* one spare byte: an oversized datagram fails the length check */
+    int n = recv(sock, (char *)buf, sizeof buf, 0);
+    struct w3c_packet p;
+    if (n < 0 && WSAGetLastError() != WSAETIMEDOUT) {
+        Sleep(RECV_TIMEOUT_MS); /* an error that returns at once must not spin a core */
+        return;
+    }
+    if (n <= 0 || w3c_decode(buf, (size_t)n, &p) != 0) {
+        return; /* timeout, ICMP reset or malformed: drop silently */
+    }
+    AcquireSRWLockExclusive(&lock);
+    session_on_packet(&session, &p, (uint32_t)GetTickCount64());
+    ReleaseSRWLockExclusive(&lock);
+}
+
+static DWORD WINAPI net_thread(LPVOID arg)
+{
+    (void)arg;
+    WSADATA wsa;
+    int err = WSAStartup(MAKEWORD(2, 2), &wsa);
+    if (err != 0) {
+        log_line("net failed: WSAStartup %d", err);
+        return 0;
+    }
+    sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+    DWORD timeout = RECV_TIMEOUT_MS;
+    if (sock == INVALID_SOCKET ||
+        setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char *)&timeout, sizeof timeout) != 0) {
+        log_line("net failed: socket %d", WSAGetLastError());
+        if (sock != INVALID_SOCKET) {
+            closesocket(sock);
+        }
+        return 0;
+    }
+    /* Connected UDP: datagrams from any address but the relay are discarded. */
+    if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
+        log_line("net failed: connect %d", WSAGetLastError());
+        closesocket(sock);
+        return 0;
+    }
+
+    uint64_t next_join = 0, next_ping = 0, next_state = 0;
+    seq = GetTickCount(); /* a restarted game must not reuse low join ids */
+    enum w3c_status last = W3C_JOINING;
+    uint8_t own_id = 0;
+    for (;;) {
+        uint64_t now = GetTickCount64();
+        if (last == W3C_JOINING && now >= next_join) {
+            struct w3c_packet join = {.type = W3C_JOIN};
+            send_packet(&join);
+            next_join = now + JOIN_INTERVAL_MS;
+        } else if (last == W3C_JOINED) {
+            if (now >= next_ping) {
+                struct w3c_packet ping = {.type = W3C_PING, .player = own_id};
+                send_packet(&ping);
+                next_ping = now + PING_INTERVAL_MS;
+            }
+            if (now >= next_state) {
+                send_state();
+                next_state = now + STATE_INTERVAL_MS;
+            }
+        }
+        receive_one();
+
+        AcquireSRWLockShared(&lock);
+        enum w3c_status status = session.status;
+        own_id = session.own_id;
+        ReleaseSRWLockShared(&lock);
+        if (status == last) {
+            continue;
+        }
+        last = status;
+        if (status == W3C_JOINED) {
+            log_line("joined p=%u", (unsigned)own_id);
+        } else {
+            log_line("rejected %s", status == W3C_REJECTED_FULL ? "full" : "version");
+            closesocket(sock);
+            return 0; /* terminal */
+        }
+    }
+}
+
+void net_start(const struct w3c_config *c)
+{
+    if (c->relay_state == W3C_CFG_INVALID) {
+        log_line("net off: bad relay");
+        return;
+    }
+    if (c->port_state == W3C_CFG_INVALID) {
+        log_line("net off: bad port");
+        return;
+    }
+    if (c->session_state == W3C_CFG_INVALID) {
+        log_line("net off: bad session");
+        return;
+    }
+    if (c->relay_state != W3C_CFG_OK || c->session_state != W3C_CFG_OK) {
+        log_line("net off: no config");
+        return;
+    }
+    log_line("config relay=%u.%u.%u.%u:%u session=%u", c->relay[0], c->relay[1], c->relay[2], c->relay[3],
+             (unsigned)c->port, (unsigned)c->session);
+
+    relay_addr.sin_family = AF_INET;
+    memcpy(&relay_addr.sin_addr, c->relay, 4);
+    relay_addr.sin_port = htons(c->port);
+    session_id = c->session;
+    session_start(&session, session_id);
+    HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
+    if (h == NULL) {
+        log_line("net failed: CreateThread %lu", GetLastError());
+        return;
+    }
+    CloseHandle(h);
+}

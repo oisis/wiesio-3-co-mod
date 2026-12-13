@@ -4,6 +4,7 @@
 #include "bridge.h"
 #include "config.h"
 #include "log.h"
+#include "net.h"
 
 /* witcher3.exe 5.0.17.31492; source of truth: docs/re/native-bridge.md */
 #define W3C_EXE_TIMESTAMP 0x6b070671u
@@ -58,6 +59,7 @@ static DWORD WINAPI worker(LPVOID arg)
         log_line("config test=%s", config.test);
     }
     bridge_init(config.test);
+    net_start(&config);
     return 0;
 }
 
