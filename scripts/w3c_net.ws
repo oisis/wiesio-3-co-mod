@@ -38,10 +38,13 @@ timer function W3CNetTick(dt : float, id : int) : void
 {
 	var pos : Vector;
 	var speed : float;
+	var area : int;
 
 	pos = GetWorldPosition();
 	speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
-	W3C_SetState(pos.X, pos.Y, pos.Z, GetHeading(), speed, W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea()));
+	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
+	W3C_SetState(pos.X, pos.Y, pos.Z, GetHeading(), speed, area);
+	W3CPuppetTick(area);
 }
 
 // The only CR4Player.OnSpawned wrap of the mod: every timer of ours is added here.

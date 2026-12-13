@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state';
+	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave';
 }
 
 @addField(CR4Game)
@@ -166,6 +166,84 @@ function W3CTestSendState() : bool
 	return true;
 }
 
+// ghost_leave: 0 = not started, 1 = waiting for the peer's puppet, 2 = puppet up
+@addField(CR4Player)
+var w3cGhostPhase : int;
+
+@addField(CR4Player)
+var w3cGhostId : int;
+
+@addField(CR4Player)
+var w3cGhostUpTime : float;
+
+// Id of a live puppet, 0 if none. The tag lookup also catches a puppet the field lost track of.
+@addMethod(CR4Player)
+function W3CTestAnyPuppet() : int
+{
+	var id : int;
+
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (W3CPuppetUp(id) || theGame.GetEntityByTag(W3CPuppetTag(id)))
+			return id;
+	}
+	return 0;
+}
+
+@addMethod(CR4Player)
+function W3CTestGhostFail(reason : string) : bool
+{
+	LogChannel('W3C', "W3C-TEST FAIL ghost_leave: " + reason);
+	return true;
+}
+
+// The puppet is gone: it must have lived 5 s and vanished within 12 s of the peer's last new state.
+// Not checked: the oneliner (CR4HudModuleOneliners.m_oneliners is private).
+@addMethod(CR4Player)
+function W3CTestGhostGone(now : float) : bool
+{
+	var up : float;
+	var gap : float;
+
+	up = now - w3cGhostUpTime;
+	gap = now - W3CPuppetSeqTime(w3cGhostId);
+	if (up < 5.0 || gap > 12.0)
+		return W3CTestGhostFail("up " + FloatToStringPrec(up, 1) + " s, gone " + FloatToStringPrec(gap, 1) + " s after the last state");
+	LogChannel('W3C', "W3C-TEST PASS ghost_leave");
+	return true;
+}
+
+@addMethod(CR4Player)
+function W3CTestGhostLeave() : bool
+{
+	var id : int;
+	var now : float;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && id != 0)
+	{
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cGhostUpTime = now;
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+	}
+	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)
+		return W3CTestGhostFail("no puppet within 120 s");
+	else if (w3cGhostPhase == 2 && id == 0)
+		return W3CTestGhostGone(now);
+	if (w3cTestTime > 180.0)
+		return W3CTestGhostFail("no result within 180 s");
+	return false;
+}
+
 @addMethod(CR4Player)
 timer function W3CTestTick(dt : float, id : int) : void
 {
@@ -192,6 +270,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'send_state')
 	{
 		if (!W3CTestSendState())
+			return;
+	}
+	else if (scenario == 'ghost_leave')
+	{
+		if (!W3CTestGhostLeave())
 			return;
 	}
 	w3cTestDone = true;

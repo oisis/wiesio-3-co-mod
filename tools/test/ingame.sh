@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state. Default timeout 420 s (intro movies,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -19,6 +19,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
+    ghost_leave) FIXTURE=white-orchard RELAY=1 ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -44,6 +45,7 @@ SAVES_BEFORE=$RESULTS/saves.sha256
 placed=""
 relay_up=""
 recorder_pid=""
+orbiter_pid=""
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
 
@@ -63,6 +65,7 @@ cleanup() {
     local f rc=$?
     rm -f "$CONTROL"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
+    [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
     pkill -f witcher3.exe || true
     for _ in $(seq 10); do pgrep -f witcher3.exe >/dev/null || break; sleep 1; done
@@ -129,11 +132,20 @@ pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
+# ghost_leave: once the script waits for a peer, a fakeclient orbits the player for 20 s and then sends LEAVE.
+start_orbiter() {
+    [[ $SCENARIO == ghost_leave && -z $orbiter_pid ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0
+    out/fakeclient --port 40198 --session "$session" --orbit 5 --seconds 20 >"$RESULTS/fakeclient.log" 2>&1 &
+    orbiter_pid=$!
+}
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
     result=$(find_result)
     [[ -n $result ]] && break
+    start_orbiter
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     pgrep -f witcher3.exe >/dev/null || break
     sleep 2
