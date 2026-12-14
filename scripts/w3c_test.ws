@@ -5,7 +5,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down'
-		|| scenario == 'relay_unresolved' || scenario == 'relay_restart';
+		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel';
 }
 
 @addField(CR4Game)
@@ -567,6 +567,89 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestRelayRestart())
 			return;
 	}
+	else if (scenario == 'fast_travel')
+	{
+		if (!theGame.W3CTestFastTravel())
+			return;
+	}
 	w3cTestDone = true;
 	theGame.RequestExit();
 }
+
+// fast_travel: the world change replaces the player object, so the phases live on the game object and time is engine
+// time. 0 = start, 1 = waiting for the orbiter's puppet, 2 = puppet up, 3 = moved 30 m (local travel), 4 = world change
+// requested, 5 = in the new world, waiting for the orbiter (it follows our area) to show up again.
+@addField(CR4Game)
+var w3cTravelPhase : int;
+
+@addField(CR4Game)
+var w3cTravelSince : float;
+
+@addField(CR4Game)
+var w3cTravelArea : int;
+
+@addField(CR4Game)
+var w3cTravelPlayerId : int;
+
+@addMethod(CR4Game)
+function W3CTestTravelPhase(phase : int, info : string) : void
+{
+	w3cTravelPhase = phase;
+	w3cTravelSince = GetEngineTimeAsSeconds();
+	LogChannel('W3C', "W3C-TEST-INFO " + info);
+}
+
+@addMethod(CR4Game)
+function W3CTestFastTravel() : bool
+{
+	var id : int;
+	var area : int;
+	var pos : Vector;
+	var z : float;
+	var waited : float;
+
+	id = thePlayer.W3CTestAnyPuppet();
+	area = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
+	waited = GetEngineTimeAsSeconds() - w3cTravelSince;
+	if (w3cTravelPhase == 0)
+		W3CTestTravelPhase(1, "waiting for peer");
+	else if (w3cTravelPhase == 1 && id != 0)
+		W3CTestTravelPhase(2, "puppet up " + IntToString(id) + " area " + IntToString(area));
+	else if (w3cTravelPhase == 1 && waited > 120.0)
+		return thePlayer.W3CTestGhostFail("no puppet within 120 s");
+	else if (w3cTravelPhase == 2 && waited >= 3.0)
+	{
+		pos = thePlayer.GetWorldPosition() + Vector(30.0, 0.0, 0.0);
+		if (GetWorld().NavigationComputeZ(pos, pos.Z - 30.0, pos.Z + 30.0, z))
+			pos.Z = z;
+		thePlayer.TeleportWithRotation(pos, thePlayer.GetWorldRotation());
+		W3CTestTravelPhase(3, "local travel");
+	}
+	else if (w3cTravelPhase == 3 && waited >= 5.0)
+	{
+		if (id == 0 || W3C_Status() != 2)
+			return thePlayer.W3CTestGhostFail("after the local travel: puppet " + IntToString(id) + ", status " + IntToString(W3C_Status()));
+		w3cTravelArea = area;
+		w3cTravelPlayerId = W3C_PlayerId();
+		ScheduleWorldChangeToMapPin("levels\novigrad\novigrad.w2w", '');  // as exec gotoNovigrad, without its autosave
+		W3CTestTravelPhase(4, "world change from area " + IntToString(area));
+	}
+	else if (w3cTravelPhase == 4 && area != w3cTravelArea)
+		W3CTestTravelPhase(5, "new world area " + IntToString(area) + " after " + FloatToStringPrec(waited, 1) + " s, puppet "
+			+ IntToString(id) + ", status " + IntToString(W3C_Status()));
+	else if (w3cTravelPhase == 4 && waited > 300.0)
+		return thePlayer.W3CTestGhostFail("still in area " + IntToString(area) + " 300 s after the world change");
+	else if (w3cTravelPhase == 5 && id != 0)
+	{
+		if (W3C_Status() != 2 || W3C_PlayerId() != w3cTravelPlayerId)
+			return thePlayer.W3CTestGhostFail("status " + IntToString(W3C_Status()) + ", player id " + IntToString(W3C_PlayerId())
+				+ " (was " + IntToString(w3cTravelPlayerId) + ")");
+		LogChannel('W3C', "W3C-TEST PASS fast_travel: puppet " + IntToString(id) + " in area " + IntToString(area) + " after "
+			+ FloatToStringPrec(waited, 1) + " s");
+		return true;
+	}
+	else if (w3cTravelPhase == 5 && waited > 60.0)
+		return thePlayer.W3CTestGhostFail("no puppet within 60 s in the new world");
+	return false;
+}
+

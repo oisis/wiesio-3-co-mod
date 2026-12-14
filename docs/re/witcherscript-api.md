@@ -106,6 +106,20 @@ Co-op: the host broadcasts `GetGameTime` and clients `SetGameTime(t, false)` (IN
 | `CWorld.StaticTrace(a, b, out pos, out normal, ...)` | `engine/world.ws:18` | native (ground snap; see exec `xy` at `player/playerCheats.ws:325`) |
 | `CWorld.NavigationFindSafeSpot(pos, r, search, out spot)` / `NavigationComputeZ` | `engine/world.ws:70/74` | native |
 
+**World change (VERIFIED in game 2026-12-14, spike T62, scenario `fast_travel`, build 5.0.17):**
+- `theGame.ScheduleWorldChangeToMapPin("levels\novigrad\novigrad.w2w", '')` from a script moves the player from White
+  Orchard (area code 1) to the Velen/Novigrad world (`AN_NMLandNovigrad`, code 4) at its default spawn. The vanilla
+  `exec gotoNovigrad` and `PerformLocal/GlobalFastTravelTeleport` also call `RequestAutoSave`; without that call no save
+  is written (user saves identical after the run).
+- The player object is replaced: `CR4Player.OnSpawned` runs again (our wrap adds both timers again) and fields added to
+  `CR4Player` start empty. Fields on `CR4Game` survive. `GetEngineTimeAsSeconds` advanced only ~3 s across the load.
+- Puppets of the old world are gone with it (no `W3C puppet gone` line, no orphan left: one puppet per id afterwards).
+- The plugin keeps the membership through the loading screen (PINGs on the network thread): one `joined`, no `rejoin:`.
+- A teleport of 30 m inside the area (what a local fast travel does, minus its loading screen and autosave) keeps the
+  puppet of a peer in the same area.
+- Not measured: how long a traveller sends no STATE (a peer's puppet of it times out after 3 s and comes back with the
+  first STATE in a shared area).
+
 STATE area codes (wire values, append only) are the `switch` in `scripts/w3c_net.ws` `W3CAreaCode`: 1..11 over the `AN_*` names in vanilla, 0 = none/unknown. UNKNOWN: which name White Orchard reports in game (expected `AN_Prologue_Village`).
 
 Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.

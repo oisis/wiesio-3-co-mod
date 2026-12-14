@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -42,6 +42,8 @@ case $SCENARIO in
     relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
     relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
+    # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
+    fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -266,6 +268,10 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
+    fi
+    if [[ $SCENARIO == fast_travel ]] && ! { fresh "$BIN/witcher3-coop.log" && [[ $(grep -c 'joined p=' "$BIN/witcher3-coop.log") == 1 ]] &&
+        ! grep -q 'rejoin:' "$BIN/witcher3-coop.log" && grep -q '^RECENTRE 4$' "$RESULTS/fakeclient.log"; }; then
+        finish 1 "ingame: fast_travel passed in the script but the plugin log has a re-join or the orbiter did not follow (RECENTRE 4)"
     fi
     if [[ $SCENARIO == relay_unresolved ]] && ! { fresh "$BIN/witcher3-coop.log" &&
         [[ $(grep -c 'relay w3c-test.invalid not resolved, still trying' "$BIN/witcher3-coop.log") == 1 ]]; }; then

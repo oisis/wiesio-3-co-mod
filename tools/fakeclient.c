@@ -254,6 +254,9 @@ int main(int argc, char **argv)
                 centre = r;
                 have_centre = 1;
                 next_tick = now_ms();
+            } else if (orbit_radius && r.type == W3C_STATE && r.player == centre.player && r.state.area != centre.state.area) {
+                centre = r; /* the peer changed area or world: follow it there */
+                printf("RECENTRE %u\n", (unsigned)r.state.area);
             }
         }
     }
