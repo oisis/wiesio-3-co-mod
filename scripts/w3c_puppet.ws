@@ -19,6 +19,28 @@ function W3CPuppetTeleportDistance() : float
 	return 5.0;
 }
 
+// Height difference to the target (m) walking cannot fix (another floor, a ledge): teleport.
+function W3CPuppetTeleportHeight() : float
+{
+	return 2.0;
+}
+
+// Blocked: farther than StuckDistance (m) from the target, slower than StuckSpeed (m/s) for StuckTime (s): teleport.
+function W3CPuppetStuckDistance() : float
+{
+	return 1.0;
+}
+
+function W3CPuppetStuckSpeed() : float
+{
+	return 0.2;
+}
+
+function W3CPuppetStuckTime() : float
+{
+	return 1.5;
+}
+
 // Closer than this (m) with a peer slower than this (m/s): stand still and face the peer's heading.
 function W3CPuppetIdleDistance() : float
 {
@@ -106,6 +128,10 @@ var w3cPuppetYaw : array<float>;
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
 
+// Engine time since the puppet has been blocked, 0 when it is not.
+@addField(CR4Player)
+var w3cPuppetStuckSince : array<float>;
+
 // Engine time of the last new seq of the peer; kept after the puppet is gone (read by ghost_leave).
 @addField(CR4Player)
 var w3cPuppetSeqTime : array<float>;
@@ -190,38 +216,55 @@ function W3CPuppetDress(npc : CNewNPC) : void
 // Every frame: teleport when far, stand when arrived, slide after a running peer, else walk toward the target
 // (locomotion C, VERIFIED T19a).
 @addMethod(CR4Player)
-function W3CPuppetDrive(id : int) : void
+function W3CPuppetDrive(id : int, now : float) : void
 {
 	var npc : CNewNPC;
 	var mac : CMovingAgentComponent;
 	var delta : Vector;
 	var dist : float;
 	var mps : float;
+	var speed : float;
+	var lead : float;
 
 	npc = w3cPuppets[id];
 	delta = w3cPuppetTarget[id] - npc.GetWorldPosition();
 	dist = VecLength2D(delta);
-	if (dist > W3CPuppetTeleportDistance())
+	mac = npc.GetMovingAgentComponent();
+	// Blocked (walls stop locomotion C, T19a): no ground speed while still away from the target.
+	if (dist < W3CPuppetStuckDistance() || VecLength2D(mac.GetVelocity()) > W3CPuppetStuckSpeed())
+		w3cPuppetStuckSince[id] = 0.0;
+	else if (w3cPuppetStuckSince[id] == 0.0)
+		w3cPuppetStuckSince[id] = now;
+	if (dist > W3CPuppetTeleportDistance() || AbsF(delta.Z) > W3CPuppetTeleportHeight()
+		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
+		w3cPuppetStuckSince[id] = 0.0;
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
 	}
-	mac = npc.GetMovingAgentComponent();
-	if (dist < W3CPuppetIdleDistance() && w3cPuppetSpeed[id] < W3CPuppetIdleSpeed())
+	// No new state for longer than the lead: walk to the last known position instead of past it.
+	speed = w3cPuppetSpeed[id];
+	lead = W3CPuppetLead();
+	if (now - w3cPuppetSeqTime[id] > lead)
+	{
+		speed = 0.0;
+		lead = 0.0;
+	}
+	if (dist < W3CPuppetIdleDistance() && speed < W3CPuppetIdleSpeed())
 	{
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 		return;
 	}
-	if (w3cPuppetSpeed[id] > W3CPuppetMaxWalkSpeed())
+	if (speed > W3CPuppetMaxWalkSpeed())
 	{
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
 	}
 	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
-	delta = w3cPuppetTarget[id] + w3cPuppetVel[id] * W3CPuppetLead() - npc.GetWorldPosition();
-	mps = MaxF(w3cPuppetSpeed[id], VecLength2D(delta));
+	delta = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead - npc.GetWorldPosition();
+	mps = MaxF(speed, VecLength2D(delta));
 	mac.SetGameplayMoveDirection(VecHeading(delta));
 	mac.SetGameplayRelativeMoveSpeed(W3CPuppetRelativeSpeed(mps));
 }
@@ -234,6 +277,10 @@ function W3CPuppetSpawn(id : int) : void
 	var pos : Vector;
 	var module : CR4HudModuleOneliners;
 
+	// No HUD yet (loading screen): spawn on a later state, so the puppet gets its name.
+	module = W3CPuppetOneliners();
+	if (!module)
+		return;
 	template = (CEntityTemplate)LoadResource("characters\npc_entities\main_npc\geralt_npc.w2ent", true);
 	if (!template)
 		return;
@@ -246,9 +293,8 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetNeutralise(w3cPuppets[id]);
 	W3CPuppetDress(w3cPuppets[id]);
 	W3CPuppetStoreTarget(id);
-	module = W3CPuppetOneliners();
-	if (module)
-		module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
+	w3cPuppetStuckSince[id] = 0.0;
+	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
 }
 
@@ -290,7 +336,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
 	if (w3cPuppets[id])
-		W3CPuppetDrive(id);
+		W3CPuppetDrive(id, now);
 }
 
 // A new player object starts with empty arrays; puppets an earlier player object spawned (for example
@@ -330,6 +376,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetVel.Resize(6);
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
+		w3cPuppetStuckSince.Resize(6);
 		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();

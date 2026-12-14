@@ -54,7 +54,7 @@ function W3CTestLoadFixture() : void
 	ListSavedGames(saves);
 	for (i = 0; i < saves.Size(); i += 1)
 	{
-		if (StrContains(saves[i].filename, "w3cfixture"))
+		if (saves[i].filename == "w3cfixture")
 		{
 			LoadGameInit(saves[i], false);
 			return;
@@ -122,6 +122,9 @@ var w3cTestStepLogged : bool;
 @addField(CR4Player)
 var w3cTestStart : Vector;
 
+@addField(CR4Player)
+var w3cTestTarget : Vector;
+
 // Teleports to the next point, P0 + (5,0,0), (0,5,0), (5,5,0). Returns false after point 3.
 @addMethod(CR4Player)
 function W3CTestNextPoint() : bool
@@ -139,6 +142,7 @@ function W3CTestNextPoint() : bool
 	if (w3cTestStep != 1)
 		target.Y += 5;
 	Teleport(target);
+	w3cTestTarget = target;
 	w3cTestStepTime = w3cTestTime;
 	w3cTestStepLogged = false;
 	return true;
@@ -155,6 +159,11 @@ function W3CTestSendState() : bool
 	if (!w3cTestStepLogged && w3cTestTime - w3cTestStepTime >= 1.0)
 	{
 		pos = GetWorldPosition();
+		if (VecDistance2D(pos, w3cTestTarget) > 0.5)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL send_state: point " + IntToString(w3cTestStep) + " not reached");
+			return true;
+		}
 		LogChannel('W3C', "W3C-TEST-INFO point " + IntToString(w3cTestStep) + " " + FloatToStringPrec(pos.X, 3) + " " + FloatToStringPrec(pos.Y, 3) + " " + FloatToStringPrec(pos.Z, 3));
 		w3cTestStepLogged = true;
 	}
@@ -197,7 +206,8 @@ function W3CTestGhostFail(reason : string) : bool
 	return true;
 }
 
-// The puppet is gone: it must have lived 5 s and vanished within 12 s of the peer's last new state.
+// The puppet is gone: it must have lived 5 s and vanished within 1 s of the peer's last new state, so the LEAVE
+// removed it and not the 3 s silence timeout.
 // Not checked: the oneliner (CR4HudModuleOneliners.m_oneliners is private).
 @addMethod(CR4Player)
 function W3CTestGhostGone(now : float) : bool
@@ -207,7 +217,7 @@ function W3CTestGhostGone(now : float) : bool
 
 	up = now - w3cGhostUpTime;
 	gap = now - W3CPuppetSeqTime(w3cGhostId);
-	if (up < 5.0 || gap > 12.0)
+	if (up < 5.0 || gap > 1.0)
 		return W3CTestGhostFail("up " + FloatToStringPrec(up, 1) + " s, gone " + FloatToStringPrec(gap, 1) + " s after the last state");
 	LogChannel('W3C', "W3C-TEST PASS ghost_leave");
 	return true;

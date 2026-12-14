@@ -323,12 +323,12 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 13. Does the game run under `gamescope --backend headless` (for a self-hosted CI runner)? Does `gamescopectl` offer a screenshot command?
 14. Which patch label does the local build show (WitcherOnline requires 5.02; WitcherNativeBridge targets 5.01c, see native-bridge.md)?
 15. ~~Does 5.02 auto-disable our mod on a compile error?~~ **Answered (V-local, 2026-12-13)**: yes. With
-    Bisecting a compile error (V-local, 2026-12-13, T18): the game writes `Enabled=false` into `mods.settings` about 15 s
-    after a Steam launch, so one check is: install one script variant as our mod, launch, wait 60 s for `mods.settings`,
-    kill. Only one candidate mod per launch: with several broken mods the disabled list was not a reliable signal, and a
-    direct `proton run witcher3.exe` (outside Steam) did not reach the menu.
    `WitcherNativeBridge.asi` removed, `import function W3C_Ping` does not resolve; the game writes
    `[modwitcher3coop] Enabled=false` to `Documents/The Witcher 3/mods.settings`, logs nothing about it in
    `scriptslog.txt`, and runs vanilla (intro movie, no crash, no dialog seen). The entry stays after the cause is
    fixed: the mod remains off until the section is deleted. `tools/install.sh` warns about it.
+   Bisecting a compile error (V-local, 2026-12-13, T18): the game writes `Enabled=false` into `mods.settings` about 15 s
+   after a Steam launch, so one check is: install one script variant as our mod, launch, wait 60 s for `mods.settings`,
+   kill. Only one candidate mod per launch: with several broken mods the disabled list was not a reliable signal, and a
+   direct `proton run witcher3.exe` (outside Steam) did not reach the menu.
 16. Does Steam Cloud rewrite fixture saves in `gamesaves/`? Decide whether to disable Cloud for the test account.

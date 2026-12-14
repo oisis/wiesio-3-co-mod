@@ -67,6 +67,7 @@ fi
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
     local f rc=$?
+    set +e  # a failed step must not skip the fixture removal
     rm -f "$CONTROL"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
@@ -80,7 +81,8 @@ cleanup() {
     if [[ -n $placed ]]; then
         rm -f "$FIXTURE_SAV" "$FIXTURE_PNG"
         if [[ $(save_hashes) != "$(cat "$SAVES_BEFORE")" ]]; then
-            echo "ingame: user saves changed" >&2
+            echo "ingame: user saves changed"
+            echo "exit 2"
             rc=2
         fi
     fi
