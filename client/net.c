@@ -2,6 +2,7 @@
 
 #include <winsock2.h>
 #include <windows.h>
+#include <bcrypt.h>
 #include <math.h>
 #include <ws2tcpip.h>
 
@@ -117,7 +118,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
     }
 
     uint64_t next_join = 0, next_ping = 0, next_state = 0;
-    seq = GetTickCount(); /* a restarted game must not reuse low join ids */
+    /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */
+    if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&seq, sizeof seq, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+        log_line("net: no random join id, using the tick count");
+        seq = GetTickCount();
+    }
     enum w3c_status last = W3C_JOINING;
     uint8_t own_id = 0;
     uint64_t token = 0; /* the member token from JOIN_ACK */

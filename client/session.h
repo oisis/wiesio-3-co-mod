@@ -10,8 +10,12 @@
  * REJECTED_VERSION is final. */
 enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE };
 
-/* JOINING for this long without an ACK or REJECT, or REJECTED_FULL this long after the last REJECT full: UNREACHABLE. */
+/* JOINING for this long without an ACK or REJECT: UNREACHABLE. */
 #define W3C_JOIN_DEADLINE_MS 10000
+
+/* REJECTED_FULL this long after the last REJECT full: UNREACHABLE. JOINs go out every 5 s while full (net.c), so three
+ * attempts can be lost before the status says the relay is gone. */
+#define W3C_FULL_DEADLINE_MS 20000
 
 /* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */
 #define W3C_PONG_TIMEOUT_MS 5000
@@ -34,7 +38,8 @@ struct w3c_session {
     uint32_t session;
     uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
     uint64_t token;                           /* from JOIN_ACK: goes into our PING, STATE and LEAVE */
-    uint32_t since_ms;                        /* JOINING: when it started; JOINED: last PONG (or the ACK) */
+    uint32_t since_ms;                        /* JOINING: when it started; REJECTED_FULL: the last REJECT full;
+                                               * JOINED: last PONG (or the ACK) */
     int join_sent;                            /* JOINs of this attempt carry seq join_first..join_last */
     uint32_t join_first, join_last;
     int challenge_open;                       /* a JOIN went out since the last CHALLENGE was taken */
@@ -73,14 +78,14 @@ void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 int session_take_cookie(struct w3c_session *s, uint32_t *cookie);
 void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 
-/* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
+/* Time-driven changes: JOINING past W3C_JOIN_DEADLINE_MS or REJECTED_FULL past W3C_FULL_DEADLINE_MS -> UNREACHABLE;
+ * JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
  * JOINING (own id and peers cleared, the LEAVE marks kept). Call regularly with a monotonic clock (wrap-safe). */
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
  * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LEAVE, PONG) without our token are
- * ignored. JOIN_ACK and JOIN_REJECT
- * apply while JOINING or UNREACHABLE; a PONG for our id keeps a JOINED session alive. A STATE of a newer membership
+ * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_FULL; a PONG for our id keeps a JOINED session alive. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one. */
 void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms);

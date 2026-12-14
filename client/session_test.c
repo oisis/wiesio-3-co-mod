@@ -210,21 +210,33 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2);
     assert(s.status == W3C_REJECTED_FULL);
-    session_tick(&s, W3C_PONG_TIMEOUT_MS + 2 + W3C_JOIN_DEADLINE_MS); /* full while the relay answers */
-    assert(s.status == W3C_REJECTED_FULL);
-    session_join_sent(&s, 1);
-    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2 + W3C_JOIN_DEADLINE_MS); /* each REJECT full restarts the deadline */
-    session_tick(&s, 10 * W3C_JOIN_DEADLINE_MS); /* then silence: the relay is gone */
-    assert(s.status == W3C_UNREACHABLE);
-    feed(&s, rej, 10 * W3C_JOIN_DEADLINE_MS);
-    assert(s.status == W3C_REJECTED_FULL);
-    feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C0u), 10 * W3C_JOIN_DEADLINE_MS);
-    uint32_t ck;
-    assert(session_take_cookie(&s, &ck)); /* the handshake runs while full */
-    struct w3c_packet reack = pkt(W3C_JOIN_ACK, 3, 1);
-    reack.token = 0x5EC0DD0000000001ull; /* a new membership: its token replaces the old one */
-    feed(&s, reack, 10 * W3C_JOIN_DEADLINE_MS + 1);
-    assert(s.status == W3C_JOINED && s.own_id == 3 && s.token == reack.token);
+    {
+        const uint32_t t0 = W3C_PONG_TIMEOUT_MS + 2; /* the first REJECT full */
+        session_tick(&s, t0 + W3C_FULL_DEADLINE_MS); /* three lost attempts at 5 s still read as full */
+        assert(s.status == W3C_REJECTED_FULL);
+        session_join_sent(&s, 1);
+        feed(&s, rej, t0 + W3C_FULL_DEADLINE_MS); /* each REJECT full restarts the deadline */
+        session_tick(&s, t0 + 2 * W3C_FULL_DEADLINE_MS);
+        assert(s.status == W3C_REJECTED_FULL);
+        session_tick(&s, t0 + 2 * W3C_FULL_DEADLINE_MS + 1); /* then silence: the relay is gone */
+        assert(s.status == W3C_UNREACHABLE);
+        feed(&s, rej, t0 + 3 * W3C_FULL_DEADLINE_MS);
+        assert(s.status == W3C_REJECTED_FULL);
+        /* a slot frees: the next JOIN's handshake runs while full and the ACK echoing its JOIN_COOKIE joins */
+        uint32_t ck;
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C0u), t0 + 3 * W3C_FULL_DEADLINE_MS); /* the REJECT closed the old one */
+        assert(!session_take_cookie(&s, &ck));
+        session_join_sent(&s, 2);
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C1u), t0 + 3 * W3C_FULL_DEADLINE_MS);
+        assert(session_take_cookie(&s, &ck) && ck == 0xC0C1u);
+        session_cookie_sent(&s, 3);
+        struct w3c_packet reack = pkt(W3C_JOIN_ACK, 3, 3);
+        reack.token = 0x5EC0DD0000000001ull; /* a new membership: its token replaces the old one */
+        feed(&s, reack, t0 + 3 * W3C_FULL_DEADLINE_MS + 1);
+        assert(s.status == W3C_JOINED && s.own_id == 3 && s.token == reack.token);
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C2u), t0 + 3 * W3C_FULL_DEADLINE_MS + 2);
+        assert(!session_take_cookie(&s, &ck));
+    }
     start(&s, 0); /* a first join: full, then version */
     rej.seq = 0;
     rej.reason = W3C_REJECT_FULL;

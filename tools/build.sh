@@ -26,7 +26,7 @@ client=(); for f in client/*.c; do [[ $f == *_test.c ]] || client+=("$f"); done
 server=(); for f in server/*.c; do [[ $f == *_test.c ]] || server+=("$f"); done
 
 if ((${#client[@]})); then
-    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${client[@]}" -lws2_32
+    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${client[@]}" -lws2_32 -lbcrypt
     echo "built out/witcher3-coop.asi"
 fi
 if ((${#server[@]})); then
