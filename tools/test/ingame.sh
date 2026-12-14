@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, version_mismatch,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, version_mismatch,
 #                                        relay_down, relay_restart. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
@@ -28,6 +28,8 @@ case $SCENARIO in
     # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
     # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
     ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 90) ;;
+    # 2.4 m/s of wall time is ~4 m/s in the game below 15 fps: the run gait (T28)
+    ghost_run) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 6 --orbit-speed 2.4 --seconds 90) ;;
     version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
     relay_down) FIXTURE=white-orchard NO_RELAY=1 ;;
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
@@ -147,7 +149,7 @@ pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
-# ghost_leave, ghost: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
+# ghost_leave, ghost, ghost_run: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
 start_orbiter() {
     [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0

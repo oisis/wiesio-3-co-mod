@@ -1,4 +1,4 @@
-// Remote-player puppets (T18, T19): one geralt_npc per peer id 1..5, spawned, driven and removed from the peer's STATEs.
+// Remote-player puppets (T18, T19, T29): one geralt_npc per peer id 1..5, spawned, driven and removed from the peer's STATEs.
 // Facts: docs/re/witcherscript-api.md, section 1.7 (remote-player puppet).
 
 // Seconds of peer motion the puppet steers ahead of the latest state.
@@ -52,14 +52,15 @@ function W3CPuppetIdleSpeed() : float
 	return 0.3;
 }
 
-// Fastest walk (m/s) locomotion C reaches; SetMoveType(MT_Run) does not raise it (T19a, section 1.7).
-// A faster peer slides (per-frame teleport) until running animations arrive (M3).
-function W3CPuppetMaxWalkSpeed() : float
+// Faster peers (m/s; a sprint is 6.66, so a horse or a boat) are followed by a per-frame teleport: no gait fits.
+function W3CPuppetMaxFootSpeed() : float
 {
-	return 1.9;
+	return 7.0;
 }
 
-// Ground speed (m/s) to SetGameplayRelativeMoveSpeed, piecewise linear through the T19a measurements (section 1.7).
+// Ground speed (m/s) to SetGameplayRelativeMoveSpeed in move-type units (walk 1, run 2.5, sprint 4), piecewise linear:
+// up to 1.9 through the T19a walk measurements, above through the T28 target speeds (2.5 at rel 2, 5.38 at 3,
+// 6.66 at 4; section 1.7).
 function W3CPuppetRelativeSpeed(mps : float) : float
 {
 	if (mps <= 0.0)
@@ -70,7 +71,23 @@ function W3CPuppetRelativeSpeed(mps : float) : float
 		return 0.5 + 0.25 * (mps - 1.34) / 0.26;
 	if (mps < 1.9)
 		return 0.75 + 0.25 * (mps - 1.6) / 0.3;
-	return 1.0;
+	if (mps < 2.5)
+		return 1.0 + (mps - 1.9) / 0.6;
+	if (mps < 5.38)
+		return 2.0 + (mps - 2.5) / 2.88;
+	if (mps < 6.66)
+		return 3.0 + (mps - 5.38) / 1.28;
+	return 4.0;
+}
+
+// Gait for a relative speed: 1 walk, 2 run (MT_Run lets rel go above 1), 3 sprint (MT_Sprint above 3).
+function W3CPuppetGaitFor(rel : float) : int
+{
+	if (rel > 3.0)
+		return 3;
+	if (rel > 1.0)
+		return 2;
+	return 1;
 }
 
 // Oneliner ids are 90000 + peer id.
@@ -127,6 +144,10 @@ var w3cPuppetYaw : array<float>;
 
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
+
+// Move type last set on the puppet: 0 none yet, else W3CPuppetGaitFor.
+@addField(CR4Player)
+var w3cPuppetGait : array<int>;
 
 // Engine time since the puppet has been blocked, 0 when it is not.
 @addField(CR4Player)
@@ -213,8 +234,8 @@ function W3CPuppetDress(npc : CNewNPC) : void
 	}
 }
 
-// Every frame: teleport when far, stand when arrived, slide after a running peer, else walk toward the target
-// (locomotion C, VERIFIED T19a).
+// Every frame: teleport when far, stand when arrived, slide after a peer faster than a sprint, else walk, run or sprint
+// toward the target (locomotion C, VERIFIED T19a and T28).
 @addMethod(CR4Player)
 function W3CPuppetDrive(id : int, now : float) : void
 {
@@ -225,6 +246,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var mps : float;
 	var speed : float;
 	var lead : float;
+	var rel : float;
 
 	npc = w3cPuppets[id];
 	delta = w3cPuppetTarget[id] - npc.GetWorldPosition();
@@ -257,7 +279,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 		return;
 	}
-	if (speed > W3CPuppetMaxWalkSpeed())
+	if (speed > W3CPuppetMaxFootSpeed())
 	{
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
@@ -270,7 +292,33 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 	else
 		mac.SetGameplayMoveDirection(VecHeading(delta));
-	mac.SetGameplayRelativeMoveSpeed(W3CPuppetRelativeSpeed(mps));
+	rel = W3CPuppetRelativeSpeed(mps);
+	W3CPuppetSetGait(id, mac, W3CPuppetGaitFor(rel));
+	mac.SetGameplayRelativeMoveSpeed(rel);
+}
+
+// The move type only on a change (T28: MT_Run/MT_Sprint let the relative speed reach the run and sprint cycles).
+@addMethod(CR4Player)
+function W3CPuppetSetGait(id : int, mac : CMovingAgentComponent, gait : int) : void
+{
+	if (gait == w3cPuppetGait[id])
+		return;
+	w3cPuppetGait[id] = gait;
+	if (gait == 3)
+		mac.SetMoveType(MT_Sprint);
+	else if (gait == 2)
+		mac.SetMoveType(MT_Run);
+	else
+		mac.SetMoveType(MT_Walk);
+}
+
+// Gait of a live puppet (read by ghost_run), 0 without one.
+@addMethod(CR4Player)
+function W3CPuppetGait(id : int) : int
+{
+	if (!W3CPuppetUp(id))
+		return 0;
+	return w3cPuppetGait[id];
 }
 
 @addMethod(CR4Player)
@@ -297,6 +345,7 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetNeutralise(w3cPuppets[id]);
 	W3CPuppetDress(w3cPuppets[id]);
 	W3CPuppetStoreTarget(id);
+	w3cPuppetGait[id] = 0;
 	w3cPuppetStuckSince[id] = 0.0;
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
@@ -381,6 +430,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
 		w3cPuppetStuckSince.Resize(6);
+		w3cPuppetGait.Resize(6);
 		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();

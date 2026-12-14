@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost'
+	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'version_mismatch' || scenario == 'relay_down' || scenario == 'relay_restart';
 }
 
@@ -266,6 +266,10 @@ var w3cGhostGood : int;
 @addField(CR4Player)
 var w3cGhostNext : float;
 
+// ghost_run: samples with the puppet in the run or sprint gait
+@addField(CR4Player)
+var w3cGhostRunning : int;
+
 // An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
 @addMethod(CR4Player)
 function W3CTestGhostMove() : void
@@ -282,23 +286,38 @@ function W3CTestGhostMove() : void
 }
 
 @addMethod(CR4Player)
+// ghost: within 1.5 m in 90 % of 30 samples. ghost_run: every sample within 4.5 m (below the 5 m snap) and running
+// (gait 2 or 3) in 80 %: a running puppet trails the latest state by ~0.8 s (~3.2 m at 4 m/s, section 1.7).
 function W3CTestGhostSample() : bool
 {
 	var err : float;
+	var gait : int;
+	var limit : float;
+	var run : bool;
 
+	run = theGame.W3CTestWorldScenario() == 'ghost_run';
+	limit = 1.5;
+	if (run)
+		limit = 4.5;
 	err = W3CPuppetError(w3cGhostId);
+	gait = W3CPuppetGait(w3cGhostId);
 	if (err < 0.0)
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
-	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2));
+	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait));
 	w3cGhostSamples += 1;
-	if (err <= 1.5)
+	if (err <= limit)
 		w3cGhostGood += 1;
+	if (gait >= 2)
+		w3cGhostRunning += 1;
 	w3cGhostNext += 1.0;
 	if (w3cGhostSamples < 30)
 		return false;
-	if (w3cGhostGood * 10 < w3cGhostSamples * 9)
-		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within 1.5 m");
-	LogChannel('W3C', "W3C-TEST PASS ghost");
+	if ((!run && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
+		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
+			+ FloatToStringPrec(limit, 1) + " m");
+	if (run && w3cGhostRunning * 10 < w3cGhostSamples * 8)
+		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
 }
 
@@ -442,7 +461,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestGhostLeave())
 			return;
 	}
-	else if (scenario == 'ghost')
+	else if (scenario == 'ghost' || scenario == 'ghost_run')
 	{
 		if (!W3CTestGhost())
 			return;
