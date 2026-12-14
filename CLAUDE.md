@@ -68,10 +68,13 @@ docs/    re/ (verified facts), testing docs
 - Game on the dev machine: Steam + Proton, `~/.local/share/Steam/steamapps/common/The Witcher 3`.
 - `tools/launch/linux.sh paths|setup|run|logs` (Linux, Steam Deck), `tools/launch/windows.cmd`,
   `tools/launch/macos.sh` (CrossOver, experimental).
-- Relay image (after `tools/build.sh`): `docker build -f server/Dockerfile -t witcher3-coop-relay out`, then
-  `docker run -p 127.0.0.1:40100:40100/udp witcher3-coop-relay` (loopback only: members need the
-  token from JOIN_ACK and one address holds at most `--max-per-ip` members (default 8; behind the loopback
-  docker-proxy all clients share one address), but a spoofed JOIN is not yet refused, see the hardening backlog).
+- Relay image (after `tools/build.sh`): `docker build -f server/Dockerfile -t witcher3-coop-relay out`. Public
+  deploy: `docker run -d --name witcher3-coop-relay --restart unless-stopped -p 0.0.0.0:40100:40100/udp`, the flags of
+  `RELAY_HARDENING` in `tools/test/relay.sh` (tests run the relay as deployed), then `witcher3-coop-relay`. Rootful
+  Docker on a bridge network, published on `0.0.0.0` only: external IPv4 is DNATed with the player's source IP, which
+  `--max-per-ip` (default 8) needs. docker-proxy (loopback, hairpin, IPv6 → IPv4) and rootless Docker with its default
+  `builtin` port driver make every player share one address; the relay and the plugin are IPv4 only. Loopback tests
+  share the gateway address.
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
