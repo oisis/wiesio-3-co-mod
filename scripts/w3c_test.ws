@@ -4,7 +4,8 @@
 function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
-		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down' || scenario == 'relay_restart';
+		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down'
+		|| scenario == 'relay_unresolved' || scenario == 'relay_restart';
 }
 
 @addField(CR4Game)
@@ -439,7 +440,7 @@ function W3CTestGhost() : bool
 	return false;
 }
 
-// version_mismatch, relay_down: the plugin ends in a failed status and the player was told exactly once.
+// version_mismatch, relay_down, relay_unresolved: the plugin ends in a failed status and the player was told exactly once.
 // A second notice within 5 s of the first would be a repeat.
 @addField(CR4Player)
 var w3cStatusSeenTime : float;
@@ -554,6 +555,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'relay_down')
 	{
 		if (!W3CTestFailedStatus(-3))
+			return;
+	}
+	else if (scenario == 'relay_unresolved')
+	{
+		if (!W3CTestFailedStatus(-4))
 			return;
 	}
 	else if (scenario == 'relay_restart')

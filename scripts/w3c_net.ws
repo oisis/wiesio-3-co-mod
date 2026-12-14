@@ -59,6 +59,8 @@ function W3CNetStatusText(status : int) : string
 			return "Co-op: no free slot, retrying";
 		case -3:
 			return "Co-op: relay unreachable, still trying";
+		case -4:
+			return "Co-op: relay address not found, still trying";
 		default:
 			return "";
 	}

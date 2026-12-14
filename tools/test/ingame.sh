@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, version_mismatch,
-#                                        relay_down, relay_restart. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -22,7 +22,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 RELAY_ARGS=()  # extra relay arguments
-NO_RELAY=""  # the plugin is pointed at a port where no relay listens
+NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothing listens, or a name that never resolves
 RESTART=""   # the relay container restarts when the script asks for it
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
@@ -39,7 +39,8 @@ case $SCENARIO in
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
-    relay_down) FIXTURE=white-orchard NO_RELAY=1 ;;
+    relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
+    relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
@@ -148,14 +149,14 @@ if [[ -n $RELAY ]]; then
     relay_start 40198 "${RELAY_ARGS[@]}"
     code=$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # 16 hex digits, as in the ini
     session=0x$code  # the fakeclients' form
-    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"
+    printf 'relay=localhost\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"  # a host name: resolved by the plugin
     if [[ -n $RECORDER ]]; then
         # runs until cleanup kills it
         out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
 elif [[ -n $NO_RELAY ]]; then
-    printf 'relay=127.0.0.1\nport=40197\nsession=%s\n' "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
+    printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
 tools/launch/linux.sh run
@@ -262,6 +263,13 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too
     if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: ghost_swim passed in the script but the game's STATEs lack W3C_STATE_SWIMMING (fakeclient.log)"
+    fi
+    if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
+        finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
+    fi
+    if [[ $SCENARIO == relay_unresolved ]] && ! { fresh "$BIN/witcher3-coop.log" &&
+        [[ $(grep -c 'relay w3c-test.invalid not resolved, still trying' "$BIN/witcher3-coop.log") == 1 ]]; }; then
+        finish 1 "ingame: relay_unresolved passed in the script but the plugin log lacks one 'not resolved, still trying' line"
     fi
     if [[ $SCENARIO == smoke ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'exe ok' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: smoke passed but the plugin log has no 'exe ok'"

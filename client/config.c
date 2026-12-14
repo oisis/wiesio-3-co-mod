@@ -9,7 +9,7 @@
 #include "protocol.h"
 
 #define MAX_FILE 4096
-#define MAX_LINE 128
+#define MAX_LINE 512 /* room for a 253-char host name */
 
 /* Strict decimal: digits only, no sign, no spaces, at most max. */
 static int parse_number(const char *s, uint32_t max, uint32_t *out)
@@ -68,6 +68,40 @@ static int parse_ipv4(const char *s, uint8_t out[4])
     return 1;
 }
 
+/* An IPv4 literal, or a host name: labels of 1..63 letters, digits and '-', not starting or ending with '-', at
+ * most 253 chars, at least one dot and the last label starting with a letter. Digits and dots only must be a valid
+ * literal, so a typo is not sent to DNS. A numeric last label would let the resolver parse "0x7f.1" as an address; a
+ * name without a dot goes to LLMNR/NetBIOS, which anyone on the LAN can answer (localhost stays local). */
+static int valid_relay(const char *s)
+{
+    size_t n = strlen(s), label = 0;
+    if (n == 0 || n >= W3C_RELAY_NAME_SIZE)
+        return 0;
+    if (strspn(s, "0123456789.") == n) {
+        uint8_t ip[4];
+        return parse_ipv4(s, ip);
+    }
+    if (strcmp(s, "localhost") == 0)
+        return 1;
+    const char *last = strrchr(s, '.');
+    if (last == NULL || !(((last[1] | 0x20) >= 'a') && ((last[1] | 0x20) <= 'z')))
+        return 0;
+    for (const char *p = s;; p++) {
+        char c = *p, l = (char)(c | 0x20);
+        if (c == '.' || c == '\0') {
+            if (label == 0 || label > 63 || p[-1] == '-')
+                return 0;
+            if (c == '\0')
+                return 1;
+            label = 0;
+        } else if ((l >= 'a' && l <= 'z') || (c >= '0' && c <= '9') || (c == '-' && label > 0)) {
+            label++;
+        } else {
+            return 0;
+        }
+    }
+}
+
 static int valid_scenario(const char *s)
 {
     size_t n = strlen(s);
@@ -84,9 +118,8 @@ static void set_key(struct w3c_config *c, const char *key, const char *val)
 {
     uint32_t v;
     if (strcmp(key, "relay") == 0) {
-        uint8_t ip[4];
-        if (parse_ipv4(val, ip)) {
-            memcpy(c->relay, ip, sizeof ip);
+        if (valid_relay(val)) {
+            strcpy(c->relay, val);
             c->relay_state = W3C_CFG_OK;
         } else {
             c->relay_state = W3C_CFG_INVALID;

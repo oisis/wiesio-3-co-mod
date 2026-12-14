@@ -72,7 +72,8 @@ port=40100
 session=<16 hex digits, see below>
 ```
 
-`relay` must be an IPv4 address; host names do not work yet. `port` is optional and defaults to 40100. `session` is
+`relay` is the relay's full host name (such as `relay.example.org`, with at least one dot) or IPv4 address. IPv6
+does not work yet. `port` is optional and defaults to 40100. `session` is
 exactly 16 hex digits. Anyone who knows the code can join, so generate it with one of the commands below and share it
 only with your group. One player makes the code and sends it to the others.
 

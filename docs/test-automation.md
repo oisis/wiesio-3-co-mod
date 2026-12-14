@@ -31,9 +31,9 @@ One-time setup:
    `/dev/uinput` must be writable). The key goes to the focused window, so do not switch windows while a test starts.
    Space is jump in the world, so it stops at the menu.
 
-How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, `connect`, `send_state`, `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse`, `ghost_swim`, `version_mismatch`, `relay_down`, `relay_restart`; fakeclients so far: the recorder of `send_state` and the orbiter of `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse` and `ghost_swim`):
+How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, `connect`, `send_state`, `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse`, `ghost_swim`, `version_mismatch`, `relay_down`, `relay_unresolved`, `relay_restart`; fakeclients so far: the recorder of `send_state` and the orbiter of `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse` and `ghost_swim`):
 1. Start the relay container (`tools/test/relay.sh`, host port 40198) and the fakeclients the scenario needs.
-2. Write `test=<scenario>` and, for a relay scenario, `relay=127.0.0.1`, `port=40198`, `session=<random>` (`key=value`, same parser as `witcher3-coop.ini`) into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
+2. Write `test=<scenario>` and, for a relay scenario, `relay=localhost`, `port=40198`, `session=<random>` (`key=value`, same parser as `witcher3-coop.ini`) into the test control file `bin/x64_dx12/witcher3-coop.test`. Steam does not pass
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
    it to scripts through a native function; no file means normal play.
 3. Fixture scenarios: take a sha256 list of every file in `gamesaves/` (kept in the results dir), refuse (exit 2) if `gamesaves/w3cfixture.sav` or `.png` exists, then copy the fixture there under that name. A missing fixture exits 2 (`fixture <name> not found in <dir>`).
@@ -66,7 +66,11 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
 | `config test invalid` | plugin, same log | a `test=` value is not 1..31 chars of `[a-z0-9_-]`; no scenario runs |
 | `net off: no config` / `net off: bad relay\|port\|session` | plugin, same log | network disabled (no ini, or a bad key); no thread started |
-| `config relay=<a.b.c.d>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings (the rest of the session code is not logged) |
+| `config relay=<name>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings; `<name>` is the `relay=` value, an IPv4 literal or a host name (the rest of the session code is not logged) |
+| `relay <name> -> <a.b.c.d>` | plugin, same log | the network thread resolved `relay=` (a literal too) and sends there; again when the address changed (while unreachable the name is looked up at once and every 30 s). Every relay scenario needs `relay localhost -> 127.0.0.1` |
+| `relay <name> -> <a.b.c.d> rejected` | plugin, same log | the name resolved to 0.0.0.0/8, multicast or broadcast (a blocking resolver's answer); counts as not resolved |
+| `relay <name> not resolved, still trying` | plugin, same log | the name does not resolve; status -4, a new lookup every 5 s, the first JOIN after it succeeds |
+| `relay <name> not resolved, keeping the old address` | plugin, same log | a lookup while the relay is unreachable failed; JOINs go on to the old address |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
 | `rejected version` | plugin, same log | relay runs another protocol or mod version; terminal, the net thread ends |
 | `rejected full, still trying` | plugin, same log | party or address quota full; JOINs go on every 5 s and an ACK joins (status -2 until then; no reply for 20 s after the last REJECT full: unreachable) |
@@ -127,6 +131,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `send_state` | position sync | `white-orchard` | relay + 1 recording fakeclient (`fakeclient --record`: joins, sends only a PING per second, prints every packet, never leaves; output in `fakeclient.log`) | script teleports the player to P0+(5,0), P0+(0,5), P0+(5,5), 3 s each; after the script's PASS the harness fails the run unless every `W3C-TEST-INFO point` has a STATE (other player id than the recorder's, x/y within 0.5 m, area != 0) in `fakeclient.log` and the recorder saw ≤ 21 STATE/s |
 | `version_mismatch` | join status | `white-orchard` | relay started with `--mod-version 99.0.0` | `W3C_Status() == -1` within 30 s of control and exactly one notification (`W3C status -1`) in the 5 s after |
 | `relay_down` | join status | `white-orchard` | none: the plugin is pointed at port 40197, where nothing listens | `W3C_Status() == -3` within 30 s of control and exactly one notification (`W3C status -3`) in the 5 s after |
+| `relay_unresolved` | name lookup | `white-orchard` | none: `relay=w3c-test.invalid` (never resolves, RFC 6761) | `W3C_Status() == -4` within 30 s of control and exactly one notification (`W3C status -4`) in the 5 s after; the harness also needs exactly one `not resolved, still trying` line |
 | `relay_restart` | re-join | `white-orchard` | relay; the harness runs `docker restart` on `waiting for relay restart` | status 2 on every frame from 25 s to 40 s (engine time) after the request; the harness also needs `joined`, exactly one `rejoin:`, `joined` in the plugin log |
 
 Fixture saves (create once, by hand, at the named spot; each folder holds `fixture.sav`, `fixture.png` and a `README.txt` with the in-game spot and the source of the save; the harness copies the first two to `gamesaves/w3cfixture.*` for a run):

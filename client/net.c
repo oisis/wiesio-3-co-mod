@@ -16,6 +16,8 @@
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
 #define RECV_TIMEOUT_MS 10
+#define RESOLVE_RETRY_MS 5000
+#define UNREACHABLE_RESOLVE_MS 30000 /* the relay may have moved: look its name up again this often */
 
 /* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
@@ -29,7 +31,9 @@ static struct w3c_session session;     /* guarded by lock */
 static struct local_state local_state; /* guarded by lock */
 
 static SOCKET sock = INVALID_SOCKET;
-static struct sockaddr_in relay_addr;
+static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
+static uint16_t relay_port;
+static struct sockaddr_in relay_addr; /* the resolved relay_name; the socket is connected to it */
 static uint64_t session_id; /* the code: header session = low half, JOIN_COOKIE carries the high half */
 static uint32_t seq; /* JOIN: join request id; later packets: send counter */
 
@@ -88,6 +92,51 @@ static void set_status_off(void)
     ReleaseSRWLockExclusive(&lock);
 }
 
+/* DNS can block for seconds: only the network thread resolves. A literal resolves without a lookup. */
+static int resolve_relay(struct sockaddr_in *out)
+{
+    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM, .ai_protocol = IPPROTO_UDP}, *res;
+    if (getaddrinfo(relay_name, NULL, &hints, &res) != 0) {
+        return 0;
+    }
+    *out = *(const struct sockaddr_in *)res->ai_addr;
+    out->sin_port = htons(relay_port);
+    freeaddrinfo(res);
+    /* a blocking resolver answers 0.0.0.0; connect() to it, to broadcast or to multicast would leave no relay */
+    const uint8_t *b = (const uint8_t *)&out->sin_addr;
+    if (b[0] == 0 || b[0] >= 224) {
+        log_line("relay %s -> %u.%u.%u.%u rejected", relay_name, b[0], b[1], b[2], b[3]);
+        return 0;
+    }
+    return 1;
+}
+
+/* Connects the socket to addr: from then on datagrams from any other address are discarded. */
+static int use_relay(const struct sockaddr_in *addr)
+{
+    const uint8_t *b = (const uint8_t *)&addr->sin_addr;
+    if (connect(sock, (const struct sockaddr *)addr, sizeof *addr) != 0) {
+        return 0;
+    }
+    relay_addr = *addr;
+    log_line("relay %s -> %u.%u.%u.%u", relay_name, b[0], b[1], b[2], b[3]);
+    return 1;
+}
+
+/* The relay unreachable: it may have moved. A changed address takes over; a failed lookup keeps the old one. */
+static void resolve_again(void)
+{
+    struct sockaddr_in addr;
+    if (!resolve_relay(&addr)) {
+        log_line("relay %s not resolved, keeping the old address", relay_name);
+    } else if (addr.sin_addr.s_addr != relay_addr.sin_addr.s_addr && !use_relay(&addr)) {
+        log_line("net: connect %d, keeping the old address", WSAGetLastError());
+        if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
+            log_line("net: connect %d to the old address", WSAGetLastError()); /* the next lookup tries again */
+        }
+    }
+}
+
 static DWORD WINAPI net_thread(LPVOID arg)
 {
     (void)arg;
@@ -109,15 +158,27 @@ static DWORD WINAPI net_thread(LPVOID arg)
         set_status_off();
         return 0;
     }
-    /* Connected UDP: datagrams from any address but the relay are discarded. */
-    if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
+    struct sockaddr_in addr;
+    if (!resolve_relay(&addr)) {
+        log_line("relay %s not resolved, still trying", relay_name);
+        AcquireSRWLockExclusive(&lock);
+        session.status = W3C_UNRESOLVED;
+        ReleaseSRWLockExclusive(&lock);
+        do {
+            Sleep(RESOLVE_RETRY_MS);
+        } while (!resolve_relay(&addr));
+        AcquireSRWLockExclusive(&lock);
+        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* the join deadline starts now */
+        ReleaseSRWLockExclusive(&lock);
+    }
+    if (!use_relay(&addr)) {
         log_line("net failed: connect %d", WSAGetLastError());
         closesocket(sock);
         set_status_off();
         return 0;
     }
 
-    uint64_t next_join = 0, next_ping = 0, next_state = 0;
+    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_resolve = 0;
     /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */
     if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&seq, sizeof seq, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
         log_line("net: no random join id, using the tick count");
@@ -151,6 +212,10 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 next_state = now + STATE_INTERVAL_MS;
             }
         }
+        if (last == W3C_UNREACHABLE && now >= next_resolve) {
+            resolve_again();
+            next_resolve = now + UNREACHABLE_RESOLVE_MS;
+        }
         receive_one();
         uint32_t cookie;
         AcquireSRWLockExclusive(&lock);
@@ -178,6 +243,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             log_line("joined p=%u", (unsigned)own_id);
         } else if (status == W3C_UNREACHABLE) {
             log_line("relay unreachable, still trying");
+            next_resolve = 0; /* at once, then every UNREACHABLE_RESOLVE_MS */
         } else if (status == W3C_JOINING) {
             log_line("rejoin: no pong for %d ms", W3C_PONG_TIMEOUT_MS);
             next_join = 0;
@@ -210,12 +276,11 @@ void net_start(const struct w3c_config *c)
         log_line("net off: no config");
         return;
     }
-    log_line("config relay=%u.%u.%u.%u:%u session=%04x...", c->relay[0], c->relay[1], c->relay[2], c->relay[3],
-             (unsigned)c->port, (unsigned)(c->session >> 48)); /* the code admits anyone: log only a hint */
+    log_line("config relay=%s:%u session=%04x...", c->relay, (unsigned)c->port,
+             (unsigned)(c->session >> 48)); /* the code admits anyone: log only a hint */
 
-    relay_addr.sin_family = AF_INET;
-    memcpy(&relay_addr.sin_addr, c->relay, 4);
-    relay_addr.sin_port = htons(c->port);
+    strcpy(relay_name, c->relay);
+    relay_port = c->port;
     session_id = c->session;
     AcquireSRWLockExclusive(&lock);
     session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
@@ -258,6 +323,8 @@ int net_status(void)
         return -2;
     case W3C_UNREACHABLE:
         return -3;
+    case W3C_UNRESOLVED:
+        return -4;
     default:
         return 0;
     }

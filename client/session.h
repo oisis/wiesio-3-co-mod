@@ -8,7 +8,8 @@
 /* UNREACHABLE: no reply to JOINs within W3C_JOIN_DEADLINE_MS. REJECTED_FULL: the party or the address quota was full
  * (another player may leave, our old membership may expire). In both, JOINs continue and an ACK still joins; only
  * REJECTED_VERSION is final. */
-enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE };
+/* UNRESOLVED: net.c cannot resolve the relay name yet; session.c never sets it. */
+enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE, W3C_UNRESOLVED };
 
 /* JOINING for this long without an ACK or REJECT: UNREACHABLE. */
 #define W3C_JOIN_DEADLINE_MS 10000
