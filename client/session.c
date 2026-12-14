@@ -16,6 +16,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         s->status = W3C_UNREACHABLE;
     } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
         session_start(s, s->session, now_ms);
+        s->rejoin = 1;
     }
 }
 
@@ -44,6 +45,8 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         return;
     int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE;
     if (p->type == W3C_JOIN_REJECT && joining) {
+        if (s->rejoin && p->reason == W3C_REJECT_FULL)
+            return; /* our old membership (another address after a NAT change) expires within 10 s */
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         return;
     }
@@ -53,6 +56,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         s->status = W3C_JOINED;
         s->own_id = p->player;
         s->since_ms = now_ms;
+        s->rejoin = 0;
     } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {
         s->since_ms = now_ms;
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {

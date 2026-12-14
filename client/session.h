@@ -29,6 +29,8 @@ struct w3c_session {
     uint32_t session;
     uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
     uint32_t since_ms;                        /* JOINING: when it started; JOINED: last PONG (or the ACK) */
+    int rejoin;                               /* JOINING after a lost session: the relay may still hold our old
+                                               * address and fill the party, so REJECT full is not final */
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
 };
 
@@ -43,7 +45,7 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
- * JOINING (own id and peers cleared). Call regularly with a monotonic clock (wrap-safe). */
+ * JOINING (own id and peers cleared; a REJECT full is then ignored until the next ACK). Call regularly with a monotonic clock (wrap-safe). */
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a

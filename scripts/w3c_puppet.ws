@@ -388,5 +388,7 @@ function W3CPuppetTick(area : int) : void
 	{
 		if (id != W3C_PlayerId())
 			W3CPuppetUpdate(id, area, now);
+		else if (w3cPuppets[id])  // a re-join gave us a former peer's id
+			W3CPuppetDespawn(id);
 	}
 }

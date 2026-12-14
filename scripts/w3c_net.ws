@@ -74,10 +74,10 @@ function W3CNetNotify(status : int) : void
 		return;
 	}
 	w3cNetShownStatus = status;
-	LogChannel('W3C', "W3C status " + IntToString(status));
 	text = W3CNetStatusText(status);
 	if (text == "")
 		return;
+	LogChannel('W3C', "W3C status " + IntToString(status));
 	GetGuiManager().ShowNotification(text);
 	w3cNetNotices += 1;
 }

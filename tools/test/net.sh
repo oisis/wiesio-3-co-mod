@@ -159,11 +159,16 @@ case_relay-mod-version() {
     # a native relay (not the container) with another mod version rejects our JOIN
     local port=$((PORT + 2)) pr rc=0
     out/relay --mod-version 9.9.9 "$port" >"$TMP/mv-relay" & pr=$!
-    for _ in $(seq 50); do grep -q '^listening' "$TMP/mv-relay" && break; sleep 0.1; done
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/mv-relay" 2>/dev/null && break; sleep 0.1; done
+    grep -q '^listening' "$TMP/mv-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
     out/fakeclient --port "$port" --session 1001 >"$TMP/mv" || rc=$?
     kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
     if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/mv"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
-    if out/relay --mod-version 1.2 "$port" 2>/dev/null; then echo "bad --mod-version accepted"; return 1; fi
+    for v in 1.2 +1.2.3 4294967296.0.0 1.2.3x; do
+        rc=0
+        timeout 2 out/relay --mod-version "$v" "$port" 2>/dev/null || rc=$?
+        [[ $rc == 2 ]] || { echo "--mod-version $v: rc=$rc, want 2"; return 1; }
+    done
 }
 
 run_case() {

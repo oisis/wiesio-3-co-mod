@@ -156,6 +156,23 @@ int main(void)
     session_tick(&s, 20000 + W3C_PONG_TIMEOUT_MS); /* the ACK starts the PONG timer */
     assert(s.status == W3C_JOINED);
 
+    /* during a re-join REJECT full is ignored (our old address may still hold a slot); REJECT version is final */
+    joined(&s);
+    session_tick(&s, W3C_PONG_TIMEOUT_MS + 1);
+    rej.reason = W3C_REJECT_FULL;
+    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2);
+    assert(s.status == W3C_JOINING);
+    feed(&s, pkt(W3C_JOIN_ACK, 3, 0), W3C_PONG_TIMEOUT_MS + 3);
+    assert(s.status == W3C_JOINED && !s.rejoin);
+    session_tick(&s, 2 * W3C_PONG_TIMEOUT_MS + 4);
+    rej.reason = W3C_REJECT_VERSION;
+    feed(&s, rej, 2 * W3C_PONG_TIMEOUT_MS + 5);
+    assert(s.status == W3C_REJECTED_VERSION);
+    session_start(&s, SESSION, 0); /* a first join still ends on REJECT full */
+    rej.reason = W3C_REJECT_FULL;
+    feed(&s, rej, 1);
+    assert(s.status == W3C_REJECTED_FULL);
+
     /* PONG timer is wrap-safe */
     session_start(&s, SESSION, UINT32_MAX - 10);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), UINT32_MAX - 10);

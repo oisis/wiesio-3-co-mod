@@ -209,9 +209,12 @@ int main(int argc, char **argv)
     long port = W3C_DEFAULT_PORT;
     int i = 1;
     if (i + 1 < argc && strcmp(argv[i], "--mod-version") == 0) {
+        const char *v = argv[i + 1];
         unsigned a, b, c;
         char tail;
-        if (sscanf(argv[i + 1], "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 255 || b > 255 || c > 255)
+        /* digits and dots only, short: no signs or spaces for sscanf, no overflow before the range check */
+        if (strspn(v, "0123456789.") != strlen(v) || strlen(v) > 11 ||
+            sscanf(v, "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 255 || b > 255 || c > 255)
             return usage();
         mod_version = (uint32_t)(a << 16 | b << 8 | c);
         i += 2;

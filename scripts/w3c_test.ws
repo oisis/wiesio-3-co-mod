@@ -357,10 +357,11 @@ function W3CTestFailedStatus(want : int) : bool
 		w3cStatusSeenTime = w3cTestTime;
 	if (w3cStatusSeenTime > 0.0 && w3cTestTime - w3cStatusSeenTime >= 5.0)
 	{
-		if (notices == 1)
+		if (notices == 1 && status == want)
 			LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 		else
-			W3CTestGhostFail(IntToString(notices) + " notifications, want 1");
+			W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices) + " notifications, want "
+				+ IntToString(want) + " and 1");
 		return true;
 	}
 	if (w3cTestTime > 30.0 && w3cStatusSeenTime == 0.0)
@@ -392,7 +393,8 @@ function W3CTestRelayRestart() : bool
 			w3cRestartTime = w3cTestTime;
 		}
 		else if (w3cTestTime > 30.0)
-			return W3CTestGhostFail("not joined: status " + IntToString(status));
+			return W3CTestGhostFail("not joined: status " + IntToString(status) + ", "
+				+ IntToString(theGame.W3CNetNotices()) + " notifications");
 		return false;
 	}
 	if (w3cTestTime - w3cRestartTime < 25.0)

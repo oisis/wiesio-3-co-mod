@@ -72,6 +72,8 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C-TEST-INFO ghost err <x.xx>` | scripts, `ghost` | once per second from 5 s after the puppet appeared, 30 lines: 2D distance in metres from the puppet to the peer's latest received position (-1 = puppet gone) |
 | `W3C status <n>` | scripts, every run with a relay configured | the player was told about a status change (`ShowNotification`); `n` is `W3C_Status()`. The first attempt (1) and changes during a loading screen are not announced; a re-join faster than a frame is never seen |
 | `W3C-TEST-INFO waiting for relay restart` | scripts, `relay_restart` | the join was announced; the harness restarts the relay container on seeing this line |
+| `relay unreachable, still trying` | plugin log | no reply to JOINs for 10 s; status -3, JOINs continue every 2 s |
+| `rejoin: no pong for 5000 ms` | plugin log, `relay_restart` | the joined session got no PONG for 5 s; status 1 and a new JOIN at once (a REJECT full is not final while re-joining) |
 | `W3C puppet up <id>` / `W3C puppet gone <id>` | scripts, channel `W3C`, normal play too | puppet of peer `id` spawned / removed |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
 
