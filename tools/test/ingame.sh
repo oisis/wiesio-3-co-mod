@@ -81,6 +81,26 @@ if [[ -n $FIXTURE ]]; then
     save_hashes >"$SAVES_BEFORE"
 fi
 
+# Space once a second from the launch until the main menu (W3C-BUILD) skips the intro movies; in the world Space is
+# jump, so it stops there. A virtual uinput keyboard: the key goes to the focused window, the game after its launch.
+space_pid=""
+launched=0
+start_space() {
+    if [[ -w /dev/uinput ]]; then
+        python3 -I tools/test/press_space.py >/dev/null 2>&1 &
+        space_pid=$!
+    else
+        echo "ingame: /dev/uinput not writable, intro movies play in full"
+    fi
+}
+stop_space() { [[ -z $space_pid ]] || { kill "$space_pid" 2>/dev/null || true; wait "$space_pid" 2>/dev/null || true; space_pid=""; }; }
+watch_menu() {
+    [[ -n $space_pid ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-BUILD' "$SLOG" || return 0
+    stop_space
+    echo "ingame: main menu after $((SECONDS - launched)) s"
+}
+
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
     local f rc=$?
@@ -88,6 +108,7 @@ cleanup() {
     rm -f "$CONTROL"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
+    stop_space
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
     pkill -f "$GAME_RE" || true
     for _ in $(seq 10); do pgrep -f "$GAME_RE" >/dev/null || break; sleep 1; done
@@ -149,12 +170,15 @@ mod_disabled() {
 
 finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
+
 echo "ingame: waiting for the game process"
 for _ in $(seq 120); do
     pgrep -f "$GAME_RE" >/dev/null && break
     sleep 1
 done
 pgrep -f "$GAME_RE" >/dev/null || finish 2 "ingame: game did not start"
+launched=$SECONDS
+start_space
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
@@ -181,6 +205,7 @@ result=""
 while ((SECONDS < deadline)); do
     result=$(find_result)
     [[ -n $result ]] && break
+    watch_menu
     start_orbiter
     restart_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"

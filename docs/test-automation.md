@@ -26,7 +26,10 @@ One-time setup:
    Each scenario names the save it needs (see below).
 6. Optional debug console: `DBGConsoleOn=true` under `[General]` in `bin/config/base/general.ini`
    (game file: back it up first; a Steam "verify files" reverts it).
-7. The game window must not need input: scenarios are driven from scripts, no keyboard or mouse injection.
+7. Scenarios are driven from scripts. The only input is Space, once a second from the launch until the main menu
+   (`W3C-BUILD` in `scriptslog.txt`), which skips the intro movies (`tools/test/press_space.py`, a virtual uinput keyboard;
+   `/dev/uinput` must be writable). The key goes to the focused window, so do not switch windows while a test starts.
+   Space is jump in the world, so it stops at the menu.
 
 How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so far: `compile`, `smoke`, `connect`, `send_state`, `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse`, `ghost_swim`, `version_mismatch`, `relay_down`, `relay_restart`; fakeclients so far: the recorder of `send_state` and the orbiter of `ghost_leave`, `ghost`, `ghost_run`, `ghost_horse` and `ghost_swim`):
 1. Start the relay container (`tools/test/relay.sh`, host port 40198) and the fakeclients the scenario needs.
@@ -34,10 +37,12 @@ How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so f
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
    it to scripts through a native function; no file means normal play.
 3. Fixture scenarios: take a sha256 list of every file in `gamesaves/` (kept in the results dir), refuse (exit 2) if `gamesaves/w3cfixture.sav` or `.png` exists, then copy the fixture there under that name. A missing fixture exits 2 (`fixture <name> not found in <dir>`).
-4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U).
+4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U). Once the
+   game process exists, Space is pressed every second until the main menu (item 7); the harness prints
+   `ingame: main menu after N s`.
 5. Scripts in test mode run the scenario (a world scenario: 12 s after the main menu the script loads the save named `w3cfixture`, unpauses the tutorial popup, runs the scenario from a player timer), log `W3C-TEST PASS <name>` or
    `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`.
-6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: intro movies take ~3 min; 600 s for fixture scenarios), kills the game 20 s after the result or on
+6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: unskipped intro movies take ~3 min; 600 s for fixture scenarios), kills the game 20 s after the result or on
    timeout, removes our `mods.settings` section before launch (patch 5.02 keeps a mod disabled after a compile error), removes the control file, removes exactly the two fixture files it created and compares the sha256 list again (a difference prints `ingame: user saves changed` and the exit code is 2; user files are never deleted or restored), stops the containers and copies all logs, relay log included, to `test-results/<timestamp>-<scenario>/`.
 7. Exit code: 0 PASS, 1 FAIL, 2 timeout, the build marker never appeared (mod not loaded) or the mod was disabled by a script compile error.
 

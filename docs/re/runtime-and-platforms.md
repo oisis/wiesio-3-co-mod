@@ -262,7 +262,7 @@ the host: `tail -F ".../Documents/The Witcher 3/scriptslog.txt"`.
 | Step | Approach | Feasibility |
 |---|---|---|
 | Start | Wrapper launch option + `steam -applaunch 292030` (Steam), or `umu-run` (GOG / copied prefix). Args `--launcher-skip -debugscripts -silentcrash -noninteractivecrash` | High (flag effects U) |
-| Skip menus, load save | **Script-side, V-local:** `theGame.LoadLastGameInit()` from a `CR4Game.OnTick` wrap ~12 s after `OnEnteredMainMenu` loads the newest save (witcherscript-api.md §1.7). The intro movies play on every launch (~3 min) unless skipped (Space via uinput); no flag found. The first load of the dev save shows a tutorial popup that pauses the world until Enter | High |
+| Skip menus, load save | **Script-side, V-local:** `theGame.LoadLastGameInit()` from a `CR4Game.OnTick` wrap ~12 s after `OnEnteredMainMenu` loads the newest save (witcherscript-api.md §1.7). The intro movies play on every launch (~3 min) unless skipped (Space via uinput; `tools/test/ingame.sh` does it until the main menu); no flag found. The first load of the dev save shows a tutorial popup that pauses the world until Enter | High |
 | Pick save | Copy a fixture `.sav` (+ `.png`, `.json` sidecar) into `gamesaves/` before the run. **Disable Steam Cloud for 292030 on the test account**, or Cloud may overwrite fixtures | High |
 | Run scenario | Script state machine driven by a test-mode flag. The flag comes from an env var or file read by our ASI and exposed through the native bridge, or from `-scriptdefines=` if it works (U) | High |
 | Assert | log lines defined in [test-automation.md](../test-automation.md#log-contract) → `scriptslog.txt`; ASI log; relay-server logs (Docker) | High |
