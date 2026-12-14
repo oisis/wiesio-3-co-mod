@@ -34,6 +34,7 @@ for t in out/test/*; do
     echo "run $t"
     "$t"
 done
+tools/test/installer.sh
 
 if ((net)); then
     echo "== level 2: network"

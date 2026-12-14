@@ -41,6 +41,30 @@ tools/     launch scripts, RE helpers, later build and test scripts
 docs/      research notes and test plans
 ```
 
+## Installing
+
+There are no release packages yet. `tools/build.sh` builds the plugin and the scripts into `out/` (Linux, needs Zig).
+The installers copy them into the game folder together with the Ultimate ASI Loader and WitcherNativeBridge. They
+check every third-party archive against its pinned sha256 before they change anything, back up files they replace
+and record everything in `witcher3-coop.install`, so an uninstall restores the folder.
+
+The ASI loader is downloaded automatically. WitcherNativeBridge needs a Nexus login, so download "Witcher Native
+Bridge API - Remastered" 2.0.2 from [Nexus Mods](https://www.nexusmods.com/witcher3/mods/13743) yourself and save
+it as `vendor/wnb-2.0.2.zip`.
+
+On Linux and Steam Deck:
+
+```bash
+tools/install.sh --dry-run      # show what would change
+tools/install.sh                # install
+tools/install.sh --uninstall    # restore the game folder
+```
+
+On Windows, copy the repository with its `out/` folder to the PC and double-click `tools\install.cmd`, or run
+`install.cmd -DryRun` or `install.cmd -Uninstall` from a command prompt. For GOG or Epic, add
+`-GameDir "C:\path\to\The Witcher 3"`. The installer also checks that the VC++ 2015–2022 x64 runtime is 14.40 or newer,
+which WitcherNativeBridge needs.
+
 ## Launching the game with the mod
 
 Each platform has a launch script in `tools/launch/`. The scripts add the arguments the mod needs, warn when

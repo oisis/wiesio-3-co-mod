@@ -28,11 +28,11 @@ One report per failed scenario:
 
 | # | Scenario | Steps | Expected |
 |---|---|---|---|
-| A1 | Clean install | Install on a game without mods, start with the launch script | Game reaches the main menu; plugin log shows `exe ok`; script log shows the mod's build marker |
+| A1 | Clean install | Install on a game without mods (`tools/install.sh` on Linux, double-click `tools\install.cmd` on Windows; `-GameDir` for GOG and Epic), start with the launch script | Game reaches the main menu; plugin log shows `exe ok`; script log shows the mod's build marker |
 | A2 | Mod stays enabled | After A1, look at the in-game mods warning and `Documents/The Witcher 3/mods.settings` | No warning about disabled mods; `modWitcher3Coop` not disabled |
 | A3 | Solo play | Load a save, play 5 minutes without joining a session | No difference from the unmodded game, no errors on screen |
 | A4 | Saves stay clean | Save with the mod, uninstall it, load the save | Save loads and plays normally |
-| A5 | Uninstall | Uninstall as the release instructions say (`tools/install.sh --uninstall` on Linux) | Game folder back to its original state; game starts without mods |
+| A5 | Uninstall | Uninstall as the release instructions say (`tools/install.sh --uninstall` on Linux, `tools\install.cmd -Uninstall` on Windows) | Game folder back to its original state; game starts without mods |
 | A6 | Wrong game version | (Only when the release notes ask for it) start on an older or newer game patch | Mod stays inactive and says why in the plugin log; game itself works |
 
 ### B. Session (from the first co-op release)

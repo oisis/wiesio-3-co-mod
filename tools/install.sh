@@ -110,6 +110,7 @@ while IFS= read -r line; do
         '') notes=; continue ;;
     esac
     read -r name version sha member dest url <<<"$line"
+    [[ -n $dest && $dest != /* && $dest != *\\* && /$dest/ != */../* ]] || die "bad destination in tools/third_party.txt: $dest"
     zip=vendor/$name-$version.zip
     if [[ ! -f $zip ]]; then
         [[ $url != - ]] || die "$zip is missing, get it by hand:"$'\n'"$notes"
