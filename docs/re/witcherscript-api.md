@@ -24,6 +24,7 @@ General rules seen in code (VERIFIED):
 - No vanilla file uses annotations. What works in loose scripts is in §1.7 (VERIFIED in game, T7/T8).
   In short: wrap events and timer functions with the keyword `function`; `timer function` in a wrap and
   reading an added field through `theGame.` do not compile.
+- `any` cannot be a variable name (`var any : bool;` disables the mod with a compile error, T55, 2026-12-14).
 - Main-menu hook: `CR4GuiManager.OnEnteredMainMenu()` (`game/gui/r4guimanager.ws:714`), called from
   `CR4CommonMainMenuBase.OnConfigUI` (`commonMainMenuBase.ws:25`); runs on every launch before any save is loaded.
 
@@ -257,7 +258,11 @@ Boats (T54 spike runs 1–4, 2026-12-14, build 5.0.17; same river, screenshots):
 
 Driving approach (T55): a sailing player sends its boat's position and heading (`(W3Boat)GetUsedVehicle()`) with speed
 measured over 0.5 s; the peer's puppet stands at the helm (`seat`) of a `PM_DontPersist` boat that is teleported every
-frame toward the latest state. Players cannot board a puppet's boat.
+frame toward the latest state. Players cannot board a puppet's boat: its interaction components
+`mountExplorationInteraction` and `mountExplorationInteractionPassenger` are switched off every frame
+(`GetComponent(name).SetEnabled(false)`; `boat.ws` OnAreaEnter switches them on when the player comes close).
+`@wrapMethod(W3Boat) function OnInteractionActivationTest(interactionComponentName : string, activator : CEntity) : bool`
+does not compile (the game disables the mod, 2026-12-14; T55): `W3Boat` is an `import class`, which may be why.
 
 ### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
 

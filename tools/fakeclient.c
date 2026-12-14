@@ -117,7 +117,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -125,7 +125,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
-    uint32_t flags = 0;         /* --mounted / --swimming: STATE flag W3C_STATE_MOUNTED / W3C_STATE_SWIMMING */
+    uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
@@ -143,10 +143,10 @@ int main(int argc, char **argv)
             bad_cookie = 1;
         } else if (!strcmp(argv[i], "--bad-token")) {
             bad_token = 1;
-        } else if (!strcmp(argv[i], "--mounted") || !strcmp(argv[i], "--swimming")) {
+        } else if (!strcmp(argv[i], "--mounted") || !strcmp(argv[i], "--swimming") || !strcmp(argv[i], "--sailing")) {
             if (flags)
-                return usage(); /* a swimmer is never mounted (shared/protocol.h) */
-            flags = argv[i][2] == 'm' ? W3C_STATE_MOUNTED : W3C_STATE_SWIMMING;
+                return usage(); /* one of them at a time (shared/protocol.h) */
+            flags = argv[i][2] == 'm' ? W3C_STATE_MOUNTED : argv[i][3] == 'w' ? W3C_STATE_SWIMMING : W3C_STATE_SAILING;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
             char *end;
             orbit_radius = strtod(argv[++i], &end);

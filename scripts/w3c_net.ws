@@ -128,16 +128,17 @@ function W3CNetNotices() : int
 	return w3cNetNotices;
 }
 
-// Horse position and engine time at the start of the speed window while mounted: a horse's GetVelocity mostly reads 0
-// (T30) and its position moves in steps a few frames apart (T31), so its speed is the distance covered over >= 0.5 s.
+// Horse or boat position and engine time at the start of the speed window: a horse's GetVelocity mostly reads 0 (T30)
+// and its position moves in steps a few frames apart (T31), a boat's velocity reads 0 too (T54), so the speed is the
+// distance covered over >= 0.5 s.
 @addField(CR4Player)
-var w3cNetHorsePos : Vector;
+var w3cNetVehiclePos : Vector;
 
 @addField(CR4Player)
-var w3cNetHorseTime : float;
+var w3cNetVehicleTime : float;
 
 @addField(CR4Player)
-var w3cNetHorseSpeed : float;
+var w3cNetVehicleSpeed : float;
 
 // Own look (T48, docs/re/witcherscript-api.md "Puppet appearance"). Slots in the order of enum w3c_look_slot
 // (shared/protocol.h): armour, trousers, boots, gloves, steel sword, silver sword, hair, steel and silver scabbard.
@@ -281,6 +282,7 @@ function W3CLookTick() : void
 timer function W3CNetTick(dt : float, id : int) : void
 {
 	var horse : CNewNPC;
+	var vehicle : CGameplayEntity;
 	var pos : Vector;
 	var heading : float;
 	var speed : float;
@@ -290,30 +292,39 @@ timer function W3CNetTick(dt : float, id : int) : void
 
 	theGame.W3CNetNotify(W3C_Status());
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
+	flags = 0;
 	horse = (CNewNPC)GetUsedVehicle();
 	if (horse && IsUsingHorse(true))  // mounted (actor.ws: IsUsingHorse, GetUsedVehicle): send the horse
 	{
-		pos = horse.GetWorldPosition();
-		heading = horse.GetHeading();
-		now = theGame.GetEngineTimeAsSeconds();
-		if (w3cNetHorseTime == 0.0 || now - w3cNetHorseTime >= 0.5)
-		{
-			if (w3cNetHorseTime > 0.0)
-				w3cNetHorseSpeed = VecDistance2D(pos, w3cNetHorsePos) / (now - w3cNetHorseTime);
-			w3cNetHorsePos = pos;
-			w3cNetHorseTime = now;
-		}
-		speed = w3cNetHorseSpeed;
+		vehicle = horse;
 		flags = 1;  // W3C_STATE_MOUNTED, shared/protocol.h
+	}
+	else if (IsUsingBoat())  // at the helm or a passenger: GetUsedVehicle is the W3Boat (T54)
+	{
+		vehicle = GetUsedVehicle();
+		flags = 4;  // W3C_STATE_SAILING
+	}
+	if (vehicle)
+	{
+		pos = vehicle.GetWorldPosition();
+		heading = vehicle.GetHeading();
+		now = theGame.GetEngineTimeAsSeconds();
+		if (w3cNetVehicleTime == 0.0 || now - w3cNetVehicleTime >= 0.5)
+		{
+			if (w3cNetVehicleTime > 0.0)
+				w3cNetVehicleSpeed = VecDistance2D(pos, w3cNetVehiclePos) / (now - w3cNetVehicleTime);
+			w3cNetVehiclePos = pos;
+			w3cNetVehicleTime = now;
+		}
+		speed = w3cNetVehicleSpeed;
 	}
 	else
 	{
-		w3cNetHorseTime = 0.0;
-		w3cNetHorseSpeed = 0.0;
+		w3cNetVehicleTime = 0.0;
+		w3cNetVehicleSpeed = 0.0;
 		pos = GetWorldPosition();
 		heading = GetHeading();
 		speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
-		flags = 0;
 		if (IsSwimming())  // actor.ws:6764, true in the Swimming state (docs/re/witcherscript-api.md section 1.7)
 			flags = 2;  // W3C_STATE_SWIMMING, shared/protocol.h
 	}

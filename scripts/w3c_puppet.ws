@@ -163,6 +163,48 @@ function W3CPuppetHorseTag(id : int) : name
 	}
 }
 
+// Tag of a peer's boat; every puppet boat also has 'w3c_boat'.
+function W3CPuppetBoatTag(id : int) : name
+{
+	switch (id)
+	{
+		case 1:
+			return 'w3c_boat_1';
+		case 2:
+			return 'w3c_boat_2';
+		case 3:
+			return 'w3c_boat_3';
+		case 4:
+			return 'w3c_boat_4';
+		default:
+			return 'w3c_boat_5';
+	}
+}
+
+// Players cannot board a puppet's boat: it has no user, so the vanilla activation test would offer it (T54), and the
+// boat's own trigger enables the mount interactions when the player comes close (boat.ws OnAreaEnter). A wrap of
+// W3Boat.OnInteractionActivationTest does not compile, so they are switched off every frame instead. True if one was on.
+function W3CPuppetBoatInteractions(boat : W3Boat) : bool
+{
+	var wasOn : bool;
+	var c : CComponent;
+
+	c = boat.GetComponent("mountExplorationInteraction");
+	if (c && c.IsEnabled())
+	{
+		wasOn = true;
+		c.SetEnabled(false);
+	}
+	c = boat.GetComponent("mountExplorationInteractionPassenger");
+	if (c && c.IsEnabled())
+	{
+		wasOn = true;
+		c.SetEnabled(false);
+	}
+	return wasOn;
+}
+
+
 function W3CPuppetOneliners() : CR4HudModuleOneliners
 {
 	var hud : CR4ScriptedHud;
@@ -213,6 +255,21 @@ var w3cPuppetSwimming : array<bool>;
 // SetSwimming(true) is on for the puppet (T38: it floats at swimming depth).
 @addField(CR4Player)
 var w3cPuppetSwimSet : array<bool>;
+
+// The peer's latest state has W3C_STATE_SAILING.
+@addField(CR4Player)
+var w3cPuppetSailing : array<bool>;
+
+// The puppet's boat while the peer sails, else NULL; engine time of the last boat spawn (a peer toggling its flag gets
+// at most one a second) and of the last boat move.
+@addField(CR4Player)
+var w3cPuppetBoat : array<W3Boat>;
+
+@addField(CR4Player)
+var w3cPuppetBoatSpawned : array<float>;
+
+@addField(CR4Player)
+var w3cPuppetBoatTime : array<float>;
 
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
@@ -306,6 +363,7 @@ function W3CPuppetStoreTarget(id : int) : void
 	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
+	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
 }
 
 // 2D distance from the puppet to the peer's latest position, -1 without a puppet.
@@ -314,6 +372,8 @@ function W3CPuppetError(id : int) : float
 {
 	if (!W3CPuppetUp(id))
 		return -1.0;
+	if (w3cPuppetBoat[id])  // the boat carries the peer's state; the puppet stands at its helm, 3.3 m off (T54)
+		return VecLength2D(w3cPuppetTarget[id] - w3cPuppetBoat[id].GetWorldPosition());
 	return VecLength2D(w3cPuppetTarget[id] - w3cPuppets[id].GetWorldPosition());
 }
 
@@ -324,7 +384,7 @@ function W3CPuppetGroundSpeed(id : int) : float
 {
 	if (!W3CPuppetUp(id))
 		return -1.0;
-	if (w3cPuppetHorse[id])
+	if (w3cPuppetHorse[id] || w3cPuppetBoat[id])
 		return w3cPuppetMeasured[id];
 	return VecLength2D(w3cPuppets[id].GetMovingAgentComponent().GetVelocity());
 }
@@ -344,6 +404,41 @@ function W3CPuppetRiding(id : int) : int
 function W3CPuppetTeleports(id : int) : int
 {
 	return w3cPuppetTeleports[id];
+}
+
+// 1 when the puppet stands in its boat, 0 when not, -1 without a puppet (read by ghost_boat).
+@addMethod(CR4Player)
+function W3CPuppetSails(id : int) : int
+{
+	if (!W3CPuppetUp(id))
+		return -1;
+	if (w3cPuppetBoat[id])
+		return 1;
+	return 0;
+}
+
+// Switches off a puppet boat's trigger area; true if it was on.
+function W3CPuppetBoatTrigger(boat : W3Boat) : bool
+{
+	var c : CComponent;
+
+	c = boat.GetComponent("OnBoatTrigger");
+	if (c && c.IsEnabled())
+	{
+		c.SetEnabled(false);
+		return true;
+	}
+	return false;
+}
+
+// A mount interaction or the trigger of the puppet's boat is on, so the player could board it (read by ghost_boat; the next drive
+// frame switches it off).
+@addMethod(CR4Player)
+function W3CPuppetBoatBoardable(id : int) : bool
+{
+	if (!W3CPuppetUp(id) || !w3cPuppetBoat[id])
+		return false;
+	return W3CPuppetBoatInteractions(w3cPuppetBoat[id]) || W3CPuppetBoatTrigger(w3cPuppetBoat[id]);
 }
 
 // 1 when the puppet swims, 0 when not, -1 without a puppet (read by ghost_swim).
@@ -382,7 +477,7 @@ function W3CPuppetSyncSwim(id : int) : void
 	var mac : CMovingPhysicalAgentComponent;
 
 	swim = w3cPuppetSwimming[id];
-	if (w3cPuppetHorse[id])
+	if (w3cPuppetHorse[id] || w3cPuppetBoat[id])
 		swim = false;
 	if (swim == w3cPuppetSwimSet[id])
 		return;
@@ -468,6 +563,133 @@ function W3CPuppetDropHorse(id : int) : void
 	}
 	w3cPuppetHorse[id].Destroy();
 	w3cPuppetHorse[id] = NULL;
+}
+
+// A boat under the puppet when the peer sails, gone when it disembarks (T54: PM_DontPersist boat at water level,
+// VehicleBoat graph, puppet attached at the helm). Not while the puppet rides.
+@addMethod(CR4Player)
+function W3CPuppetSyncBoat(id : int, now : float) : void
+{
+	var npc : CNewNPC;
+	var boat : W3Boat;
+	var pos : Vector;
+	var tags : array<name>;
+	var graphs : array<name>;
+
+	npc = w3cPuppets[id];
+	if (w3cPuppetSailing[id] && !w3cPuppetMounted[id] && !w3cPuppetBoat[id] && !w3cPuppetHorse[id]
+		&& (w3cPuppetBoatSpawned[id] == 0.0 || now - w3cPuppetBoatSpawned[id] > 1.0))
+	{
+		w3cPuppetBoatSpawned[id] = now;
+		pos = w3cPuppetTarget[id];
+		pos.Z = theGame.GetWorld().GetWaterLevel(pos, true);
+		tags.PushBack(W3CPuppetBoatTag(id));
+		tags.PushBack('w3c_boat');
+		boat = (W3Boat)theGame.CreateEntity((CEntityTemplate)LoadResource('boat'), pos, EulerAngles(0, w3cPuppetYaw[id], 0),
+			true, false, false, PM_DontPersist, tags);
+		if (!boat)
+		{
+			LogChannel('W3C', "W3C puppet boat failed " + IntToString(id));
+			return;
+		}
+		// Its trigger would make a local player close by "on board" (boat.ws OnAreaEnter: walk only, no horse call, mount
+		// interactions on), and nothing undoes that if the boat goes while the player is inside.
+		W3CPuppetBoatTrigger(boat);
+		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
+		graphs.PushBack('VehicleBoat');
+		npc.ActivateBehaviorsSync(graphs);
+		npc.SetBehaviorVariable('isPassenger', 0.0);
+		npc.EnableCollisions(false);
+		if (!npc.CreateAttachment(boat, 'seat'))
+		{
+			boat.Destroy();
+			W3CPuppetOnFoot(npc);
+			LogChannel('W3C', "W3C puppet boat failed " + IntToString(id));
+			return;
+		}
+		w3cPuppetBoat[id] = boat;
+		w3cPuppetBoatTime[id] = now;
+		W3CPuppetResetSpeed(id);
+		LogChannel('W3C', "W3C puppet boarded " + IntToString(id));
+	}
+	else if ((!w3cPuppetSailing[id] || w3cPuppetMounted[id]) && w3cPuppetBoat[id])
+	{
+		W3CPuppetDropBoat(id);
+		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		LogChannel('W3C', "W3C puppet disembarked " + IntToString(id));
+	}
+}
+
+// Back on foot after a boat: walking graph, collisions as W3CPuppetNeutralise left them.
+function W3CPuppetOnFoot(npc : CNewNPC) : void
+{
+	var graphs : array<name>;
+
+	graphs.PushBack('Exploration');
+	npc.ActivateBehaviorsSync(graphs);
+	npc.EnableCollisions(true);
+	npc.EnableCharacterCollisions(false);
+}
+
+@addMethod(CR4Player)
+function W3CPuppetDropBoat(id : int) : void
+{
+	if (!w3cPuppetBoat[id])
+		return;
+	if (w3cPuppets[id])
+	{
+		w3cPuppets[id].BreakAttachment();
+		W3CPuppetOnFoot(w3cPuppets[id]);
+		w3cPuppetGait[id] = 0;
+		w3cPuppetStuckSince[id] = 0.0;
+		W3CPuppetResetSpeed(id);
+	}
+	w3cPuppetBoat[id].Destroy();
+	w3cPuppetBoat[id] = NULL;
+}
+
+// A boat cannot be steered by script (T54): it glides toward the peer's lead point, closing a quarter of the gap every
+// 0.1 s, and turns the same way; teleported when farther than the teleport distance.
+@addMethod(CR4Player)
+function W3CPuppetDriveBoat(id : int, now : float) : void
+{
+	var boat : W3Boat;
+	var pos : Vector;
+	var goal : Vector;
+	var k : float;
+	var lead : float;
+
+	boat = w3cPuppetBoat[id];
+	W3CPuppetBoatInteractions(boat);
+	pos = boat.GetWorldPosition();
+	W3CPuppetMeasure(id, pos, now);
+	lead = W3CPuppetLead();
+	if (now - w3cPuppetSeqTime[id] > lead)
+		lead = 0.0;
+	goal = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead;
+	goal.Z = theGame.GetWorld().GetWaterLevel(goal, true) - 0.2;  // where a boat floats (T54)
+	k = MinF(1.0, (now - w3cPuppetBoatTime[id]) * 2.5);
+	w3cPuppetBoatTime[id] = now;
+	if (VecDistance2D(goal, pos) > W3CPuppetTeleportDistance() + w3cPuppetSpeed[id])
+	{
+		k = 1.0;
+		w3cPuppetTeleports[id] += 1;
+		W3CPuppetResetSpeed(id);
+	}
+	boat.TeleportWithRotation(pos + (goal - pos) * k, EulerAngles(0, LerpAngleF(k, boat.GetHeading(), w3cPuppetYaw[id]), 0));
+}
+
+// Speed of the driven entity over a window of >= 0.5 s (a horse's or boat's GetVelocity reads 0, T30 and T54).
+@addMethod(CR4Player)
+function W3CPuppetMeasure(id : int, pos : Vector, now : float) : void
+{
+	if (w3cPuppetPrevTime[id] == 0.0 || now - w3cPuppetPrevTime[id] >= 0.5)
+	{
+		if (w3cPuppetPrevTime[id] > 0.0)
+			w3cPuppetMeasured[id] = VecDistance2D(pos, w3cPuppetPrevPos[id]) / (now - w3cPuppetPrevTime[id]);
+		w3cPuppetPrevPos[id] = pos;
+		w3cPuppetPrevTime[id] = now;
+	}
 }
 
 // Starts a new speed window: after a teleport or a change of the driven entity the old position says nothing.
@@ -577,6 +799,11 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var horse : bool;
 	var afloat : bool;
 
+	if (w3cPuppetBoat[id])
+	{
+		W3CPuppetDriveBoat(id, now);
+		return;
+	}
 	npc = w3cPuppets[id];
 	horse = false;
 	if (w3cPuppetHorse[id])  // an array element cannot be compared with NULL (section 1.7)
@@ -585,13 +812,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		npc = w3cPuppetHorse[id];
 	}
 	pos = npc.GetWorldPosition();
-	if (w3cPuppetPrevTime[id] == 0.0 || now - w3cPuppetPrevTime[id] >= 0.5)
-	{
-		if (w3cPuppetPrevTime[id] > 0.0)
-			w3cPuppetMeasured[id] = VecDistance2D(pos, w3cPuppetPrevPos[id]) / (now - w3cPuppetPrevTime[id]);
-		w3cPuppetPrevPos[id] = pos;
-		w3cPuppetPrevTime[id] = now;
-	}
+	W3CPuppetMeasure(id, pos, now);
 	delta = w3cPuppetTarget[id] - pos;
 	dist = VecLength2D(delta);
 	// Water holds a swimming puppet's height (a diving peer is deeper); one still on a ledge above the water is not afloat.
@@ -732,6 +953,7 @@ function W3CPuppetDespawn(id : int) : void
 		module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
 	W3CPuppetPin(id, false);
 	W3CPuppetDropHorse(id);
+	W3CPuppetDropBoat(id);
 	if (w3cPuppets[id])
 		w3cPuppets[id].Destroy();
 	w3cPuppets[id] = NULL;
@@ -794,11 +1016,15 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	}
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
-	if (!w3cPuppets[id])  // the puppet went another way (destroyed by the engine): no riderless horse left behind
+	if (!w3cPuppets[id])  // the puppet went another way (destroyed by the engine): no riderless horse or boat left
+	{
 		W3CPuppetDropHorse(id);
+		W3CPuppetDropBoat(id);
+	}
 	if (w3cPuppets[id])
 	{
 		W3CPuppetSyncHorse(id, now);
+		W3CPuppetSyncBoat(id, now);
 		W3CPuppetSyncSwim(id);
 		W3CPuppetLook(id, now);
 		W3CPuppetDrive(id, now);
@@ -825,6 +1051,10 @@ function W3CPuppetDestroyOrphans() : void
 			entities[i].Destroy();
 		horses.Clear();
 		theGame.GetEntitiesByTag(W3CPuppetHorseTag(id), horses);
+		for (i = 0; i < horses.Size(); i += 1)
+			horses[i].Destroy();
+		horses.Clear();
+		theGame.GetEntitiesByTag(W3CPuppetBoatTag(id), horses);
 		for (i = 0; i < horses.Size(); i += 1)
 			horses[i].Destroy();
 		if (entities.Size() > 0 && module)
@@ -860,6 +1090,10 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetMeasured.Resize(6);
 		w3cPuppetTeleports.Resize(6);
 		w3cPuppetArea.Resize(6);
+		w3cPuppetSailing.Resize(6);
+		w3cPuppetBoat.Resize(6);
+		w3cPuppetBoatSpawned.Resize(6);
+		w3cPuppetBoatTime.Resize(6);
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);

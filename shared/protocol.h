@@ -28,7 +28,7 @@
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
  *     u32 membership generation, u64 member token; 40 bytes (floats are IEEE-754 bits, little-endian). A mounted
- *     player sends the horse's position, heading and speed.
+ *     player sends the horse's position, heading and speed, a sailing one its boat's.
  *   LOOK: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero = nothing in
  *     that slot), 3 zero bytes, u32 membership generation, u64 member token; 64 bytes. A member sends its slots in
  *     turn, so a lost LOOK is repeated within one round.
@@ -70,6 +70,7 @@
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
+#define W3C_STATE_SAILING 4u  /* in a boat (the puppet stands at its helm); not with MOUNTED or SWIMMING */
 
 enum w3c_type {
     W3C_JOIN = 1,

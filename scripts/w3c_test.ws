@@ -4,7 +4,7 @@
 function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
-		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down'
+		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look';
 }
@@ -296,7 +296,8 @@ function W3CTestGhostMove() : void
 	h = GetHeading();
 	spot = p + VecFromHeading(h - 90.0) * 6.0 + VecFromHeading(h) * 2.0;
 	spot.Z = p.Z;
-	if (theGame.W3CTestWorldScenario() == 'ghost_swim')  // the white-orchard fixture's river, 3.2 m deep (T38)
+	// the white-orchard fixture's river, 3.2 m deep (T38)
+	if (theGame.W3CTestWorldScenario() == 'ghost_swim' || theGame.W3CTestWorldScenario() == 'ghost_boat')
 	{
 		spot = Vector(4.82, 48.93, 0.0, 1.0);
 		spot.Z = theGame.GetWorld().GetWaterLevel(spot, true) - 1.05;  // swimming depth: dropped in at the surface the
@@ -311,6 +312,8 @@ function W3CTestGhostMove() : void
 // GetVelocity swings 1.7-5.4 m/s while running, so only the mean is checked).
 // ghost_swim: the puppet swims in every sample, floats within 0.5 m of swimming depth (1.05 m below the surface, T38) in
 // 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
+// ghost_boat: in its boat in every sample, the player can never board it, the boat within 3 m in 90 % (it glides
+// toward the lead point, T54), at most 3 teleports; then the orbiter leaves and no puppet boat may remain.
 // ghost_horse: on its horse in every sample, every sample within 8 m, at most 8 teleports while sampling and a mean
 // horse speed above 0.8 m/s: the horse walks and the teleport fallback catches it up (T31 measured a teleport every
 // 5-8 s at a walk on an 8 m circle; smooth following is backlog).
@@ -328,11 +331,16 @@ function W3CTestGhostSample() : bool
 	var swim : bool;
 	var swims : int;
 	var depth : float;
+	var boat : bool;
+	var sails : int;
 
 	run = theGame.W3CTestWorldScenario() == 'ghost_run';
 	horse = theGame.W3CTestWorldScenario() == 'ghost_horse';
 	swim = theGame.W3CTestWorldScenario() == 'ghost_swim';
+	boat = theGame.W3CTestWorldScenario() == 'ghost_boat';
 	limit = 1.5;
+	if (boat)
+		limit = 3.0;
 	if (run)
 		limit = 4.5;
 	if (horse)
@@ -345,6 +353,7 @@ function W3CTestGhostSample() : bool
 	gait = W3CPuppetGait(w3cGhostId);
 	v = W3CPuppetGroundSpeed(w3cGhostId);
 	riding = W3CPuppetRiding(w3cGhostId);
+	sails = W3CPuppetSails(w3cGhostId);
 	if (w3cGhostSamples == 0)
 		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
 	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
@@ -352,7 +361,20 @@ function W3CTestGhostSample() : bool
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
-		+ " depth " + FloatToStringPrec(depth, 2));
+		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails));
+	if (boat)
+	{
+		if (sails != 1)
+			return W3CTestGhostFail("the puppet is not in its boat in sample " + IntToString(w3cGhostSamples + 1));
+		if (W3CPuppetBoatBoardable(w3cGhostId))
+			return W3CTestGhostFail("the player could board the puppet's boat");
+		if (IsOnBoat())  // the boat circles the swimming player: its trigger would say so (boat.ws OnAreaEnter)
+			return W3CTestGhostFail("the puppet's boat put the player on board");
+		if (tp > 3)
+			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
+	}
+	else if (sails != 0)
+		return W3CTestGhostFail("the puppet of a peer not sailing is in a boat");
 	if (horse)
 	{
 		if (riding != 1)
@@ -382,9 +404,19 @@ function W3CTestGhostSample() : bool
 	w3cGhostNext += 1.0;
 	if (w3cGhostSamples < 30)
 		return false;
-	if ((!run && !horse && !swim && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
+	if ((!run && !horse && !swim && !boat && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
+	if (boat && w3cGhostGood * 10 < w3cGhostSamples * 9)
+		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
+			+ FloatToStringPrec(limit, 1) + " m");
+	if (boat)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO boat samples done, waiting for the peer to leave");
+		w3cGhostUpTime = w3cTestTime;
+		w3cGhostPhase = 4;
+		return false;
+	}
 	if (swim && (w3cGhostGood < w3cGhostSamples || w3cGhostFloat * 10 < w3cGhostSamples * 9))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m, " + IntToString(w3cGhostFloat) + " within 0.5 m of swimming depth");
@@ -393,7 +425,7 @@ function W3CTestGhostSample() : bool
 			+ FloatToStringPrec(limit, 1) + " m");
 	if (horse && w3cGhostSpeedSum < 0.8 * w3cGhostSamples)
 		return W3CTestGhostFail("mean horse speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
-	if (!horse && !swim && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
+	if (!horse && !swim && !boat && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
 	if (run && w3cGhostSpeedSum < 2.0 * w3cGhostSamples)
 		return W3CTestGhostFail("mean ground speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
@@ -417,7 +449,7 @@ function W3CTestGhost() : bool
 		id = W3CTestAnyPuppet();
 		if (id != 0)
 			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
-		if (theGame.W3CTestWorldScenario() == 'ghost_swim' && !IsSwimming())
+		if ((theGame.W3CTestWorldScenario() == 'ghost_swim' || theGame.W3CTestWorldScenario() == 'ghost_boat') && !IsSwimming())
 			return W3CTestGhostFail("the player does not swim at the river spot");
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cGhostUpTime = w3cTestTime;
@@ -438,7 +470,30 @@ function W3CTestGhost() : bool
 	}
 	else if (w3cGhostPhase == 3 && w3cTestTime >= w3cGhostNext)
 		return W3CTestGhostSample();
+	else if (w3cGhostPhase == 4)
+		return W3CTestBoatGone();
 	return false;
+}
+
+// ghost_boat after sampling: the orbiter's LEAVE removes the puppet and its boat.
+@addMethod(CR4Player)
+function W3CTestBoatGone() : bool
+{
+	var boats : array<CEntity>;
+
+	if (W3CPuppetUp(w3cGhostId))
+	{
+		if (w3cTestTime - w3cGhostUpTime > 60.0)
+			return W3CTestGhostFail("the puppet is still up 60 s after sampling");
+		return false;
+	}
+	theGame.GetEntitiesByTag('w3c_boat', boats);
+	if (IsOnBoat())
+		return W3CTestGhostFail("the player is still on board after the boat left");
+	if (boats.Size() > 0)
+		return W3CTestGhostFail(IntToString(boats.Size()) + " puppet boats left after the peer left");
+	LogChannel('W3C', "W3C-TEST PASS ghost_boat");
+	return true;
 }
 
 // version_mismatch, relay_down, relay_unresolved: the plugin ends in a failed status and the player was told exactly once.
@@ -543,7 +598,8 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestGhostLeave())
 			return;
 	}
-	else if (scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_horse' || scenario == 'ghost_swim')
+	else if (scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_horse' || scenario == 'ghost_swim'
+		|| scenario == 'ghost_boat')
 	{
 		if (!W3CTestGhost())
 			return;
