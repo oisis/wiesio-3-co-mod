@@ -44,6 +44,9 @@ struct w3c_session {
     uint32_t join_first, join_last;
     int full_final;                           /* a REJECT full of JOIN seq full_from or later ends the attempt: the */
     uint32_t full_from;                       /* first JOIN sent after the re-join grace period (any JOIN at first) */
+    int challenge_open;                       /* a JOIN went out since the last CHALLENGE was taken */
+    int cookie_ready;                         /* a CHALLENGE's cookie waits for session_take_cookie */
+    uint32_t cookie;
     struct {
         uint32_t seq, sent_ms;
         int open;                             /* sent and not answered yet */
@@ -70,6 +73,12 @@ void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
  * the current attempt, a PONG only if it answers a PING sent within W3C_PONG_TIMEOUT_MS, once. */
 void session_join_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
+
+/* Join handshake (shared/protocol.h): a CHALLENGE of our session while joining stores its cookie, at most one per JOIN
+ * reported. session_take_cookie returns 1 once with it; the net thread then sends a JOIN_COOKIE and reports its seq
+ * with session_cookie_sent, so the ACK or REJECT echoing it counts. */
+int session_take_cookie(struct w3c_session *s, uint32_t *cookie);
+void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
  * JOINING (own id and peers cleared, the LEAVE marks kept; a REJECT full of a JOIN sent within W3C_REJOIN_FULL_GRACE_MS

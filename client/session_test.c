@@ -320,6 +320,41 @@ int main(void)
     feed(&s, gen_pkt(W3C_LEAVE, 4, 2, 5), 102 + 2 * W3C_PEER_TIMEOUT_MS); /* a LEAVE no longer looks late */
     assert(!s.peers[4].present && s.peers[4].left_gen == 5);
 
+    /* join handshake: one cookie per JOIN; none while joined or for another session; the ACK echoing a JOIN_COOKIE
+     * joins; REJECT version echoing the JOIN applies */
+    {
+        uint32_t cookie = 0;
+        start(&s, 0);
+        assert(!session_take_cookie(&s, &cookie));
+        struct w3c_packet ch = pkt(W3C_CHALLENGE, 0, 0xC0C0u);
+        feed(&s, ch, 1);
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xBAD), 1); /* a second CHALLENGE for the same JOIN */
+        assert(session_take_cookie(&s, &cookie) && cookie == 0xC0C0u);
+        assert(!session_take_cookie(&s, &cookie));
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xBAD), 1); /* after the take, before the next JOIN */
+        assert(!session_take_cookie(&s, &cookie));
+        session_cookie_sent(&s, 1);
+        feed(&s, pkt(W3C_JOIN_ACK, 2, 1), 2);
+        assert(s.status == W3C_JOINED && s.own_id == 2);
+        feed(&s, ch, 3); /* while joined */
+        assert(!session_take_cookie(&s, &cookie));
+
+        start(&s, 0);
+        ch.session = SESSION + 1; /* another session */
+        feed(&s, ch, 1);
+        assert(!session_take_cookie(&s, &cookie));
+        session_join_sent(&s, 5, 2);
+        ch.session = SESSION;
+        feed(&s, ch, 3);
+        assert(session_take_cookie(&s, &cookie));
+
+        start(&s, 0);
+        struct w3c_packet rej = pkt(W3C_JOIN_REJECT, 0, 0);
+        rej.reason = W3C_REJECT_VERSION;
+        feed(&s, rej, 1);
+        assert(s.status == W3C_REJECTED_VERSION);
+    }
+
     puts("session_test ok");
     return 0;
 }

@@ -33,10 +33,26 @@ void session_join_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
         s->join_first = seq;
     s->join_sent = 1;
     s->join_last = seq;
+    s->challenge_open = 1;
     if (!s->full_final && (!s->rejoin || now_ms - s->since_ms > W3C_REJOIN_FULL_GRACE_MS)) {
         s->full_final = 1;
         s->full_from = seq;
     }
+}
+
+int session_take_cookie(struct w3c_session *s, uint32_t *cookie)
+{
+    if (!s->cookie_ready)
+        return 0;
+    s->cookie_ready = 0;
+    *cookie = s->cookie;
+    return 1;
+}
+
+void session_cookie_sent(struct w3c_session *s, uint32_t seq)
+{
+    if (s->join_sent) /* JOIN_COOKIE ids follow the JOIN's: the attempt's range grows to it */
+        s->join_last = seq;
 }
 
 /* A LEAVE of this peer's id up to gen within W3C_LEAVE_MARK_MS. */
@@ -107,6 +123,14 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     if (s->status == W3C_OFF || p->session != s->session)
         return;
     int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE;
+    if (p->type == W3C_CHALLENGE) {
+        if (joining && s->challenge_open) { /* one JOIN_COOKIE per JOIN: duplicates and strays are dropped */
+            s->challenge_open = 0;
+            s->cookie_ready = 1;
+            s->cookie = p->seq;
+        }
+        return;
+    }
     if ((p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK) && (!joining || !answers_join(s, p->seq)))
         return; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {

@@ -144,6 +144,17 @@ static DWORD WINAPI net_thread(LPVOID arg)
             }
         }
         receive_one();
+        uint32_t cookie;
+        AcquireSRWLockExclusive(&lock);
+        int have_cookie = session_take_cookie(&session, &cookie);
+        ReleaseSRWLockExclusive(&lock);
+        if (have_cookie) {
+            struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .cookie = cookie};
+            send_packet(&jc);
+            AcquireSRWLockExclusive(&lock);
+            session_cookie_sent(&session, jc.seq);
+            ReleaseSRWLockExclusive(&lock);
+        }
 
         AcquireSRWLockExclusive(&lock);
         session_tick(&session, (uint32_t)GetTickCount64());
