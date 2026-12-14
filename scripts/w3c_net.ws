@@ -145,6 +145,8 @@ timer function W3CNetTick(dt : float, id : int) : void
 		heading = GetHeading();
 		speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
 		flags = 0;
+		if (IsSwimming())  // actor.ws:6764, true in the Swimming state (docs/re/witcherscript-api.md section 1.7)
+			flags = 2;  // W3C_STATE_SWIMMING, shared/protocol.h
 	}
 	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags);
 	W3CPuppetTick(area);

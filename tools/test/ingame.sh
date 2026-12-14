@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, version_mismatch,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, version_mismatch,
 #                                        relay_down, relay_restart. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
@@ -33,6 +33,8 @@ case $SCENARIO in
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
     # turns in arcs, T30)
     ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;
+    # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
+    ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
     relay_down) FIXTURE=white-orchard NO_RELAY=1 ;;
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
@@ -152,7 +154,7 @@ pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
-# ghost_leave, ghost, ghost_run, ghost_horse: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
+# ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
 start_orbiter() {
     [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0

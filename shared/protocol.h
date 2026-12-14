@@ -55,7 +55,8 @@
 #define W3C_LEAVE_SIZE 12
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
 
-#define W3C_STATE_MOUNTED 1u /* STATE flags: rides a horse */
+#define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
+#define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
 
 enum w3c_type { W3C_JOIN = 1, W3C_JOIN_ACK, W3C_JOIN_REJECT, W3C_LEAVE, W3C_STATE, W3C_PING, W3C_PONG };
 

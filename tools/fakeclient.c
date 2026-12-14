@@ -102,7 +102,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted | --swimming] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -110,7 +110,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
-    uint32_t flags = 0;         /* --mounted: STATE flag W3C_STATE_MOUNTED */
+    uint32_t flags = 0;         /* --mounted / --swimming: STATE flag W3C_STATE_MOUNTED / W3C_STATE_SWIMMING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     for (int i = 1; i < argc; i++) {
@@ -123,6 +123,8 @@ int main(int argc, char **argv)
             bad_token = 1;
         } else if (!strcmp(argv[i], "--mounted")) {
             flags = W3C_STATE_MOUNTED;
+        } else if (!strcmp(argv[i], "--swimming")) {
+            flags = W3C_STATE_SWIMMING;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
             char *end;
             orbit_radius = strtod(argv[++i], &end);

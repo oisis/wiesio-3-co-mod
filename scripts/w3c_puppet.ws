@@ -199,6 +199,14 @@ var w3cPuppetStuckSince : array<float>;
 @addField(CR4Player)
 var w3cPuppetMounted : array<bool>;
 
+// The peer's latest state has W3C_STATE_SWIMMING.
+@addField(CR4Player)
+var w3cPuppetSwimming : array<bool>;
+
+// SetSwimming(true) is on for the puppet (T38: it floats at swimming depth).
+@addField(CR4Player)
+var w3cPuppetSwimSet : array<bool>;
+
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
 var w3cPuppetHorse : array<CNewNPC>;
@@ -271,6 +279,7 @@ function W3CPuppetStoreTarget(id : int) : void
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
 	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
+	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 }
 
 // 2D distance from the puppet to the peer's latest position, -1 without a puppet.
@@ -309,6 +318,57 @@ function W3CPuppetRiding(id : int) : int
 function W3CPuppetTeleports(id : int) : int
 {
 	return w3cPuppetTeleports[id];
+}
+
+// 1 when the puppet swims, 0 when not, -1 without a puppet (read by ghost_swim).
+@addMethod(CR4Player)
+function W3CPuppetSwims(id : int) : int
+{
+	var npc : CNewNPC;
+
+	if (!W3CPuppetUp(id))
+		return -1;
+	npc = w3cPuppets[id];
+	if (w3cPuppetSwimSet[id] && npc.IsSwimming())
+		return 1;
+	return 0;
+}
+
+// The puppet's height above the peer's latest position (read by ghost_swim).
+@addMethod(CR4Player)
+function W3CPuppetHeight(id : int) : float
+{
+	var pos : Vector;
+	var target : Vector;
+
+	if (!W3CPuppetUp(id))
+		return 0.0;
+	pos = w3cPuppets[id].GetWorldPosition();
+	target = w3cPuppetTarget[id];
+	return pos.Z - target.Z;
+}
+
+// A swimming peer's puppet floats at swimming depth: SetSwimming, as the player's own swimming state does (T38).
+// geralt_npc has no swim animation, so it stays upright, chest-deep. Never on a horse.
+@addMethod(CR4Player)
+function W3CPuppetSyncSwim(id : int) : void
+{
+	var swim : bool;
+	var npc : CNewNPC;
+	var mac : CMovingPhysicalAgentComponent;
+
+	swim = w3cPuppetSwimming[id];
+	if (w3cPuppetHorse[id])
+		swim = false;
+	if (swim == w3cPuppetSwimSet[id])
+		return;
+	npc = w3cPuppets[id];
+	mac = (CMovingPhysicalAgentComponent)npc.GetMovingAgentComponent();
+	if (!mac)
+		return;
+	mac.SetSwimming(swim);
+	npc.SetIsSwimming(swim);
+	w3cPuppetSwimSet[id] = swim;
 }
 
 // A horse under the puppet when the peer mounts, gone when the peer dismounts.
@@ -469,7 +529,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		lead = 0.0;
 	}
 	if (dist > W3CPuppetTeleportDistance() + MinF(MaxF(speed, mac.GetSpeed()), W3CPuppetMaxFootSpeed())
-		|| AbsF(delta.Z) > W3CPuppetTeleportHeight()
+		|| (!w3cPuppetSwimSet[id] && AbsF(delta.Z) > W3CPuppetTeleportHeight())  // water holds a swimmer's height
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
 		w3cPuppetStuckSince[id] = 0.0;
@@ -567,6 +627,7 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetResetSpeed(id);
 	w3cPuppetTeleports[id] = 0;
 	w3cPuppetHorseFailed[id] = 0.0;
+	w3cPuppetSwimSet[id] = false;  // a new NPC
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
 }
@@ -614,6 +675,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	if (w3cPuppets[id])
 	{
 		W3CPuppetSyncHorse(id, now);
+		W3CPuppetSyncSwim(id);
 		W3CPuppetDrive(id, now);
 	}
 }
@@ -663,6 +725,8 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetStuckSince.Resize(6);
 		w3cPuppetGait.Resize(6);
 		w3cPuppetMounted.Resize(6);
+		w3cPuppetSwimming.Resize(6);
+		w3cPuppetSwimSet.Resize(6);
 		w3cPuppetHorseFailed.Resize(6);
 		w3cPuppetHorse.Resize(6);
 		w3cPuppetPrevPos.Resize(6);
