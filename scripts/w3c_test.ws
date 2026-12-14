@@ -592,9 +592,6 @@ var w3cTravelPhase : int;
 var w3cTravelSince : float;
 
 @addField(CR4Game)
-var w3cTravelArea : int;
-
-@addField(CR4Game)
 var w3cTravelPlayerId : int;
 
 @addField(CR4Game)
@@ -635,12 +632,13 @@ function W3CTestFastTravel() : bool
 		thePlayer.TeleportWithRotation(pos, thePlayer.GetWorldRotation());
 		W3CTestTravelPhase(3, "local travel");
 	}
+	else if (w3cTravelPhase == 3 && id == 0)
+		return thePlayer.W3CTestGhostFail("puppet gone " + FloatToStringPrec(waited, 1) + " s after the local travel");
 	else if (w3cTravelPhase == 3 && waited >= 5.0)
 	{
-		if (id == 0 || W3C_Status() != 2 || VecDistance2D(thePlayer.GetWorldPosition(), w3cTravelFrom) < 20.0)
+		if (W3C_Status() != 2 || VecDistance2D(thePlayer.GetWorldPosition(), w3cTravelFrom) < 20.0)
 			return thePlayer.W3CTestGhostFail("after the local travel: puppet " + IntToString(id) + ", status " + IntToString(W3C_Status())
 				+ ", moved " + FloatToStringPrec(VecDistance2D(thePlayer.GetWorldPosition(), w3cTravelFrom), 1) + " m");
-		w3cTravelArea = area;
 		w3cTravelPlayerId = W3C_PlayerId();
 		ScheduleWorldChangeToMapPin("levels\novigrad\novigrad.w2w", '');  // as exec gotoNovigrad, without its autosave
 		W3CTestTravelPhase(4, "world change from area " + IntToString(area));
