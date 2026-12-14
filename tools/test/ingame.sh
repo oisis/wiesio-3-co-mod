@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost. Default timeout 420 s (intro movies,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, version_mismatch,
+#                                        relay_down, relay_restart. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -17,6 +18,9 @@ FIXTURE=""
 RELAY=""
 RECORDER=""  # a recording fakeclient joins the relay session
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
+RELAY_ARGS=()  # extra relay arguments
+NO_RELAY=""  # the plugin is pointed at a port where no relay listens
+RESTART=""   # the relay container restarts when the script asks for it
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
@@ -24,6 +28,9 @@ case $SCENARIO in
     # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
     # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
     ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 90) ;;
+    version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
+    relay_down) FIXTURE=white-orchard NO_RELAY=1 ;;
+    relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -107,7 +114,7 @@ if [[ -n $RELAY ]]; then
     # shellcheck source=tools/test/relay.sh
     source tools/test/relay.sh
     relay_up=1
-    relay_start 40198
+    relay_start 40198 "${RELAY_ARGS[@]}"
     session=$(shuf -i 1-999999 -n 1)
     printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$session" >>"$CONTROL"
     if [[ -n $RECORDER ]]; then
@@ -115,6 +122,8 @@ if [[ -n $RELAY ]]; then
         out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
+elif [[ -n $NO_RELAY ]]; then
+    printf 'relay=127.0.0.1\nport=40197\nsession=1\n' >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
 tools/launch/linux.sh run
@@ -146,12 +155,23 @@ start_orbiter() {
     orbiter_pid=$!
 }
 
+# relay_restart: once the script has seen the join, the relay restarts (new process, empty member table).
+restarted=""
+restart_relay() {
+    [[ -n $RESTART && -z $restarted ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for relay restart' "$SLOG" || return 0
+    restarted=1
+    docker restart "$RELAY_NAME" >/dev/null
+    echo "ingame: relay restarted"
+}
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
     result=$(find_result)
     [[ -n $result ]] && break
     start_orbiter
+    restart_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     pgrep -f witcher3.exe >/dev/null || break
     sleep 2
@@ -195,6 +215,10 @@ check_send_state() {
 }
 
 if [[ $result == *"W3C-TEST PASS"* ]]; then
+    if [[ $SCENARIO == relay_restart ]] && ! { [[ -n $restarted ]] && fresh "$BIN/witcher3-coop.log" &&
+        awk '/joined p=/ {j++} /rejoin:/ && j {r = 1} /joined p=/ && r && j > 1 {ok = 1} END {exit !ok}' "$BIN/witcher3-coop.log"; }; then
+        finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, rejoin, join sequence"
+    fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"
     fi

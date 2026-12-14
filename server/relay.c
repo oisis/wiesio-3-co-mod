@@ -7,6 +7,7 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -27,6 +28,7 @@ struct member {
 
 static struct member members[MAX_MEMBERS];
 static int sock;
+static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -52,7 +54,7 @@ static const char *addr_str(const struct sockaddr_in *a)
 static void send_packet(const struct sockaddr_in *to, struct w3c_packet *p)
 {
     uint8_t buf[W3C_MAX_PACKET];
-    p->mod_version = W3C_MOD_VERSION;
+    p->mod_version = mod_version;
     size_t len = w3c_encode(p, buf, sizeof buf);
     if (len)
         sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to);
@@ -123,7 +125,7 @@ static int session_size(uint32_t session)
 
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
-    if (p->mod_version != W3C_MOD_VERSION) {
+    if (p->mod_version != mod_version) {
         reject(from, p->session, W3C_REJECT_VERSION);
         return;
     }
@@ -163,7 +165,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
-    if (!m || p->session != m->session || p->mod_version != W3C_MOD_VERSION)
+    if (!m || p->session != m->session || p->mod_version != mod_version)
         return;
     m->last_seen = now;
     p->player = m->player;
@@ -195,16 +197,29 @@ static void receive_one(void)
         handle_packet(&from, &p, now_ms());
 }
 
+static int usage(void)
+{
+    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [port 1-65535]\n");
+    return 2;
+}
+
 int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT;
-    if (argc > 1) {
+    int i = 1;
+    if (i + 1 < argc && strcmp(argv[i], "--mod-version") == 0) {
+        unsigned a, b, c;
+        char tail;
+        if (sscanf(argv[i + 1], "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 255 || b > 255 || c > 255)
+            return usage();
+        mod_version = (uint32_t)(a << 16 | b << 8 | c);
+        i += 2;
+    }
+    if (i < argc) {
         char *end;
-        port = strtol(argv[1], &end, 10);
-        if (*argv[1] == '\0' || *end != '\0' || port < 1 || port > 65535) {
-            fprintf(stderr, "usage: relay [port 1-65535]\n");
-            return 2;
-        }
+        port = strtol(argv[i], &end, 10);
+        if (*argv[i] == '\0' || *end != '\0' || port < 1 || port > 65535 || i + 1 < argc)
+            return usage();
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
     /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */

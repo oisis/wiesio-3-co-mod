@@ -2,11 +2,21 @@
 
 #include <string.h>
 
-void session_start(struct w3c_session *s, uint32_t session)
+void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms)
 {
     memset(s, 0, sizeof *s);
     s->status = W3C_JOINING;
     s->session = session;
+    s->since_ms = now_ms;
+}
+
+void session_tick(struct w3c_session *s, uint32_t now_ms)
+{
+    if (s->status == W3C_JOINING && now_ms - s->since_ms > W3C_JOIN_DEADLINE_MS) {
+        s->status = W3C_UNREACHABLE;
+    } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
+        session_start(s, s->session, now_ms);
+    }
 }
 
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
@@ -32,15 +42,19 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
 {
     if (s->status == W3C_OFF || p->session != s->session)
         return;
-    if (p->type == W3C_JOIN_REJECT && s->status == W3C_JOINING) {
+    int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE;
+    if (p->type == W3C_JOIN_REJECT && joining) {
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         return;
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
         return;
-    if (p->type == W3C_JOIN_ACK && s->status == W3C_JOINING) {
+    if (p->type == W3C_JOIN_ACK && joining) {
         s->status = W3C_JOINED;
         s->own_id = p->player;
+        s->since_ms = now_ms;
+    } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {
+        s->since_ms = now_ms;
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {
         return;
     } else if (p->type == W3C_STATE) {

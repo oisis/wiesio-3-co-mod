@@ -5,7 +5,14 @@
 
 #include "protocol.h"
 
-enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL };
+/* UNREACHABLE: no reply to JOINs within W3C_JOIN_DEADLINE_MS; JOINs continue and an ACK still joins. */
+enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE };
+
+/* JOINING for this long without an ACK or REJECT: UNREACHABLE. */
+#define W3C_JOIN_DEADLINE_MS 10000
+
+/* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */
+#define W3C_PONG_TIMEOUT_MS 5000
 
 /* After this much silence from a peer its seq tracking restarts (a restarted peer begins at a low seq). */
 #define W3C_PEER_SILENCE_MS 2000
@@ -20,7 +27,8 @@ struct w3c_peer {
 struct w3c_session {
     enum w3c_status status;
     uint32_t session;
-    uint8_t own_id;                           /* from JOIN_ACK, 0 until joined */
+    uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
+    uint32_t since_ms;                        /* JOINING: when it started; JOINED: last PONG (or the ACK) */
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
 };
 
@@ -31,11 +39,16 @@ struct w3c_session {
 /* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
-/* Status JOINING for the given session id; clears everything else. */
-void session_start(struct w3c_session *s, uint32_t session);
+/* Status JOINING for the given session id at now_ms; clears everything else. */
+void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
+
+/* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
+ * JOINING (own id and peers cleared). Call regularly with a monotonic clock (wrap-safe). */
+void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
- * player id outside 1..W3C_MAX_PLAYERS, or not applicable to the status are ignored. A STATE whose seq is
+ * player id outside 1..W3C_MAX_PLAYERS, or not applicable to the status are ignored. JOIN_ACK and JOIN_REJECT
+ * apply while JOINING or UNREACHABLE; a PONG for our id keeps a JOINED session alive. A STATE whose seq is
  * not newer than the last one (equal counts as a duplicate and is dropped) is ignored. */
 void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms);
 

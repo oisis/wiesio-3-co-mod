@@ -24,7 +24,7 @@ static void feed(struct w3c_session *s, struct w3c_packet p, uint32_t now)
 
 static void joined(struct w3c_session *s)
 {
-    session_start(s, SESSION);
+    session_start(s, SESSION, 0);
     feed(s, pkt(W3C_JOIN_ACK, 2, 0), 0);
     assert(s->status == W3C_JOINED && s->own_id == 2);
 }
@@ -34,7 +34,7 @@ int main(void)
     struct w3c_session s;
 
     /* ids outside 1..5 are ignored, incl. an ACK */
-    session_start(&s, SESSION);
+    session_start(&s, SESSION, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 0, 0), 0);
     feed(&s, pkt(W3C_JOIN_ACK, 6, 0), 0);
     assert(s.status == W3C_JOINING);
@@ -86,18 +86,18 @@ int main(void)
     assert(s.peers[3].present);
 
     /* REJECT sets the status */
-    session_start(&s, SESSION);
+    session_start(&s, SESSION, 0);
     struct w3c_packet rej = pkt(W3C_JOIN_REJECT, 0, 0);
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, 0);
     assert(s.status == W3C_REJECTED_VERSION);
-    session_start(&s, SESSION);
+    session_start(&s, SESSION, 0);
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 0);
     assert(s.status == W3C_REJECTED_FULL);
 
     /* STATE before the ACK is ignored; a REJECT after joining is ignored */
-    session_start(&s, SESSION);
+    session_start(&s, SESSION, 0);
     feed(&s, pkt(W3C_STATE, 3, 1), 0);
     assert(!s.peers[3].present);
     joined(&s);
@@ -121,6 +121,48 @@ int main(void)
     assert(!session_peer_alive(&s, 3, W3C_PEER_TIMEOUT_MS));
     feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1); /* silence restarts seq tracking */
     assert(s.peers[3].last_heard_ms == UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1);
+
+    /* JOINING past the deadline is UNREACHABLE (exactly the deadline is not); an ACK or REJECT still applies */
+    session_start(&s, SESSION, 1000);
+    session_tick(&s, 1000 + W3C_JOIN_DEADLINE_MS);
+    assert(s.status == W3C_JOINING);
+    session_tick(&s, 1001 + W3C_JOIN_DEADLINE_MS);
+    assert(s.status == W3C_UNREACHABLE);
+    session_tick(&s, 100000);
+    assert(s.status == W3C_UNREACHABLE);
+    feed(&s, pkt(W3C_JOIN_ACK, 4, 0), 100000);
+    assert(s.status == W3C_JOINED && s.own_id == 4);
+    session_start(&s, SESSION, 0);
+    session_tick(&s, W3C_JOIN_DEADLINE_MS + 1);
+    rej.reason = W3C_REJECT_VERSION;
+    feed(&s, rej, W3C_JOIN_DEADLINE_MS + 1);
+    assert(s.status == W3C_REJECTED_VERSION);
+    session_tick(&s, 10 * W3C_JOIN_DEADLINE_MS); /* rejected is terminal */
+    assert(s.status == W3C_REJECTED_VERSION);
+
+    /* JOINED: PONGs for our id keep it; without them for longer than the timeout it re-joins with peers cleared */
+    joined(&s);
+    feed(&s, pkt(W3C_STATE, 3, 1), 1000);
+    feed(&s, pkt(W3C_PONG, 2, 0), 4000);
+    feed(&s, pkt(W3C_PONG, 3, 0), 8000); /* another player's id does not count */
+    session_tick(&s, 4000 + W3C_PONG_TIMEOUT_MS);
+    assert(s.status == W3C_JOINED);
+    session_tick(&s, 4001 + W3C_PONG_TIMEOUT_MS);
+    assert(s.status == W3C_JOINING && s.own_id == 0 && !s.peers[3].present);
+    session_tick(&s, 4001 + W3C_PONG_TIMEOUT_MS + W3C_JOIN_DEADLINE_MS); /* the new deadline starts at the re-join */
+    assert(s.status == W3C_JOINING);
+    feed(&s, pkt(W3C_JOIN_ACK, 1, 0), 20000);
+    assert(s.status == W3C_JOINED && s.own_id == 1);
+    session_tick(&s, 20000 + W3C_PONG_TIMEOUT_MS); /* the ACK starts the PONG timer */
+    assert(s.status == W3C_JOINED);
+
+    /* PONG timer is wrap-safe */
+    session_start(&s, SESSION, UINT32_MAX - 10);
+    feed(&s, pkt(W3C_JOIN_ACK, 2, 0), UINT32_MAX - 10);
+    session_tick(&s, W3C_PONG_TIMEOUT_MS - 11);
+    assert(s.status == W3C_JOINED);
+    session_tick(&s, W3C_PONG_TIMEOUT_MS - 10);
+    assert(s.status == W3C_JOINING);
 
     puts("session_test ok");
     return 0;

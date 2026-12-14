@@ -9,6 +9,7 @@
 #include "session.h"
 
 #define JOIN_INTERVAL_MS 500
+#define UNREACHABLE_JOIN_INTERVAL_MS 2000
 #define PING_INTERVAL_MS 1000
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
@@ -119,10 +120,10 @@ static DWORD WINAPI net_thread(LPVOID arg)
     uint8_t own_id = 0;
     for (;;) {
         uint64_t now = GetTickCount64();
-        if (last == W3C_JOINING && now >= next_join) {
-            struct w3c_packet join = {.type = W3C_JOIN};
+        if ((last == W3C_JOINING || last == W3C_UNREACHABLE) && now >= next_join) {
+            struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
             send_packet(&join);
-            next_join = now + JOIN_INTERVAL_MS;
+            next_join = now + (last == W3C_JOINING ? JOIN_INTERVAL_MS : UNREACHABLE_JOIN_INTERVAL_MS);
         } else if (last == W3C_JOINED) {
             if (now >= next_ping) {
                 struct w3c_packet ping = {.type = W3C_PING, .player = own_id};
@@ -136,16 +137,22 @@ static DWORD WINAPI net_thread(LPVOID arg)
         }
         receive_one();
 
-        AcquireSRWLockShared(&lock);
+        AcquireSRWLockExclusive(&lock);
+        session_tick(&session, (uint32_t)GetTickCount64());
         enum w3c_status status = session.status;
         own_id = session.own_id;
-        ReleaseSRWLockShared(&lock);
+        ReleaseSRWLockExclusive(&lock);
         if (status == last) {
             continue;
         }
         last = status;
         if (status == W3C_JOINED) {
             log_line("joined p=%u", (unsigned)own_id);
+        } else if (status == W3C_UNREACHABLE) {
+            log_line("relay unreachable, still trying");
+        } else if (status == W3C_JOINING) {
+            log_line("rejoin: no pong for %d ms", W3C_PONG_TIMEOUT_MS);
+            next_join = 0;
         } else {
             log_line("rejected %s", status == W3C_REJECTED_FULL ? "full" : "version");
             closesocket(sock);
@@ -180,7 +187,7 @@ void net_start(const struct w3c_config *c)
     relay_addr.sin_port = htons(c->port);
     session_id = c->session;
     AcquireSRWLockExclusive(&lock);
-    session_start(&session, session_id);
+    session_start(&session, session_id, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
     HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
     if (h == NULL) {
@@ -215,6 +222,8 @@ int net_status(void)
         return -1;
     case W3C_REJECTED_FULL:
         return -2;
+    case W3C_UNREACHABLE:
+        return -3;
     default:
         return 0;
     }

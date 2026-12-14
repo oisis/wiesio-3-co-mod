@@ -3,7 +3,8 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost';
+	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost'
+		|| scenario == 'version_mismatch' || scenario == 'relay_down' || scenario == 'relay_restart';
 }
 
 @addField(CR4Game)
@@ -339,6 +340,69 @@ function W3CTestGhost() : bool
 	return false;
 }
 
+// version_mismatch, relay_down: the plugin ends in a failed status and the player was told exactly once.
+// A second notice within 5 s of the first would be a repeat.
+@addField(CR4Player)
+var w3cStatusSeenTime : float;
+
+@addMethod(CR4Player)
+function W3CTestFailedStatus(want : int) : bool
+{
+	var status : int;
+	var notices : int;
+
+	status = W3C_Status();
+	notices = theGame.W3CNetNotices();
+	if (w3cStatusSeenTime == 0.0 && status == want && notices > 0)
+		w3cStatusSeenTime = w3cTestTime;
+	if (w3cStatusSeenTime > 0.0 && w3cTestTime - w3cStatusSeenTime >= 5.0)
+	{
+		if (notices == 1)
+			LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
+		else
+			W3CTestGhostFail(IntToString(notices) + " notifications, want 1");
+		return true;
+	}
+	if (w3cTestTime > 30.0 && w3cStatusSeenTime == 0.0)
+		return W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices) + " notifications");
+	return false;
+}
+
+// relay_restart: 0 = waiting for the join notice, 1 = asked for the restart. The re-join after the restart can take
+// less than a frame (loopback), so the script only checks that the session is joined again 25 s later (the plugin
+// notices the loss after 5 s of wall time); the harness checks the plugin log for the re-join.
+@addField(CR4Player)
+var w3cRestartPhase : int;
+
+@addField(CR4Player)
+var w3cRestartTime : float;
+
+@addMethod(CR4Player)
+function W3CTestRelayRestart() : bool
+{
+	var status : int;
+
+	status = W3C_Status();
+	if (w3cRestartPhase == 0)
+	{
+		if (status == 2 && theGame.W3CNetNotices() == 1)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO waiting for relay restart");
+			w3cRestartPhase = 1;
+			w3cRestartTime = w3cTestTime;
+		}
+		else if (w3cTestTime > 30.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(status));
+		return false;
+	}
+	if (w3cTestTime - w3cRestartTime < 25.0)
+		return false;
+	if (status != 2)
+		return W3CTestGhostFail("status " + IntToString(status) + " 25 s after the restart request");
+	LogChannel('W3C', "W3C-TEST PASS relay_restart");
+	return true;
+}
+
 @addMethod(CR4Player)
 timer function W3CTestTick(dt : float, id : int) : void
 {
@@ -375,6 +439,21 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost')
 	{
 		if (!W3CTestGhost())
+			return;
+	}
+	else if (scenario == 'version_mismatch')
+	{
+		if (!W3CTestFailedStatus(-1))
+			return;
+	}
+	else if (scenario == 'relay_down')
+	{
+		if (!W3CTestFailedStatus(-3))
+			return;
+	}
+	else if (scenario == 'relay_restart')
+	{
+		if (!W3CTestRelayRestart())
 			return;
 	}
 	w3cTestDone = true;

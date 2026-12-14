@@ -140,12 +140,23 @@ case_orbit() {
              if (bad) {print bad " of " n " positions not 5 m from A start"; exit 1}}' "$a"
 }
 
+case_relay-mod-version() {
+    # a native relay (not the container) with another mod version rejects our JOIN
+    local port=$((PORT + 2)) pr rc=0
+    out/relay --mod-version 9.9.9 "$port" >"$TMP/mv-relay" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/mv-relay" && break; sleep 0.1; done
+    out/fakeclient --port "$port" --session 1001 >"$TMP/mv" || rc=$?
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/mv"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
+    if out/relay --mod-version 1.2 "$port" 2>/dev/null; then echo "bad --mod-version accepted"; return 1; fi
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit)
+cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

@@ -33,6 +33,61 @@ function W3CAreaCode(area : name) : int
 	}
 }
 
+// Last status the player was told about; on the game object so a load does not repeat it. 0 = none yet.
+@addField(CR4Game)
+var w3cNetShownStatus : int;
+
+// Number of notifications shown (read by the version_mismatch and relay_down scenarios).
+@addField(CR4Game)
+var w3cNetNotices : int;
+
+function W3CNetStatusText(status : int) : string
+{
+	switch (status)
+	{
+		case 2:
+			return "Co-op: joined as Player " + IntToString(W3C_PlayerId());
+		case 1:
+			return "Co-op: connection lost, reconnecting";
+		case -1:
+			return "Co-op: the relay runs another mod version";
+		case -2:
+			return "Co-op: the session is full";
+		case -3:
+			return "Co-op: relay unreachable, still trying";
+		default:
+			return "";
+	}
+}
+
+// One notification per status change once the HUD can show it. The first connect attempt (1) is not announced.
+@addMethod(CR4Game)
+function W3CNetNotify(status : int) : void
+{
+	var text : string;
+
+	if (status == w3cNetShownStatus || IsLoadingScreenVideoPlaying() || !GetHud())
+		return;
+	if (status == 1 && w3cNetShownStatus == 0)
+	{
+		w3cNetShownStatus = 1;
+		return;
+	}
+	w3cNetShownStatus = status;
+	LogChannel('W3C', "W3C status " + IntToString(status));
+	text = W3CNetStatusText(status);
+	if (text == "")
+		return;
+	GetGuiManager().ShowNotification(text);
+	w3cNetNotices += 1;
+}
+
+@addMethod(CR4Game)
+function W3CNetNotices() : int
+{
+	return w3cNetNotices;
+}
+
 @addMethod(CR4Player)
 timer function W3CNetTick(dt : float, id : int) : void
 {
@@ -40,6 +95,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	var speed : float;
 	var area : int;
 
+	theGame.W3CNetNotify(W3C_Status());
 	pos = GetWorldPosition();
 	speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
@@ -52,7 +108,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 function OnSpawned(spawnData : SEntitySpawnData) : void
 {
 	wrappedMethod(spawnData);
-	if (W3C_Status() > 0)
+	if (W3C_Status() != 0)  // also when rejected or unreachable: the tick tells the player
 		AddTimer('W3CNetTick', 0.f, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);

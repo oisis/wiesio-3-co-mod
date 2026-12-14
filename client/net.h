@@ -11,7 +11,7 @@ void net_start(const struct w3c_config *c);
 /* Stores the local player state; the net thread sends it while it is fresh. Non-finite values are ignored. */
 void net_set_state(float x, float y, float z, float yaw, float speed, int area);
 
-/* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full). */
+/* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full), -3 relay unreachable (still trying). */
 int net_status(void);
 
 /* Own player id, 0 until joined. */
