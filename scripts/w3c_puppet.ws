@@ -13,8 +13,9 @@ function W3CPuppetTimeout() : float
 	return 3.0;
 }
 
-// Farther than this from the target (m) plus one second of the peer's motion (a running puppet trails ~0.8 s,
-// section 1.7): teleport instead of walking.
+// Farther than this from the target (m) plus one second of motion (the peer's speed or the puppet's own target speed,
+// whichever is higher: a running puppet trails ~0.8 s, section 1.7, and keeps catching up after the peer stops):
+// teleport instead of walking.
 function W3CPuppetTeleportDistance() : float
 {
 	return 5.0;
@@ -195,12 +196,12 @@ function W3CPuppetStoreTarget(id : int) : void
 	next = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	step = next - w3cPuppetTarget[id];
 	if (VecLength2D(step) > 0.01 && VecLength2D(step) < W3CPuppetTeleportDistance())
-		w3cPuppetVel[id] = VecNormalize2D(step) * W3C_Peer(id, 4);
+		w3cPuppetVel[id] = VecNormalize2D(step) * MaxF(W3C_Peer(id, 4), 0.0);
 	else
 		w3cPuppetVel[id] = Vector(0.0, 0.0, 0.0, 0.0);
 	w3cPuppetTarget[id] = next;
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
-	w3cPuppetSpeed[id] = W3C_Peer(id, 4);
+	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
 }
 
 // 2D distance from the puppet to the peer's latest position, -1 without a puppet.
@@ -275,12 +276,12 @@ function W3CPuppetDrive(id : int, now : float) : void
 		speed = 0.0;
 		lead = 0.0;
 	}
-	// The peer's speed is only checked for finiteness on the wire: clamp it to the foot range for the allowance.
-	if (dist > W3CPuppetTeleportDistance() + ClampF(speed, 0.0, W3CPuppetMaxFootSpeed())
+	if (dist > W3CPuppetTeleportDistance() + MinF(MaxF(speed, mac.GetSpeed()), W3CPuppetMaxFootSpeed())
 		|| AbsF(delta.Z) > W3CPuppetTeleportHeight()
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
 		w3cPuppetStuckSince[id] = 0.0;
+		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
@@ -293,6 +294,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	if (speed > W3CPuppetMaxFootSpeed())
 	{
+		w3cPuppetGait[id] = 0;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;

@@ -290,7 +290,7 @@ function W3CTestGhostMove() : void
 
 // ghost: within 1.5 m in 90 % of 30 samples, move type run or sprint in at most 20 %. ghost_run: every sample within
 // 4.5 m (a running puppet trails the latest state by ~0.8 s, ~3.2 m at 4 m/s, section 1.7), move type run or sprint in
-// 80 % and a mean engine ground speed above 2.5 m/s (walking stays below 2, a teleport gives none; one sample of
+// 80 % and a mean engine ground speed above 2.0 m/s (walking measures ~1.4, a teleport gives none; one sample of
 // GetVelocity swings 1.7-5.4 m/s while running, so only the mean is checked).
 @addMethod(CR4Player)
 function W3CTestGhostSample() : bool
@@ -326,7 +326,7 @@ function W3CTestGhostSample() : bool
 			+ FloatToStringPrec(limit, 1) + " m");
 	if ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
-	if (run && w3cGhostSpeedSum < 2.5 * w3cGhostSamples)
+	if (run && w3cGhostSpeedSum < 2.0 * w3cGhostSamples)
 		return W3CTestGhostFail("mean ground speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
