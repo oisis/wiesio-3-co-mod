@@ -63,6 +63,12 @@ forwards unknown arguments such as `-debugscripts` to `witcher3.exe`. **V-local 
 logged `Skipping REDlauncher due to commandline options.` / `Requested to launch the game.` in `REDprelauncher.log`, and the
 running process was `witcher3.exe -debugscripts` (`pgrep -af`): `--launcher-skip` is consumed, other args are forwarded.
 
+**Finding the game process.** **VERIFIED (2026-12-14, Proton, `/proc`)**: the game's command line starts with its
+Windows path, `S:\steamapps\common\The Witcher 3\bin\x64_dx12\witcher3.exe -debugscripts`, and its `comm` is
+`MainThread`. So `pgrep -x witcher3.exe` finds nothing, and `pgrep -f witcher3.exe` also matches any command that
+mentions the name (a reviewer CLI whose prompt quotes it made `ingame.sh` report "already running"). Match the
+anchored path instead: `pgrep -f '^[A-Za-z]:\\.*\\witcher3\.exe( |$)'` (`GAME_RE` in `tools/test/ingame.sh`).
+
 **Ways a script can start the game**
 
 | Method | Command | Env from calling shell reaches game? | Notes |

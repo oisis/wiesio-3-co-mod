@@ -17,6 +17,9 @@ SCENARIO=${1:-}
 FIXTURE=""
 RELAY=""
 RECORDER=""  # a recording fakeclient joins the relay session
+# The game process: its command line starts with the Windows path of witcher3.exe; its comm is "MainThread", so
+# pgrep -x cannot find it, and a bare "witcher3.exe" also matches other commands that mention it (a reviewer's prompt).
+GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 RELAY_ARGS=()  # extra relay arguments
 NO_RELAY=""  # the plugin is pointed at a port where no relay listens
@@ -50,7 +53,7 @@ BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
 SETTINGS=$DOCS/mods.settings
 
-pgrep -f witcher3.exe >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
+pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
 
 RESULTS=test-results/$(date +%Y%m%d_%H%M%S)-$SCENARIO
 MARK=$RESULTS/mark
@@ -86,9 +89,9 @@ cleanup() {
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
-    pkill -f witcher3.exe || true
-    for _ in $(seq 10); do pgrep -f witcher3.exe >/dev/null || break; sleep 1; done
-    pkill -KILL -f witcher3.exe || true
+    pkill -f "$GAME_RE" || true
+    for _ in $(seq 10); do pgrep -f "$GAME_RE" >/dev/null || break; sleep 1; done
+    pkill -KILL -f "$GAME_RE" || true
     for f in "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" "$BIN/WitcherNativeBridge.log" "$SETTINGS"; do
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
@@ -148,10 +151,10 @@ finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
 echo "ingame: waiting for the game process"
 for _ in $(seq 120); do
-    pgrep -f witcher3.exe >/dev/null && break
+    pgrep -f "$GAME_RE" >/dev/null && break
     sleep 1
 done
-pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
+pgrep -f "$GAME_RE" >/dev/null || finish 2 "ingame: game did not start"
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
@@ -181,7 +184,7 @@ while ((SECONDS < deadline)); do
     start_orbiter
     restart_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
-    pgrep -f witcher3.exe >/dev/null || break
+    pgrep -f "$GAME_RE" >/dev/null || break
     sleep 2
 done
 
@@ -195,10 +198,10 @@ if [[ -z $result ]]; then
 fi
 
 for _ in $(seq 10); do  # RequestExit should end the game
-    pgrep -f witcher3.exe >/dev/null || break
+    pgrep -f "$GAME_RE" >/dev/null || break
     sleep 2
 done
-pgrep -f witcher3.exe >/dev/null && echo "ingame: the game did not exit by itself, killing it"
+pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself, killing it"
 
 # send_state: the script only proves it ran; the recorder must have seen every point (+-0.5 m, area != 0) and
 # no more than 21 STATEs between two PONGs (the recorder pings every second; the plugin sends at most 20/s).
