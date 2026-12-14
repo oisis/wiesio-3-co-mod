@@ -170,6 +170,7 @@ Remote-player puppet (T8):
 |---|---|
 | `LoadResource("characters\npc_entities\main_npc\geralt_npc.w2ent", true)` + `CreateEntity(..., PM_DontPersist, tags)` | **VERIFIED**: a `CNewNPC`, appearance `geralt_npc`, voicetag `None`, AI on, state `NewIdle`, sync load without a visible hitch (max frame dt 0.07 s). |
 | Geralt's look | **REFUTED** as-is: Geralt's face and body, short hair instead of the ponytail, bare-chested, no armour or swords. Needs items/appearance (T18). |
+| Looks (T48 spike runs 1–3, 2026-12-14, build 5.0.17, White Orchard fixture) | See "Puppet appearance" below. |
 | `SetImmortalityMode(AIM_Invulnerable, AIC_Default, true)`, `SetAttackableByPlayerPersistent(false)`, `SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default)`, `DisableTalking(true)` + `GetComponent("talk").SetEnabled(false)` | **VERIFIED** applied: `imm=2 attackable=0 group=friendly_to_player`, attitude to player Friendly, `CanStartTalk()=false`, never in combat during ~60 s next to the player. Fleeing and scene pull-in were not exercised (needs a sword draw / a scene). |
 | `EnableCharacterCollisions(false)` | Returns false (probably the previous state). Player push measured 0 m, but the puppet never walked through the player, so collisions are UNKNOWN. |
 | `Kill('reason')` on the invulnerable puppet | Kills it (`IsAlive()=false`) even without `ignoreImmortalityMode` (`CNewNPC.Kill`, `npc/npc.ws:2331`). Path not traced; it says nothing about damage from the player. |
@@ -183,6 +184,19 @@ Remote-player puppet (T8):
 Driving approach for now: per-frame `TeleportWithRotation` toward the interpolated network position (works,
 no walk animation). Speed → move type from the player's own `GetRelativeMoveSpeed()`: < 0.3 idle, < 0.8 walk,
 < 1.25 run, else sprint (values 0.6 / 1.0 / 1.5 measured above). Animated locomotion is T19's problem.
+
+Puppet appearance (T48 spike runs 1–3, 2026-12-14, build 5.0.17; screenshots):
+
+| What | Result |
+|---|---|
+| Player's items: `GetWitcherPlayer().GetItemEquippedOnSlot(EES_Armor / EES_Pants / EES_Boots / EES_Gloves / EES_SteelSword / EES_SilverSword, out id)`, then `GetInventory().GetItemName(id)` | **VERIFIED**: `Starting Armor`, `Starting Pants`, `Starting Boots`, `Starting Gloves`, `Long Steel Sword`, `Witcher Silver Sword`; all mounted, none held. `EES_Hair` is empty. |
+| Hair and scabbards: the player's mounted items of category `'hair'` (skip `Preview Hair`, as `playerWitcher.ws` and `quest_function.ws` do), `'steel_scabbards'`, `'silver_scabbards'` (`GetItemsByCategory`, `IsItemMounted`) | **VERIFIED**: `Half With Tail Hairstyle`, `scabbard_steel_nomansland_01`, `scabbard_silver_1_01`. No item of category `'beard'`. |
+| Item name across the wire without strings: `StrMid(s, k, 1)` (0-based) compared with `StrChar(c)` for c 32..126 gives the character code; 4 codes per int (little end first), 12 ints; the plugin turns them back into text and `WNB_ReturnNameFromString` | **VERIFIED**: every name above came back equal (`==` on name). `StrChar(65)` is `"A"`. |
+| `geralt_npc`: `inv.AddAnItem(name, 1)` then `inv.MountItem(ids[0])` with the names above (a name made by the plugin) | **VERIFIED**: every call true, `IsItemMounted` true. Without the scabbard items the swords sit on the back as bare blades; with them they sit in scabbards like the player's. |
+| Changing a puppet's item without a respawn: `UnmountItem(id, true)` + `RemoveItem(id, 1)` for every item of that name (`GetItemsByName`), then add and mount the new one | **VERIFIED**: the armour went and the puppet was bare-chested within the next screenshot; the re-added armour mounted (true). A second item of the same slot replaces the first (the earlier one reads unmounted). |
+
+Wire representation (T49): item names as printable ASCII, at most 48 characters, one LOOK packet per slot; the plugin
+converts the text to a name for the scripts.
 
 Puppet on a horse (T30 spikes 1–4, 2026-12-14, build 5.0.17; White Orchard road):
 
