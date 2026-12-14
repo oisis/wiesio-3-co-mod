@@ -89,9 +89,10 @@ that needs it; scenarios are written when that feature starts, not earlier.
 
 | Name | Steps | Pass when |
 |---|---|---|
-| `join` | client joins session 1 | `JOIN_ACK` with a player id |
+| `join` | client joins session 1 (JOIN → CHALLENGE → JOIN_COOKIE → JOIN_ACK) | `JOIN_ACK` with a player id |
 | `version-reject` | client with another mod version joins | `JOIN_REJECT`, reason "version" |
 | `protocol-reject` | client of the previous protocol version joins (`--protocol N-1`) | `JOIN_REJECT` "version" stamped with that client's protocol version (handshake frame) |
+| `cookie` | a client answers the CHALLENGE with a wrong cookie (`--bad-cookie`), then one with the right cookie joins the same session | the first sees a CHALLENGE, gets no reply (exit 4) and the relay logs no join; the second gets player id 1 |
 | `bad-token` | B joins; A joins, then sends STATE and LEAVE with a wrong member token; a recorder pings with a wrong token, then with its own | B gets no STATE and no LEAVE of A, the relay logs no leave; no PONG for the wrong token, PONGs for the right one; no fakeclient in any case ever sees a token (`TOKEN-LEAK`, checked over all case outputs) |
 | `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |

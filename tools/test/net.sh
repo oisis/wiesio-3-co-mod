@@ -53,6 +53,17 @@ case_protocol-reject() {
     fi
 }
 
+case_cookie() {
+    # a JOIN gets a CHALLENGE and joins nobody; a wrong cookie gets no reply and joins nobody; the session stays empty
+    local rc=0
+    fc --session 106 --bad-cookie --silent >"$TMP/ck" || rc=$?
+    [[ $rc == 4 ]] || { echo "--bad-cookie: rc=$rc, want 4 (no reply)"; return 1; }
+    grep -q '^CHALLENGE$' "$TMP/ck" || { echo "no CHALLENGE for a JOIN"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q '^join s=106 ' || { echo "relay logged a join for a bad cookie"; return 1; }
+    fc --session 106 --silent >"$TMP/ck2" || { echo "good cookie: exit $?"; return 1; }
+    grep -Eq '^ACK 1$' "$TMP/ck2" || { echo "want player 1 after the bad cookie: $(cat "$TMP/ck2")"; return 1; }
+}
+
 case_bad-token() {
     # a member whose packets carry another token: no PONG, its STATE reaches nobody, its LEAVE removes nothing
     local a=$TMP/bt-a b=$TMP/bt-b r=$TMP/bt-r pb ida
@@ -236,7 +247,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

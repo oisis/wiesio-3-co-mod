@@ -14,6 +14,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "cookie.h"
 #include "protocol.h"
 
 #define MAX_MEMBERS 256
@@ -21,7 +22,7 @@
 
 struct member {
     int used;
-    uint32_t session;
+    uint64_t session;  /* the session code: header session is its low half, JOIN_COOKIE carries the high half */
     uint8_t player;
     struct sockaddr_in addr;
     int64_t last_seen;
@@ -34,6 +35,7 @@ static int max_per_ip = 8; /* members from one source address; --max-per-ip (beh
 static int64_t reject_logged;    /* when the last reject line was printed */
 static unsigned reject_quiet;    /* rejects since then, not printed */
 static int sock;
+static uint8_t secret[16]; /* JOIN cookies (server/cookie.h), random per relay run */
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
 static uint64_t next_gen; /* at least the wall clock in ms: a restarted relay continues above the values it gave out
                            * unless it gave out more than one per millisecond of uptime or the clock went back */
@@ -90,8 +92,8 @@ static struct member *find_member(const struct sockaddr_in *a)
 
 static void remove_member(struct member *m, const char *why)
 {
-    printf("%s s=%u p=%u %s\n", why, m->session, m->player, addr_str(&m->addr));
-    struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = m->session, .gen = m->gen};
+    printf("%s s=%u p=%u %s\n", why, (uint32_t)m->session, m->player, addr_str(&m->addr));
+    struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = (uint32_t)m->session, .gen = m->gen};
     m->used = 0;
     broadcast(m, &leave);
 }
@@ -108,7 +110,7 @@ static uint32_t next_gen_now(void)
 }
 
 /* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
-static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint64_t token, int64_t now)
+static struct member *add_member(const struct sockaddr_in *from, uint64_t session, uint64_t token, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
     int same_ip = 0;
@@ -156,30 +158,51 @@ static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, 
     send_packet(to, &p);
 }
 
+static uint32_t epoch_now(int64_t now)
+{
+    return (uint32_t)(now / W3C_COOKIE_EPOCH_MS);
+}
+
+/* JOIN: the version check, then a CHALLENGE with the cookie for this address; nothing is stored. */
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
     if (p->protocol != W3C_PROTOCOL_VERSION || p->mod_version != mod_version) {
         reject(from, p, W3C_REJECT_VERSION);
         return;
     }
+    struct w3c_packet ch = {.type = W3C_CHALLENGE, .session = p->session,
+                            .seq = cookie_of(secret, from->sin_addr.s_addr, from->sin_port, epoch_now(now))};
+    send_packet(from, &ch);
+}
+
+/* JOIN_COOKIE with this address's cookie: the sender owns the address, so it may join. */
+static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
+{
+    if (!cookie_ok(secret, from->sin_addr.s_addr, from->sin_port, p->cookie, epoch_now(now)))
+        return; /* spoofed or stale: no reply */
+    if (p->mod_version != mod_version) {
+        reject(from, p, W3C_REJECT_VERSION);
+        return;
+    }
+    uint64_t session = (uint64_t)p->session_hi << 32 | p->session;
     struct member *m = find_member(from);
-    /* JOIN carries no token (handshake frame), so it never ends a live membership: a member moves to another session
-     * only after its LEAVE or its timeout, or a spoofed JOIN could evict it */
-    if (m && m->session != p->session)
+    /* a member moves to another session only after its LEAVE or its timeout (its old session never sees a spoofed
+     * eviction, and a delayed JOIN_COOKIE cannot move it) */
+    if (m && m->session != session)
         return;
     if (!m) {
         uint64_t token;
         if (getrandom(&token, sizeof token, 0) != (ssize_t)sizeof token)
             return; /* no unguessable token, no membership; the client retries (8 bytes fail only before seeding) */
-        m = add_member(from, p->session, token, now);
+        m = add_member(from, session, token, now);
         if (!m) {
             reject(from, p, W3C_REJECT_FULL);
             return;
         }
-        printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
+        printf("join s=%u p=%u %s\n", (uint32_t)m->session, m->player, addr_str(from));
     }
-    /* a repeated JOIN is re-ACKed but keeps nothing alive: it has no token, so only PING/STATE refresh last_seen */
-    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq,
+    /* a repeated join is re-ACKed but keeps nothing alive: only PING/STATE with the token refresh last_seen */
+    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = p->session, .seq = p->seq,
                              .token = m->token};
     send_packet(from, &ack);
 }
@@ -193,11 +216,15 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         handle_join(from, p, now);
         return;
     }
+    if (p->type == W3C_JOIN_COOKIE) {
+        handle_join_cookie(from, p, now);
+        return;
+    }
     if (p->type != W3C_STATE && p->type != W3C_PING && p->type != W3C_LEAVE)
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
-    if (!m || p->session != m->session || p->mod_version != mod_version || p->token != m->token)
+    if (!m || p->session != (uint32_t)m->session || p->mod_version != mod_version || p->token != m->token)
         return; /* the token: a spoofed source address alone does not make a member */
     m->last_seen = now;
     p->player = m->player;
@@ -206,7 +233,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     if (p->type == W3C_STATE) {
         broadcast(m, p);
     } else if (p->type == W3C_PING) {
-        struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = m->session, .seq = p->seq};
+        struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq};
         send_packet(from, &pong);
     } else if (p->type == W3C_LEAVE) {
         remove_member(m, "leave");
@@ -269,6 +296,10 @@ int main(int argc, char **argv)
             return usage();
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    if (getrandom(secret, sizeof secret, 0) != (ssize_t)sizeof secret) {
+        perror("relay: getrandom"); /* no secret, no cookies an attacker cannot compute */
+        return 1;
+    }
     /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */
     struct sigaction sa = {.sa_handler = on_signal};  /* no SA_RESTART: poll must return */
     sigaction(SIGTERM, &sa, NULL);

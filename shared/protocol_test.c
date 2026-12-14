@@ -28,6 +28,8 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
         assert(out.reason == in.reason);
     if (in.type == W3C_STATE || in.type == W3C_LEAVE)
         assert(out.gen == in.gen);
+    if (in.type == W3C_JOIN_COOKIE)
+        assert(out.cookie == in.cookie && out.session_hi == in.session_hi);
     assert(out.token == in.token);
     if (in.type == W3C_STATE) {
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
@@ -52,6 +54,25 @@ int main(void)
 
     roundtrip(make(W3C_JOIN), W3C_HEADER_SIZE);
     roundtrip(make(W3C_PONG), W3C_HEADER_SIZE);
+    p = make(W3C_CHALLENGE);
+    p.seq = 0xC00C1E5u; /* the cookie */
+    roundtrip(p, W3C_HEADER_SIZE);
+    p = make(W3C_JOIN_COOKIE);
+    p.cookie = 0xDEADBEEFu;
+    p.session_hi = 0x01020304u;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_JOIN_COOKIE_SIZE);
+    assert(w3c_encode(&p, buf, sizeof buf) == 28 && buf[20] == 0xEF && buf[23] == 0xDE && buf[24] == 0x04 && buf[27] == 0x01);
+    /* no reply larger than its request, but the frozen REJECT version to a JOIN */
+    {
+        uint8_t b2[W3C_MAX_PACKET];
+        struct w3c_packet join = make(W3C_JOIN), jc = make(W3C_JOIN_COOKIE), ch = make(W3C_CHALLENGE);
+        struct w3c_packet ack = make(W3C_JOIN_ACK), full = make(W3C_JOIN_REJECT);
+        full.reason = W3C_REJECT_FULL;
+        size_t join_len = w3c_encode(&join, b2, sizeof b2), jc_len = w3c_encode(&jc, b2, sizeof b2);
+        assert(w3c_encode(&ch, b2, sizeof b2) <= join_len);
+        assert(w3c_encode(&ack, b2, sizeof b2) <= jc_len);
+        assert(w3c_encode(&full, b2, sizeof b2) <= jc_len);
+    }
     p = make(W3C_JOIN_ACK);
     p.token = 0x0102030405060708ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_TOKEN_SIZE);
@@ -108,6 +129,8 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
+    buf[6] = W3C_JOIN_COOKIE + 1;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
     /* handshake frame: a JOIN or JOIN_REJECT of another protocol version decodes, a foreign REJECT reads as version */
     p = make(W3C_JOIN);
@@ -122,7 +145,7 @@ int main(void)
     len = w3c_encode(&p, buf, sizeof buf);
     buf[20] = 99; /* any reason byte */
     assert(w3c_decode(buf, len, &out) == 0 && out.protocol == 1 && out.reason == W3C_REJECT_VERSION);
-    for (int t = W3C_JOIN_ACK; t <= W3C_PONG; t++) { /* nothing else crosses versions */
+    for (int t = W3C_JOIN_ACK; t <= W3C_JOIN_COOKIE; t++) { /* nothing else crosses versions */
         if (t == W3C_JOIN_REJECT)
             continue;
         p = make((uint8_t)t);

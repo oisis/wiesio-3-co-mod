@@ -16,6 +16,8 @@
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION;
 static uint32_t session = 1;
+static uint32_t session_hi;  /* high half of the session code, sent in JOIN_COOKIE */
+static uint32_t bad_cookie;  /* --bad-cookie: answer CHALLENGE with a wrong cookie */
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
 static uint64_t token;    /* from JOIN_ACK; --bad-token sends another one */
@@ -57,7 +59,7 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
     return 1;
 }
 
-/* JOIN every 500 ms for 3 s. Returns the player id, or exits. */
+/* JOIN every 500 ms for 3 s; each CHALLENGE is answered by one JOIN_COOKIE. Returns the player id, or exits. */
 static int join(void)
 {
     for (int attempt = 0; attempt < 6; attempt++) {
@@ -67,8 +69,15 @@ static int join(void)
         while (now_ms() < end) {
             if (!receive(&r, end - now_ms()))
                 continue;
+            if (r.type == W3C_CHALLENGE && r.session == session) {
+                printf("CHALLENGE\n");
+                struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .seq = join_seq, .cookie = r.seq ^ bad_cookie,
+                                        .session_hi = session_hi};
+                send_packet(&jc);
+                continue;
+            }
             if ((r.type == W3C_JOIN_REJECT || r.type == W3C_JOIN_ACK) && r.seq != join_seq)
-                continue; /* the relay echoes the JOIN's seq */
+                continue; /* the relay echoes the JOIN's (or JOIN_COOKIE's) seq */
             if (r.type == W3C_JOIN_REJECT && r.protocol != W3C_PROTOCOL_VERSION) {
                 printf("REJECT version protocol %u reason %u\n", r.protocol, wire_reason);
                 exit(3);
@@ -102,7 +111,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted | --swimming] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -119,6 +128,8 @@ int main(int argc, char **argv)
             silent = 1;
         } else if (!strcmp(argv[i], "--record")) {
             record = 1;
+        } else if (!strcmp(argv[i], "--bad-cookie")) {
+            bad_cookie = 1;
         } else if (!strcmp(argv[i], "--bad-token")) {
             bad_token = 1;
         } else if (!strcmp(argv[i], "--mounted") || !strcmp(argv[i], "--swimming")) {

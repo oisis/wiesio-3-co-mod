@@ -9,14 +9,20 @@
  *     7    1   player id (0 = none)
  *     8    4   mod version (W3C_MOD_VERSION)
  *    12    4   session id
- *    16    4   seq (JOIN: join request id, a new one per JOIN; JOIN_ACK and JOIN_REJECT carry the seq of the
- *                  JOIN they answer, PONG that of its PING)
- * A JOIN from an address that is a member of another session gets no reply: it moves only after its LEAVE or timeout.
+ *    16    4   seq (JOIN, JOIN_COOKIE: join request id, a new one per JOIN; JOIN_ACK and JOIN_REJECT carry the
+ *                  seq of the JOIN or JOIN_COOKIE they answer, PONG that of its PING; CHALLENGE: the cookie)
+ * Join handshake: JOIN → CHALLENGE (the relay's cookie for the sender's address, nothing stored) → JOIN_COOKIE (that
+ * cookie, sent once per CHALLENGE) → JOIN_ACK or JOIN_REJECT. A wrong or expired cookie gets no reply, so a spoofed
+ * source address cannot join or fill the table. Reply sizes: CHALLENGE (20) ≤ JOIN (20), JOIN_ACK (28) and
+ * JOIN_REJECT (21) ≤ JOIN_COOKIE (28); only REJECT version to a JOIN (21 to 20, frozen frame) is one byte larger.
+ * A JOIN_COOKIE from an address that is a member of another session gets no reply: it moves only after its LEAVE or
+ * timeout.
  * Handshake frame, frozen across protocol versions: this header, JOIN = 1 with no payload and JOIN_REJECT = 3 with one
  * reason byte. Decode accepts these two from any protocol version, so a relay can tell a client of another version
  * "version mismatch" in that client's own version.
  * Payload after the header:
- *   JOIN, PONG: none
+ *   JOIN, CHALLENGE, PONG: none
+ *   JOIN_COOKIE: u32 cookie (from CHALLENGE), u32 session high half (the header session is the low half); 8 bytes
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
  *   JOIN_ACK, PING: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
@@ -45,12 +51,13 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 5
+#define W3C_PROTOCOL_VERSION 6
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20
 #define W3C_TOKEN_SIZE 8
+#define W3C_JOIN_COOKIE_SIZE 8
 #define W3C_STATE_SIZE 40
 #define W3C_LEAVE_SIZE 12
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
@@ -58,7 +65,17 @@
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
 
-enum w3c_type { W3C_JOIN = 1, W3C_JOIN_ACK, W3C_JOIN_REJECT, W3C_LEAVE, W3C_STATE, W3C_PING, W3C_PONG };
+enum w3c_type {
+    W3C_JOIN = 1,
+    W3C_JOIN_ACK,
+    W3C_JOIN_REJECT,
+    W3C_LEAVE,
+    W3C_STATE,
+    W3C_PING,
+    W3C_PONG,
+    W3C_CHALLENGE,
+    W3C_JOIN_COOKIE
+};
 
 enum w3c_reject { W3C_REJECT_VERSION = 1, W3C_REJECT_FULL = 2 };
 
@@ -77,6 +94,7 @@ struct w3c_packet {
     uint32_t mod_version, session, seq;
     uint32_t gen;   /* STATE, LEAVE */
     uint64_t token; /* JOIN_ACK, PING, STATE, LEAVE */
+    uint32_t cookie, session_hi; /* JOIN_COOKIE */
     union {
         uint8_t reason;
         struct {
@@ -142,7 +160,10 @@ static inline int w3c_payload_size(uint8_t type)
     switch (type) {
     case W3C_JOIN:
     case W3C_PONG:
+    case W3C_CHALLENGE:
         return 0;
+    case W3C_JOIN_COOKIE:
+        return W3C_JOIN_COOKIE_SIZE;
     case W3C_JOIN_ACK:
     case W3C_PING:
         return W3C_TOKEN_SIZE;
@@ -186,6 +207,9 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_u32(buf + 48, p->gen);
     } else if (p->type == W3C_LEAVE) {
         w3c_put_u32(buf + 20, p->gen);
+    } else if (p->type == W3C_JOIN_COOKIE) {
+        w3c_put_u32(buf + 20, p->cookie);
+        w3c_put_u32(buf + 24, p->session_hi);
     }
     if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_STATE || p->type == W3C_LEAVE)
         w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
@@ -239,6 +263,9 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
             return W3C_ERR_VALUE;
     } else if (out.type == W3C_LEAVE) {
         out.gen = w3c_get_u32(buf + 20);
+    } else if (out.type == W3C_JOIN_COOKIE) {
+        out.cookie = w3c_get_u32(buf + 20);
+        out.session_hi = w3c_get_u32(buf + 24);
     }
     if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_STATE || out.type == W3C_LEAVE)
         out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
