@@ -212,6 +212,15 @@ function W3CPuppetError(id : int) : float
 	return VecLength2D(w3cPuppetTarget[id] - w3cPuppets[id].GetWorldPosition());
 }
 
+// Ground speed (m/s) the engine reports for the puppet, -1 without one (a teleport gives none).
+@addMethod(CR4Player)
+function W3CPuppetGroundSpeed(id : int) : float
+{
+	if (!W3CPuppetUp(id))
+		return -1.0;
+	return VecLength2D(w3cPuppets[id].GetMovingAgentComponent().GetVelocity());
+}
+
 // Dress as in the T19a spike (VERIFIED): the Geralt NPC spawns bald and bare-chested.
 @addMethod(CR4Player)
 function W3CPuppetDress(npc : CNewNPC) : void
@@ -258,14 +267,6 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetStuckSince[id] = 0.0;
 	else if (w3cPuppetStuckSince[id] == 0.0)
 		w3cPuppetStuckSince[id] = now;
-	if (dist > W3CPuppetTeleportDistance() + w3cPuppetSpeed[id] || AbsF(delta.Z) > W3CPuppetTeleportHeight()
-		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
-	{
-		w3cPuppetStuckSince[id] = 0.0;
-		mac.SetGameplayRelativeMoveSpeed(0.0);
-		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
-		return;
-	}
 	// No new state for longer than the lead: walk to the last known position instead of past it.
 	speed = w3cPuppetSpeed[id];
 	lead = W3CPuppetLead();
@@ -273,6 +274,16 @@ function W3CPuppetDrive(id : int, now : float) : void
 	{
 		speed = 0.0;
 		lead = 0.0;
+	}
+	// The peer's speed is only checked for finiteness on the wire: clamp it to the foot range for the allowance.
+	if (dist > W3CPuppetTeleportDistance() + ClampF(speed, 0.0, W3CPuppetMaxFootSpeed())
+		|| AbsF(delta.Z) > W3CPuppetTeleportHeight()
+		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
+	{
+		w3cPuppetStuckSince[id] = 0.0;
+		mac.SetGameplayRelativeMoveSpeed(0.0);
+		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		return;
 	}
 	if (dist < W3CPuppetIdleDistance() && speed < W3CPuppetIdleSpeed())
 	{
@@ -313,7 +324,7 @@ function W3CPuppetSetGait(id : int, mac : CMovingAgentComponent, gait : int) : v
 		mac.SetMoveType(MT_Walk);
 }
 
-// Gait of a live puppet (read by ghost_run), 0 without one.
+// Move type last set on a live puppet (read by the ghost scenarios), 0 without one or before its first step.
 @addMethod(CR4Player)
 function W3CPuppetGait(id : int) : int
 {
