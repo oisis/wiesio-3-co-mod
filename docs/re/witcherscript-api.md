@@ -665,6 +665,12 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
     `EDM_QuestAvailable`) shows nothing for our puppet. `enable = false` removes it (scenario `area_change`). Only
     pin types the HUD already knows have an icon (`hudModuleMinimap2.ws`, `mapMenu.ws`); none means "player". The
     world map is not checked.
+16. Can players collide with each other's puppets (owner request, 2026-12-14)? Today `W3CPuppetNeutralise` turns
+    character collisions off (`EnableCharacterCollisions(false)`), so the player walks through a peer's puppet. UNKNOWN:
+    does `EnableCharacterCollisions(true)` on a `geralt_npc` puppet driven by `SetGameplayMoveDirection` (§1.7) block
+    the local player, and does it push the player or stop the puppet (driving then falls back to the teleport, which
+    would jump into the player)? Same for the puppet's horse (`EnableCollisions` is toggled around the mount). Note for
+    PvP (CLAUDE.md, rule 6): blocking is local and visual only, no hit is decided from it.
 
 ---
 
