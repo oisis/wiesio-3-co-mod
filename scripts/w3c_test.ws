@@ -366,8 +366,8 @@ function W3CTestGhostSample() : bool
 	{
 		if (sails != 1)
 			return W3CTestGhostFail("the puppet is not in its boat in sample " + IntToString(w3cGhostSamples + 1));
-		if (!W3CPuppetBoatHasTrigger(w3cGhostId))
-			return W3CTestGhostFail("the puppet's boat has no OnBoatTrigger component");
+		if (!W3CPuppetBoatHasComponents(w3cGhostId))
+			return W3CTestGhostFail("the puppet's boat lacks its trigger or a mount interaction");
 		if (W3CPuppetBoatBoardable(w3cGhostId))
 			return W3CTestGhostFail("the player could board the puppet's boat");
 		if (IsOnBoat())  // the boat circles the swimming player: its trigger would say so (boat.ws OnAreaEnter)
@@ -412,6 +412,8 @@ function W3CTestGhostSample() : bool
 	if (boat && w3cGhostGood * 10 < w3cGhostSamples * 9)
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
+	if (boat && w3cGhostSpeedSum < 0.4 * w3cGhostSamples)  // a boat left at the orbit's centre is within 3 m too
+		return W3CTestGhostFail("mean boat speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
 	if (boat)
 	{
 		LogChannel('W3C', "W3C-TEST-INFO boat samples done, waiting for the peer to leave");

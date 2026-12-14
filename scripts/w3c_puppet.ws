@@ -430,13 +430,18 @@ function W3CPuppetBoatTrigger(boat : W3Boat) : bool
 	return false;
 }
 
-// The puppet's boat has the trigger W3CPuppetBoatTrigger switches off (read by ghost_boat: a wrong name would do nothing).
+// The puppet's boat has the trigger and both mount interactions W3CPuppetBoatTrigger and W3CPuppetBoatInteractions
+// switch off (read by ghost_boat: a wrong name would do nothing).
 @addMethod(CR4Player)
-function W3CPuppetBoatHasTrigger(id : int) : bool
+function W3CPuppetBoatHasComponents(id : int) : bool
 {
+	var boat : W3Boat;
+
 	if (!W3CPuppetUp(id) || !w3cPuppetBoat[id])
 		return false;
-	if (w3cPuppetBoat[id].GetComponent("OnBoatTrigger"))
+	boat = w3cPuppetBoat[id];
+	if (boat.GetComponent("OnBoatTrigger") && boat.GetComponent("mountExplorationInteraction")
+		&& boat.GetComponent("mountExplorationInteractionPassenger"))
 		return true;
 	return false;
 }
@@ -511,7 +516,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 
 	npc = w3cPuppets[id];
 	horse = w3cPuppetHorse[id];
-	if (w3cPuppetMounted[id] && !horse && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry()))
+	if (w3cPuppetMounted[id] && !horse && !w3cPuppetBoat[id] && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry()))
 	{
 		w3cPuppetHorseFailed[id] = now;  // cleared below once the puppet sits on its horse
 		template = (CEntityTemplate)LoadResource('horse');
@@ -619,6 +624,8 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 		}
 		w3cPuppetBoat[id] = boat;
 		w3cPuppetBoatTime[id] = now;
+		w3cPuppetGait[id] = 0;
+		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
 		LogChannel('W3C', "W3C puppet boarded " + IntToString(id));
 	}
@@ -668,19 +675,24 @@ function W3CPuppetDriveBoat(id : int, now : float) : void
 	var goal : Vector;
 	var k : float;
 	var lead : float;
+	var speed : float;
 
 	boat = w3cPuppetBoat[id];
 	W3CPuppetBoatInteractions(boat);
 	pos = boat.GetWorldPosition();
 	W3CPuppetMeasure(id, pos, now);
+	speed = w3cPuppetSpeed[id];
 	lead = W3CPuppetLead();
-	if (now - w3cPuppetSeqTime[id] > lead)
+	if (now - w3cPuppetSeqTime[id] > lead)  // no new state for longer than the lead: the last known position
+	{
+		speed = 0.0;
 		lead = 0.0;
+	}
 	goal = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead;
 	goal.Z = theGame.GetWorld().GetWaterLevel(goal, true) - 0.2;  // where a boat floats (T54)
 	k = MinF(1.0, (now - w3cPuppetBoatTime[id]) * 2.5);
 	w3cPuppetBoatTime[id] = now;
-	if (VecDistance2D(goal, pos) > W3CPuppetTeleportDistance() + w3cPuppetSpeed[id])
+	if (VecDistance2D(goal, pos) > W3CPuppetTeleportDistance() + speed)
 	{
 		k = 1.0;
 		w3cPuppetTeleports[id] += 1;

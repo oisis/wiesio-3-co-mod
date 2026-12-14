@@ -299,7 +299,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 		vehicle = horse;
 		flags = 1;  // W3C_STATE_MOUNTED, shared/protocol.h
 	}
-	else if (IsUsingBoat())  // at the helm or a passenger: GetUsedVehicle is the W3Boat (T54)
+	else if ((W3Boat)GetUsedVehicle() && IsUsingBoat())  // at the helm or a passenger: GetUsedVehicle is the W3Boat (T54)
 	{
 		vehicle = GetUsedVehicle();
 		flags = 4;  // W3C_STATE_SAILING
@@ -320,6 +320,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	}
 	else
 	{
+		flags = 0;
 		w3cNetVehicleTime = 0.0;
 		w3cNetVehicleSpeed = 0.0;
 		pos = GetWorldPosition();
