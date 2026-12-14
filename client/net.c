@@ -124,7 +124,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
             send_packet(&join);
             AcquireSRWLockExclusive(&lock);
-            session_join_sent(&session, join.seq);
+            session_join_sent(&session, join.seq, (uint32_t)GetTickCount64());
             ReleaseSRWLockExclusive(&lock);
             next_join = now + (last == W3C_JOINING ? JOIN_INTERVAL_MS : UNREACHABLE_JOIN_INTERVAL_MS);
         } else if (last == W3C_JOINED) {

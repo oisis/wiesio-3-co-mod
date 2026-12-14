@@ -24,8 +24,8 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 struct w3c_peer {
     int present;            /* a STATE was accepted and no LEAVE since */
     uint32_t gen;           /* membership generation of the accepted STATEs */
-    int left;               /* a LEAVE was seen for this player id: STATEs up to left_gen are stale */
-    uint32_t left_gen;
+    int left;               /* a LEAVE was seen for this player id at left_ms: STATEs up to left_gen are stale */
+    uint32_t left_gen, left_ms;
     uint32_t last_seq;
     uint32_t last_heard_ms;
     struct w3c_packet last_state; /* the accepted STATE packet */
@@ -41,6 +41,8 @@ struct w3c_session {
                                                * for W3C_REJOIN_FULL_GRACE_MS */
     int join_sent;                            /* JOINs of this attempt carry seq join_first..join_last */
     uint32_t join_first, join_last;
+    int full_final;                           /* a REJECT full of JOIN seq full_from or later ends the attempt: the */
+    uint32_t full_from;                       /* first JOIN sent after the re-join grace period (any JOIN at first) */
     struct {
         uint32_t seq, sent_ms;
         int open;                             /* sent and not answered yet */
@@ -53,6 +55,10 @@ struct w3c_session {
  * Matches the relay's member timeout. */
 #define W3C_PEER_TIMEOUT_MS 10000
 
+/* A LEAVE blocks STATEs of its generation for this long: enough for any reordering, and a relay whose generations
+ * went back (clock step, wrap) cannot silence a slot for good. */
+#define W3C_LEAVE_MARK_MS 10000
+
 /* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
@@ -61,11 +67,12 @@ void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
 
 /* The net thread reports each JOIN and PING it sends: a JOIN_ACK or JOIN_REJECT counts only if it answers a JOIN of
  * the current attempt, a PONG only if it answers a PING sent within W3C_PONG_TIMEOUT_MS, once. */
-void session_join_sent(struct w3c_session *s, uint32_t seq);
+void session_join_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
- * JOINING (own id and peers cleared, the LEAVE marks kept; a REJECT full is then ignored for W3C_REJOIN_FULL_GRACE_MS). Call regularly with a monotonic clock (wrap-safe). */
+ * JOINING (own id and peers cleared, the LEAVE marks kept; a REJECT full of a JOIN sent within W3C_REJOIN_FULL_GRACE_MS
+ * is then ignored). Call regularly with a monotonic clock (wrap-safe). */
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
