@@ -208,8 +208,10 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2);
     assert(s.status == W3C_JOINING);
-    feed(&s, pkt(W3C_JOIN_ACK, 3, 0), W3C_PONG_TIMEOUT_MS + 3);
-    assert(s.status == W3C_JOINED && !s.rejoin);
+    struct w3c_packet reack = pkt(W3C_JOIN_ACK, 3, 0);
+    reack.token = 0x5EC0DD0000000001ull; /* a new membership: its token replaces the old one */
+    feed(&s, reack, W3C_PONG_TIMEOUT_MS + 3);
+    assert(s.status == W3C_JOINED && !s.rejoin && s.token == reack.token);
     session_tick(&s, 2 * W3C_PONG_TIMEOUT_MS + 4);
     session_join_sent(&s, 0, 2 * W3C_PONG_TIMEOUT_MS + 4);
     rej.reason = W3C_REJECT_VERSION;

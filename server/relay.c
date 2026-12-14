@@ -1,5 +1,6 @@
 /* UDP relay: sessions, party, forwarding. No game simulation.
- * A sender's identity is its source address only; header player/session are never trusted. */
+ * A sender's identity is its source address plus, after JOIN, its member token; header player/session are never
+ * trusted. */
 #define _POSIX_C_SOURCE 200809L
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -107,7 +108,7 @@ static uint32_t next_gen_now(void)
 }
 
 /* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
-static struct member *add_member(const struct sockaddr_in *from, uint32_t session, int64_t now)
+static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint64_t token, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
     int same_ip = 0;
@@ -126,11 +127,6 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
         return NULL;
-    uint64_t token;
-    if (getrandom(&token, sizeof token, 0) != (ssize_t)sizeof token) {
-        perror("relay: getrandom"); /* no unguessable token, no membership */
-        return NULL;
-    }
     *slot = (struct member){1, session, (uint8_t)id, *from, now, next_gen_now(), token};
     return slot;
 }
@@ -172,21 +168,27 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
     if (m && m->session != p->session)
         return;
     if (!m) {
-        m = add_member(from, p->session, now);
+        uint64_t token;
+        if (getrandom(&token, sizeof token, 0) != (ssize_t)sizeof token)
+            return; /* no unguessable token, no membership; the client retries (8 bytes fail only before seeding) */
+        m = add_member(from, p->session, token, now);
         if (!m) {
             reject(from, p, W3C_REJECT_FULL);
             return;
         }
         printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
     }
-    m->last_seen = now;
+    /* a repeated JOIN is re-ACKed but keeps nothing alive: it has no token, so only PING/STATE refresh last_seen */
     struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq,
                              .token = m->token};
     send_packet(from, &ack);
 }
 
+static void expire_members(int64_t now);
+
 static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, int64_t now)
 {
+    expire_members(now); /* a member past its timeout must not hold a slot for up to a poll interval */
     if (p->type == W3C_JOIN) {
         handle_join(from, p, now);
         return;

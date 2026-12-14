@@ -99,10 +99,10 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `leave` | A and B join, A quits after 1 s | B gets `LEAVE` for A; the relay logs a leave, not a timeout |
 | `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |
 | `netem` (not yet automated) | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
-| `move` | B in 802; one client (fixed local port) joins 801, then JOINs 802, rejoins 801 and leaves, then JOINs 802 | the JOIN to 802 while in 801 gets no reply; after the LEAVE it is ACKed (3 ACKs); one `join s=801` in the relay log |
+| `move` | one client (fixed local port) joins 801, then JOINs 802, rejoins 801 and leaves, then JOINs 802 | the JOIN to 802 while in 801 gets no reply; after the LEAVE it is ACKed (3 ACKs); one `join s=801` in the relay log |
 | `orbit` | A joins and moves normally; B joins with `--orbit 5` and circles A's first position | A sees ≥ 40 states from B, all 5 ± 0.1 m (x/y) from A's first position |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
-| `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and `reject suppressed 3` |
+| `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions; then one with the default quota; then invalid `--max-per-ip` values | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and, while running, `reject suppressed 3`; the default relay admits 8 and rejects the 9th; invalid values exit 2 |
 
 ### Level 3–4 (in game)
 

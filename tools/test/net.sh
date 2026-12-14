@@ -152,15 +152,12 @@ case_garbage() {
 case_move() {
     # a live member's JOIN to another session gets no reply and ends nothing (JOIN has no token, so a spoofed one
     # must not evict); after its LEAVE the same address joins the other session
-    local port=30211 a=$TMP/mv-a b=$TMP/mv-b pb rc=0
-    fc --session 802 --seconds 5 >"$b" & pb=$!
-    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "peer got no ACK"; return 1; }
-    fc --local-port $port --session 801 --silent >"$a" || { kill "$pb"; echo "JOIN 801 exit $?"; return 1; }
+    local port=30211 a=$TMP/mv-a rc=0
+    fc --local-port $port --session 801 --silent >"$a" || { echo "JOIN 801 exit $?"; return 1; }
     fc --local-port $port --session 802 --silent >>"$a" || rc=$?
-    [[ $rc == 4 ]] || { kill "$pb"; echo "JOIN 802 while in 801: rc=$rc, want 4 (no reply)"; return 1; }
-    fc --local-port $port --session 801 --seconds 1 >>"$a" || { kill "$pb"; echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
-    fc --local-port $port --session 802 --silent >>"$a" || { kill "$pb"; echo "JOIN 802 after LEAVE exit $?"; return 1; }
-    wait "$pb" || { echo "peer failed"; return 1; }
+    [[ $rc == 4 ]] || { echo "JOIN 802 while in 801: rc=$rc, want 4 (no reply)"; return 1; }
+    fc --local-port $port --session 801 --seconds 1 >>"$a" || { echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
+    fc --local-port $port --session 802 --silent >>"$a" || { echo "JOIN 802 after LEAVE exit $?"; return 1; }
     [[ $(count '^ACK' "$a") == 3 ]] || { echo "want 3 ACKs: $(cat "$a")"; return 1; }
     [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want one join s=801"; return 1; }
 }
@@ -182,25 +179,40 @@ case_orbit() {
 
 case_ip-limit() {
     # a native relay with a quota of 2 members per address: the third JOIN from loopback (another session) is
-    # rejected as full; a burst of rejects logs one line, then the count of the others
+    # rejected as full; a burst of rejects logs one line, then (within a second, relay still running) the count
     local port=$((PORT + 3)) pr rc=0 i
     out/relay --max-per-ip 2 "$port" >"$TMP/il-relay" & pr=$!
     for _ in $(seq 50); do grep -q '^listening' "$TMP/il-relay" 2>/dev/null && break; sleep 0.1; done
     grep -q '^listening' "$TMP/il-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
     for i in 1 2; do
-        out/fakeclient --port "$port" --session $((1200 + i)) --silent >"$TMP/il$i" || { kill "$pr"; echo "member $i exit $?"; return 1; }
+        out/fakeclient --port "$port" --session $((1200 + i)) --silent >"$TMP/il$i" || { kill "$pr" 2>/dev/null; echo "member $i exit $?"; return 1; }
     done
     for i in 3 4 5 6; do
         rc=0
         out/fakeclient --port "$port" --session $((1200 + i)) --silent >"$TMP/il$i" || rc=$?
         if [[ $rc != 3 ]] || ! grep -q '^REJECT full$' "$TMP/il$i"; then
-            kill "$pr"; echo "JOIN $i: rc=$rc, want 3 and REJECT full"; return 1
+            kill "$pr" 2>/dev/null; echo "JOIN $i: rc=$rc, want 3 and REJECT full"; return 1
         fi
     done
-    sleep 1.5  # the relay prints the suppressed count within a second of the burst
+    for _ in $(seq 30); do grep -q '^reject suppressed 3$' "$TMP/il-relay" && break; sleep 0.1; done
     kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
     [[ $(grep -c '^reject full' "$TMP/il-relay") == 1 ]] || { echo "want one reject line: $(grep reject "$TMP/il-relay")"; return 1; }
-    grep -q '^reject suppressed 3$' "$TMP/il-relay" || { echo "want 'reject suppressed 3': $(grep reject "$TMP/il-relay")"; return 1; }
+    grep -q '^reject suppressed 3$' "$TMP/il-relay" || { echo "no 'reject suppressed 3' while running: $(grep reject "$TMP/il-relay")"; return 1; }
+    # the default quota is 8
+    out/relay "$port" >"$TMP/il-relay8" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/il-relay8" 2>/dev/null && break; sleep 0.1; done
+    for i in $(seq 8); do
+        out/fakeclient --port "$port" --session $((1210 + i)) --silent >/dev/null || { kill "$pr" 2>/dev/null; echo "default quota: member $i exit $?"; return 1; }
+    done
+    rc=0
+    out/fakeclient --port "$port" --session 1219 --silent >/dev/null || rc=$?
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    [[ $rc == 3 ]] || { echo "default quota: 9th JOIN rc=$rc, want 3"; return 1; }
+    for v in 0 -1 257 x ''; do
+        rc=0
+        timeout 2 out/relay --max-per-ip "$v" "$port" 2>/dev/null || rc=$?
+        [[ $rc == 2 ]] || { echo "--max-per-ip '$v': rc=$rc, want 2"; return 1; }
+    done
 }
 
 case_relay-mod-version() {
