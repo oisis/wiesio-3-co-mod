@@ -644,7 +644,13 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 13. ~~Oneliner timeout and range?~~ No timeout, stays until `OnRemoveOneliner` (VERIFIED in game). Hidden beyond 45 m
     (`VISIBILITY_DISTANCE_SQUARED = 2025`, `hudModuleOneliners.ws:21`, VERIFIED in source).
 14. Is `SetGameTime(t, false)` safe to call often on clients (quest time conditions, NPC schedules)?
-15. Does `EnableDynamicMappin` work for a dynamically spawned tagged entity (remote players on the minimap)?
+15. ~~Does `EnableDynamicMappin` work for a dynamically spawned tagged entity?~~ Yes, with `useAgents = false`
+    (VERIFIED in game 2026-12-14, spike T56, screenshots of scenario `ghost`):
+    `GetCommonMapManager().EnableDynamicMappin(tag, true, 'QuestAvailable', false, true)` right after `CreateEntity`
+    shows a "!" pin on the minimap that follows the entity; `useAgents = true` (the vanilla call for actors,
+    `EDM_QuestAvailable`) shows nothing for our puppet. `enable = false` removes it (scenario `area_change`). Only
+    pin types the HUD already knows have an icon (`hudModuleMinimap2.ws`, `mapMenu.ws`); none means "player". The
+    world map is not checked.
 
 ---
 

@@ -122,6 +122,13 @@ function W3CPuppetOnelinerId(id : int) : int
 }
 
 // No hyphens in name literals (REFUTED in game, T17); no string-to-name function exists in the vanilla scripts.
+// Minimap pin of a puppet: a dynamic map pin follows the entity with the tag. useAgents must be false for a spawned
+// NPC, and no pin type means "player", so it shows the quest "!" (witcherscript-api.md, Open question 15).
+function W3CPuppetPin(id : int, enable : bool) : void
+{
+	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), enable, 'QuestAvailable', false, true);
+}
+
 function W3CPuppetTag(id : int) : name
 {
 	switch (id)
@@ -638,6 +645,7 @@ function W3CPuppetSpawn(id : int) : void
 	w3cPuppetHorseFailed[id] = 0.0;
 	w3cPuppetSwimSet[id] = false;  // a new NPC
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
+	W3CPuppetPin(id, true);
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
 }
 
@@ -649,6 +657,7 @@ function W3CPuppetDespawn(id : int) : void
 	module = W3CPuppetOneliners();
 	if (module)
 		module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
+	W3CPuppetPin(id, false);
 	W3CPuppetDropHorse(id);
 	if (w3cPuppets[id])
 		w3cPuppets[id].Destroy();
@@ -737,6 +746,7 @@ function W3CPuppetDestroyOrphans() : void
 	module = W3CPuppetOneliners();
 	for (id = 1; id <= 5; id += 1)
 	{
+		W3CPuppetPin(id, false);  // a save made while a peer was here keeps its pin
 		entities.Clear();
 		theGame.GetEntitiesByTag(W3CPuppetTag(id), entities);
 		for (i = 0; i < entities.Size(); i += 1)
