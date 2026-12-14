@@ -72,9 +72,9 @@ port=40100
 session=<16 hex digits, see below>
 ```
 
-`relay` must be an IPv4 address (no host names yet). `port` is optional and defaults to 40100. `session` is
-exactly 16 hex digits. Anyone who knows the code can join, so make it with one of the commands below rather than
-typing one yourself, and share it only with your group. One player makes the code and sends it to the others.
+`relay` must be an IPv4 address; host names do not work yet. `port` is optional and defaults to 40100. `session` is
+exactly 16 hex digits. Anyone who knows the code can join, so generate it with one of the commands below and share it
+only with your group. One player makes the code and sends it to the others.
 
 On Linux or macOS:
 
@@ -88,9 +88,10 @@ On Windows (PowerShell):
 $b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString("x2") })
 ```
 
-Traffic is not encrypted yet: someone on the same network path, or whoever runs the relay, can see the code. A code
-that is not 16 hex digits turns networking off. The plugin log (`bin/x64_dx12/witcher3-coop.log`) then says
-`net off: bad session`.
+Traffic is not encrypted yet, so someone on the same network path, or whoever runs the relay, can see the code.
+
+If the code is not 16 hex digits, the plugin turns networking off and writes `net off: bad session` to
+`bin/x64_dx12/witcher3-coop.log`.
 
 ## Documentation
 
