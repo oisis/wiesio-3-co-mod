@@ -299,13 +299,18 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 function W3CPuppetDestroyOrphans() : void
 {
 	var entities : array<CEntity>;
+	var module : CR4HudModuleOneliners;
 	var id, i : int;
 
+	module = W3CPuppetOneliners();
 	for (id = 1; id <= 5; id += 1)
 	{
+		entities.Clear();
 		theGame.GetEntitiesByTag(W3CPuppetTag(id), entities);
 		for (i = 0; i < entities.Size(); i += 1)
 			entities[i].Destroy();
+		if (entities.Size() > 0 && module)
+			module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
 	}
 }
 
