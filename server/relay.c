@@ -30,7 +30,8 @@ struct member {
 static struct member members[MAX_MEMBERS];
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
-static uint32_t next_gen; /* starts at the start time in seconds: a restarted relay does not reuse recent values */
+static uint32_t next_gen; /* starts at the wall clock in ms: a restarted relay starts above the values it gave out
+                           * unless it gave out more than one per millisecond of uptime */
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -229,7 +230,9 @@ int main(int argc, char **argv)
             return usage();
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
-    next_gen = (uint32_t)time(NULL);
+    struct timespec wall;
+    clock_gettime(CLOCK_REALTIME, &wall);
+    next_gen = (uint32_t)((uint64_t)wall.tv_sec * 1000 + (uint64_t)wall.tv_nsec / 1000000);
     /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */
     struct sigaction sa = {.sa_handler = on_signal};  /* no SA_RESTART: poll must return */
     sigaction(SIGTERM, &sa, NULL);

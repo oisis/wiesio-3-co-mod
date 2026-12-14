@@ -209,6 +209,9 @@ void net_set_state(float x, float y, float z, float yaw, float speed, int area)
     if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
         return;
     }
+    if (speed < 0.0f) {
+        speed = 0.0f; /* the relay drops a STATE with a negative speed */
+    }
     AcquireSRWLockExclusive(&lock);
     local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, GetTickCount64()};
     ReleaseSRWLockExclusive(&lock);

@@ -65,7 +65,7 @@ void session_join_sent(struct w3c_session *s, uint32_t seq);
 void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
- * JOINING (own id and peers cleared; a REJECT full is then ignored for W3C_REJOIN_FULL_GRACE_MS). Call regularly with a monotonic clock (wrap-safe). */
+ * JOINING (own id and peers cleared, the LEAVE marks kept; a REJECT full is then ignored for W3C_REJOIN_FULL_GRACE_MS). Call regularly with a monotonic clock (wrap-safe). */
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a

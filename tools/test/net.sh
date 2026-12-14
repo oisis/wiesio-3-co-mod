@@ -37,7 +37,7 @@ case_join() {
 
 case_version-reject() {
     local rc=0
-    fc --session 102 --version 9.9.9 >"$TMP/vr" || rc=$?
+    fc --session 102 --version 9.9.9 --join-seq 7 >"$TMP/vr" || rc=$?  # non-zero: the REJECT must echo it
     if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/vr"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
 }
 
@@ -101,7 +101,7 @@ case_full-party() {
         fc --session 501 --silent >"$TMP/fp$i" || { echo "client $i exit $?"; return 1; }
         grep -q '^ACK' "$TMP/fp$i" || { echo "client $i no ACK"; return 1; }
     done
-    fc --session 501 >"$TMP/fp6" || rc=$?
+    fc --session 501 --join-seq 7 >"$TMP/fp6" || rc=$?  # non-zero: the REJECT must echo it
     if [[ $rc != 3 ]] || ! grep -q '^REJECT full$' "$TMP/fp6"; then echo "6th: rc=$rc, want 3 and REJECT full"; return 1; fi
 }
 

@@ -278,6 +278,24 @@ int main(void)
     feed(&s, pkt(W3C_PONG, 2, 31), 3100);
     assert(s.since_ms == 3100);
 
+    /* a late PONG of an older PING after a newer one was answered does not refresh the timer */
+    joined(&s);
+    session_ping_sent(&s, 40, 1000);
+    session_ping_sent(&s, 41, 2000);
+    feed(&s, pkt(W3C_PONG, 2, 41), 2100);
+    feed(&s, pkt(W3C_PONG, 2, 40), 2200);
+    assert(s.since_ms == 2100);
+
+    /* a re-join keeps the LEAVE marks: a STATE delayed past it does not revive a peer that left */
+    joined(&s);
+    feed(&s, gen_pkt(W3C_STATE, 3, 1, 5), 100);
+    feed(&s, gen_pkt(W3C_LEAVE, 3, 2, 5), 200);
+    session_tick(&s, 201 + W3C_PONG_TIMEOUT_MS);
+    session_join_sent(&s, 0);
+    feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 300 + W3C_PONG_TIMEOUT_MS);
+    feed(&s, gen_pkt(W3C_STATE, 3, 3, 5), 301 + W3C_PONG_TIMEOUT_MS);
+    assert(s.status == W3C_JOINED && !s.peers[3].present);
+
     puts("session_test ok");
     return 0;
 }

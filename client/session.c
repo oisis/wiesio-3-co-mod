@@ -15,8 +15,14 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
     if (s->status == W3C_JOINING && now_ms - s->since_ms > W3C_JOIN_DEADLINE_MS) {
         s->status = W3C_UNREACHABLE;
     } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
+        struct w3c_peer kept[W3C_MAX_PLAYERS + 1];
+        memcpy(kept, s->peers, sizeof kept);
         session_start(s, s->session, now_ms);
         s->rejoin = 1;
+        for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
+            s->peers[id].left = kept[id].left;
+            s->peers[id].left_gen = kept[id].left_gen;
+        }
     }
 }
 
@@ -46,7 +52,9 @@ static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
 {
     for (int i = 0; i < W3C_PINGS_TRACKED; i++) {
         if (s->pings[i].open && s->pings[i].seq == seq) {
-            s->pings[i].open = 0;
+            for (int j = 0; j < W3C_PINGS_TRACKED; j++) /* older PINGs: their late PONGs prove nothing newer */
+                if ((int32_t)(s->pings[j].sent_ms - s->pings[i].sent_ms) <= 0)
+                    s->pings[j].open = 0;
             return now_ms - s->pings[i].sent_ms <= W3C_PONG_TIMEOUT_MS;
         }
     }
