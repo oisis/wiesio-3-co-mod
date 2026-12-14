@@ -77,8 +77,9 @@ static void send_look(uint64_t token, int slot)
     AcquireSRWLockShared(&lock);
     int set = (local_look_set >> slot) & 1u; /* a slot the scripts have not set yet is not sent as empty */
     memcpy(p.look.name, local_look[slot], sizeof p.look.name);
+    uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
-    if (set) {
+    if (set && updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) { /* in the world, as for STATE */
         send_packet(&p);
     }
 }

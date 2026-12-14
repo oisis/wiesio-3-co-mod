@@ -116,6 +116,8 @@ static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t
 static void on_look(struct w3c_session *s, const struct w3c_packet *p)
 {
     struct w3c_peer *peer = &s->peers[p->player];
+    if (p->look.slot >= W3C_LOOK_SLOTS)
+        return; /* w3c_decode rejects it; a slot indexes the arrays below */
     uint32_t bit = 1u << p->look.slot;
     if (!peer->present || p->gen != peer->gen)
         return;

@@ -286,7 +286,7 @@ int main(int argc, char **argv)
             }
             if (have_look && sent % 4 == 0) {
                 struct w3c_packet l = {.type = W3C_LOOK, .seq = sent, .token = sent_token};
-                l.look.slot = (uint8_t)(sent / 4 % W3C_LOOK_SLOTS);
+                l.look.slot = (uint8_t)((sent / 4 - 1) % W3C_LOOK_SLOTS); /* slot 0 first */
                 strcpy(l.look.name, look[l.look.slot]);
                 send_packet(&l);
             }

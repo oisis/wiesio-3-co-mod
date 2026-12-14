@@ -149,7 +149,7 @@ int main(void)
     len = w3c_encode(&p, buf, sizeof buf);
     buf[20] = 99; /* any reason byte */
     assert(w3c_decode(buf, len, &out) == 0 && out.protocol == 1 && out.reason == W3C_REJECT_VERSION);
-    for (int t = W3C_JOIN_ACK; t <= W3C_JOIN_COOKIE; t++) { /* nothing else crosses versions */
+    for (int t = W3C_JOIN_ACK; t <= W3C_LOOK; t++) { /* nothing else crosses versions */
         if (t == W3C_JOIN_REJECT)
             continue;
         p = make((uint8_t)t);
@@ -165,11 +165,11 @@ int main(void)
     w3c_put_u16(buf + 4, 0);
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL); /* 0 is encode's default, never on the wire */
 
-    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK, PING and PONG without their token */
+    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK, PING, PONG and LOOK without their token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
-    for (int t = W3C_JOIN_ACK; t <= W3C_PONG; t++) {
-        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE)
+    for (int t = W3C_JOIN_ACK; t <= W3C_LOOK; t++) {
+        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE && t != W3C_LOOK)
             continue;
         p = make((uint8_t)t);
         len = w3c_encode(&p, buf, sizeof buf);
