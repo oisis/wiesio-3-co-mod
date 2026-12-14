@@ -56,7 +56,7 @@ function W3CNetStatusText(status : int) : string
 		case -1:
 			return "Co-op: the relay runs another mod version";
 		case -2:
-			return "Co-op: the session is full";
+			return "Co-op: no free slot, retrying";
 		case -3:
 			return "Co-op: relay unreachable, still trying";
 		default:

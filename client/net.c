@@ -10,6 +10,7 @@
 
 #define JOIN_INTERVAL_MS 500
 #define UNREACHABLE_JOIN_INTERVAL_MS 2000
+#define FULL_JOIN_INTERVAL_MS 5000 /* rejected full: a slot frees when someone leaves or times out */
 #define PING_INTERVAL_MS 1000
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
@@ -122,13 +123,15 @@ static DWORD WINAPI net_thread(LPVOID arg)
     uint64_t token = 0; /* the member token from JOIN_ACK */
     for (;;) {
         uint64_t now = GetTickCount64();
-        if ((last == W3C_JOINING || last == W3C_UNREACHABLE) && now >= next_join) {
+        if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL) && now >= next_join) {
             struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
             send_packet(&join);
             AcquireSRWLockExclusive(&lock);
-            session_join_sent(&session, join.seq, (uint32_t)GetTickCount64());
+            session_join_sent(&session, join.seq);
             ReleaseSRWLockExclusive(&lock);
-            next_join = now + (last == W3C_JOINING ? JOIN_INTERVAL_MS : UNREACHABLE_JOIN_INTERVAL_MS);
+            next_join = now + (last == W3C_JOINING       ? JOIN_INTERVAL_MS
+                               : last == W3C_UNREACHABLE ? UNREACHABLE_JOIN_INTERVAL_MS
+                                                         : FULL_JOIN_INTERVAL_MS);
         } else if (last == W3C_JOINED) {
             if (now >= next_ping) {
                 struct w3c_packet ping = {.type = W3C_PING, .player = own_id, .token = token};
@@ -173,8 +176,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
         } else if (status == W3C_JOINING) {
             log_line("rejoin: no pong for %d ms", W3C_PONG_TIMEOUT_MS);
             next_join = 0;
+        } else if (status == W3C_REJECTED_FULL) {
+            log_line("rejected full, still trying");
+            next_join = now + FULL_JOIN_INTERVAL_MS;
         } else {
-            log_line("rejected %s", status == W3C_REJECTED_FULL ? "full" : "version");
+            log_line("rejected version");
             closesocket(sock);
             return 0; /* terminal */
         }

@@ -18,7 +18,6 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         struct w3c_peer kept[W3C_MAX_PLAYERS + 1];
         memcpy(kept, s->peers, sizeof kept);
         session_start(s, s->session, now_ms);
-        s->rejoin = 1;
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
             s->peers[id].left = kept[id].left;
             s->peers[id].left_gen = kept[id].left_gen;
@@ -27,17 +26,13 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
     }
 }
 
-void session_join_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
+void session_join_sent(struct w3c_session *s, uint32_t seq)
 {
     if (!s->join_sent)
         s->join_first = seq;
     s->join_sent = 1;
     s->join_last = seq;
     s->challenge_open = 1;
-    if (!s->full_final && (!s->rejoin || now_ms - s->since_ms > W3C_REJOIN_FULL_GRACE_MS)) {
-        s->full_final = 1;
-        s->full_from = seq;
-    }
 }
 
 int session_take_cookie(struct w3c_session *s, uint32_t *cookie)
@@ -122,7 +117,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
 {
     if (s->status == W3C_OFF || p->session != s->session)
         return;
-    int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE;
+    int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE || s->status == W3C_REJECTED_FULL;
     if (p->type == W3C_CHALLENGE) {
         if (joining && s->challenge_open) { /* one JOIN_COOKIE per JOIN: duplicates and strays are dropped */
             s->challenge_open = 0;
@@ -134,9 +129,6 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     if ((p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK) && (!joining || !answers_join(s, p->seq)))
         return; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {
-        if (p->reason == W3C_REJECT_FULL && (!s->full_final || (int32_t)(p->seq - s->full_from) < 0))
-            return; /* answers a JOIN of the re-join grace period: our old membership (another address after a NAT
-                     * change) expires within 10 s */
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         return;
     }
@@ -149,7 +141,6 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         s->own_id = p->player;
         s->token = p->token;
         s->since_ms = now_ms;
-        s->rejoin = 0;
     } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {
         if (answers_ping(s, p->seq, now_ms))
             s->since_ms = now_ms;
