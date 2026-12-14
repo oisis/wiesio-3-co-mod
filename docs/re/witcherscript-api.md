@@ -120,7 +120,7 @@ Co-op: the host broadcasts `GetGameTime` and clients `SetGameTime(t, false)` (IN
 - Not measured: how long a traveller sends no STATE (a peer's puppet of it times out after 3 s and comes back with the
   first STATE in a shared area).
 
-STATE area codes (wire values, append only) are the `switch` in `scripts/w3c_net.ws` `W3CAreaCode`: 1..11 over the `AN_*` names in vanilla, 0 = none/unknown. UNKNOWN: which name White Orchard reports in game (expected `AN_Prologue_Village`).
+STATE area codes (wire values, append only) are the `switch` in `scripts/w3c_net.ws` `W3CAreaName`: 1..11 over the `AN_*` names in vanilla, 0 = none/unknown. White Orchard reports `AN_Prologue_Village` (code 1) and the Velen/Novigrad world `AN_NMLandNovigrad` (code 4) (VERIFIED in game 2026-12-14, scenario `fast_travel`).
 
 Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.
 

@@ -151,7 +151,7 @@ int main(int argc, char **argv)
             away_from = strtol(argv[++i], &end1, 10);
             away_to = strtol(argv[++i], &end2, 10);
             away_area = strtol(argv[++i], &end3, 10);
-            if (*end1 || *end2 || *end3 || away_from < 0 || away_to <= away_from || away_area < 1 || away_area > 255)
+            if (end1 == argv[i - 2] || end2 == argv[i - 1] || end3 == argv[i] || *end1 || *end2 || *end3 || away_from < 0 || away_to <= away_from || away_area < 1 || away_area > 255)
                 return usage();
         } else if (!strcmp(argv[i], "--orbit-speed") && has_arg) {
             char *end;
@@ -264,7 +264,7 @@ int main(int argc, char **argv)
                 centre = r;
                 have_centre = 1;
                 next_tick = now_ms();
-            } else if (orbit_radius && r.type == W3C_STATE && r.player == centre.player && r.state.area != centre.state.area) {
+            } else if (orbit_radius && r.type == W3C_STATE && r.player == centre.player && r.state.area != 0 && r.state.area != centre.state.area) {
                 centre = r; /* the peer changed area or world: follow it there */
                 printf("RECENTRE %u\n", (unsigned)r.state.area);
             }

@@ -272,8 +272,10 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
     fi
     if [[ $SCENARIO == area_change ]] && ! { fresh "$SLOG" &&
-        awk '/W3C peer left [1-5] 4 "[^"]+"\r?$/ {l++} /W3C peer arrived [1-5]\r?$/ && l {a++} END {exit !(l == 1 && a == 1)}' "$SLOG"; }; then
-        finish 1 "ingame: area_change passed in the script but scriptslog.txt lacks one 'W3C peer left <id> 4 \"<name>\"' then one 'W3C peer arrived <id>'"
+        awk '/W3C peer (left|arrived) / {n++; if (n == 1 && $0 ~ /W3C peer left [1-5] 4 "[^"]+"\r?$/) {id = $5; ok = 1}
+            else if (n == 2 && $0 ~ /W3C peer arrived [1-5]\r?$/) ok = ok && ($5 + 0 == id + 0); else ok = 0}
+            END {exit !(ok && n == 2)}' "$SLOG"; }; then
+        finish 1 "ingame: area_change passed in the script but scriptslog.txt does not have exactly 'W3C peer left <id> 4 \"<name>\"' then 'W3C peer arrived <id>'"
     fi
     if [[ $SCENARIO == fast_travel ]] && ! { fresh "$BIN/witcher3-coop.log" && [[ $(grep -c 'joined p=' "$BIN/witcher3-coop.log") == 1 ]] &&
         ! grep -q 'rejoin:' "$BIN/witcher3-coop.log" && grep -q '^RECENTRE 4$' "$RESULTS/fakeclient.log"; }; then

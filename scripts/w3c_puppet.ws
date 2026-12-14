@@ -121,7 +121,6 @@ function W3CPuppetOnelinerId(id : int) : int
 	return 90000 + id;
 }
 
-// No hyphens in name literals (REFUTED in game, T17); no string-to-name function exists in the vanilla scripts.
 // Minimap pin of a puppet: a dynamic map pin follows the entity with the tag. useAgents must be false for a spawned
 // NPC, and no pin type means "player", so it shows the quest "!" (witcherscript-api.md, Open question 15).
 function W3CPuppetPin(id : int, enable : bool) : void
@@ -129,6 +128,7 @@ function W3CPuppetPin(id : int, enable : bool) : void
 	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), enable, 'QuestAvailable', false, true);
 }
 
+// No hyphens in name literals (REFUTED in game, T17); no string-to-name function exists in the vanilla scripts.
 function W3CPuppetTag(id : int) : name
 {
 	switch (id)
@@ -242,7 +242,9 @@ var w3cPuppetTeleports : array<int>;
 @addField(CR4Player)
 var w3cPuppetSeqTime : array<float>;
 
-// Area code of each peer's latest state, -1 before the first one: a change tells the player where the peer went.
+// Area code of each peer's latest state with a known area, -1 before the first one: a change tells the player where
+// the peer went. Code 0 (unknown) is no news and keeps the last one; so does a silence (a peer's long world load
+// times it out in the plugin). Taken only when the player can be told (no loading screen, a HUD).
 @addField(CR4Player)
 var w3cPuppetArea : array<int>;
 
@@ -677,7 +679,7 @@ function W3CPuppetAreaNotice(id : int, from : int, to : int, area : int) : void
 		where = W3CAreaDisplayName(to);
 		LogChannel('W3C', "W3C peer left " + IntToString(id) + " " + IntToString(to) + " \"" + where + "\"");
 		if (where == "")
-			text = "Player " + IntToString(id) + " left the area";
+			text = "Player " + IntToString(id) + " left the area";  // no world map name for that area
 		else
 			text = "Player " + IntToString(id) + " left for " + where;
 	}
@@ -688,8 +690,7 @@ function W3CPuppetAreaNotice(id : int, from : int, to : int, area : int) : void
 	}
 	else
 		return;
-	if (theGame.GetHud())
-		theGame.GetGuiManager().ShowNotification(text);
+	theGame.GetGuiManager().ShowNotification(text);
 }
 
 // One peer per call; W3C_PeerSeq first, the W3C_Peer fields read its snapshot.
@@ -703,11 +704,10 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	seq = W3C_PeerSeq(id);
 	peerArea = (int)W3C_Peer(id, 5);
 	inOurArea = seq != 0 && peerArea != 0 && peerArea == area;
-	if (seq == 0)
-		w3cPuppetArea[id] = -1;  // gone: its next state is a first one again
-	else if (peerArea != w3cPuppetArea[id])
+	if (seq != 0 && peerArea != 0 && peerArea != w3cPuppetArea[id] && area != 0 && !theGame.IsLoadingScreenVideoPlaying()
+		&& theGame.GetHud())
 	{
-		if (w3cPuppetArea[id] != -1 && area != 0)
+		if (w3cPuppetArea[id] != -1)
 			W3CPuppetAreaNotice(id, w3cPuppetArea[id], peerArea, area);
 		w3cPuppetArea[id] = peerArea;
 	}
@@ -797,7 +797,11 @@ function W3CPuppetTick(area : int) : void
 	{
 		if (id != W3C_PlayerId())
 			W3CPuppetUpdate(id, area, now);
-		else if (w3cPuppets[id])  // a re-join gave us a former peer's id
-			W3CPuppetDespawn(id);
+		else
+		{
+			w3cPuppetArea[id] = -1;  // a re-join gave us a former peer's id: a later peer with it starts anew
+			if (w3cPuppets[id])
+				W3CPuppetDespawn(id);
+		}
 	}
 }

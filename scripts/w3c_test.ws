@@ -597,6 +597,9 @@ var w3cTravelArea : int;
 @addField(CR4Game)
 var w3cTravelPlayerId : int;
 
+@addField(CR4Game)
+var w3cTravelFrom : Vector;
+
 @addMethod(CR4Game)
 function W3CTestTravelPhase(phase : int, info : string) : void
 {
@@ -628,19 +631,21 @@ function W3CTestFastTravel() : bool
 		pos = thePlayer.GetWorldPosition() + Vector(30.0, 0.0, 0.0);
 		if (GetWorld().NavigationComputeZ(pos, pos.Z - 30.0, pos.Z + 30.0, z))
 			pos.Z = z;
+		w3cTravelFrom = thePlayer.GetWorldPosition();
 		thePlayer.TeleportWithRotation(pos, thePlayer.GetWorldRotation());
 		W3CTestTravelPhase(3, "local travel");
 	}
 	else if (w3cTravelPhase == 3 && waited >= 5.0)
 	{
-		if (id == 0 || W3C_Status() != 2)
-			return thePlayer.W3CTestGhostFail("after the local travel: puppet " + IntToString(id) + ", status " + IntToString(W3C_Status()));
+		if (id == 0 || W3C_Status() != 2 || VecDistance2D(thePlayer.GetWorldPosition(), w3cTravelFrom) < 20.0)
+			return thePlayer.W3CTestGhostFail("after the local travel: puppet " + IntToString(id) + ", status " + IntToString(W3C_Status())
+				+ ", moved " + FloatToStringPrec(VecDistance2D(thePlayer.GetWorldPosition(), w3cTravelFrom), 1) + " m");
 		w3cTravelArea = area;
 		w3cTravelPlayerId = W3C_PlayerId();
 		ScheduleWorldChangeToMapPin("levels\novigrad\novigrad.w2w", '');  // as exec gotoNovigrad, without its autosave
 		W3CTestTravelPhase(4, "world change from area " + IntToString(area));
 	}
-	else if (w3cTravelPhase == 4 && area != w3cTravelArea)
+	else if (w3cTravelPhase == 4 && area == 4)  // Velen and Novigrad
 		W3CTestTravelPhase(5, "new world area " + IntToString(area) + " after " + FloatToStringPrec(waited, 1) + " s, puppet "
 			+ IntToString(id) + ", status " + IntToString(W3C_Status()));
 	else if (w3cTravelPhase == 4 && waited > 300.0)
