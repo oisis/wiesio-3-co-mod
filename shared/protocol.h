@@ -9,9 +9,9 @@
  *     7    1   player id (0 = none)
  *     8    4   mod version (W3C_MOD_VERSION)
  *    12    4   session id
- *    16    4   seq (JOIN: join request id; a client increases it per JOIN, wrapping, and must not restart
- *                  it while the relay may still hold its address, or moves to other sessions are dropped;
- *                  JOIN_ACK and JOIN_REJECT carry the seq of the JOIN they answer, PONG that of its PING)
+ *    16    4   seq (JOIN: join request id, a new one per JOIN; JOIN_ACK and JOIN_REJECT carry the seq of the
+ *                  JOIN they answer, PONG that of its PING)
+ * A JOIN from an address that is a member of another session gets no reply: it moves only after its LEAVE or timeout.
  * Handshake frame, frozen across protocol versions: this header, JOIN = 1 with no payload and JOIN_REJECT = 3 with one
  * reason byte. Decode accepts these two from any protocol version, so a relay can tell a client of another version
  * "version mismatch" in that client's own version.
@@ -192,7 +192,7 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
 }
 
 /* Returns 0 or a negative enum w3c_err. Does not check the mod version (the relay does). A JOIN or JOIN_REJECT of
- * another protocol version decodes (handshake frame) with p->protocol set; such a JOIN_REJECT reads as a version
+ * another protocol version (1..65535) decodes (handshake frame) with p->protocol set; such a JOIN_REJECT reads as a version
  * mismatch whatever its reason byte. */
 static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *p)
 {
@@ -202,7 +202,7 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         return W3C_ERR_MAGIC;
     uint16_t protocol = w3c_get_u16(buf + 4);
     int foreign = protocol != W3C_PROTOCOL_VERSION;
-    if (foreign && buf[6] != W3C_JOIN && buf[6] != W3C_JOIN_REJECT)
+    if (protocol == 0 || (foreign && buf[6] != W3C_JOIN && buf[6] != W3C_JOIN_REJECT)) /* 0: encode's default */
         return W3C_ERR_PROTOCOL;
     int payload = w3c_payload_size(buf[6]);
     if (payload < 0)

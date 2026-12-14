@@ -19,6 +19,7 @@ static uint32_t session = 1;
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
 static uint64_t token;    /* from JOIN_ACK; --bad-token sends another one */
+static uint8_t wire_reason; /* reason byte of the last JOIN_REJECT as sent */
 
 #define PI 3.14159265358979323846
 
@@ -49,7 +50,11 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
     if (poll(&pfd, 1, (int)timeout_ms) <= 0)
         return 0;
     ssize_t n = recv(sock, buf, sizeof buf, 0);
-    return n >= 0 && w3c_decode(buf, (size_t)n, p) == 0;
+    if (n < 0 || w3c_decode(buf, (size_t)n, p) != 0)
+        return 0;
+    if (p->type == W3C_JOIN_REJECT)
+        wire_reason = buf[20]; /* decode reads any foreign reason as version; tests check the byte sent */
+    return 1;
 }
 
 /* JOIN every 500 ms for 3 s. Returns the player id, or exits. */
@@ -65,7 +70,7 @@ static int join(void)
             if ((r.type == W3C_JOIN_REJECT || r.type == W3C_JOIN_ACK) && r.seq != join_seq)
                 continue; /* the relay echoes the JOIN's seq */
             if (r.type == W3C_JOIN_REJECT && r.protocol != W3C_PROTOCOL_VERSION) {
-                printf("REJECT version protocol %u\n", r.protocol);
+                printf("REJECT version protocol %u reason %u\n", r.protocol, wire_reason);
                 exit(3);
             }
             if (r.type == W3C_JOIN_REJECT) {

@@ -135,13 +135,19 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == 0 && out.protocol == W3C_PROTOCOL_VERSION);
     w3c_put_u16(buf + 4, 2);
     assert(w3c_decode(buf, len + 1, &out) == W3C_ERR_LENGTH); /* the frozen length still applies */
+    w3c_put_u16(buf + 4, 0);
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL); /* 0 is encode's default, never on the wire */
 
-    /* v4 32-byte STATE payload; a LEAVE without its token */
+    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK and PING without their token */
     len = encode_state(buf);
-    assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
-    p = make(W3C_LEAVE);
-    len = w3c_encode(&p, buf, sizeof buf);
-    assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
+    assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
+    for (int t = W3C_JOIN_ACK; t <= W3C_PONG; t++) {
+        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_LEAVE)
+            continue;
+        p = make((uint8_t)t);
+        len = w3c_encode(&p, buf, sizeof buf);
+        assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
+    }
 
     /* every truncation, then a trailing byte */
     len = encode_state(buf);

@@ -69,8 +69,9 @@ docs/    re/ (verified facts), testing docs
 - `tools/launch/linux.sh paths|setup|run|logs` (Linux, Steam Deck), `tools/launch/windows.cmd`,
   `tools/launch/macos.sh` (CrossOver, experimental).
 - Relay image (after `tools/build.sh`): `docker build -f server/Dockerfile -t witcher3-coop-relay out`, then
-  `docker run -p 127.0.0.1:40100:40100/udp witcher3-coop-relay` (loopback only: the relay has no admission
-  control yet, see the M3 hardening backlog).
+  `docker run -p 127.0.0.1:40100:40100/udp witcher3-coop-relay` (loopback only: members need the
+  token from JOIN_ACK and one address holds at most `--max-per-ip` members (default 8; behind the loopback
+  docker-proxy all clients share one address), but a spoofed JOIN is not yet refused, see the hardening backlog).
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.

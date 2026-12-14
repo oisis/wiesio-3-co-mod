@@ -24,7 +24,6 @@ struct member {
     uint8_t player;
     struct sockaddr_in addr;
     int64_t last_seen;
-    uint32_t join_id;  /* newest JOIN request id (header seq), wrap-safe order */
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
     uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
 };
@@ -108,7 +107,7 @@ static uint32_t next_gen_now(void)
 }
 
 /* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
-static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint32_t join_id, int64_t now)
+static struct member *add_member(const struct sockaddr_in *from, uint32_t session, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
     int same_ip = 0;
@@ -132,21 +131,20 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
         perror("relay: getrandom"); /* no unguessable token, no membership */
         return NULL;
     }
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen_now(), token};
+    *slot = (struct member){1, session, (uint8_t)id, *from, now, next_gen_now(), token};
     return slot;
 }
 
-/* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
 /* A reject line at most once a second, so a JOIN flood cannot fill the log; the count of the others follows. */
 static void flush_rejects(int64_t now)
 {
     if (reject_quiet > 0 && now - reject_logged >= 1000) {
         printf("reject suppressed %u\n", reject_quiet);
-        reject_quiet = 0;
-        reject_logged = now;
+        reject_quiet = 0; /* the next reject prints its own line */
     }
 }
 
+/* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
 static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, uint8_t reason)
 {
     int64_t now = now_ms();
@@ -162,14 +160,6 @@ static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, 
     send_packet(to, &p);
 }
 
-static int session_size(uint32_t session)
-{
-    int n = 0;
-    for (int i = 0; i < MAX_MEMBERS; i++)
-        n += members[i].used && members[i].session == session;
-    return n;
-}
-
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
     if (p->protocol != W3C_PROTOCOL_VERSION || p->mod_version != mod_version) {
@@ -177,19 +167,12 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
         return;
     }
     struct member *m = find_member(from);
-    if (m && m->session != p->session) {
-        if ((int32_t)(p->seq - m->join_id) < 0)  /* delayed retry of an older request */
-            return;
-        if (session_size(p->session) >= W3C_MAX_PLAYERS) {  /* keep the old membership */
-            m->join_id = p->seq;  /* a delayed older JOIN must not move the member after this newer one */
-            reject(from, p, W3C_REJECT_FULL);
-            return;
-        }
-        remove_member(m, "leave");
-        m = NULL;
-    }
+    /* JOIN carries no token (handshake frame), so it never ends a live membership: a member moves to another session
+     * only after its LEAVE or its timeout, or a spoofed JOIN could evict it */
+    if (m && m->session != p->session)
+        return;
     if (!m) {
-        m = add_member(from, p->session, p->seq, now);
+        m = add_member(from, p->session, now);
         if (!m) {
             reject(from, p, W3C_REJECT_FULL);
             return;
@@ -197,8 +180,6 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
         printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
     }
     m->last_seen = now;
-    if ((int32_t)(p->seq - m->join_id) > 0)
-        m->join_id = p->seq;
     struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq,
                              .token = m->token};
     send_packet(from, &ack);
@@ -306,6 +287,7 @@ int main(int argc, char **argv)
         expire_members(now_ms());
         flush_rejects(now_ms());
     }
+    flush_rejects(now_ms() + 1000);
     printf("stopping\n");
     return 0;
 }

@@ -47,8 +47,9 @@ case_protocol-reject() {
     # a client of another protocol version gets REJECT version in its own version (handshake frame)
     local rc=0 old=$((PROTOCOL - 1))
     fc --session 103 --protocol "$old" --join-seq 9 >"$TMP/pr" || rc=$?
-    if [[ $rc != 3 ]] || ! grep -q "^REJECT version protocol $old\$" "$TMP/pr"; then
-        echo "rc=$rc, want 3 and REJECT version protocol $old: $(cat "$TMP/pr")"; return 1
+    # reason byte 1 = W3C_REJECT_VERSION, what a client of that version reads
+    if [[ $rc != 3 ]] || ! grep -q "^REJECT version protocol $old reason 1\$" "$TMP/pr"; then
+        echo "rc=$rc, want 3 and REJECT version protocol $old reason 1: $(cat "$TMP/pr")"; return 1
     fi
 }
 
@@ -63,7 +64,6 @@ case_bad-token() {
     ! grep -q "^STATE $ida " "$b" || { echo "B got a STATE with a bad token"; return 1; }
     ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
     ! docker logs "$NAME" 2>&1 | grep -q "^leave s=104 p=$ida " || { echo "relay logged a leave for A"; return 1; }
-    ! grep -q '^TOKEN-LEAK' "$a" "$b" || { echo "a token was forwarded"; return 1; }
     fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
     ! grep -q '^PONG' "$r" || { echo "PONG for a bad token"; return 1; }
     fc --session 105 --record --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
@@ -149,35 +149,20 @@ case_garbage() {
     grep -q '^ACK' "$TMP/garbage" || { echo "no ACK after garbage"; return 1; }
 }
 
-case_stale-join() {
-    # fixed local port below the Linux ephemeral range, so no concurrent client can hold it
-    local port=30211 a=$TMP/sj-a b=$TMP/sj-b pb rc=0
+case_move() {
+    # a live member's JOIN to another session gets no reply and ends nothing (JOIN has no token, so a spoofed one
+    # must not evict); after its LEAVE the same address joins the other session
+    local port=30211 a=$TMP/mv-a b=$TMP/mv-b pb rc=0
     fc --session 802 --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "peer got no ACK"; return 1; }
-    fc --local-port $port --session 801 --join-seq 10 --silent >"$a" || { echo "JOIN 801 exit $?"; return 1; }
-    fc --local-port $port --session 802 --join-seq 11 --silent >>"$a" || { echo "JOIN 802 exit $?"; return 1; }
-    fc --local-port $port --session 801 --join-seq 10 --silent >>"$a" || rc=$?
+    fc --local-port $port --session 801 --silent >"$a" || { kill "$pb"; echo "JOIN 801 exit $?"; return 1; }
+    fc --local-port $port --session 802 --silent >>"$a" || rc=$?
+    [[ $rc == 4 ]] || { kill "$pb"; echo "JOIN 802 while in 801: rc=$rc, want 4 (no reply)"; return 1; }
+    fc --local-port $port --session 801 --seconds 1 >>"$a" || { kill "$pb"; echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
+    fc --local-port $port --session 802 --silent >>"$a" || { kill "$pb"; echo "JOIN 802 after LEAVE exit $?"; return 1; }
     wait "$pb" || { echo "peer failed"; return 1; }
-    [[ $rc == 4 ]] || { echo "stale JOIN: rc=$rc, want 4 (no reply)"; return 1; }
-    [[ $(count '^ACK' "$a") == 2 ]] || { echo "want exactly 2 ACKs"; return 1; }
-    [[ $(count '^LEAVE' "$b") == 0 ]] || { echo "peer got LEAVE for the moved client"; return 1; }
-    # session 801 is used by this case only; a move back would log a second join
-    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want exactly one join s=801"; return 1; }
-}
-
-case_full-move() {
-    # a move into a full session is rejected; a delayed older JOIN to a third session must not move the member
-    local port=30212 a=$TMP/fm-a i rc=0
-    fc --local-port $port --session 1101 --join-seq 10 --silent >"$a" || { echo "JOIN 1101 exit $?"; return 1; }
-    for i in 1 2 3 4 5; do
-        fc --session 1102 --silent >"$TMP/fm$i" || { echo "filler $i exit $?"; return 1; }
-    done
-    fc --local-port $port --session 1102 --join-seq 20 --silent >>"$a" || rc=$?
-    [[ $rc == 3 ]] || { echo "move into full session: rc=$rc, want 3"; return 1; }
-    rc=0
-    fc --local-port $port --session 1103 --join-seq 15 --silent >>"$a" || rc=$?
-    [[ $rc == 4 ]] || { echo "delayed older JOIN: rc=$rc, want 4 (no reply)"; return 1; }
-    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=1103 ') == 0 ]] || { echo "member moved to 1103"; return 1; }
+    [[ $(count '^ACK' "$a") == 3 ]] || { echo "want 3 ACKs: $(cat "$a")"; return 1; }
+    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want one join s=801"; return 1; }
 }
 
 case_orbit() {
@@ -239,7 +224,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move ip-limit)
+cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
@@ -248,6 +233,9 @@ for c in "${cases[@]}"; do
     cat "$TMP/$c.res"
     grep -q '^FAIL' "$TMP/$c.res" && failed=1
 done
+if grep -l '^TOKEN-LEAK' "$TMP"/* >/dev/null 2>&1; then  # the relay never forwards a member token
+    echo "FAIL token-leak: $(grep -l '^TOKEN-LEAK' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
+fi
 if ((failed)); then
     docker logs "$NAME" 2>&1 | tail -n 60
     exit 1
