@@ -16,7 +16,7 @@ for f in out/relay out/fakeclient; do
     [[ -x $f ]] || { echo "net: $f missing, run tools/build.sh first" >&2; exit 1; }
 done
 
-relay_start "$PORT"
+relay_start "$PORT" --max-per-ip 256  # every fakeclient comes from the Docker gateway address; ip-limit tests the quota
 NAME=$RELAY_NAME
 
 fc() { out/fakeclient --port "$PORT" "$@"; }
@@ -195,6 +195,29 @@ case_orbit() {
              if (bad) {print bad " of " n " positions not 5 m from A start"; exit 1}}' "$a"
 }
 
+case_ip-limit() {
+    # a native relay with a quota of 2 members per address: the third JOIN from loopback (another session) is
+    # rejected as full; a burst of rejects logs one line, then the count of the others
+    local port=$((PORT + 3)) pr rc=0 i
+    out/relay --max-per-ip 2 "$port" >"$TMP/il-relay" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/il-relay" 2>/dev/null && break; sleep 0.1; done
+    grep -q '^listening' "$TMP/il-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
+    for i in 1 2; do
+        out/fakeclient --port "$port" --session $((1200 + i)) --silent >"$TMP/il$i" || { kill "$pr"; echo "member $i exit $?"; return 1; }
+    done
+    for i in 3 4 5 6; do
+        rc=0
+        out/fakeclient --port "$port" --session $((1200 + i)) --silent >"$TMP/il$i" || rc=$?
+        if [[ $rc != 3 ]] || ! grep -q '^REJECT full$' "$TMP/il$i"; then
+            kill "$pr"; echo "JOIN $i: rc=$rc, want 3 and REJECT full"; return 1
+        fi
+    done
+    sleep 1.5  # the relay prints the suppressed count within a second of the burst
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    [[ $(grep -c '^reject full' "$TMP/il-relay") == 1 ]] || { echo "want one reject line: $(grep reject "$TMP/il-relay")"; return 1; }
+    grep -q '^reject suppressed 3$' "$TMP/il-relay" || { echo "want 'reject suppressed 3': $(grep reject "$TMP/il-relay")"; return 1; }
+}
+
 case_relay-mod-version() {
     # a native relay (not the container) with another mod version rejects our JOIN
     local port=$((PORT + 2)) pr rc=0
@@ -216,7 +239,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
+cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

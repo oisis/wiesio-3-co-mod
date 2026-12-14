@@ -91,6 +91,8 @@ that needs it; scenarios are written when that feature starts, not earlier.
 |---|---|---|
 | `join` | client joins session 1 | `JOIN_ACK` with a player id |
 | `version-reject` | client with another mod version joins | `JOIN_REJECT`, reason "version" |
+| `protocol-reject` | client of the previous protocol version joins (`--protocol N-1`) | `JOIN_REJECT` "version" stamped with that client's protocol version (handshake frame) |
+| `bad-token` | B joins; A joins, then sends STATE and LEAVE with a wrong member token; a recorder pings with a wrong token, then with its own | B gets no STATE and no LEAVE of A, the relay logs no leave; no PONG for the wrong token, PONGs for the right one; no fakeclient ever sees a token (`TOKEN-LEAK`) |
 | `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |
 | `timeout` | A goes silent | relay drops A after 10 s; B gets `LEAVE` |
@@ -100,6 +102,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `stale-join` | one client (fixed local port) joins session 801 (id 10), then 802 (id 11), then resends the JOIN for 801 (id 10) | the old JOIN gets no reply; the peer in 802 gets no `LEAVE`; the relay logs no move back |
 | `orbit` | A joins and moves normally; B joins with `--orbit 5` and circles A's first position | A sees ≥ 40 states from B, all 5 ± 0.1 m (x/y) from A's first position |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
+| `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and `reject suppressed 3` |
 
 ### Level 3–4 (in game)
 

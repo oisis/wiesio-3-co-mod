@@ -30,6 +30,9 @@ struct member {
 };
 
 static struct member members[MAX_MEMBERS];
+static int max_per_ip = 8; /* members from one source address; --max-per-ip (behind docker-proxy all share one) */
+static int64_t reject_logged;    /* when the last reject line was printed */
+static unsigned reject_quiet;    /* rejects since then, not printed */
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
 static uint64_t next_gen; /* at least the wall clock in ms: a restarted relay continues above the values it gave out
@@ -104,21 +107,25 @@ static uint32_t next_gen_now(void)
     return (uint32_t)next_gen++;
 }
 
-/* Lowest free player id in the session; NULL when the session or the table is full. */
+/* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
 static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint32_t join_id, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
+    int same_ip = 0;
     struct member *slot = NULL;
     for (int i = 0; i < MAX_MEMBERS; i++) {
-        if (!members[i].used)
+        if (!members[i].used) {
             slot = slot ? slot : &members[i];
-        else if (members[i].session == session)
+            continue;
+        }
+        if (members[i].session == session)
             taken[members[i].player] = 1;
+        same_ip += members[i].addr.sin_addr.s_addr == from->sin_addr.s_addr;
     }
     int id = 1;
     while (id <= W3C_MAX_PLAYERS && taken[id])
         id++;
-    if (!slot || id > W3C_MAX_PLAYERS)
+    if (!slot || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
         return NULL;
     uint64_t token;
     if (getrandom(&token, sizeof token, 0) != (ssize_t)sizeof token) {
@@ -130,9 +137,26 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
 }
 
 /* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
+/* A reject line at most once a second, so a JOIN flood cannot fill the log; the count of the others follows. */
+static void flush_rejects(int64_t now)
+{
+    if (reject_quiet > 0 && now - reject_logged >= 1000) {
+        printf("reject suppressed %u\n", reject_quiet);
+        reject_quiet = 0;
+        reject_logged = now;
+    }
+}
+
 static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, uint8_t reason)
 {
-    printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", join->session, addr_str(to));
+    int64_t now = now_ms();
+    flush_rejects(now);
+    if (reject_logged != 0 && now - reject_logged < 1000) {
+        reject_quiet++;
+    } else {
+        printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", join->session, addr_str(to));
+        reject_logged = now;
+    }
     struct w3c_packet p = {.protocol = join->protocol, .type = W3C_JOIN_REJECT, .session = join->session,
                            .seq = join->seq, .reason = reason};
     send_packet(to, &p);
@@ -226,7 +250,7 @@ static void receive_one(void)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [port 1-65535]\n");
+    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [--max-per-ip N] [port 1-65535]\n");
     return 2;
 }
 
@@ -234,15 +258,25 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT;
     int i = 1;
-    if (i + 1 < argc && strcmp(argv[i], "--mod-version") == 0) {
+    while (i + 1 < argc && strncmp(argv[i], "--", 2) == 0) {
         const char *v = argv[i + 1];
-        unsigned a, b, c;
-        char tail;
-        /* digits and dots only, short: no signs or spaces for sscanf, no overflow before the range check */
-        if (strspn(v, "0123456789.") != strlen(v) || strlen(v) > 11 ||
-            sscanf(v, "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 255 || b > 255 || c > 255)
+        if (strcmp(argv[i], "--mod-version") == 0) {
+            unsigned a, b, c;
+            char tail;
+            /* digits and dots only, short: no signs or spaces for sscanf, no overflow before the range check */
+            if (strspn(v, "0123456789.") != strlen(v) || strlen(v) > 11 ||
+                sscanf(v, "%u.%u.%u%c", &a, &b, &c, &tail) != 3 || a > 255 || b > 255 || c > 255)
+                return usage();
+            mod_version = (uint32_t)(a << 16 | b << 8 | c);
+        } else if (strcmp(argv[i], "--max-per-ip") == 0) {
+            char *end;
+            long n = strtol(v, &end, 10);
+            if (*v == '\0' || *end != '\0' || n < 1 || n > MAX_MEMBERS)
+                return usage();
+            max_per_ip = (int)n;
+        } else {
             return usage();
-        mod_version = (uint32_t)(a << 16 | b << 8 | c);
+        }
         i += 2;
     }
     if (i < argc) {
@@ -270,6 +304,7 @@ int main(int argc, char **argv)
         if (poll(&pfd, 1, 1000) > 0)
             receive_one();
         expire_members(now_ms());
+        flush_rejects(now_ms());
     }
     printf("stopping\n");
     return 0;
