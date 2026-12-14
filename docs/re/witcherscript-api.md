@@ -186,6 +186,22 @@ Puppet on a horse (T30 spikes 1–4, 2026-12-14, build 5.0.17; White Orchard roa
 Driving approach (T31): a mounted peer's puppet sits attached to a riderless horse; the horse is driven like a puppet on
 foot (locomotion C toward the lead point, the teleport fallback) with speeds mapped through the horse's table above.
 
+Jump and swim (T38 spike runs 1–2, 2026-12-14, build 5.0.17; White Orchard fixture, river at x 4.8, y 48.9: water
+level 0.0, ground −3.2, found by `GetWorld().GetWaterLevel(p, true)` minus a `StaticTrace` down to the ground):
+
+| What | Result |
+|---|---|
+| Player teleported into that water | **VERIFIED**: state `Swimming`, `IsSwimming()` true, `IsDiving()` false, Z −1.05 (water level − 1.05), `IsInAir()` false. `IsFalling()` reads true the whole time in water: useless as a check. |
+| Player teleported 4 m up on land | **VERIFIED**: `IsInAir()` true from ~0.1 s into the fall until landing (~0.7 s), then false (`explorationStateManager.ws:1489`, state `EST_OnAir`). |
+| `geralt_npc` driven into deep water with locomotion C, nothing else | Walks on the river bed (Z −3.3, 2.3 m below the swimming player): out of sight, and the puppet's 2 m height teleport would fire every time it sinks back. |
+| `(CMovingPhysicalAgentComponent)mac.SetSwimming(true)` + `npc.SetIsSwimming(true)` (what the player's swimming state does) | **VERIFIED**: within 1 s the NPC floats at Z −1.05, the player's swimming depth, and locomotion C moves it (1.1–1.9 m/s at rel 1). It stays upright, chest-deep, in its walking pose: `geralt_npc` has no swim animation (screenshot run 2). `SetSwimming(false)` lets it sink back to the bed within 1 s. Adding `EnablePhysicalMovement(true)` changes nothing visible. |
+| `btTaskManageSwimming`'s set (gravity off, animated movement off, no navmesh snap, swimming and diving on, physical movement on) | Holds whatever Z the NPC has (stayed 2–3 m under water in run 1); after undoing it the NPC stayed at its Z instead of sinking. Not usable. |
+| `RaiseForceEvent('Jump')`, `RaiseForceEvent('jump')`, `RaiseEvent('JumpStart')` on `geralt_npc` | **REFUTED**: all return false, no animation. No NPC jump animation is known; a 3 m lift falls back to the ground in ~0.45 s (gravity works). |
+
+Driving approach (T39): a swimming peer's puppet gets `SetSwimming(true)` and ignores the height difference for the
+teleport fallback (a diving peer is deeper than the puppet floats); the in-air state is not sent, since a puppet has no
+jump to play and a jump stays under the 2 m height teleport.
+
 ### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
 
 Setup: one save in White Orchard (village by the notice board), loaded twice in two launches on the dev
