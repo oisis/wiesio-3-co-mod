@@ -111,7 +111,8 @@ if [[ -n $RELAY ]]; then
     session=$(shuf -i 1-999999 -n 1)
     printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$session" >>"$CONTROL"
     if [[ -n $RECORDER ]]; then
-        out/fakeclient --port 40198 --session "$session" --record --seconds $((TIMEOUT + 60)) >"$RESULTS/fakeclient.log" 2>&1 &
+        # runs until cleanup kills it
+        out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
 fi

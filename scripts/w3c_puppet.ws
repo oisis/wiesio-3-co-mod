@@ -239,6 +239,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
 		w3cPuppetStuckSince[id] = 0.0;
+		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
 	}
@@ -265,7 +266,10 @@ function W3CPuppetDrive(id : int, now : float) : void
 	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
 	delta = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead - npc.GetWorldPosition();
 	mps = MaxF(speed, VecLength2D(delta));
-	mac.SetGameplayMoveDirection(VecHeading(delta));
+	if (VecLength2D(delta) < 0.05)  // on the lead point: VecHeading of a zero vector is north
+		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
+	else
+		mac.SetGameplayMoveDirection(VecHeading(delta));
 	mac.SetGameplayRelativeMoveSpeed(W3CPuppetRelativeSpeed(mps));
 }
 

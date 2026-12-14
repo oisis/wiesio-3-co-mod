@@ -52,7 +52,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 function OnSpawned(spawnData : SEntitySpawnData) : void
 {
 	wrappedMethod(spawnData);
-	if (W3C_Status() != 0)
+	if (W3C_Status() > 0)
 		AddTimer('W3CNetTick', 0.f, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);

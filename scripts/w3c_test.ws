@@ -314,6 +314,9 @@ function W3CTestGhost() : bool
 	}
 	else if (w3cGhostPhase == 1 && w3cTestTime - w3cGhostUpTime >= 2.0)
 	{
+		id = W3CTestAnyPuppet();
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cGhostUpTime = w3cTestTime;
 		w3cGhostPhase = 2;

@@ -35,7 +35,7 @@ How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so f
    it to scripts through a native function; no file means normal play.
 3. Fixture scenarios: take a sha256 list of every file in `gamesaves/` (kept in the results dir), refuse (exit 2) if `gamesaves/w3cfixture.sav` or `.png` exists, then copy the fixture there under that name. A missing fixture exits 2 (`fixture <name> not found in <dir>`).
 4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U).
-5. Scripts in test mode run the scenario (a world scenario: 12 s after the main menu the script loads the save whose name contains `w3cfixture`, unpauses the tutorial popup, runs the scenario from a player timer), log `W3C-TEST PASS <name>` or
+5. Scripts in test mode run the scenario (a world scenario: 12 s after the main menu the script loads the save named `w3cfixture`, unpauses the tutorial popup, runs the scenario from a player timer), log `W3C-TEST PASS <name>` or
    `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`.
 6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: intro movies take ~3 min; 600 s for fixture scenarios), kills the game 20 s after the result or on
    timeout, removes our `mods.settings` section before launch (patch 5.02 keeps a mod disabled after a compile error), removes the control file, removes exactly the two fixture files it created and compares the sha256 list again (a difference prints `ingame: user saves changed` and the exit code is 2; user files are never deleted or restored), stops the containers and copies all logs, relay log included, to `test-results/<timestamp>-<scenario>/`.
