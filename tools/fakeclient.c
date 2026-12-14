@@ -93,7 +93,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
-    double orbit_radius = 0, orbit_speed = 1.6; /* m/s, walking */
+    double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -145,8 +145,10 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if (record && (silent || orbit_radius))
+    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius))
         return usage();
+    if (!orbit_speed)
+        orbit_speed = 1.6;
     setvbuf(stdout, NULL, _IOLBF, 0);
 
     struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};

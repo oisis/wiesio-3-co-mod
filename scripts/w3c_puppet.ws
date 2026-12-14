@@ -242,6 +242,7 @@ function W3CPuppetSpawn(id : int) : void
 	w3cPuppets[id] = (CNewNPC)theGame.CreateEntity(template, pos, EulerAngles(0, W3C_Peer(id, 3), 0), true, false, false, PM_DontPersist, tags);
 	if (!w3cPuppets[id])
 		return;
+	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
 	W3CPuppetNeutralise(w3cPuppets[id]);
 	W3CPuppetDress(w3cPuppets[id]);
 	W3CPuppetStoreTarget(id);
@@ -292,6 +293,22 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetDrive(id);
 }
 
+// A new player object starts with empty arrays; puppets an earlier player object spawned (for example
+// before a player replacer swap) would stay frozen in the world.
+@addMethod(CR4Player)
+function W3CPuppetDestroyOrphans() : void
+{
+	var entities : array<CEntity>;
+	var id, i : int;
+
+	for (id = 1; id <= 5; id += 1)
+	{
+		theGame.GetEntitiesByTag(W3CPuppetTag(id), entities);
+		for (i = 0; i < entities.Size(); i += 1)
+			entities[i].Destroy();
+	}
+}
+
 // Called every frame from W3CNetTick.
 @addMethod(CR4Player)
 function W3CPuppetTick(area : int) : void
@@ -308,6 +325,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetVel.Resize(6);
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
+		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();
 	for (id = 1; id <= 5; id += 1)

@@ -21,9 +21,9 @@ case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
     ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
-    # 1.0 m/s: below 15 fps engine time runs ~0.6x wall time and the walking puppet tops out at 1.9 m/s of
-    # engine time (docs/re/witcherscript-api.md, T19a), so a faster walker outruns it on the dev machine.
-    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 1.0 --seconds 90) ;;
+    # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
+    # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
+    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 90) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -111,7 +111,6 @@ if [[ -n $RELAY ]]; then
     if [[ -n $RECORDER ]]; then
         out/fakeclient --port 40198 --session "$session" --record --seconds $((TIMEOUT + 60)) >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
-        recorder_start=$SECONDS
     fi
 fi
 touch "$MARK"
@@ -171,13 +170,14 @@ done
 pgrep -f witcher3.exe >/dev/null && echo "ingame: the game did not exit by itself, killing it"
 
 # send_state: the script only proves it ran; the recorder must have seen every point (+-0.5 m, area != 0) and
-# no more than 21 STATE/s (the plugin sends at most 20).
+# no more than 21 STATEs between two PONGs (the recorder pings every second; the plugin sends at most 20/s).
 check_send_state() {
-    local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log" seconds=$((SECONDS - recorder_start))
+    local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
     [[ $(wc -l <"$points") -eq 3 ]] || { echo "send_state: expected 3 'W3C-TEST-INFO point' lines, got $(wc -l <"$points")"; return 1; }
-    awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$fc")" -v max=$((21 * seconds)) '
+    awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$fc")" '
         FNR == NR { px[$1] = $2; py[$1] = $3; next }
+        $1 == "PONG" { if (n > max) max = n; n = 0 }
         $1 == "STATE" && $2 != own {
             n++
             for (i in px)
@@ -185,7 +185,8 @@ check_send_state() {
         }
         END {
             for (i in px) if (!seen[i]) { printf "send_state: no STATE near point %d (%s %s) with area != 0\n", i, px[i], py[i]; bad = 1 }
-            if (n > max) { printf "send_state: %d STATEs in %d s, more than 21/s\n", n, max / 21; bad = 1 }
+            if (n > max) max = n
+            if (max > 21) { printf "send_state: %d STATEs within one second, more than 21\n", max; bad = 1 }
             exit bad
         }' "$points" "$fc"
 }
