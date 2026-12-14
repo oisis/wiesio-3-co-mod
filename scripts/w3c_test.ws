@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave';
+	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost';
 }
 
 @addField(CR4Game)
@@ -193,7 +193,7 @@ function W3CTestAnyPuppet() : int
 @addMethod(CR4Player)
 function W3CTestGhostFail(reason : string) : bool
 {
-	LogChannel('W3C', "W3C-TEST FAIL ghost_leave: " + reason);
+	LogChannel('W3C', "W3C-TEST FAIL " + NameToString(theGame.W3CTestWorldScenario()) + ": " + reason);
 	return true;
 }
 
@@ -244,6 +244,88 @@ function W3CTestGhostLeave() : bool
 	return false;
 }
 
+// ghost: phases 0 = not started, 1 = moved to the open spot, 2 = waiting for the puppet, 3 = sampling
+// (w3cGhostPhase, w3cGhostId, w3cGhostUpTime as above; w3cGhostUpTime is the test time of the last phase change)
+@addField(CR4Player)
+var w3cGhostSamples : int;
+
+@addField(CR4Player)
+var w3cGhostGood : int;
+
+@addField(CR4Player)
+var w3cGhostNext : float;
+
+// An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
+@addMethod(CR4Player)
+function W3CTestGhostMove() : void
+{
+	var p : Vector;
+	var h : float;
+	var spot : Vector;
+
+	p = GetWorldPosition();
+	h = GetHeading();
+	spot = p + VecFromHeading(h - 90.0) * 6.0 + VecFromHeading(h) * 2.0;
+	spot.Z = p.Z;
+	Teleport(spot);
+}
+
+@addMethod(CR4Player)
+function W3CTestGhostSample() : bool
+{
+	var err : float;
+
+	err = W3CPuppetError(w3cGhostId);
+	if (err < 0.0)
+		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
+	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2));
+	w3cGhostSamples += 1;
+	if (err <= 1.5)
+		w3cGhostGood += 1;
+	w3cGhostNext += 1.0;
+	if (w3cGhostSamples < 30)
+		return false;
+	if (w3cGhostGood * 10 < w3cGhostSamples * 9)
+		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within 1.5 m");
+	LogChannel('W3C', "W3C-TEST PASS ghost");
+	return true;
+}
+
+@addMethod(CR4Player)
+function W3CTestGhost() : bool
+{
+	var id : int;
+
+	if (w3cGhostPhase == 0)
+	{
+		W3CTestGhostMove();
+		w3cGhostUpTime = w3cTestTime;
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && w3cTestTime - w3cGhostUpTime >= 2.0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostUpTime = w3cTestTime;
+		w3cGhostPhase = 2;
+	}
+	else if (w3cGhostPhase == 2)
+	{
+		id = W3CTestAnyPuppet();
+		if (id != 0)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+			w3cGhostId = id;
+			w3cGhostNext = w3cTestTime + 5.0;
+			w3cGhostPhase = 3;
+		}
+		else if (w3cTestTime - w3cGhostUpTime > 120.0)
+			return W3CTestGhostFail("no puppet within 120 s");
+	}
+	else if (w3cGhostPhase == 3 && w3cTestTime >= w3cGhostNext)
+		return W3CTestGhostSample();
+	return false;
+}
+
 @addMethod(CR4Player)
 timer function W3CTestTick(dt : float, id : int) : void
 {
@@ -275,6 +357,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost_leave')
 	{
 		if (!W3CTestGhostLeave())
+			return;
+	}
+	else if (scenario == 'ghost')
+	{
+		if (!W3CTestGhost())
 			return;
 	}
 	w3cTestDone = true;

@@ -1,10 +1,54 @@
-// Remote-player puppets (T18): one geralt_npc per peer id 1..5, spawned and removed from the peer's STATEs.
+// Remote-player puppets (T18, T19): one geralt_npc per peer id 1..5, spawned, driven and removed from the peer's STATEs.
 // Facts: docs/re/witcherscript-api.md, section 1.7 (remote-player puppet).
+
+// Seconds of peer motion the puppet steers ahead of the latest state.
+function W3CPuppetLead() : float
+{
+	return 0.5;
+}
 
 // Seconds of our engine time without a new STATE before the puppet is removed.
 function W3CPuppetTimeout() : float
 {
 	return 3.0;
+}
+
+// Farther than this from the target (m): teleport instead of walking.
+function W3CPuppetTeleportDistance() : float
+{
+	return 5.0;
+}
+
+// Closer than this (m) with a peer slower than this (m/s): stand still and face the peer's heading.
+function W3CPuppetIdleDistance() : float
+{
+	return 0.3;
+}
+
+function W3CPuppetIdleSpeed() : float
+{
+	return 0.3;
+}
+
+// Fastest walk (m/s) locomotion C reaches; SetMoveType(MT_Run) does not raise it (T19a, section 1.7).
+// A faster peer slides (per-frame teleport) until running animations arrive (M3).
+function W3CPuppetMaxWalkSpeed() : float
+{
+	return 1.9;
+}
+
+// Ground speed (m/s) to SetGameplayRelativeMoveSpeed, piecewise linear through the T19a measurements (section 1.7).
+function W3CPuppetRelativeSpeed(mps : float) : float
+{
+	if (mps <= 0.0)
+		return 0.0;
+	if (mps < 1.34)
+		return 0.5 * mps / 1.34;
+	if (mps < 1.6)
+		return 0.5 + 0.25 * (mps - 1.34) / 0.26;
+	if (mps < 1.9)
+		return 0.75 + 0.25 * (mps - 1.6) / 0.3;
+	return 1.0;
 }
 
 // Oneliner ids are 90000 + peer id.
@@ -48,6 +92,20 @@ var w3cPuppets : array<CNewNPC>;
 @addField(CR4Player)
 var w3cPuppetSeq : array<int>;
 
+// Latest state of the peer: the position the puppet walks to, its heading (degrees) and speed (m/s).
+@addField(CR4Player)
+var w3cPuppetTarget : array<Vector>;
+
+// Peer ground velocity (m/s), from the direction between the last two targets and the sent speed.
+@addField(CR4Player)
+var w3cPuppetVel : array<Vector>;
+
+@addField(CR4Player)
+var w3cPuppetYaw : array<float>;
+
+@addField(CR4Player)
+var w3cPuppetSpeed : array<float>;
+
 // Engine time of the last new seq of the peer; kept after the puppet is gone (read by ghost_leave).
 @addField(CR4Player)
 var w3cPuppetSeqTime : array<float>;
@@ -79,14 +137,93 @@ function W3CPuppetNeutralise(puppet : CNewNPC) : void
 	puppet.EnableCharacterCollisions(false);
 }
 
-// Moves to the peer's latest snapshot (read after W3C_PeerSeq(id)).
+// Stores the peer's latest snapshot (read after W3C_PeerSeq(id)).
 @addMethod(CR4Player)
-function W3CPuppetPlace(id : int) : void
+function W3CPuppetStoreTarget(id : int) : void
 {
-	var pos : Vector;
+	var next : Vector;
+	var step : Vector;
 
-	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
-	w3cPuppets[id].TeleportWithRotation(pos, EulerAngles(0, W3C_Peer(id, 3), 0));
+	next = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+	step = next - w3cPuppetTarget[id];
+	if (VecLength2D(step) > 0.01 && VecLength2D(step) < W3CPuppetTeleportDistance())
+		w3cPuppetVel[id] = VecNormalize2D(step) * W3C_Peer(id, 4);
+	else
+		w3cPuppetVel[id] = Vector(0.0, 0.0, 0.0, 0.0);
+	w3cPuppetTarget[id] = next;
+	w3cPuppetYaw[id] = W3C_Peer(id, 3);
+	w3cPuppetSpeed[id] = W3C_Peer(id, 4);
+}
+
+// 2D distance from the puppet to the peer's latest position, -1 without a puppet.
+@addMethod(CR4Player)
+function W3CPuppetError(id : int) : float
+{
+	if (!W3CPuppetUp(id))
+		return -1.0;
+	return VecLength2D(w3cPuppetTarget[id] - w3cPuppets[id].GetWorldPosition());
+}
+
+// Dress as in the T19a spike (VERIFIED): the Geralt NPC spawns bald and bare-chested.
+@addMethod(CR4Player)
+function W3CPuppetDress(npc : CNewNPC) : void
+{
+	var inv : CInventoryComponent;
+	var items : array<name>;
+	var ids : array<SItemUniqueId>;
+	var i : int;
+
+	inv = npc.GetInventory();
+	items.PushBack('Starting Armor');
+	items.PushBack('Starting Pants');
+	items.PushBack('Starting Boots');
+	items.PushBack('Starting Gloves');
+	items.PushBack('Half With Tail Hairstyle');
+	for (i = 0; i < items.Size(); i += 1)
+	{
+		ids = inv.AddAnItem(items[i], 1);
+		if (ids.Size() > 0)
+			inv.MountItem(ids[0]);
+	}
+}
+
+// Every frame: teleport when far, stand when arrived, slide after a running peer, else walk toward the target
+// (locomotion C, VERIFIED T19a).
+@addMethod(CR4Player)
+function W3CPuppetDrive(id : int) : void
+{
+	var npc : CNewNPC;
+	var mac : CMovingAgentComponent;
+	var delta : Vector;
+	var dist : float;
+	var mps : float;
+
+	npc = w3cPuppets[id];
+	delta = w3cPuppetTarget[id] - npc.GetWorldPosition();
+	dist = VecLength2D(delta);
+	if (dist > W3CPuppetTeleportDistance())
+	{
+		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		return;
+	}
+	mac = npc.GetMovingAgentComponent();
+	if (dist < W3CPuppetIdleDistance() && w3cPuppetSpeed[id] < W3CPuppetIdleSpeed())
+	{
+		mac.SetGameplayRelativeMoveSpeed(0.0);
+		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
+		return;
+	}
+	if (w3cPuppetSpeed[id] > W3CPuppetMaxWalkSpeed())
+	{
+		mac.SetGameplayRelativeMoveSpeed(0.0);
+		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		return;
+	}
+	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
+	delta = w3cPuppetTarget[id] + w3cPuppetVel[id] * W3CPuppetLead() - npc.GetWorldPosition();
+	mps = MaxF(w3cPuppetSpeed[id], VecLength2D(delta));
+	mac.SetGameplayMoveDirection(VecHeading(delta));
+	mac.SetGameplayRelativeMoveSpeed(W3CPuppetRelativeSpeed(mps));
 }
 
 @addMethod(CR4Player)
@@ -106,6 +243,8 @@ function W3CPuppetSpawn(id : int) : void
 	if (!w3cPuppets[id])
 		return;
 	W3CPuppetNeutralise(w3cPuppets[id]);
+	W3CPuppetDress(w3cPuppets[id]);
+	W3CPuppetStoreTarget(id);
 	module = W3CPuppetOneliners();
 	if (module)
 		module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
@@ -145,10 +284,12 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		if (inOurArea && !w3cPuppets[id])
 			W3CPuppetSpawn(id);
 		else if (inOurArea)
-			W3CPuppetPlace(id);
+			W3CPuppetStoreTarget(id);
 	}
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
+	if (w3cPuppets[id])
+		W3CPuppetDrive(id);
 }
 
 // Called every frame from W3CNetTick.
@@ -163,6 +304,10 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppets.Resize(6);
 		w3cPuppetSeq.Resize(6);
 		w3cPuppetSeqTime.Resize(6);
+		w3cPuppetTarget.Resize(6);
+		w3cPuppetVel.Resize(6);
+		w3cPuppetYaw.Resize(6);
+		w3cPuppetSpeed.Resize(6);
 	}
 	now = theGame.GetEngineTimeAsSeconds();
 	for (id = 1; id <= 5; id += 1)

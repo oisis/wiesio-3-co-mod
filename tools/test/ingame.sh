@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave. Default timeout 420 s (intro movies,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -16,10 +16,14 @@ SCENARIO=${1:-}
 FIXTURE=""
 RELAY=""
 RECORDER=""  # a recording fakeclient joins the relay session
+ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
-    ghost_leave) FIXTURE=white-orchard RELAY=1 ;;
+    ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
+    # 1.0 m/s: below 15 fps engine time runs ~0.6x wall time and the walking puppet tops out at 1.9 m/s of
+    # engine time (docs/re/witcherscript-api.md, T19a), so a faster walker outruns it on the dev machine.
+    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 1.0 --seconds 90) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -132,11 +136,11 @@ pgrep -f witcher3.exe >/dev/null || finish 2 "ingame: game did not start"
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
-# ghost_leave: once the script waits for a peer, a fakeclient orbits the player for 20 s and then sends LEAVE.
+# ghost_leave, ghost: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
 start_orbiter() {
-    [[ $SCENARIO == ghost_leave && -z $orbiter_pid ]] || return 0
+    [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0
-    out/fakeclient --port 40198 --session "$session" --orbit 5 --seconds 20 >"$RESULTS/fakeclient.log" 2>&1 &
+    out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
     orbiter_pid=$!
 }
 

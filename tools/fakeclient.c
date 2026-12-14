@@ -19,7 +19,6 @@ static uint32_t session = 1;
 static uint32_t join_seq;
 
 #define PI 3.14159265358979323846
-#define ORBIT_SPEED 1.6 /* m/s, walking */
 
 static int64_t now_ms(void)
 {
@@ -86,7 +85,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--record]\n");
     return 2;
 }
 
@@ -94,7 +93,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
-    double orbit_radius = 0;
+    double orbit_radius = 0, orbit_speed = 1.6; /* m/s, walking */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -105,6 +104,11 @@ int main(int argc, char **argv)
             char *end;
             orbit_radius = strtod(argv[++i], &end);
             if (*argv[i] == '\0' || *end != '\0' || !(orbit_radius > 0) || !isfinite(orbit_radius))
+                return usage();
+        } else if (!strcmp(argv[i], "--orbit-speed") && has_arg) {
+            char *end;
+            orbit_speed = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(orbit_speed > 0) || !isfinite(orbit_speed))
                 return usage();
         } else if (!strcmp(argv[i], "--port") && has_arg) {
             char *end;
@@ -170,12 +174,12 @@ int main(int argc, char **argv)
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
             if (orbit_radius) {
-                double angle = t * ORBIT_SPEED / orbit_radius;
+                double angle = t * orbit_speed / orbit_radius;
                 s.state = centre.state;
                 s.state.x += (float)(orbit_radius * cos(angle));
                 s.state.y += (float)(orbit_radius * sin(angle));
                 s.state.yaw = (float)((angle + PI / 2) * 180 / PI);
-                s.state.speed = ORBIT_SPEED;
+                s.state.speed = (float)orbit_speed;
             } else {
                 s.state.x = (float)(5 * cos(t));
                 s.state.y = (float)(5 * sin(t));
