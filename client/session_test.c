@@ -5,6 +5,7 @@
 #include "session.c"
 
 #define SESSION 42u
+#define TOKEN 0xC0FFEE0012345678ull /* the relay's: in our JOIN_ACK and in every STATE, LEAVE, PONG to us */
 
 static struct w3c_packet pkt(uint8_t type, uint8_t player, uint32_t seq)
 {
@@ -14,6 +15,7 @@ static struct w3c_packet pkt(uint8_t type, uint8_t player, uint32_t seq)
     p.player = player;
     p.session = SESSION;
     p.seq = seq;
+    p.token = TOKEN;
     return p;
 }
 
@@ -40,7 +42,6 @@ static void joined(struct w3c_session *s)
 {
     start(s, 0);
     struct w3c_packet ack = pkt(W3C_JOIN_ACK, 2, 0);
-    ack.token = 0xC0FFEE0012345678ull;
     feed(s, ack, 0);
     assert(s->status == W3C_JOINED && s->own_id == 2 && s->token == ack.token);
 }
@@ -353,6 +354,43 @@ int main(void)
         rej.reason = W3C_REJECT_VERSION;
         feed(&s, rej, 1);
         assert(s.status == W3C_REJECTED_VERSION);
+    }
+
+    /* a STATE, LEAVE or PONG with another token than ours is dropped; while joining (our token still 0) a token-0
+     * STATE, LEAVE or PONG changes nothing either */
+    {
+        start(&s, 5);
+        struct w3c_packet z = gen_pkt(W3C_STATE, 3, 1, 7);
+        z.token = 0;
+        feed(&s, z, 6);
+        z.type = W3C_LEAVE;
+        feed(&s, z, 6);
+        session_ping_sent(&s, 9, 6);
+        z = pkt(W3C_PONG, 2, 9);
+        z.token = 0;
+        feed(&s, z, 7);
+        assert(s.status == W3C_JOINING && !s.peers[3].present && !s.peers[3].left && s.since_ms == 5);
+
+        joined(&s);
+        struct w3c_packet st = gen_pkt(W3C_STATE, 3, 1, 7);
+        st.token = TOKEN ^ 1;
+        feed(&s, st, 10);
+        assert(!s.peers[3].present);
+        st.token = TOKEN;
+        feed(&s, st, 10);
+        assert(s.peers[3].present);
+        struct w3c_packet lv = gen_pkt(W3C_LEAVE, 3, 2, 7);
+        lv.token = 0;
+        feed(&s, lv, 11);
+        assert(s.peers[3].present);
+        session_ping_sent(&s, 50, 1000);
+        struct w3c_packet pong = pkt(W3C_PONG, 2, 50);
+        pong.token = TOKEN + 1;
+        feed(&s, pong, 1001);
+        assert(s.since_ms == 0);
+        pong.token = TOKEN;
+        feed(&s, pong, 1001);
+        assert(s.since_ms == 1001);
     }
 
     puts("session_test ok");

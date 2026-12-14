@@ -142,6 +142,8 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
         return;
+    if ((p->type == W3C_STATE || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != s->token)
+        return; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
         s->own_id = p->player;

@@ -53,7 +53,9 @@ int main(void)
     size_t len;
 
     roundtrip(make(W3C_JOIN), W3C_HEADER_SIZE);
-    roundtrip(make(W3C_PONG), W3C_HEADER_SIZE);
+    p = make(W3C_PONG);
+    p.token = 0x1122334455667788ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_TOKEN_SIZE);
     p = make(W3C_CHALLENGE);
     p.seq = 0xC00C1E5u; /* the cookie */
     roundtrip(p, W3C_HEADER_SIZE);
@@ -106,12 +108,12 @@ int main(void)
     assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE && buf[52] == 0x88 && buf[59] == 0x11);
 
     /* layout: little-endian, magic bytes "W3CO" */
-    p = make(W3C_PONG);
+    p = make(W3C_CHALLENGE);
     p.player = 2;
     p.mod_version = 0x00010203u;
     p.session = 0x11223344u;
     p.seq = 0xAABBCCDDu;
-    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', W3C_PROTOCOL_VERSION, 0, W3C_PONG, 2, 0x03, 0x02, 0x01, 0x00,
+    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', W3C_PROTOCOL_VERSION, 0, W3C_CHALLENGE, 2, 0x03, 0x02, 0x01, 0x00,
                                            0x44, 0x33, 0x22, 0x11, 0xDD, 0xCC, 0xBB, 0xAA};
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE);
     assert(memcmp(buf, want, sizeof want) == 0);
@@ -161,11 +163,11 @@ int main(void)
     w3c_put_u16(buf + 4, 0);
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL); /* 0 is encode's default, never on the wire */
 
-    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK and PING without their token */
+    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK, PING and PONG without their token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
     for (int t = W3C_JOIN_ACK; t <= W3C_PONG; t++) {
-        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_LEAVE)
+        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE)
             continue;
         p = make((uint8_t)t);
         len = w3c_encode(&p, buf, sizeof buf);

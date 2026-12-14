@@ -86,7 +86,8 @@ void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
- * player id outside 1..W3C_MAX_PLAYERS, or not applicable to the status are ignored. JOIN_ACK and JOIN_REJECT
+ * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LEAVE, PONG) without our token are
+ * ignored. JOIN_ACK and JOIN_REJECT
  * apply while JOINING or UNREACHABLE; a PONG for our id keeps a JOINED session alive. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one. */

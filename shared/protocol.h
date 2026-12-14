@@ -21,17 +21,18 @@
  * reason byte. Decode accepts these two from any protocol version, so a relay can tell a client of another version
  * "version mismatch" in that client's own version.
  * Payload after the header:
- *   JOIN, CHALLENGE, PONG: none
+ *   JOIN, CHALLENGE: none
  *   JOIN_COOKIE: u32 cookie (from CHALLENGE), u32 session high half (the header session is the low half); 8 bytes
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
- *   JOIN_ACK, PING: u64 member token; 8 bytes
+ *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
  *     u32 membership generation, u64 member token; 40 bytes (floats are IEEE-754 bits, little-endian). A mounted
  *     player sends the horse's position, heading and speed.
  * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
  * PING, STATE and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
- * enough). Forwarded packets and the relay's own carry 0.
+ * enough). Every STATE, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
+ * another one (a spoofed relay source alone is not enough either). A sender's token is never forwarded.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
  * increasing (wrap-safe compare), and stamps the sender's into every STATE and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
@@ -93,7 +94,7 @@ struct w3c_packet {
     uint8_t type, player;
     uint32_t mod_version, session, seq;
     uint32_t gen;   /* STATE, LEAVE */
-    uint64_t token; /* JOIN_ACK, PING, STATE, LEAVE */
+    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LEAVE */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
     union {
         uint8_t reason;
@@ -159,13 +160,13 @@ static inline int w3c_payload_size(uint8_t type)
 {
     switch (type) {
     case W3C_JOIN:
-    case W3C_PONG:
     case W3C_CHALLENGE:
         return 0;
     case W3C_JOIN_COOKIE:
         return W3C_JOIN_COOKIE_SIZE;
     case W3C_JOIN_ACK:
     case W3C_PING:
+    case W3C_PONG:
         return W3C_TOKEN_SIZE;
     case W3C_JOIN_REJECT:
         return 1;
@@ -211,7 +212,7 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
     }
-    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_STATE || p->type == W3C_LEAVE)
+    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_STATE || p->type == W3C_LEAVE)
         w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
     return len;
 }
@@ -267,7 +268,7 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);
     }
-    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_STATE || out.type == W3C_LEAVE)
+    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_STATE || out.type == W3C_LEAVE)
         out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
     *p = out;
     return 0;

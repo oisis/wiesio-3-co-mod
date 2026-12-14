@@ -72,13 +72,17 @@ static void send_packet(const struct sockaddr_in *to, struct w3c_packet *p)
         sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to);
 }
 
-/* Sends p to every other member of the sender's session; p carries the sender's table identity. */
-static void broadcast(const struct member *from, struct w3c_packet *p)
+/* Sends p to every other member of the sender's session; p carries the sender's table identity, each copy the
+ * recipient's token. */
+static void broadcast(const struct member *from, const struct w3c_packet *p)
 {
     for (int i = 0; i < MAX_MEMBERS; i++) {
         struct member *m = &members[i];
-        if (m->used && m != from && m->session == from->session)
-            send_packet(&m->addr, p);
+        if (m->used && m != from && m->session == from->session) {
+            struct w3c_packet out = *p;
+            out.token = m->token;
+            send_packet(&m->addr, &out);
+        }
     }
 }
 
@@ -231,11 +235,11 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     m->last_seen = now;
     p->player = m->player;
     p->gen = m->gen;
-    p->token = 0; /* never forwarded */
     if (p->type == W3C_STATE) {
         broadcast(m, p);
     } else if (p->type == W3C_PING) {
-        struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq};
+        struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq,
+                                  .token = m->token};
         send_packet(from, &pong);
     } else if (p->type == W3C_LEAVE) {
         remove_member(m, "leave");

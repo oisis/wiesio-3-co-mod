@@ -20,7 +20,7 @@ static uint32_t session_hi;  /* high half of the session code, sent in JOIN_COOK
 static uint32_t bad_cookie;  /* --bad-cookie: answer CHALLENGE with a wrong cookie */
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
-static uint64_t token;    /* from JOIN_ACK; --bad-token sends another one */
+static uint64_t token;    /* from JOIN_ACK: every STATE, LEAVE and PONG from the relay must carry it */
 static uint8_t wire_reason; /* reason byte of the last JOIN_REJECT as sent */
 
 #define PI 3.14159265358979323846
@@ -98,8 +98,8 @@ static int join(void)
 
 static void print_packet(const struct w3c_packet *p)
 {
-    if (p->token != 0 && p->type != W3C_JOIN_ACK)
-        printf("TOKEN-LEAK %u\n", p->type); /* the relay never forwards a member token */
+    if ((p->type == W3C_STATE || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != token)
+        printf("TOKEN-MISMATCH %u\n", p->type); /* the relay stamps the recipient's token, never the sender's */
     if (p->type == W3C_STATE)
         printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
                p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags);
@@ -206,8 +206,7 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("ACK %d\n", join());
-    if (bad_token)
-        token ^= 1;
+    uint64_t sent_token = bad_token ? token ^ 1 : token;
 
     uint32_t sent = 0;
     struct w3c_packet centre;
@@ -215,13 +214,13 @@ int main(int argc, char **argv)
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms();
     while (now_ms() < end) {
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
-            struct w3c_packet ping = {.type = W3C_PING, .token = token};
+            struct w3c_packet ping = {.type = W3C_PING, .token = sent_token};
             send_packet(&ping);
             next_ping += 1000;
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = sent * 0.05;
-            struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = token};
+            struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
                 double angle = t * orbit_speed / orbit_radius;
                 s.state = centre.state;
@@ -255,7 +254,7 @@ int main(int argc, char **argv)
         }
     }
     if (!silent && !record) {
-        struct w3c_packet leave = {.type = W3C_LEAVE, .token = token};
+        struct w3c_packet leave = {.type = W3C_LEAVE, .token = sent_token};
         send_packet(&leave);
     }
     printf("SENT %u\n", sent);

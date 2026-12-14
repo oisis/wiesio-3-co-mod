@@ -93,7 +93,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `version-reject` | client with another mod version joins | `JOIN_REJECT`, reason "version" |
 | `protocol-reject` | client of the previous protocol version joins (`--protocol N-1`) | `JOIN_REJECT` "version" stamped with that client's protocol version (handshake frame) |
 | `cookie` | a client answers the CHALLENGE with a wrong cookie (`--bad-cookie`), then one with the right cookie joins the same session | the first sees a CHALLENGE, gets no reply (exit 4) and the relay logs no join; the second gets player id 1 |
-| `bad-token` | B joins; A joins, then sends STATE and LEAVE with a wrong member token; a recorder pings with a wrong token, then with its own | B gets no STATE and no LEAVE of A, the relay logs no leave; no PONG for the wrong token, PONGs for the right one; no fakeclient in any case ever sees a token (`TOKEN-LEAK`, checked over all case outputs) |
+| `bad-token` | B joins; A joins, then sends STATE and LEAVE with a wrong member token; a recorder pings with a wrong token, then with its own | B gets no STATE and no LEAVE of A, the relay logs no leave; no PONG for the wrong token, PONGs for the right one; every STATE, LEAVE and PONG any fakeclient receives in any case carries its own token (`TOKEN-MISMATCH`, checked over all case outputs) |
 | `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |
 | `session-code` | clients with session codes `0x100000065` and `0x200000065` (same low half) | both get player id 1, no STATE crosses |
