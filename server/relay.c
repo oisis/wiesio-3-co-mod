@@ -110,10 +110,10 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
     return slot;
 }
 
-static void reject(const struct sockaddr_in *to, uint32_t session, uint8_t reason)
+static void reject(const struct sockaddr_in *to, uint32_t session, uint32_t seq, uint8_t reason)
 {
     printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", session, addr_str(to));
-    struct w3c_packet p = {.type = W3C_JOIN_REJECT, .session = session, .reason = reason};
+    struct w3c_packet p = {.type = W3C_JOIN_REJECT, .session = session, .seq = seq, .reason = reason};
     send_packet(to, &p);
 }
 
@@ -128,7 +128,7 @@ static int session_size(uint32_t session)
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
     if (p->mod_version != mod_version) {
-        reject(from, p->session, W3C_REJECT_VERSION);
+        reject(from, p->session, p->seq, W3C_REJECT_VERSION);
         return;
     }
     struct member *m = find_member(from);
@@ -137,7 +137,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
             return;
         if (session_size(p->session) >= W3C_MAX_PLAYERS) {  /* keep the old membership */
             m->join_id = p->seq;  /* a delayed older JOIN must not move the member after this newer one */
-            reject(from, p->session, W3C_REJECT_FULL);
+            reject(from, p->session, p->seq, W3C_REJECT_FULL);
             return;
         }
         remove_member(m, "leave");
@@ -146,7 +146,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
     if (!m) {
         m = add_member(from, p->session, p->seq, now);
         if (!m) {
-            reject(from, p->session, W3C_REJECT_FULL);
+            reject(from, p->session, p->seq, W3C_REJECT_FULL);
             return;
         }
         printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));
@@ -154,7 +154,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
     m->last_seen = now;
     if ((int32_t)(p->seq - m->join_id) > 0)
         m->join_id = p->seq;
-    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session};
+    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq};
     send_packet(from, &ack);
 }
 

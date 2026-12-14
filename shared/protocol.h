@@ -10,7 +10,8 @@
  *     8    4   mod version (W3C_MOD_VERSION)
  *    12    4   session id
  *    16    4   seq (JOIN: join request id; a client increases it per JOIN, wrapping, and must not restart
- *                  it while the relay may still hold its address, or moves to other sessions are dropped)
+ *                  it while the relay may still hold its address, or moves to other sessions are dropped;
+ *                  JOIN_ACK and JOIN_REJECT carry the seq of the JOIN they answer, PONG that of its PING)
  * Payload after the header:
  *   JOIN, JOIN_ACK, PING, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)

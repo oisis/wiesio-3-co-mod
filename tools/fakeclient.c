@@ -60,6 +60,8 @@ static int join(void)
         while (now_ms() < end) {
             if (!receive(&r, end - now_ms()))
                 continue;
+            if ((r.type == W3C_JOIN_REJECT || r.type == W3C_JOIN_ACK) && r.seq != join_seq)
+                continue; /* the relay echoes the JOIN's seq */
             if (r.type == W3C_JOIN_REJECT) {
                 printf("REJECT %s\n", r.reason == W3C_REJECT_VERSION ? "version" : "full");
                 exit(3);

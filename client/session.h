@@ -18,6 +18,9 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
  * timeout. After that the session really is full. */
 #define W3C_REJOIN_FULL_GRACE_MS 12000
 
+/* PINGs remembered for matching PONGs; at one a second this outlasts the PONG timeout. */
+#define W3C_PINGS_TRACKED 8
+
 struct w3c_peer {
     int present;            /* a STATE was accepted and no LEAVE since */
     uint32_t gen;           /* membership generation of the accepted STATEs */
@@ -36,6 +39,13 @@ struct w3c_session {
     int rejoin;                               /* JOINING after a lost session: the relay may still hold our old
                                                * address and fill the party, so REJECT full is not final
                                                * for W3C_REJOIN_FULL_GRACE_MS */
+    int join_sent;                            /* JOINs of this attempt carry seq join_first..join_last */
+    uint32_t join_first, join_last;
+    struct {
+        uint32_t seq, sent_ms;
+        int open;                             /* sent and not answered yet */
+    } pings[W3C_PINGS_TRACKED];
+    unsigned ping_next;
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
 };
 
@@ -48,6 +58,11 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
 /* Status JOINING for the given session id at now_ms; clears everything else. */
 void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
+
+/* The net thread reports each JOIN and PING it sends: a JOIN_ACK or JOIN_REJECT counts only if it answers a JOIN of
+ * the current attempt, a PONG only if it answers a PING sent within W3C_PONG_TIMEOUT_MS, once. */
+void session_join_sent(struct w3c_session *s, uint32_t seq);
+void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
  * JOINING (own id and peers cleared; a REJECT full is then ignored for W3C_REJOIN_FULL_GRACE_MS). Call regularly with a monotonic clock (wrap-safe). */
