@@ -390,7 +390,7 @@ function W3CTestGhostSample() : bool
 			+ FloatToStringPrec(limit, 1) + " m");
 	if (horse && w3cGhostSpeedSum < 0.8 * w3cGhostSamples)
 		return W3CTestGhostFail("mean horse speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
-	if (!horse && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
+	if (!horse && !swim && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
 	if (run && w3cGhostSpeedSum < 2.0 * w3cGhostSamples)
 		return W3CTestGhostFail("mean ground speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");

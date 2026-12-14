@@ -493,6 +493,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var lead : float;
 	var rel : float;
 	var horse : bool;
+	var afloat : bool;
 
 	npc = w3cPuppets[id];
 	horse = false;
@@ -511,6 +512,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	delta = w3cPuppetTarget[id] - pos;
 	dist = VecLength2D(delta);
+	// Water holds a swimming puppet's height (a diving peer is deeper); one still on a ledge above the water is not afloat.
+	afloat = w3cPuppetSwimSet[id] && pos.Z < theGame.GetWorld().GetWaterLevel(pos, true);
 	mac = npc.GetMovingAgentComponent();
 	moving = VecLength2D(mac.GetVelocity());
 	if (horse)
@@ -529,11 +532,12 @@ function W3CPuppetDrive(id : int, now : float) : void
 		lead = 0.0;
 	}
 	if (dist > W3CPuppetTeleportDistance() + MinF(MaxF(speed, mac.GetSpeed()), W3CPuppetMaxFootSpeed())
-		|| (!w3cPuppetSwimSet[id] && AbsF(delta.Z) > W3CPuppetTeleportHeight())  // water holds a swimmer's height
+		|| (!afloat && AbsF(delta.Z) > W3CPuppetTeleportHeight())
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
+		w3cPuppetSwimSet[id] = false;  // and the swimming state (W3CPuppetSyncSwim re-applies it next update)
 		w3cPuppetTeleports[id] += 1;
 		W3CPuppetResetSpeed(id);
 		mac.SetGameplayRelativeMoveSpeed(0.0);
@@ -549,6 +553,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	if (!horse && speed > W3CPuppetMaxFootSpeed())  // a horse keeps its gallop and the distance teleport
 	{
 		w3cPuppetGait[id] = 0;
+		w3cPuppetSwimSet[id] = false;
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetTeleports[id] += 1;
 		mac.SetGameplayRelativeMoveSpeed(0.0);

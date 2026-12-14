@@ -121,10 +121,10 @@ int main(int argc, char **argv)
             record = 1;
         } else if (!strcmp(argv[i], "--bad-token")) {
             bad_token = 1;
-        } else if (!strcmp(argv[i], "--mounted")) {
-            flags = W3C_STATE_MOUNTED;
-        } else if (!strcmp(argv[i], "--swimming")) {
-            flags = W3C_STATE_SWIMMING;
+        } else if (!strcmp(argv[i], "--mounted") || !strcmp(argv[i], "--swimming")) {
+            if (flags)
+                return usage(); /* a swimmer is never mounted (shared/protocol.h) */
+            flags = argv[i][2] == 'm' ? W3C_STATE_MOUNTED : W3C_STATE_SWIMMING;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
             char *end;
             orbit_radius = strtod(argv[++i], &end);

@@ -229,6 +229,10 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"
     fi
+    # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too
+    if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then
+        finish 1 "ingame: ghost_swim passed in the script but the game's STATEs lack W3C_STATE_SWIMMING (fakeclient.log)"
+    fi
     if [[ $SCENARIO == smoke ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'exe ok' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: smoke passed but the plugin log has no 'exe ok'"
     fi
