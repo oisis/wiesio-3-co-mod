@@ -101,6 +101,33 @@ int main(void)
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
+    /* handshake frame: a JOIN or JOIN_REJECT of another protocol version decodes, a foreign REJECT reads as version */
+    p = make(W3C_JOIN);
+    p.protocol = W3C_PROTOCOL_VERSION + 7;
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(len == W3C_HEADER_SIZE && w3c_get_u16(buf + 4) == W3C_PROTOCOL_VERSION + 7);
+    assert(w3c_decode(buf, len, &out) == 0 && out.type == W3C_JOIN && out.protocol == W3C_PROTOCOL_VERSION + 7);
+    assert(out.session == p.session && out.seq == p.seq);
+    p = make(W3C_JOIN_REJECT);
+    p.protocol = 1;
+    p.reason = W3C_REJECT_FULL;
+    len = w3c_encode(&p, buf, sizeof buf);
+    buf[20] = 99; /* any reason byte */
+    assert(w3c_decode(buf, len, &out) == 0 && out.protocol == 1 && out.reason == W3C_REJECT_VERSION);
+    for (int t = W3C_JOIN_ACK; t <= W3C_PONG; t++) { /* nothing else crosses versions */
+        if (t == W3C_JOIN_REJECT)
+            continue;
+        p = make((uint8_t)t);
+        len = w3c_encode(&p, buf, sizeof buf);
+        w3c_put_u16(buf + 4, W3C_PROTOCOL_VERSION - 1);
+        assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL);
+    }
+    p = make(W3C_JOIN);
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(w3c_decode(buf, len, &out) == 0 && out.protocol == W3C_PROTOCOL_VERSION);
+    w3c_put_u16(buf + 4, 2);
+    assert(w3c_decode(buf, len + 1, &out) == W3C_ERR_LENGTH); /* the frozen length still applies */
+
     /* v3 28-byte STATE payload; a LEAVE without its generation */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);

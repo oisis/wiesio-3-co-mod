@@ -122,10 +122,12 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
     return slot;
 }
 
-static void reject(const struct sockaddr_in *to, uint32_t session, uint32_t seq, uint8_t reason)
+/* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
+static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, uint8_t reason)
 {
-    printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", session, addr_str(to));
-    struct w3c_packet p = {.type = W3C_JOIN_REJECT, .session = session, .seq = seq, .reason = reason};
+    printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", join->session, addr_str(to));
+    struct w3c_packet p = {.protocol = join->protocol, .type = W3C_JOIN_REJECT, .session = join->session,
+                           .seq = join->seq, .reason = reason};
     send_packet(to, &p);
 }
 
@@ -139,8 +141,8 @@ static int session_size(uint32_t session)
 
 static void handle_join(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
-    if (p->mod_version != mod_version) {
-        reject(from, p->session, p->seq, W3C_REJECT_VERSION);
+    if (p->protocol != W3C_PROTOCOL_VERSION || p->mod_version != mod_version) {
+        reject(from, p, W3C_REJECT_VERSION);
         return;
     }
     struct member *m = find_member(from);
@@ -149,7 +151,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
             return;
         if (session_size(p->session) >= W3C_MAX_PLAYERS) {  /* keep the old membership */
             m->join_id = p->seq;  /* a delayed older JOIN must not move the member after this newer one */
-            reject(from, p->session, p->seq, W3C_REJECT_FULL);
+            reject(from, p, W3C_REJECT_FULL);
             return;
         }
         remove_member(m, "leave");
@@ -158,7 +160,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
     if (!m) {
         m = add_member(from, p->session, p->seq, now);
         if (!m) {
-            reject(from, p->session, p->seq, W3C_REJECT_FULL);
+            reject(from, p, W3C_REJECT_FULL);
             return;
         }
         printf("join s=%u p=%u %s\n", m->session, m->player, addr_str(from));

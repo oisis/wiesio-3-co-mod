@@ -12,6 +12,9 @@
  *    16    4   seq (JOIN: join request id; a client increases it per JOIN, wrapping, and must not restart
  *                  it while the relay may still hold its address, or moves to other sessions are dropped;
  *                  JOIN_ACK and JOIN_REJECT carry the seq of the JOIN they answer, PONG that of its PING)
+ * Handshake frame, frozen across protocol versions: this header, JOIN = 1 with no payload and JOIN_REJECT = 3 with one
+ * reason byte. Decode accepts these two from any protocol version, so a relay can tell a client of another version
+ * "version mismatch" in that client's own version.
  * Payload after the header:
  *   JOIN, JOIN_ACK, PING, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
@@ -63,6 +66,7 @@ enum w3c_err {
 };
 
 struct w3c_packet {
+    uint16_t protocol; /* decode: the sender's protocol version; encode: 0 = W3C_PROTOCOL_VERSION */
     uint8_t type, player;
     uint32_t mod_version, session, seq;
     uint32_t gen; /* STATE, LEAVE */
@@ -144,7 +148,7 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     if (cap < len)
         return 0;
     w3c_put_u32(buf, W3C_MAGIC);
-    w3c_put_u16(buf + 4, W3C_PROTOCOL_VERSION);
+    w3c_put_u16(buf + 4, p->protocol ? p->protocol : W3C_PROTOCOL_VERSION);
     buf[6] = p->type;
     buf[7] = p->player;
     w3c_put_u32(buf + 8, p->mod_version);
@@ -167,14 +171,18 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     return len;
 }
 
-/* Returns 0 or a negative enum w3c_err. Does not check the mod version (the relay does). */
+/* Returns 0 or a negative enum w3c_err. Does not check the mod version (the relay does). A JOIN or JOIN_REJECT of
+ * another protocol version decodes (handshake frame) with p->protocol set; such a JOIN_REJECT reads as a version
+ * mismatch whatever its reason byte. */
 static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *p)
 {
     if (len < W3C_HEADER_SIZE)
         return W3C_ERR_SHORT;
     if (w3c_get_u32(buf) != W3C_MAGIC)
         return W3C_ERR_MAGIC;
-    if (w3c_get_u16(buf + 4) != W3C_PROTOCOL_VERSION)
+    uint16_t protocol = w3c_get_u16(buf + 4);
+    int foreign = protocol != W3C_PROTOCOL_VERSION;
+    if (foreign && buf[6] != W3C_JOIN && buf[6] != W3C_JOIN_REJECT)
         return W3C_ERR_PROTOCOL;
     int payload = w3c_payload_size(buf[6]);
     if (payload < 0)
@@ -184,12 +192,15 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
 
     struct w3c_packet out;
     memset(&out, 0, sizeof out);
+    out.protocol = protocol;
     out.type = buf[6];
     out.player = buf[7];
     out.mod_version = w3c_get_u32(buf + 8);
     out.session = w3c_get_u32(buf + 12);
     out.seq = w3c_get_u32(buf + 16);
-    if (out.type == W3C_JOIN_REJECT) {
+    if (out.type == W3C_JOIN_REJECT && foreign) {
+        out.reason = W3C_REJECT_VERSION;
+    } else if (out.type == W3C_JOIN_REJECT) {
         out.reason = buf[20];
         if (out.reason != W3C_REJECT_VERSION && out.reason != W3C_REJECT_FULL)
             return W3C_ERR_VALUE;

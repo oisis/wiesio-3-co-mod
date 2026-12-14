@@ -7,6 +7,8 @@ cd "$(dirname "$0")/../.."
 source tools/test/relay.sh
 
 PORT=${W3C_TEST_PORT:-40199}
+PROTOCOL=$(sed -n 's/^#define W3C_PROTOCOL_VERSION \([0-9]*\)$/\1/p' shared/protocol.h)  # single source
+[[ -n $PROTOCOL ]] || { echo "net: W3C_PROTOCOL_VERSION not found in shared/protocol.h" >&2; exit 1; }
 TMP=$(mktemp -d)
 trap 'relay_stop; rm -rf "$TMP"' EXIT
 
@@ -39,6 +41,15 @@ case_version-reject() {
     local rc=0
     fc --session 102 --version 9.9.9 --join-seq 7 >"$TMP/vr" || rc=$?  # non-zero: the REJECT must echo it
     if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/vr"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
+}
+
+case_protocol-reject() {
+    # a client of another protocol version gets REJECT version in its own version (handshake frame)
+    local rc=0 old=$((PROTOCOL - 1))
+    fc --session 103 --protocol "$old" --join-seq 9 >"$TMP/pr" || rc=$?
+    if [[ $rc != 3 ]] || ! grep -q "^REJECT version protocol $old\$" "$TMP/pr"; then
+        echo "rc=$rc, want 3 and REJECT version protocol $old: $(cat "$TMP/pr")"; return 1
+    fi
 }
 
 case_relay-state() {
@@ -187,7 +198,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
+cases=(join version-reject protocol-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

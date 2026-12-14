@@ -17,6 +17,7 @@ static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION;
 static uint32_t session = 1;
 static uint32_t join_seq;
+static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
 
 #define PI 3.14159265358979323846
 
@@ -54,7 +55,7 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
 static int join(void)
 {
     for (int attempt = 0; attempt < 6; attempt++) {
-        struct w3c_packet join = {.type = W3C_JOIN, .seq = join_seq}, r;
+        struct w3c_packet join = {.protocol = protocol, .type = W3C_JOIN, .seq = join_seq}, r;
         send_packet(&join);
         int64_t end = now_ms() + 500;
         while (now_ms() < end) {
@@ -62,6 +63,10 @@ static int join(void)
                 continue;
             if ((r.type == W3C_JOIN_REJECT || r.type == W3C_JOIN_ACK) && r.seq != join_seq)
                 continue; /* the relay echoes the JOIN's seq */
+            if (r.type == W3C_JOIN_REJECT && r.protocol != W3C_PROTOCOL_VERSION) {
+                printf("REJECT version protocol %u\n", r.protocol);
+                exit(3);
+            }
             if (r.type == W3C_JOIN_REJECT) {
                 printf("REJECT %s\n", r.reason == W3C_REJECT_VERSION ? "version" : "full");
                 exit(3);
@@ -87,7 +92,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--record]\n");
     return 2;
 }
 
@@ -125,6 +130,12 @@ int main(int argc, char **argv)
             local_port = strtol(argv[++i], &end, 10);
             if (*argv[i] == '\0' || *end != '\0' || local_port < 1 || local_port > 65535)
                 return usage();
+        } else if (!strcmp(argv[i], "--protocol") && has_arg) {
+            char *end;
+            long v = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || v < 1 || v > 65535)
+                return usage();
+            protocol = (uint16_t)v;
         } else if (!strcmp(argv[i], "--join-seq") && has_arg) {
             char *end;
             errno = 0;
