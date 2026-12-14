@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart, fast_travel. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -44,6 +44,8 @@ case $SCENARIO in
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
+    # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
+    area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -268,6 +270,10 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
+    fi
+    if [[ $SCENARIO == area_change ]] && ! { fresh "$SLOG" &&
+        awk '/W3C peer left [1-5] 4 "[^"]+"\r?$/ {l++} /W3C peer arrived [1-5]\r?$/ && l {a++} END {exit !(l == 1 && a == 1)}' "$SLOG"; }; then
+        finish 1 "ingame: area_change passed in the script but scriptslog.txt lacks one 'W3C peer left <id> 4 \"<name>\"' then one 'W3C peer arrived <id>'"
     fi
     if [[ $SCENARIO == fast_travel ]] && ! { fresh "$BIN/witcher3-coop.log" && [[ $(grep -c 'joined p=' "$BIN/witcher3-coop.log") == 1 ]] &&
         ! grep -q 'rejoin:' "$BIN/witcher3-coop.log" && grep -q '^RECENTRE 4$' "$RESULTS/fakeclient.log"; }; then

@@ -5,7 +5,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down'
-		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel';
+		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
+		|| scenario == 'area_change';
 }
 
 @addField(CR4Game)
@@ -567,6 +568,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestRelayRestart())
 			return;
 	}
+	else if (scenario == 'area_change')
+	{
+		if (!W3CTestAreaChange())
+			return;
+	}
 	else if (scenario == 'fast_travel')
 	{
 		if (!theGame.W3CTestFastTravel())
@@ -653,3 +659,37 @@ function W3CTestFastTravel() : bool
 	return false;
 }
 
+// area_change: the orbiter reports another area from 20 s to 40 s of its orbit. Phases (w3cGhostPhase): 0 = start,
+// 1 = waiting for its puppet, 2 = puppet up, 3 = puppet gone while the peer is away, then up again when it is back.
+// The harness checks the "W3C peer left" and "W3C peer arrived" lines.
+@addMethod(CR4Player)
+function W3CTestAreaChange() : bool
+{
+	var id : int;
+
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && id != 0)
+	{
+		w3cGhostPhase = 2;
+		w3cGhostUpTime = w3cTestTime;
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+	}
+	else if (w3cGhostPhase == 2 && id == 0)
+	{
+		w3cGhostPhase = 3;
+		LogChannel('W3C', "W3C-TEST-INFO puppet gone after " + FloatToStringPrec(w3cTestTime - w3cGhostUpTime, 1) + " s");
+	}
+	else if (w3cGhostPhase == 3 && id != 0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS area_change");
+		return true;
+	}
+	if (w3cTestTime > 180.0)
+		return W3CTestGhostFail("phase " + IntToString(w3cGhostPhase) + " after 180 s");
+	return false;
+}

@@ -1,36 +1,64 @@
 // Sends the player's own state to the plugin every frame; the plugin rate-limits to 20 Hz (docs/re/native-bridge.md).
 
-// Wire values of STATE.area: never renumber, append only. 0 = none or unknown (AN_Undefined, AN_CombatTestLevel).
-// Names: vanilla scripts, engine/sound.ws InitializeAreaMusic and the other users of AN_*.
+// Wire values of STATE.area: never renumber, append only; the list ends at the first code without a name. 0 = none or
+// unknown (AN_Undefined, AN_CombatTestLevel). Names: vanilla scripts, engine/sound.ws InitializeAreaMusic and the
+// other users of AN_*.
+function W3CAreaName(code : int) : name
+{
+	switch (code)
+	{
+		case 1:
+			return 'AN_Prologue_Village';
+		case 2:
+			return 'AN_Prologue_Village_Winter';
+		case 3:
+			return 'AN_Velen';
+		case 4:
+			return 'AN_NMLandNovigrad';
+		case 5:
+			return 'AN_Skellige_ArdSkellig';
+		case 6:
+			return 'AN_Kaer_Morhen';
+		case 7:
+			return 'AN_Wyzima';
+		case 8:
+			return 'AN_Island_of_Myst';
+		case 9:
+			return 'AN_Spiral';
+		case 10:
+			return 'AN_Dlc_Bob';
+		case 11:
+			return 'AN_Bob';
+		default:
+			return '';
+	}
+}
+
 function W3CAreaCode(area : name) : int
 {
-	switch (area)
+	var code : int;
+
+	if (area == '')
+		return 0;
+	for (code = 1; W3CAreaName(code) != ''; code += 1)
 	{
-		case 'AN_Prologue_Village':
-			return 1;
-		case 'AN_Prologue_Village_Winter':
-			return 2;
-		case 'AN_Velen':
-			return 3;
-		case 'AN_NMLandNovigrad':
-			return 4;
-		case 'AN_Skellige_ArdSkellig':
-			return 5;
-		case 'AN_Kaer_Morhen':
-			return 6;
-		case 'AN_Wyzima':
-			return 7;
-		case 'AN_Island_of_Myst':
-			return 8;
-		case 'AN_Spiral':
-			return 9;
-		case 'AN_Dlc_Bob':
-			return 10;
-		case 'AN_Bob':
-			return 11;
-		default:
-			return 0;
+		if (W3CAreaName(code) == area)
+			return code;
 	}
+	return 0;
+}
+
+// The area's name as the world map shows it, "" for none or an unknown code.
+function W3CAreaDisplayName(code : int) : string
+{
+	var key : name;
+
+	if (W3CAreaName(code) == '')
+		return "";
+	key = theGame.GetCommonMapManager().GetLocalisationNameFromAreaType(W3CAreaName(code));
+	if (key == '')
+		return "";
+	return GetLocStringByKeyExt(NameToString(key));
 }
 
 // Last status the player was told about; on the game object so a load does not repeat it. 0 = none yet.

@@ -115,7 +115,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -126,6 +126,7 @@ int main(int argc, char **argv)
     uint32_t flags = 0;         /* --mounted / --swimming: STATE flag W3C_STATE_MOUNTED / W3C_STATE_SWIMMING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
+    long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -144,6 +145,13 @@ int main(int argc, char **argv)
             char *end;
             orbit_radius = strtod(argv[++i], &end);
             if (*argv[i] == '\0' || *end != '\0' || !(orbit_radius > 0) || !isfinite(orbit_radius))
+                return usage();
+        } else if (!strcmp(argv[i], "--area-away") && i + 3 < argc) {
+            char *end1, *end2, *end3;
+            away_from = strtol(argv[++i], &end1, 10);
+            away_to = strtol(argv[++i], &end2, 10);
+            away_area = strtol(argv[++i], &end3, 10);
+            if (*end1 || *end2 || *end3 || away_from < 0 || away_to <= away_from || away_area < 1 || away_area > 255)
                 return usage();
         } else if (!strcmp(argv[i], "--orbit-speed") && has_arg) {
             char *end;
@@ -194,7 +202,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius))
+    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius))
         return usage();
     if (!orbit_speed)
         orbit_speed = 1.6;
@@ -239,6 +247,8 @@ int main(int argc, char **argv)
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
             s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
+            if (away_area && t >= away_from && t < away_to)
+                s.state.area = (uint32_t)away_area; /* gone to another area, still sending */
             if (sent == 1)
                 printf("SELF %.3f %.3f %.3f\n", s.state.x, s.state.y, s.state.z);
             send_packet(&s);

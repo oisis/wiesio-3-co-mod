@@ -235,6 +235,10 @@ var w3cPuppetTeleports : array<int>;
 @addField(CR4Player)
 var w3cPuppetSeqTime : array<float>;
 
+// Area code of each peer's latest state, -1 before the first one: a change tells the player where the peer went.
+@addField(CR4Player)
+var w3cPuppetArea : array<int>;
+
 @addMethod(CR4Player)
 function W3CPuppetUp(id : int) : bool
 {
@@ -652,6 +656,33 @@ function W3CPuppetDespawn(id : int) : void
 	LogChannel('W3C', "W3C puppet gone " + IntToString(id));
 }
 
+// A peer changed area: tell the player when it left ours or came into it. Changes between two other areas are silent.
+@addMethod(CR4Player)
+function W3CPuppetAreaNotice(id : int, from : int, to : int, area : int) : void
+{
+	var text : string;
+	var where : string;
+
+	if (from == area && to != area)
+	{
+		where = W3CAreaDisplayName(to);
+		LogChannel('W3C', "W3C peer left " + IntToString(id) + " " + IntToString(to) + " \"" + where + "\"");
+		if (where == "")
+			text = "Player " + IntToString(id) + " left the area";
+		else
+			text = "Player " + IntToString(id) + " left for " + where;
+	}
+	else if (to == area && from != area)
+	{
+		LogChannel('W3C', "W3C peer arrived " + IntToString(id));
+		text = "Player " + IntToString(id) + " is here";
+	}
+	else
+		return;
+	if (theGame.GetHud())
+		theGame.GetGuiManager().ShowNotification(text);
+}
+
 // One peer per call; W3C_PeerSeq first, the W3C_Peer fields read its snapshot.
 @addMethod(CR4Player)
 function W3CPuppetUpdate(id : int, area : int, now : float) : void
@@ -663,6 +694,14 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	seq = W3C_PeerSeq(id);
 	peerArea = (int)W3C_Peer(id, 5);
 	inOurArea = seq != 0 && peerArea != 0 && peerArea == area;
+	if (seq == 0)
+		w3cPuppetArea[id] = -1;  // gone: its next state is a first one again
+	else if (peerArea != w3cPuppetArea[id])
+	{
+		if (w3cPuppetArea[id] != -1 && area != 0)
+			W3CPuppetAreaNotice(id, w3cPuppetArea[id], peerArea, area);
+		w3cPuppetArea[id] = peerArea;
+	}
 	if (seq != w3cPuppetSeq[id])
 	{
 		w3cPuppetSeq[id] = seq;
@@ -738,6 +777,9 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetPrevTime.Resize(6);
 		w3cPuppetMeasured.Resize(6);
 		w3cPuppetTeleports.Resize(6);
+		w3cPuppetArea.Resize(6);
+		for (id = 0; id <= 5; id += 1)
+			w3cPuppetArea[id] = -1;
 		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();
