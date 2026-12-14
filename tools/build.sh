@@ -30,7 +30,10 @@ if ((${#client[@]})); then
     echo "built out/witcher3-coop.asi"
 fi
 if ((${#server[@]})); then
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -o out/relay "${server[@]}"
+    # public-facing: position-independent (ASLR) static binary with stack canaries and zeroed locals; zig cc links
+    # -pie statically (it refuses -static-pie). musl's static-pie start never applies RELRO: .got stays writable.
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -fPIE -pie -fstack-protector-strong -ftrivial-auto-var-init=zero \
+        -o out/relay "${server[@]}"
     echo "built out/relay"
 fi
 if [[ -f tools/fakeclient.c ]]; then
