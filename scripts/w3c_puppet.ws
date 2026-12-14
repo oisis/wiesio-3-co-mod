@@ -1,5 +1,6 @@
-// Remote-player puppets (T18, T19, T29): one geralt_npc per peer id 1..5, spawned, driven and removed from the peer's STATEs.
-// Facts: docs/re/witcherscript-api.md, section 1.7 (remote-player puppet).
+// Remote-player puppets (T18, T19, T29, T31): one geralt_npc per peer id 1..5, spawned, driven and removed from the
+// peer's STATEs. A mounted peer's puppet sits attached to a riderless horse, and the horse is driven instead.
+// Facts: docs/re/witcherscript-api.md, section 1.7 (remote-player puppet, puppet on a horse).
 
 // Seconds of peer motion the puppet steers ahead of the latest state.
 function W3CPuppetLead() : float
@@ -82,6 +83,28 @@ function W3CPuppetRelativeSpeed(mps : float) : float
 	return 4.0;
 }
 
+// Horse ground speed (m/s) to its relative speed, piecewise linear through the T30 target speeds (rel 1 -> 1.77,
+// rel 3 -> 6.12, section 1.7); faster peers get rel 3 and the teleport fallback.
+function W3CPuppetHorseRelativeSpeed(mps : float) : float
+{
+	if (mps <= 0.0)
+		return 0.0;
+	if (mps < 1.77)
+		return mps / 1.77;
+	return MinF(1.0 + 2.0 * (mps - 1.77) / 4.35, 3.0);
+}
+
+function W3CPuppetHorseRetry() : float
+{
+	return 5.0;
+}
+
+// Where the puppet sits on the horse (T30 spikes 2-4: '' slot, this offset).
+function W3CPuppetSeat() : Vector
+{
+	return Vector(0.0, -0.1, 0.95);
+}
+
 // Gait for a relative speed: 1 walk, 2 run (MT_Run lets rel go above 1), 3 sprint (MT_Sprint above 3).
 function W3CPuppetGaitFor(rel : float) : int
 {
@@ -113,6 +136,23 @@ function W3CPuppetTag(id : int) : name
 			return 'w3c_peer_4';
 		default:
 			return 'w3c_peer_5';
+	}
+}
+
+function W3CPuppetHorseTag(id : int) : name
+{
+	switch (id)
+	{
+		case 1:
+			return 'w3c_horse_1';
+		case 2:
+			return 'w3c_horse_2';
+		case 3:
+			return 'w3c_horse_3';
+		case 4:
+			return 'w3c_horse_4';
+		default:
+			return 'w3c_horse_5';
 	}
 }
 
@@ -154,6 +194,34 @@ var w3cPuppetGait : array<int>;
 // Engine time since the puppet has been blocked, 0 when it is not.
 @addField(CR4Player)
 var w3cPuppetStuckSince : array<float>;
+
+// The peer's latest state has W3C_STATE_MOUNTED (shared/protocol.h).
+@addField(CR4Player)
+var w3cPuppetMounted : array<bool>;
+
+// The puppet's horse while the peer rides, else NULL.
+@addField(CR4Player)
+var w3cPuppetHorse : array<CNewNPC>;
+
+// Engine time of the last failed horse attachment: the next try waits W3CPuppetHorseRetry seconds.
+@addField(CR4Player)
+var w3cPuppetHorseFailed : array<float>;
+
+// Position and engine time of the driven entity at the start of the speed window: a horse's GetVelocity mostly reads 0
+// (T30), and its position moves in steps a few frames apart (T31), so its speed is measured over >= 0.5 s.
+@addField(CR4Player)
+var w3cPuppetPrevPos : array<Vector>;
+
+@addField(CR4Player)
+var w3cPuppetPrevTime : array<float>;
+
+// Ground speed (m/s) of the driven entity over the last speed window.
+@addField(CR4Player)
+var w3cPuppetMeasured : array<float>;
+
+// Teleports of the puppet or its horse since it appeared (read by ghost_horse).
+@addField(CR4Player)
+var w3cPuppetTeleports : array<int>;
 
 // Engine time of the last new seq of the peer; kept after the puppet is gone (read by ghost_leave).
 @addField(CR4Player)
@@ -202,6 +270,7 @@ function W3CPuppetStoreTarget(id : int) : void
 	w3cPuppetTarget[id] = next;
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
 	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
+	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 }
 
 // 2D distance from the puppet to the peer's latest position, -1 without a puppet.
@@ -213,13 +282,99 @@ function W3CPuppetError(id : int) : float
 	return VecLength2D(w3cPuppetTarget[id] - w3cPuppets[id].GetWorldPosition());
 }
 
-// Ground speed (m/s) the engine reports for the puppet, -1 without one (a teleport gives none).
+// Ground speed (m/s) the engine reports for the puppet, -1 without one (a teleport gives none). On a horse: the
+// horse's measured speed (W3CPuppetMeasured).
 @addMethod(CR4Player)
 function W3CPuppetGroundSpeed(id : int) : float
 {
 	if (!W3CPuppetUp(id))
 		return -1.0;
+	if (w3cPuppetHorse[id])
+		return w3cPuppetMeasured[id];
 	return VecLength2D(w3cPuppets[id].GetMovingAgentComponent().GetVelocity());
+}
+
+// 1 when the puppet sits on its horse, 0 on foot, -1 without a puppet.
+@addMethod(CR4Player)
+function W3CPuppetRiding(id : int) : int
+{
+	if (!W3CPuppetUp(id))
+		return -1;
+	if (w3cPuppetHorse[id])
+		return 1;
+	return 0;
+}
+
+@addMethod(CR4Player)
+function W3CPuppetTeleports(id : int) : int
+{
+	return w3cPuppetTeleports[id];
+}
+
+// A horse under the puppet when the peer mounts, gone when the peer dismounts.
+@addMethod(CR4Player)
+function W3CPuppetSyncHorse(id : int, now : float) : void
+{
+	var npc : CNewNPC;
+	var horse : CNewNPC;
+	var template : CEntityTemplate;
+	var tags : array<name>;
+
+	npc = w3cPuppets[id];
+	horse = w3cPuppetHorse[id];
+	if (w3cPuppetMounted[id] && !horse && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry()))
+	{
+		template = (CEntityTemplate)LoadResource('horse');
+		if (!template)
+			return;
+		tags.PushBack(W3CPuppetHorseTag(id));
+		horse = (CNewNPC)theGame.CreateEntity(template, w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0), true,
+			false, false, PM_DontPersist, tags);
+		if (!horse)
+			return;
+		horse.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+		horse.SetAttackableByPlayerPersistent(false);
+		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
+		horse.GetHorseComponent().SetMountableByPlayer(false);  // horseComponent.ws: disables the horseMount interaction
+		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
+		npc.EnableCollisions(false);
+		if (!npc.CreateAttachment(horse, '', W3CPuppetSeat(), EulerAngles(0, 0, 0)))
+		{
+			horse.Destroy();
+			npc.EnableCollisions(true);
+			w3cPuppetHorseFailed[id] = now;
+			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
+			return;
+		}
+		w3cPuppetHorse[id] = horse;
+		w3cPuppetGait[id] = 0;
+		w3cPuppetStuckSince[id] = 0.0;
+		w3cPuppetPrevTime[id] = 0.0;
+		LogChannel('W3C', "W3C puppet mounted " + IntToString(id));
+	}
+	else if (!w3cPuppetMounted[id] && horse)
+	{
+		W3CPuppetDropHorse(id);
+		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		LogChannel('W3C', "W3C puppet dismounted " + IntToString(id));
+	}
+}
+
+@addMethod(CR4Player)
+function W3CPuppetDropHorse(id : int) : void
+{
+	if (!w3cPuppetHorse[id])
+		return;
+	if (w3cPuppets[id])
+	{
+		w3cPuppets[id].BreakAttachment();
+		w3cPuppets[id].EnableCollisions(true);
+		w3cPuppetGait[id] = 0;
+		w3cPuppetStuckSince[id] = 0.0;
+		w3cPuppetPrevTime[id] = 0.0;
+	}
+	w3cPuppetHorse[id].Destroy();
+	w3cPuppetHorse[id] = NULL;
 }
 
 // Dress as in the T19a spike (VERIFIED): the Geralt NPC spawns bald and bare-chested.
@@ -246,25 +401,45 @@ function W3CPuppetDress(npc : CNewNPC) : void
 }
 
 // Every frame: teleport when far, stand when arrived, slide after a peer faster than a sprint, else walk, run or sprint
-// toward the target (locomotion C, VERIFIED T19a and T28).
+// toward the target (locomotion C, VERIFIED T19a and T28). A mounted puppet's horse is driven the same way (T30).
 @addMethod(CR4Player)
 function W3CPuppetDrive(id : int, now : float) : void
 {
 	var npc : CNewNPC;
 	var mac : CMovingAgentComponent;
+	var pos : Vector;
 	var delta : Vector;
 	var dist : float;
 	var mps : float;
+	var moving : float;
 	var speed : float;
 	var lead : float;
 	var rel : float;
+	var horse : bool;
 
 	npc = w3cPuppets[id];
-	delta = w3cPuppetTarget[id] - npc.GetWorldPosition();
+	horse = false;
+	if (w3cPuppetHorse[id])  // an array element cannot be compared with NULL (section 1.7)
+	{
+		horse = true;
+		npc = w3cPuppetHorse[id];
+	}
+	pos = npc.GetWorldPosition();
+	if (w3cPuppetPrevTime[id] == 0.0 || now - w3cPuppetPrevTime[id] >= 0.5)
+	{
+		if (w3cPuppetPrevTime[id] > 0.0)
+			w3cPuppetMeasured[id] = VecDistance2D(pos, w3cPuppetPrevPos[id]) / (now - w3cPuppetPrevTime[id]);
+		w3cPuppetPrevPos[id] = pos;
+		w3cPuppetPrevTime[id] = now;
+	}
+	delta = w3cPuppetTarget[id] - pos;
 	dist = VecLength2D(delta);
 	mac = npc.GetMovingAgentComponent();
+	moving = VecLength2D(mac.GetVelocity());
+	if (horse)
+		moving = w3cPuppetMeasured[id];
 	// Blocked (walls stop locomotion C, T19a): no ground speed while still away from the target.
-	if (dist < W3CPuppetStuckDistance() || VecLength2D(mac.GetVelocity()) > W3CPuppetStuckSpeed())
+	if (dist < W3CPuppetStuckDistance() || moving > W3CPuppetStuckSpeed())
 		w3cPuppetStuckSince[id] = 0.0;
 	else if (w3cPuppetStuckSince[id] == 0.0)
 		w3cPuppetStuckSince[id] = now;
@@ -282,6 +457,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	{
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
+		w3cPuppetTeleports[id] += 1;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
@@ -306,6 +482,13 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 	else
 		mac.SetGameplayMoveDirection(VecHeading(delta));
+	if (horse)  // the horse's own gaits follow its relative speed (T30)
+	{
+		// Catch up gently: a galloping horse overshoots a curve and stops to turn round (T31), the teleport fallback
+		// covers larger gaps.
+		mac.SetGameplayRelativeMoveSpeed(W3CPuppetHorseRelativeSpeed(MinF(mps, speed * 1.5 + 1.0)));
+		return;
+	}
 	rel = W3CPuppetRelativeSpeed(mps);
 	W3CPuppetSetGait(id, mac, W3CPuppetGaitFor(rel));
 	mac.SetGameplayRelativeMoveSpeed(rel);
@@ -361,6 +544,9 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetStoreTarget(id);
 	w3cPuppetGait[id] = 0;
 	w3cPuppetStuckSince[id] = 0.0;
+	w3cPuppetPrevTime[id] = 0.0;
+	w3cPuppetTeleports[id] = 0;
+	w3cPuppetHorseFailed[id] = 0.0;
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
 }
@@ -373,6 +559,7 @@ function W3CPuppetDespawn(id : int) : void
 	module = W3CPuppetOneliners();
 	if (module)
 		module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
+	W3CPuppetDropHorse(id);
 	if (w3cPuppets[id])
 		w3cPuppets[id].Destroy();
 	w3cPuppets[id] = NULL;
@@ -403,7 +590,10 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
 	if (w3cPuppets[id])
+	{
+		W3CPuppetSyncHorse(id, now);
 		W3CPuppetDrive(id, now);
+	}
 }
 
 // A new player object starts with empty arrays; puppets an earlier player object spawned (for example
@@ -412,6 +602,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 function W3CPuppetDestroyOrphans() : void
 {
 	var entities : array<CEntity>;
+	var horses : array<CEntity>;
 	var module : CR4HudModuleOneliners;
 	var id, i : int;
 
@@ -422,6 +613,10 @@ function W3CPuppetDestroyOrphans() : void
 		theGame.GetEntitiesByTag(W3CPuppetTag(id), entities);
 		for (i = 0; i < entities.Size(); i += 1)
 			entities[i].Destroy();
+		horses.Clear();
+		theGame.GetEntitiesByTag(W3CPuppetHorseTag(id), horses);
+		for (i = 0; i < horses.Size(); i += 1)
+			horses[i].Destroy();
 		if (entities.Size() > 0 && module)
 			module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
 	}
@@ -445,6 +640,13 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetSpeed.Resize(6);
 		w3cPuppetStuckSince.Resize(6);
 		w3cPuppetGait.Resize(6);
+		w3cPuppetMounted.Resize(6);
+		w3cPuppetHorseFailed.Resize(6);
+		w3cPuppetHorse.Resize(6);
+		w3cPuppetPrevPos.Resize(6);
+		w3cPuppetPrevTime.Resize(6);
+		w3cPuppetMeasured.Resize(6);
+		w3cPuppetTeleports.Resize(6);
 		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();

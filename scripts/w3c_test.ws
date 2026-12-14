@@ -4,7 +4,7 @@
 function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
-		|| scenario == 'version_mismatch' || scenario == 'relay_down' || scenario == 'relay_restart';
+		|| scenario == 'ghost_horse' || scenario == 'version_mismatch' || scenario == 'relay_down' || scenario == 'relay_restart';
 }
 
 @addField(CR4Game)
@@ -273,6 +273,13 @@ var w3cGhostRunning : int;
 @addField(CR4Player)
 var w3cGhostSpeedSum : float;
 
+// ghost_horse: the puppet's teleport count when sampling started, and samples with the puppet on its horse
+@addField(CR4Player)
+var w3cGhostTeleports : int;
+
+@addField(CR4Player)
+var w3cGhostRiding : int;
+
 // An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
 @addMethod(CR4Player)
 function W3CTestGhostMove() : void
@@ -292,6 +299,9 @@ function W3CTestGhostMove() : void
 // 4.5 m (a running puppet trails the latest state by ~0.8 s, ~3.2 m at 4 m/s, section 1.7), move type run or sprint in
 // 80 % and a mean engine ground speed above 2.0 m/s (walking measures ~1.4, a teleport gives none; one sample of
 // GetVelocity swings 1.7-5.4 m/s while running, so only the mean is checked).
+// ghost_horse: on its horse in every sample, every sample within 8 m, at most 8 teleports while sampling and a mean
+// horse speed above 0.8 m/s: the horse walks and the teleport fallback catches it up (T31 measured a teleport every
+// 5-8 s at a walk on an 8 m circle; smooth following is backlog).
 @addMethod(CR4Player)
 function W3CTestGhostSample() : bool
 {
@@ -300,18 +310,39 @@ function W3CTestGhostSample() : bool
 	var v : float;
 	var limit : float;
 	var run : bool;
+	var horse : bool;
+	var riding : int;
+	var tp : int;
 
 	run = theGame.W3CTestWorldScenario() == 'ghost_run';
+	horse = theGame.W3CTestWorldScenario() == 'ghost_horse';
 	limit = 1.5;
 	if (run)
 		limit = 4.5;
+	if (horse)
+		limit = 8.0;
 	err = W3CPuppetError(w3cGhostId);
 	gait = W3CPuppetGait(w3cGhostId);
 	v = W3CPuppetGroundSpeed(w3cGhostId);
+	riding = W3CPuppetRiding(w3cGhostId);
+	if (w3cGhostSamples == 0)
+		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
+	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
 	if (err < 0.0)
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
-		+ FloatToStringPrec(v, 2));
+		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp));
+	if (riding == 1)
+		w3cGhostRiding += 1;
+	if (horse)
+	{
+		if (riding != 1)
+			return W3CTestGhostFail("the puppet is not on its horse in sample " + IntToString(w3cGhostSamples + 1));
+		if (tp > 8)
+			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
+	}
+	else if (riding != 0)
+		return W3CTestGhostFail("the puppet of a peer on foot rides");
 	w3cGhostSamples += 1;
 	if (err <= limit)
 		w3cGhostGood += 1;
@@ -321,10 +352,15 @@ function W3CTestGhostSample() : bool
 	w3cGhostNext += 1.0;
 	if (w3cGhostSamples < 30)
 		return false;
-	if ((!run && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
+	if ((!run && !horse && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
-	if ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2))
+	if (horse && w3cGhostGood < w3cGhostSamples)
+		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
+			+ FloatToStringPrec(limit, 1) + " m");
+	if (horse && w3cGhostSpeedSum < 0.8 * w3cGhostSamples)
+		return W3CTestGhostFail("mean horse speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
+	if (!horse && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
 	if (run && w3cGhostSpeedSum < 2.0 * w3cGhostSamples)
 		return W3CTestGhostFail("mean ground speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
@@ -472,7 +508,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestGhostLeave())
 			return;
 	}
-	else if (scenario == 'ghost' || scenario == 'ghost_run')
+	else if (scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_horse')
 	{
 		if (!W3CTestGhost())
 			return;

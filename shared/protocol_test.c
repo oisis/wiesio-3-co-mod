@@ -32,6 +32,7 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
         assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
         assert(out.state.speed == in.state.speed && out.state.area == in.state.area);
+        assert(out.state.flags == in.state.flags);
     }
 }
 
@@ -69,8 +70,11 @@ int main(void)
     p.state.yaw = -179.5f;
     p.state.speed = 5.5f;
     p.state.area = 0xDEADBEEFu;
+    p.state.flags = W3C_STATE_MOUNTED;
     p.gen = 0xFEEDF00Du;
     roundtrip(p, W3C_MAX_PACKET);
+    assert(w3c_encode(&p, buf, sizeof buf) == W3C_MAX_PACKET); /* flags then generation */
+    assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE);
 
     /* layout: little-endian, magic bytes "W3CO" */
     p = make(W3C_PING);
@@ -89,7 +93,7 @@ int main(void)
     buf[0] ^= 0xFF;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_MAGIC);
     len = encode_state(buf);
-    buf[4] = 2; /* v2 packet */
+    buf[4] = 3; /* v3 packet */
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL);
     len = encode_state(buf);
     buf[6] = 0;
@@ -97,7 +101,7 @@ int main(void)
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
-    /* v2 24-byte STATE payload; a LEAVE without its generation */
+    /* v3 28-byte STATE payload; a LEAVE without its generation */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
     p = make(W3C_LEAVE);

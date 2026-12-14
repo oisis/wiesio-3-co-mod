@@ -18,7 +18,7 @@
 /* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
     float x, y, z, yaw, speed;
-    uint32_t area;
+    uint32_t area, flags;
     uint64_t updated_ms;
 };
 
@@ -53,6 +53,7 @@ static void send_state(void)
     p.state.yaw = local_state.yaw;
     p.state.speed = local_state.speed;
     p.state.area = local_state.area;
+    p.state.flags = local_state.flags;
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
@@ -204,7 +205,7 @@ void net_start(const struct w3c_config *c)
     CloseHandle(h);
 }
 
-void net_set_state(float x, float y, float z, float yaw, float speed, int area)
+void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags)
 {
     if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
         return;
@@ -213,7 +214,7 @@ void net_set_state(float x, float y, float z, float yaw, float speed, int area)
         speed = 0.0f; /* the relay drops a STATE with a negative speed */
     }
     AcquireSRWLockExclusive(&lock);
-    local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, GetTickCount64()};
+    local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, (uint32_t)flags, GetTickCount64()};
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -292,6 +293,8 @@ float net_peer_field(int id, int field)
         return st->state.speed;
     case 5:
         return (float)st->state.area;
+    case 6:
+        return (float)st->state.flags;
     default:
         return 0.0f;
     }

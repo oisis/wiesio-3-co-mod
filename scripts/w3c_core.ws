@@ -8,7 +8,7 @@ import function W3C_TestScenario() : name;
 // W3C_PeerSeq: 0 = no such peer, otherwise changes whenever a new state arrives.
 // W3C_Peer reads the state captured by the last W3C_PeerSeq(id) call (0.0 before any, or for no peer).
 // W3C_Peer field: 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area; 0.0 for no peer or bad field.
-import function W3C_SetState(x, y, z, yaw, speed : float, area : int);
+import function W3C_SetState(x, y, z, yaw, speed : float, area : int, flags : int);
 import function W3C_Status() : int;
 import function W3C_PlayerId() : int;
 import function W3C_PeerSeq(id : int) : int;

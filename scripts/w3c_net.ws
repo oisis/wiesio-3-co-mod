@@ -97,18 +97,56 @@ function W3CNetNotices() : int
 	return w3cNetNotices;
 }
 
+// Horse position and engine time at the start of the speed window while mounted: a horse's GetVelocity mostly reads 0
+// (T30) and its position moves in steps a few frames apart (T31), so its speed is the distance covered over >= 0.5 s.
+@addField(CR4Player)
+var w3cNetHorsePos : Vector;
+
+@addField(CR4Player)
+var w3cNetHorseTime : float;
+
+@addField(CR4Player)
+var w3cNetHorseSpeed : float;
+
 @addMethod(CR4Player)
 timer function W3CNetTick(dt : float, id : int) : void
 {
+	var horse : CNewNPC;
 	var pos : Vector;
+	var heading : float;
 	var speed : float;
+	var now : float;
 	var area : int;
+	var flags : int;
 
 	theGame.W3CNetNotify(W3C_Status());
-	pos = GetWorldPosition();
-	speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
-	W3C_SetState(pos.X, pos.Y, pos.Z, GetHeading(), speed, area);
+	horse = (CNewNPC)GetUsedVehicle();
+	if (horse && IsUsingHorse(true))  // mounted (actor.ws: IsUsingHorse, GetUsedVehicle): send the horse
+	{
+		pos = horse.GetWorldPosition();
+		heading = horse.GetHeading();
+		now = theGame.GetEngineTimeAsSeconds();
+		if (w3cNetHorseTime == 0.0 || now - w3cNetHorseTime >= 0.5)
+		{
+			if (w3cNetHorseTime > 0.0)
+				w3cNetHorseSpeed = VecDistance2D(pos, w3cNetHorsePos) / (now - w3cNetHorseTime);
+			w3cNetHorsePos = pos;
+			w3cNetHorseTime = now;
+		}
+		speed = w3cNetHorseSpeed;
+		flags = 1;  // W3C_STATE_MOUNTED, shared/protocol.h
+	}
+	else
+	{
+		w3cNetHorseTime = 0.0;
+		w3cNetHorseSpeed = 0.0;
+		pos = GetWorldPosition();
+		heading = GetHeading();
+		speed = VecLength2D(GetMovingAgentComponent().GetVelocity());
+		flags = 0;
+	}
+	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags);
 	W3CPuppetTick(area);
 }
 

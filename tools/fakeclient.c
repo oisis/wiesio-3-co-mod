@@ -77,8 +77,8 @@ static int join(void)
 static void print_packet(const struct w3c_packet *p)
 {
     if (p->type == W3C_STATE)
-        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
-               p->state.yaw, p->state.speed, p->state.area, p->gen);
+        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
+               p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags);
     else if (p->type == W3C_LEAVE)
         printf("LEAVE %u %u\n", p->player, p->gen);
     else if (p->type == W3C_PONG)
@@ -87,7 +87,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--record]\n");
     return 2;
 }
 
@@ -95,6 +95,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
+    uint32_t flags = 0;         /* --mounted: STATE flag W3C_STATE_MOUNTED */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
@@ -102,6 +103,8 @@ int main(int argc, char **argv)
             silent = 1;
         } else if (!strcmp(argv[i], "--record")) {
             record = 1;
+        } else if (!strcmp(argv[i], "--mounted")) {
+            flags = W3C_STATE_MOUNTED;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
             char *end;
             orbit_radius = strtod(argv[++i], &end);
@@ -190,6 +193,7 @@ int main(int argc, char **argv)
                 s.state.yaw = (float)((t + PI / 2) * 180 / PI);
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
+            s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
             if (sent == 1)
                 printf("SELF %.3f %.3f %.3f\n", s.state.x, s.state.y, s.state.z);
             send_packet(&s);

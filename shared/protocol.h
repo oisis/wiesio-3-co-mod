@@ -16,8 +16,9 @@
  *   JOIN, JOIN_ACK, PING, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
  *   LEAVE: u32 membership generation; 4 bytes
- *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 membership generation;
- *     28 bytes (floats are IEEE-754 bits, little-endian)
+ *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
+ *     u32 membership generation; 32 bytes (floats are IEEE-754 bits, little-endian). A mounted player sends the
+ *     horse's position, heading and speed.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
  * increasing (wrap-safe compare), and stamps the sender's into every STATE and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
@@ -37,14 +38,16 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 3
+#define W3C_PROTOCOL_VERSION 4
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20
-#define W3C_STATE_SIZE 28
+#define W3C_STATE_SIZE 32
 #define W3C_LEAVE_SIZE 4
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
+
+#define W3C_STATE_MOUNTED 1u /* STATE flags: rides a horse */
 
 enum w3c_type { W3C_JOIN = 1, W3C_JOIN_ACK, W3C_JOIN_REJECT, W3C_LEAVE, W3C_STATE, W3C_PING, W3C_PONG };
 
@@ -67,7 +70,7 @@ struct w3c_packet {
         uint8_t reason;
         struct {
             float x, y, z, yaw, speed;
-            uint32_t area;
+            uint32_t area, flags;
         } state;
     };
 };
@@ -156,7 +159,8 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_f32(buf + 32, p->state.yaw);
         w3c_put_f32(buf + 36, p->state.speed);
         w3c_put_u32(buf + 40, p->state.area);
-        w3c_put_u32(buf + 44, p->gen);
+        w3c_put_u32(buf + 44, p->state.flags);
+        w3c_put_u32(buf + 48, p->gen);
     } else if (p->type == W3C_LEAVE) {
         w3c_put_u32(buf + 20, p->gen);
     }
@@ -196,7 +200,8 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.state.yaw = w3c_get_f32(buf + 32);
         out.state.speed = w3c_get_f32(buf + 36);
         out.state.area = w3c_get_u32(buf + 40);
-        out.gen = w3c_get_u32(buf + 44);
+        out.state.flags = w3c_get_u32(buf + 44);
+        out.gen = w3c_get_u32(buf + 48);
         if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw) ||
             !isfinite(out.state.speed) || out.state.speed < 0.0f)
             return W3C_ERR_VALUE;
