@@ -210,9 +210,14 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2);
     assert(s.status == W3C_REJECTED_FULL);
-    session_tick(&s, 10 * W3C_JOIN_DEADLINE_MS); /* stays full, never unreachable while the relay answers */
+    session_tick(&s, W3C_PONG_TIMEOUT_MS + 2 + W3C_JOIN_DEADLINE_MS); /* full while the relay answers */
     assert(s.status == W3C_REJECTED_FULL);
     session_join_sent(&s, 1);
+    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2 + W3C_JOIN_DEADLINE_MS); /* each REJECT full restarts the deadline */
+    session_tick(&s, 10 * W3C_JOIN_DEADLINE_MS); /* then silence: the relay is gone */
+    assert(s.status == W3C_UNREACHABLE);
+    feed(&s, rej, 10 * W3C_JOIN_DEADLINE_MS);
+    assert(s.status == W3C_REJECTED_FULL);
     feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C0u), 10 * W3C_JOIN_DEADLINE_MS);
     uint32_t ck;
     assert(session_take_cookie(&s, &ck)); /* the handshake runs while full */

@@ -10,7 +10,7 @@
  * REJECTED_VERSION is final. */
 enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE };
 
-/* JOINING for this long without an ACK or REJECT: UNREACHABLE. */
+/* JOINING for this long without an ACK or REJECT, or REJECTED_FULL this long after the last REJECT full: UNREACHABLE. */
 #define W3C_JOIN_DEADLINE_MS 10000
 
 /* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */

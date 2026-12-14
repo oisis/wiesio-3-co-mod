@@ -47,7 +47,7 @@ One report per failed scenario:
 | B6 | Version mismatch | Players use different mod versions | Joining fails with a clear message; nobody crashes |
 | B7 | Cross-store | One player on Steam, one on GOG (or Epic) | B2 and B3 pass |
 | B8 | Bad network | One player on mobile hotspot or Wi-Fi far from the router | Movement may lag, but no crashes or disconnects for 5 minutes |
-| B9 | Full party | 5 players join; a 6th tries | First five play together; the 6th gets "session full" |
+| B9 | Full party | 5 players join; a 6th tries, then one of the five quits | First five play together; the 6th sees "Co-op: no free slot, retrying" and joins within about 15 s of the quit |
 
 ### C. Steam Deck (every release)
 

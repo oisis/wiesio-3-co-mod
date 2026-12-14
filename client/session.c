@@ -12,7 +12,7 @@ void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms)
 
 void session_tick(struct w3c_session *s, uint32_t now_ms)
 {
-    if (s->status == W3C_JOINING && now_ms - s->since_ms > W3C_JOIN_DEADLINE_MS) {
+    if ((s->status == W3C_JOINING || s->status == W3C_REJECTED_FULL) && now_ms - s->since_ms > W3C_JOIN_DEADLINE_MS) {
         s->status = W3C_UNREACHABLE;
     } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
         struct w3c_peer kept[W3C_MAX_PLAYERS + 1];
@@ -130,6 +130,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         return; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
+        s->since_ms = now_ms; /* full: the relay answers; no answer for the deadline makes it UNREACHABLE */
         return;
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)

@@ -64,7 +64,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `config relay=<a.b.c.d>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings (the rest of the session code is not logged) |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
 | `rejected version` | plugin, same log | relay runs another protocol or mod version; terminal, the net thread ends |
-| `rejected full, still trying` | plugin, same log | party or address quota full; JOINs go on every 5 s and an ACK joins (status -2 until then) |
+| `rejected full, still trying` | plugin, same log | party or address quota full; JOINs go on every 5 s and an ACK joins (status -2 until then; no reply for 10 s: unreachable) |
 | `net failed: <what> <code>` | plugin, same log | WSAStartup, socket, connect or thread creation failed; game keeps running without network |
 | `W3C-TEST-INFO tutorial unpaused` | scripts in a world scenario | the tutorial popup paused the world after the load and was unpaused (once per run) |
 | `W3C-TEST-INFO point <i> <x> <y> <z>` | scripts, `send_state` | position of the player 1 s after the teleport to point `i` (1..3), 3 decimals; the harness compares it with the STATEs the recorder received |
