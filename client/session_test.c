@@ -168,6 +168,13 @@ int main(void)
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, 2 * W3C_PONG_TIMEOUT_MS + 5);
     assert(s.status == W3C_REJECTED_VERSION);
+    joined(&s); /* after the grace period REJECT full is final */
+    session_tick(&s, W3C_PONG_TIMEOUT_MS + 1);
+    rej.reason = W3C_REJECT_FULL;
+    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 1 + W3C_REJOIN_FULL_GRACE_MS);
+    assert(s.status != W3C_REJECTED_FULL);
+    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2 + W3C_REJOIN_FULL_GRACE_MS);
+    assert(s.status == W3C_REJECTED_FULL);
     session_start(&s, SESSION, 0); /* a first join still ends on REJECT full */
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 1);

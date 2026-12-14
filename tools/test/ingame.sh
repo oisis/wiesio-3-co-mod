@@ -216,8 +216,8 @@ check_send_state() {
 
 if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == relay_restart ]] && ! { [[ -n $restarted ]] && fresh "$BIN/witcher3-coop.log" &&
-        awk '/joined p=/ {j++} /rejoin:/ && j {r = 1} /joined p=/ && r && j > 1 {ok = 1} END {exit !ok}' "$BIN/witcher3-coop.log"; }; then
-        finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, rejoin, join sequence"
+        awk '/joined p=/ {j++} /rejoin:/ && j {r++} /joined p=/ && r && j > 1 {ok = 1} END {exit !(ok && r == 1)}' "$BIN/witcher3-coop.log"; }; then
+        finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, one rejoin, join sequence"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"

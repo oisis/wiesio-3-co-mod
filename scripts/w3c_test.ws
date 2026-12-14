@@ -370,8 +370,9 @@ function W3CTestFailedStatus(want : int) : bool
 }
 
 // relay_restart: 0 = waiting for the join notice, 1 = asked for the restart. The re-join after the restart can take
-// less than a frame (loopback), so the script only checks that the session is joined again 25 s later (the plugin
-// notices the loss after 5 s of wall time); the harness checks the plugin log for the re-join.
+// less than a frame (loopback), so the script only checks that the session is joined on every frame from 25 s to 40 s
+// after the request (the plugin notices the loss after 5 s of wall time); the harness checks the plugin log for
+// exactly one re-join.
 @addField(CR4Player)
 var w3cRestartPhase : int;
 
@@ -400,7 +401,10 @@ function W3CTestRelayRestart() : bool
 	if (w3cTestTime - w3cRestartTime < 25.0)
 		return false;
 	if (status != 2)
-		return W3CTestGhostFail("status " + IntToString(status) + " 25 s after the restart request");
+		return W3CTestGhostFail("status " + IntToString(status) + " " + FloatToStringPrec(w3cTestTime - w3cRestartTime, 1)
+			+ " s after the restart request");
+	if (w3cTestTime - w3cRestartTime < 40.0)  // joined at 25 s and still at 40 s: PONGs keep the new membership
+		return false;
 	LogChannel('W3C', "W3C-TEST PASS relay_restart");
 	return true;
 }

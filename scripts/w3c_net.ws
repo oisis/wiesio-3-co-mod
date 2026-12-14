@@ -37,6 +37,10 @@ function W3CAreaCode(area : name) : int
 @addField(CR4Game)
 var w3cNetShownStatus : int;
 
+// Player id of the last "joined" notification: a re-join between two frames can change the id without a status change.
+@addField(CR4Game)
+var w3cNetShownId : int;
+
 // Number of notifications shown (read by the version_mismatch and relay_down scenarios).
 @addField(CR4Game)
 var w3cNetNotices : int;
@@ -65,8 +69,12 @@ function W3CNetStatusText(status : int) : string
 function W3CNetNotify(status : int) : void
 {
 	var text : string;
+	var id : int;
 
-	if (status == w3cNetShownStatus || IsLoadingScreenVideoPlaying() || !GetHud())
+	id = W3C_PlayerId();
+	if (status == 2 && id == 0)  // read between a re-join and its ACK: wait for the id
+		return;
+	if ((status == w3cNetShownStatus && (status != 2 || id == w3cNetShownId)) || IsLoadingScreenVideoPlaying() || !GetHud())
 		return;
 	if (status == 1 && w3cNetShownStatus == 0)
 	{
@@ -74,6 +82,7 @@ function W3CNetNotify(status : int) : void
 		return;
 	}
 	w3cNetShownStatus = status;
+	w3cNetShownId = id;
 	text = W3CNetStatusText(status);
 	if (text == "")
 		return;

@@ -14,6 +14,10 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 /* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */
 #define W3C_PONG_TIMEOUT_MS 5000
 
+/* While re-joining, REJECT full is ignored this long: our old address may hold a slot until the relay's 10 s member
+ * timeout. After that the session really is full. */
+#define W3C_REJOIN_FULL_GRACE_MS 12000
+
 /* After this much silence from a peer its seq tracking restarts (a restarted peer begins at a low seq). */
 #define W3C_PEER_SILENCE_MS 2000
 
@@ -30,7 +34,8 @@ struct w3c_session {
     uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
     uint32_t since_ms;                        /* JOINING: when it started; JOINED: last PONG (or the ACK) */
     int rejoin;                               /* JOINING after a lost session: the relay may still hold our old
-                                               * address and fill the party, so REJECT full is not final */
+                                               * address and fill the party, so REJECT full is not final
+                                               * for W3C_REJOIN_FULL_GRACE_MS */
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
 };
 
@@ -45,7 +50,7 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
 
 /* Time-driven changes: JOINING past the deadline -> UNREACHABLE; JOINED without a PONG for W3C_PONG_TIMEOUT_MS ->
- * JOINING (own id and peers cleared; a REJECT full is then ignored until the next ACK). Call regularly with a monotonic clock (wrap-safe). */
+ * JOINING (own id and peers cleared; a REJECT full is then ignored for W3C_REJOIN_FULL_GRACE_MS). Call regularly with a monotonic clock (wrap-safe). */
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a

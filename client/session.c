@@ -45,7 +45,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         return;
     int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE;
     if (p->type == W3C_JOIN_REJECT && joining) {
-        if (s->rejoin && p->reason == W3C_REJECT_FULL)
+        if (s->rejoin && p->reason == W3C_REJECT_FULL && now_ms - s->since_ms <= W3C_REJOIN_FULL_GRACE_MS)
             return; /* our old membership (another address after a NAT change) expires within 10 s */
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         return;
