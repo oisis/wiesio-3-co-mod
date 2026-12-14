@@ -14,7 +14,7 @@ import function W3C_Status() : int;
 import function W3C_PlayerId() : int;
 import function W3C_PeerSeq(id : int) : int;
 import function W3C_Peer(id : int, field : int) : float;
-// Own item in a look slot (W3CLookItem): the name packed 4 characters per int (W3CLookPack).
+// Own item in a look slot (W3CLookItem): the name packed 4 characters per int (W3CLookSet).
 import function W3C_SetLook(slot, a, b, c, d, e, f, g, h, i, j, k, l : int);
 // A peer's look version: 0 until its whole look arrived, then it changes with every change.
 import function W3C_PeerLook(id : int) : int;

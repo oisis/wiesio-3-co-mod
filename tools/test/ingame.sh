@@ -44,11 +44,11 @@ case $SCENARIO in
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
-    # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     # the orbiter wears no armour, both swords in scabbards, then the starting armour from 40 s of its orbit on
     ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
         --look 3 'Starting Gloves' --look 4 'Long Steel Sword' --look 5 'Witcher Silver Sword' --look 6 'Half With Tail Hairstyle'
         --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
+    # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}

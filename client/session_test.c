@@ -460,6 +460,8 @@ int main(void)
         feed(&s, gen_pkt(W3C_LEAVE, 3, 3, 8), 5);
         assert(s.peers[3].look_changes == changes); /* the next occupant counts on, so its versions are new */
         assert(session_peer_look(&s, 2, 5) == 0 && session_peer_look(&s, 9, 5) == 0); /* ourselves, out of range */
+        session_tick(&s, s.since_ms + W3C_PONG_TIMEOUT_MS + 1); /* the re-join after a lost relay keeps the count too */
+        assert(s.status == W3C_JOINING && s.peers[3].look_changes == changes);
     }
 
     puts("session_test ok");

@@ -23,6 +23,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
             s->peers[id].left = kept[id].left;
             s->peers[id].left_gen = kept[id].left_gen;
             s->peers[id].left_ms = kept[id].left_ms;
+            s->peers[id].look_changes = kept[id].look_changes; /* look versions stay new, as across a LEAVE */
         }
     }
 }

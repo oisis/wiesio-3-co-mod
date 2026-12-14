@@ -435,10 +435,21 @@ void net_set_look(int slot, const char *name)
     ReleaseSRWLockExclusive(&lock);
 }
 
+/* Script thread only: the look net_peer_look returned, so its version and items cannot come from different moments. */
+static char look_snapshot[W3C_MAX_PLAYERS + 1][W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1];
+
 int net_peer_look(int id)
 {
+    if (id < 1 || id > W3C_MAX_PLAYERS) {
+        return 0;
+    }
     AcquireSRWLockShared(&lock);
     int v = session_peer_look(&session, id, (uint32_t)GetTickCount64());
+    if (v != 0) {
+        memcpy(look_snapshot[id], session.peers[id].look, sizeof look_snapshot[id]);
+    } else {
+        memset(look_snapshot[id], 0, sizeof look_snapshot[id]);
+    }
     ReleaseSRWLockShared(&lock);
     return v;
 }
@@ -449,9 +460,5 @@ void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1])
     if (id < 1 || id > W3C_MAX_PLAYERS || slot < 0 || slot >= W3C_LOOK_SLOTS) {
         return;
     }
-    AcquireSRWLockShared(&lock);
-    if (session_peer_look(&session, id, (uint32_t)GetTickCount64()) != 0) {
-        memcpy(out, session.peers[id].look[slot], W3C_LOOK_NAME + 1);
-    }
-    ReleaseSRWLockShared(&lock);
+    memcpy(out, look_snapshot[id][slot], W3C_LOOK_NAME + 1);
 }

@@ -30,10 +30,12 @@ float net_peer_field(int id, int field);
  * while joined. A bad slot, a name over W3C_LOOK_NAME characters or one that is not printable ASCII is ignored. */
 void net_set_look(int slot, const char *name);
 
-/* Look version of a peer (session_peer_look): 0 until every slot arrived, then changes with every change. */
+/* Look version of a peer (session_peer_look): 0 until every slot arrived, then changes with every change. Also captures
+ * the peer's look for net_peer_item. Script thread only. */
 int net_peer_look(int id);
 
-/* Item name of a peer's LOOK slot; "" for an empty slot, an incomplete look, no such peer or a bad slot. */
+/* Item name of a slot of the look captured by the last net_peer_look(id); "" for an empty slot, no look captured, no
+ * such peer or a bad slot. Script thread only. */
 void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
 
 #endif

@@ -541,7 +541,8 @@ function W3CPuppetDress(id : int) : void
 	}
 }
 
-// The peer's look, once all of it arrived and whenever it changes.
+// The peer's look, once all of it arrived and whenever it changes. An item the game does not know (AddAnItem adds
+// nothing) is not retried: the same name fails again.
 @addMethod(CR4Player)
 function W3CPuppetLook(id : int, now : float) : void
 {
