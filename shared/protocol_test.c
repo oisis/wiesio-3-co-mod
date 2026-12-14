@@ -114,6 +114,12 @@ int main(void)
             assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
         }
     }
+    len = encode_state(buf);
+    w3c_put_f32(buf + 36, -0.5f); /* negative speed */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    len = encode_state(buf);
+    w3c_put_f32(buf + 36, -0.0f); /* -0 compares equal to 0: allowed */
+    assert(w3c_decode(buf, len, &out) == 0);
     p = make(W3C_JOIN_REJECT);
     p.reason = 3;
     len = w3c_encode(&p, buf, sizeof buf);

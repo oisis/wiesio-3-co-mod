@@ -14,7 +14,7 @@
  * Payload after the header:
  *   JOIN, JOIN_ACK, LEAVE, PING, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
- *   STATE: f32 x, y, z, yaw (degrees), speed (m/s), then u32 area code; 24 bytes
+ *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code; 24 bytes
  *     (floats are IEEE-754 bits, little-endian)
  */
 #ifndef W3C_PROTOCOL_H
@@ -186,7 +186,7 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.state.speed = w3c_get_f32(buf + 36);
         out.state.area = w3c_get_u32(buf + 40);
         if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw) ||
-            !isfinite(out.state.speed))
+            !isfinite(out.state.speed) || out.state.speed < 0.0f)
             return W3C_ERR_VALUE;
     }
     *p = out;
