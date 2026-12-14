@@ -91,7 +91,7 @@ static void remove_member(struct member *m, const char *why)
     broadcast(m, &leave);
 }
 
-/* Lowest free player id in the session; NULL when the session or the table is full. */
+/* A new membership generation: at least the wall clock in ms, increasing. */
 static uint32_t next_gen_now(void)
 {
     struct timespec wall;
@@ -102,6 +102,7 @@ static uint32_t next_gen_now(void)
     return (uint32_t)next_gen++;
 }
 
+/* Lowest free player id in the session; NULL when the session or the table is full. */
 static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint32_t join_id, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};

@@ -77,7 +77,8 @@ static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t
     struct w3c_peer *peer = &s->peers[p->player];
     if (left_since(peer, p->gen, now_ms))
         return; /* reordered behind its LEAVE */
-    if (peer->present) {
+    if (peer->present && now_ms - peer->last_heard_ms <= W3C_PEER_TIMEOUT_MS) { /* a timed-out peer's generation
+                                                                                 * no longer orders anything */
         int32_t newer_gen = (int32_t)(p->gen - peer->gen);
         if (newer_gen < 0 || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
             return;

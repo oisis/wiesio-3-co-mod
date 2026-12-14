@@ -92,6 +92,7 @@ case_leave() {
     gl=$(awk -v id="$ida" '$1 == "LEAVE" && $2 == id {print $3; exit}' "$b")
     gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
     [[ -n $ga && $ga == "$gl" ]] || { echo "A's STATE generation '$ga' != its LEAVE generation '$gl'"; return 1; }
+    [[ -n $gc ]] || { echo "B got no STATE of C"; return 1; }
     local d=$(((gc - ga) & 0xffffffff))  # generations compare wrap-safe
     ((d > 0 && d < 0x80000000)) || { echo "C's generation $gc is not newer than A's $ga"; return 1; }
 }

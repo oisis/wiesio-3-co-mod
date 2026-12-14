@@ -324,14 +324,21 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 	horse = w3cPuppetHorse[id];
 	if (w3cPuppetMounted[id] && !horse && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry()))
 	{
+		w3cPuppetHorseFailed[id] = now;  // cleared below once the puppet sits on its horse
 		template = (CEntityTemplate)LoadResource('horse');
 		if (!template)
+		{
+			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
+		}
 		tags.PushBack(W3CPuppetHorseTag(id));
 		horse = (CNewNPC)theGame.CreateEntity(template, w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0), true,
 			false, false, PM_DontPersist, tags);
 		if (!horse)
+		{
+			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
+		}
 		horse.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
 		horse.SetAttackableByPlayerPersistent(false);
 		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
@@ -342,14 +349,15 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		{
 			horse.Destroy();
 			npc.EnableCollisions(true);
-			w3cPuppetHorseFailed[id] = now;
+			npc.EnableCharacterCollisions(false);  // as W3CPuppetNeutralise left it
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
 		}
 		w3cPuppetHorse[id] = horse;
+		w3cPuppetHorseFailed[id] = 0.0;
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
-		w3cPuppetPrevTime[id] = 0.0;
+		W3CPuppetResetSpeed(id);
 		LogChannel('W3C', "W3C puppet mounted " + IntToString(id));
 	}
 	else if (!w3cPuppetMounted[id] && horse)
@@ -369,12 +377,21 @@ function W3CPuppetDropHorse(id : int) : void
 	{
 		w3cPuppets[id].BreakAttachment();
 		w3cPuppets[id].EnableCollisions(true);
+		w3cPuppets[id].EnableCharacterCollisions(false);  // as W3CPuppetNeutralise left it
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
-		w3cPuppetPrevTime[id] = 0.0;
+		W3CPuppetResetSpeed(id);
 	}
 	w3cPuppetHorse[id].Destroy();
 	w3cPuppetHorse[id] = NULL;
+}
+
+// Starts a new speed window: after a teleport or a change of the driven entity the old position says nothing.
+@addMethod(CR4Player)
+function W3CPuppetResetSpeed(id : int) : void
+{
+	w3cPuppetPrevTime[id] = 0.0;
+	w3cPuppetMeasured[id] = 0.0;
 }
 
 // Dress as in the T19a spike (VERIFIED): the Geralt NPC spawns bald and bare-chested.
@@ -458,6 +475,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
 		w3cPuppetTeleports[id] += 1;
+		W3CPuppetResetSpeed(id);
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
@@ -468,9 +486,11 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 		return;
 	}
-	if (speed > W3CPuppetMaxFootSpeed())
+	if (!horse && speed > W3CPuppetMaxFootSpeed())  // a horse keeps its gallop and the distance teleport
 	{
 		w3cPuppetGait[id] = 0;
+		w3cPuppetStuckSince[id] = 0.0;
+		w3cPuppetTeleports[id] += 1;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
 		return;
@@ -544,7 +564,7 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetStoreTarget(id);
 	w3cPuppetGait[id] = 0;
 	w3cPuppetStuckSince[id] = 0.0;
-	w3cPuppetPrevTime[id] = 0.0;
+	W3CPuppetResetSpeed(id);
 	w3cPuppetTeleports[id] = 0;
 	w3cPuppetHorseFailed[id] = 0.0;
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));

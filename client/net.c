@@ -294,7 +294,7 @@ float net_peer_field(int id, int field)
     case 5:
         return (float)st->state.area;
     case 6:
-        return (float)st->state.flags;
+        return (float)(st->state.flags & W3C_STATE_MOUNTED); /* known bits only: a float keeps 24 */
     default:
         return 0.0f;
     }

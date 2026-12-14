@@ -304,6 +304,14 @@ int main(void)
     feed(&s, gen_pkt(W3C_STATE, 3, 4, 5), 201 + W3C_LEAVE_MARK_MS); /* the mark expires: generations may go back */
     assert(s.peers[3].present);
 
+    /* a peer silent past the peer timeout (its LEAVE lost) does not block a successor with an older-looking gen */
+    joined(&s);
+    feed(&s, gen_pkt(W3C_STATE, 4, 9, 5), 100);
+    feed(&s, gen_pkt(W3C_STATE, 4, 1, 0x90000005u), 100 + W3C_PEER_TIMEOUT_MS); /* 2^31 + 2^28 ahead: compares older */
+    assert(s.peers[4].gen == 5);
+    feed(&s, gen_pkt(W3C_STATE, 4, 1, 0x90000005u), 101 + W3C_PEER_TIMEOUT_MS);
+    assert(s.peers[4].gen == 0x90000005u && s.peers[4].last_seq == 1);
+
     puts("session_test ok");
     return 0;
 }

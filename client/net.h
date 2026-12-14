@@ -21,7 +21,7 @@ int net_player_id(void);
  * Also captures the peer's state for net_peer_field. Script thread only. */
 int net_peer_seq(int id);
 
-/* Field of the state captured by the last net_peer_seq(id): 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags.
+/* Field of the state captured by the last net_peer_seq(id): 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (known bits).
  * 0.0 for no peer, no net_peer_seq(id) call yet, or bad field. */
 float net_peer_field(int id, int field);
 

@@ -273,12 +273,10 @@ var w3cGhostRunning : int;
 @addField(CR4Player)
 var w3cGhostSpeedSum : float;
 
-// ghost_horse: the puppet's teleport count when sampling started, and samples with the puppet on its horse
+// ghost_horse: the puppet's teleport count when sampling started
 @addField(CR4Player)
 var w3cGhostTeleports : int;
 
-@addField(CR4Player)
-var w3cGhostRiding : int;
 
 // An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
 @addMethod(CR4Player)
@@ -332,8 +330,6 @@ function W3CTestGhostSample() : bool
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp));
-	if (riding == 1)
-		w3cGhostRiding += 1;
 	if (horse)
 	{
 		if (riding != 1)
