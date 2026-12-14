@@ -273,7 +273,7 @@ var w3cGhostRunning : int;
 @addField(CR4Player)
 var w3cGhostSpeedSum : float;
 
-// ghost_swim: samples with the puppet within 0.5 m of the peer's height
+// ghost_swim: samples with the puppet within 0.5 m of swimming depth
 @addField(CR4Player)
 var w3cGhostFloat : int;
 
@@ -297,7 +297,8 @@ function W3CTestGhostMove() : void
 	if (theGame.W3CTestWorldScenario() == 'ghost_swim')  // the white-orchard fixture's river, 3.2 m deep (T38)
 	{
 		spot = Vector(4.82, 48.93, 0.0, 1.0);
-		spot.Z = theGame.GetWorld().GetWaterLevel(spot, true);
+		spot.Z = theGame.GetWorld().GetWaterLevel(spot, true) - 1.05;  // swimming depth: dropped in at the surface the
+		// player sometimes dives to the bed (seen once, Z -3.07)
 	}
 	Teleport(spot);
 }
@@ -306,8 +307,8 @@ function W3CTestGhostMove() : void
 // 4.5 m (a running puppet trails the latest state by ~0.8 s, ~3.2 m at 4 m/s, section 1.7), move type run or sprint in
 // 80 % and a mean engine ground speed above 2.0 m/s (walking measures ~1.4, a teleport gives none; one sample of
 // GetVelocity swings 1.7-5.4 m/s while running, so only the mean is checked).
-// ghost_swim: the puppet swims in every sample, floats within 0.5 m of the peer's height in 90 % (a puppet on the river bed
-// is 2.3 m lower, T38), every sample within 2.5 m and at most 3 teleports while sampling.
+// ghost_swim: the puppet swims in every sample, floats within 0.5 m of swimming depth (1.05 m below the surface, T38) in
+// 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
 // ghost_horse: on its horse in every sample, every sample within 8 m, at most 8 teleports while sampling and a mean
 // horse speed above 0.8 m/s: the horse walks and the teleport fallback catches it up (T31 measured a teleport every
 // 5-8 s at a walk on an 8 m circle; smooth following is backlog).
@@ -324,7 +325,7 @@ function W3CTestGhostSample() : bool
 	var tp : int;
 	var swim : bool;
 	var swims : int;
-	var height : float;
+	var depth : float;
 
 	run = theGame.W3CTestWorldScenario() == 'ghost_run';
 	horse = theGame.W3CTestWorldScenario() == 'ghost_horse';
@@ -335,9 +336,9 @@ function W3CTestGhostSample() : bool
 	if (horse)
 		limit = 8.0;
 	if (swim)
-		limit = 2.5;
+		limit = 1.5;
 	swims = W3CPuppetSwims(w3cGhostId);
-	height = W3CPuppetHeight(w3cGhostId);
+	depth = W3CPuppetDepth(w3cGhostId);
 	err = W3CPuppetError(w3cGhostId);
 	gait = W3CPuppetGait(w3cGhostId);
 	v = W3CPuppetGroundSpeed(w3cGhostId);
@@ -349,7 +350,7 @@ function W3CTestGhostSample() : bool
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
-		+ " dz " + FloatToStringPrec(height, 2));
+		+ " depth " + FloatToStringPrec(depth, 2));
 	if (horse)
 	{
 		if (riding != 1)
@@ -365,7 +366,7 @@ function W3CTestGhostSample() : bool
 			return W3CTestGhostFail("the puppet does not swim in sample " + IntToString(w3cGhostSamples + 1));
 		if (tp > 3)
 			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
-		if (AbsF(height) <= 0.5)
+		if (AbsF(depth - 1.05) <= 0.5)
 			w3cGhostFloat += 1;
 	}
 	else if (swims != 0)
@@ -384,7 +385,7 @@ function W3CTestGhostSample() : bool
 			+ FloatToStringPrec(limit, 1) + " m");
 	if (swim && (w3cGhostGood < w3cGhostSamples || w3cGhostFloat * 10 < w3cGhostSamples * 9))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
-			+ FloatToStringPrec(limit, 1) + " m, " + IntToString(w3cGhostFloat) + " within 0.5 m of the peer's height");
+			+ FloatToStringPrec(limit, 1) + " m, " + IntToString(w3cGhostFloat) + " within 0.5 m of swimming depth");
 	if (horse && w3cGhostGood < w3cGhostSamples)
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");

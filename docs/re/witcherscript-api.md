@@ -198,6 +198,10 @@ level 0.0, ground −3.2, found by `GetWorld().GetWaterLevel(p, true)` minus a `
 | `btTaskManageSwimming`'s set (gravity off, animated movement off, no navmesh snap, swimming and diving on, physical movement on) | Holds whatever Z the NPC has (stayed 2–3 m under water in run 1); after undoing it the NPC stayed at its Z instead of sinking. Not usable. |
 | `RaiseForceEvent('Jump')`, `RaiseForceEvent('jump')`, `RaiseEvent('JumpStart')` on `geralt_npc` | **REFUTED**: all return false, no animation. No NPC jump animation is known; a 3 m lift falls back to the ground in ~0.45 s (gravity works). |
 
+Seen once in `ghost_swim` (T39): the player dropped in at the water surface ended on the river bed (Z −3.07) and still
+read `IsSwimming()` true in every STATE; the puppet floated at −1.05 with no teleports, so a peer under water shows as
+a swimmer at the surface. The scenario now places the player at swimming depth.
+
 Driving approach (T39): a swimming peer's puppet gets `SetSwimming(true)` and ignores the height difference for the
 teleport fallback (a diving peer is deeper than the puppet floats); the in-air state is not sent, since a puppet has no
 jump to play and a jump stays under the 2 m height teleport.

@@ -334,18 +334,16 @@ function W3CPuppetSwims(id : int) : int
 	return 0;
 }
 
-// The puppet's height above the peer's latest position (read by ghost_swim).
+// How deep the puppet is below the water surface (read by ghost_swim; a swimmer floats 1.05 m deep, T38).
 @addMethod(CR4Player)
-function W3CPuppetHeight(id : int) : float
+function W3CPuppetDepth(id : int) : float
 {
 	var pos : Vector;
-	var target : Vector;
 
 	if (!W3CPuppetUp(id))
 		return 0.0;
 	pos = w3cPuppets[id].GetWorldPosition();
-	target = w3cPuppetTarget[id];
-	return pos.Z - target.Z;
+	return theGame.GetWorld().GetWaterLevel(pos, true) - pos.Z;
 }
 
 // A swimming peer's puppet floats at swimming depth: SetSwimming, as the player's own swimming state does (T38).
@@ -537,11 +535,12 @@ function W3CPuppetDrive(id : int, now : float) : void
 	{
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
-		w3cPuppetSwimSet[id] = false;  // and the swimming state (W3CPuppetSyncSwim re-applies it next update)
 		w3cPuppetTeleports[id] += 1;
 		W3CPuppetResetSpeed(id);
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		if (w3cPuppetSwimSet[id])  // whether a teleport keeps the swimming state is UNKNOWN: apply it again
+			((CMovingPhysicalAgentComponent)mac).SetSwimming(true);
 		return;
 	}
 	if (dist < W3CPuppetIdleDistance() && speed < W3CPuppetIdleSpeed())
@@ -553,11 +552,12 @@ function W3CPuppetDrive(id : int, now : float) : void
 	if (!horse && speed > W3CPuppetMaxFootSpeed())  // a horse keeps its gallop and the distance teleport
 	{
 		w3cPuppetGait[id] = 0;
-		w3cPuppetSwimSet[id] = false;
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetTeleports[id] += 1;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		if (w3cPuppetSwimSet[id])  // whether a teleport keeps the swimming state is UNKNOWN: apply it again
+			((CMovingPhysicalAgentComponent)mac).SetSwimming(true);
 		return;
 	}
 	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
