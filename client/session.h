@@ -34,7 +34,7 @@ struct w3c_peer {
     struct w3c_packet last_state; /* the accepted STATE packet */
     char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* LOOK names of this membership ("" = empty slot) */
     uint32_t look_seen;           /* bit per slot: a LOOK of this membership arrived for it */
-    uint32_t look_changes;        /* counts every new or changed slot; kept across memberships until a LEAVE */
+    uint32_t look_changes;        /* counts every new or changed slot, across memberships and LEAVEs */
 };
 
 struct w3c_session {

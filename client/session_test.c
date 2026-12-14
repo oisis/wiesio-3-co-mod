@@ -441,6 +441,10 @@ int main(void)
         feed(&s, lk, 3);
         assert(session_peer_look(&s, 3, 3) != v && strcmp(s.peers[3].look[W3C_LOOK_SLOTS - 1], "scabbard_silver_1_01") == 0);
         v = session_peer_look(&s, 3, 3);
+        strcpy(lk.look.name, "scabbard_silver_2_01"); /* every change, not every second one */
+        feed(&s, lk, 3);
+        assert(session_peer_look(&s, 3, 3) != v);
+        v = session_peer_look(&s, 3, 3);
         lk.token = TOKEN + 1;
         strcpy(lk.look.name, "x");
         feed(&s, lk, 3);
@@ -452,8 +456,9 @@ int main(void)
         assert(session_peer_look(&s, 3, 3 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* timed out */
         feed(&s, gen_pkt(W3C_STATE, 3, 2, 8), 4); /* a new membership in the slot */
         assert(s.peers[3].look_seen == 0 && s.peers[3].look[0][0] == '\0' && session_peer_look(&s, 3, 4) == 0);
+        uint32_t changes = s.peers[3].look_changes;
         feed(&s, gen_pkt(W3C_LEAVE, 3, 3, 8), 5);
-        assert(s.peers[3].look_changes == 0);
+        assert(s.peers[3].look_changes == changes); /* the next occupant counts on, so its versions are new */
         assert(session_peer_look(&s, 2, 5) == 0 && session_peer_look(&s, 9, 5) == 0); /* ourselves, out of range */
     }
 

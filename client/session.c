@@ -129,7 +129,8 @@ int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms)
 {
     if (!session_peer_alive(s, id, now_ms) || s->peers[id].look_seen != (1u << W3C_LOOK_SLOTS) - 1)
         return 0;
-    return (int)(s->peers[id].look_changes & 0x7fffffffu) | 1; /* never 0 once complete */
+    int v = (int)(s->peers[id].look_changes & 0x7fffffffu);
+    return v != 0 ? v : 1; /* never 0 once complete */
 }
 
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
@@ -186,7 +187,9 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
             return; /* a late LEAVE of the previous occupant */
         if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
             return; /* older than the newest LEAVE */
+        uint32_t look_changes = peer->look_changes;
         memset(peer, 0, sizeof *peer);
+        peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
         peer->left = 1;
         peer->left_gen = p->gen;
         peer->left_ms = now_ms;
