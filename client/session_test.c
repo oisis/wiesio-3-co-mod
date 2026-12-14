@@ -39,8 +39,10 @@ static void start(struct w3c_session *s, uint32_t now)
 static void joined(struct w3c_session *s)
 {
     start(s, 0);
-    feed(s, pkt(W3C_JOIN_ACK, 2, 0), 0);
-    assert(s->status == W3C_JOINED && s->own_id == 2);
+    struct w3c_packet ack = pkt(W3C_JOIN_ACK, 2, 0);
+    ack.token = 0xC0FFEE0012345678ull;
+    feed(s, ack, 0);
+    assert(s->status == W3C_JOINED && s->own_id == 2 && s->token == ack.token);
 }
 
 int main(void)

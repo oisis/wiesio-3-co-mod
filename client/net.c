@@ -43,9 +43,9 @@ static void send_packet(struct w3c_packet *p)
     }
 }
 
-static void send_state(void)
+static void send_state(uint64_t token)
 {
-    struct w3c_packet p = {.type = W3C_STATE};
+    struct w3c_packet p = {.type = W3C_STATE, .token = token};
     AcquireSRWLockShared(&lock);
     p.state.x = local_state.x;
     p.state.y = local_state.y;
@@ -119,6 +119,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
     seq = GetTickCount(); /* a restarted game must not reuse low join ids */
     enum w3c_status last = W3C_JOINING;
     uint8_t own_id = 0;
+    uint64_t token = 0; /* the member token from JOIN_ACK */
     for (;;) {
         uint64_t now = GetTickCount64();
         if ((last == W3C_JOINING || last == W3C_UNREACHABLE) && now >= next_join) {
@@ -130,7 +131,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             next_join = now + (last == W3C_JOINING ? JOIN_INTERVAL_MS : UNREACHABLE_JOIN_INTERVAL_MS);
         } else if (last == W3C_JOINED) {
             if (now >= next_ping) {
-                struct w3c_packet ping = {.type = W3C_PING, .player = own_id};
+                struct w3c_packet ping = {.type = W3C_PING, .player = own_id, .token = token};
                 send_packet(&ping);
                 AcquireSRWLockExclusive(&lock);
                 session_ping_sent(&session, ping.seq, (uint32_t)GetTickCount64());
@@ -138,7 +139,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 next_ping = now + PING_INTERVAL_MS;
             }
             if (now >= next_state) {
-                send_state();
+                send_state(token);
                 next_state = now + STATE_INTERVAL_MS;
             }
         }
@@ -148,6 +149,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         session_tick(&session, (uint32_t)GetTickCount64());
         enum w3c_status status = session.status;
         own_id = session.own_id;
+        token = session.token;
         ReleaseSRWLockExclusive(&lock);
         if (status == last) {
             continue;

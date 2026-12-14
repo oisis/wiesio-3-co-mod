@@ -16,12 +16,16 @@
  * reason byte. Decode accepts these two from any protocol version, so a relay can tell a client of another version
  * "version mismatch" in that client's own version.
  * Payload after the header:
- *   JOIN, JOIN_ACK, PING, PONG: none
+ *   JOIN, PONG: none
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
- *   LEAVE: u32 membership generation; 4 bytes
+ *   JOIN_ACK, PING: u64 member token; 8 bytes
+ *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
- *     u32 membership generation; 32 bytes (floats are IEEE-754 bits, little-endian). A mounted player sends the
- *     horse's position, heading and speed.
+ *     u32 membership generation, u64 member token; 40 bytes (floats are IEEE-754 bits, little-endian). A mounted
+ *     player sends the horse's position, heading and speed.
+ * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
+ * PING, STATE and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
+ * enough). Forwarded packets and the relay's own carry 0.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
  * increasing (wrap-safe compare), and stamps the sender's into every STATE and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
@@ -41,13 +45,14 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 4
+#define W3C_PROTOCOL_VERSION 5
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20
-#define W3C_STATE_SIZE 32
-#define W3C_LEAVE_SIZE 4
+#define W3C_TOKEN_SIZE 8
+#define W3C_STATE_SIZE 40
+#define W3C_LEAVE_SIZE 12
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
 
 #define W3C_STATE_MOUNTED 1u /* STATE flags: rides a horse */
@@ -69,7 +74,8 @@ struct w3c_packet {
     uint16_t protocol; /* decode: the sender's protocol version; encode: 0 = W3C_PROTOCOL_VERSION */
     uint8_t type, player;
     uint32_t mod_version, session, seq;
-    uint32_t gen; /* STATE, LEAVE */
+    uint32_t gen;   /* STATE, LEAVE */
+    uint64_t token; /* JOIN_ACK, PING, STATE, LEAVE */
     union {
         uint8_t reason;
         struct {
@@ -98,6 +104,12 @@ static inline uint16_t w3c_get_u16(const uint8_t *b)
     return (uint16_t)(b[0] | (b[1] << 8));
 }
 
+static inline void w3c_put_u64(uint8_t *b, uint64_t v)
+{
+    w3c_put_u32(b, (uint32_t)v);
+    w3c_put_u32(b + 4, (uint32_t)(v >> 32));
+}
+
 static inline uint32_t w3c_get_u32(const uint8_t *b)
 {
     return (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
@@ -108,6 +120,11 @@ static inline void w3c_put_f32(uint8_t *b, float f)
     uint32_t v;
     memcpy(&v, &f, sizeof v);
     w3c_put_u32(b, v);
+}
+
+static inline uint64_t w3c_get_u64(const uint8_t *b)
+{
+    return (uint64_t)w3c_get_u32(b) | (uint64_t)w3c_get_u32(b + 4) << 32;
 }
 
 static inline float w3c_get_f32(const uint8_t *b)
@@ -123,10 +140,11 @@ static inline int w3c_payload_size(uint8_t type)
 {
     switch (type) {
     case W3C_JOIN:
-    case W3C_JOIN_ACK:
-    case W3C_PING:
     case W3C_PONG:
         return 0;
+    case W3C_JOIN_ACK:
+    case W3C_PING:
+        return W3C_TOKEN_SIZE;
     case W3C_JOIN_REJECT:
         return 1;
     case W3C_LEAVE:
@@ -168,6 +186,8 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     } else if (p->type == W3C_LEAVE) {
         w3c_put_u32(buf + 20, p->gen);
     }
+    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_STATE || p->type == W3C_LEAVE)
+        w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
     return len;
 }
 
@@ -219,6 +239,8 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
     } else if (out.type == W3C_LEAVE) {
         out.gen = w3c_get_u32(buf + 20);
     }
+    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_STATE || out.type == W3C_LEAVE)
+        out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
     *p = out;
     return 0;
 }

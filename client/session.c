@@ -121,6 +121,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
         s->own_id = p->player;
+        s->token = p->token;
         s->since_ms = now_ms;
         s->rejoin = 0;
     } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {

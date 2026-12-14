@@ -52,6 +52,24 @@ case_protocol-reject() {
     fi
 }
 
+case_bad-token() {
+    # a member whose packets carry another token: no PONG, its STATE reaches nobody, its LEAVE removes nothing
+    local a=$TMP/bt-a b=$TMP/bt-b r=$TMP/bt-r pb ida
+    fc --session 104 --seconds 4 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 104 --seconds 1 --bad-token >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    wait "$pb" || { echo "B failed"; return 1; }
+    ida=$(player_of "$a")
+    ! grep -q "^STATE $ida " "$b" || { echo "B got a STATE with a bad token"; return 1; }
+    ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=104 p=$ida " || { echo "relay logged a leave for A"; return 1; }
+    ! grep -q '^TOKEN-LEAK' "$a" "$b" || { echo "a token was forwarded"; return 1; }
+    fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
+    ! grep -q '^PONG' "$r" || { echo "PONG for a bad token"; return 1; }
+    fc --session 105 --record --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
+    grep -q '^PONG' "$r" || { echo "no PONG for the right token"; return 1; }
+}
+
 case_relay-state() {
     local a=$TMP/rs-a b=$TMP/rs-b pa pb
     # B joins first and stays longer, so B is in the session for every STATE A sends.
@@ -198,7 +216,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
+cases=(join version-reject protocol-reject bad-token relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

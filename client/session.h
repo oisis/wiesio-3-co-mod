@@ -35,6 +35,7 @@ struct w3c_session {
     enum w3c_status status;
     uint32_t session;
     uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
+    uint64_t token;                           /* from JOIN_ACK: goes into our PING, STATE and LEAVE */
     uint32_t since_ms;                        /* JOINING: when it started; JOINED: last PONG (or the ACK) */
     int rejoin;                               /* JOINING after a lost session: the relay may still hold our old
                                                * address and fill the party, so REJECT full is not final

@@ -18,6 +18,7 @@ static uint32_t mod_version = W3C_MOD_VERSION;
 static uint32_t session = 1;
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
+static uint64_t token;    /* from JOIN_ACK; --bad-token sends another one */
 
 #define PI 3.14159265358979323846
 
@@ -71,8 +72,10 @@ static int join(void)
                 printf("REJECT %s\n", r.reason == W3C_REJECT_VERSION ? "version" : "full");
                 exit(3);
             }
-            if (r.type == W3C_JOIN_ACK)
+            if (r.type == W3C_JOIN_ACK) {
+                token = r.token;
                 return r.player;
+            }
         }
     }
     printf("NOREPLY\n");
@@ -81,6 +84,8 @@ static int join(void)
 
 static void print_packet(const struct w3c_packet *p)
 {
+    if (p->token != 0 && p->type != W3C_JOIN_ACK)
+        printf("TOKEN-LEAK %u\n", p->type); /* the relay never forwards a member token */
     if (p->type == W3C_STATE)
         printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
                p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags);
@@ -92,7 +97,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--mounted] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -101,6 +106,7 @@ int main(int argc, char **argv)
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
     uint32_t flags = 0;         /* --mounted: STATE flag W3C_STATE_MOUNTED */
+    int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
@@ -108,6 +114,8 @@ int main(int argc, char **argv)
             silent = 1;
         } else if (!strcmp(argv[i], "--record")) {
             record = 1;
+        } else if (!strcmp(argv[i], "--bad-token")) {
+            bad_token = 1;
         } else if (!strcmp(argv[i], "--mounted")) {
             flags = W3C_STATE_MOUNTED;
         } else if (!strcmp(argv[i], "--orbit") && has_arg) {
@@ -177,6 +185,8 @@ int main(int argc, char **argv)
         return 1;
     }
     printf("ACK %d\n", join());
+    if (bad_token)
+        token ^= 1;
 
     uint32_t sent = 0;
     struct w3c_packet centre;
@@ -184,13 +194,13 @@ int main(int argc, char **argv)
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms();
     while (now_ms() < end) {
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
-            struct w3c_packet ping = {.type = W3C_PING};
+            struct w3c_packet ping = {.type = W3C_PING, .token = token};
             send_packet(&ping);
             next_ping += 1000;
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = sent * 0.05;
-            struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent};
+            struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = token};
             if (orbit_radius) {
                 double angle = t * orbit_speed / orbit_radius;
                 s.state = centre.state;
@@ -224,7 +234,7 @@ int main(int argc, char **argv)
         }
     }
     if (!silent && !record) {
-        struct w3c_packet leave = {.type = W3C_LEAVE};
+        struct w3c_packet leave = {.type = W3C_LEAVE, .token = token};
         send_packet(&leave);
     }
     printf("SENT %u\n", sent);

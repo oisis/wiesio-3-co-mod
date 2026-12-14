@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/random.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -25,6 +26,7 @@ struct member {
     int64_t last_seen;
     uint32_t join_id;  /* newest JOIN request id (header seq), wrap-safe order */
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
+    uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
 };
 
 static struct member members[MAX_MEMBERS];
@@ -118,7 +120,12 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS)
         return NULL;
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen_now()};
+    uint64_t token;
+    if (getrandom(&token, sizeof token, 0) != (ssize_t)sizeof token) {
+        perror("relay: getrandom"); /* no unguessable token, no membership */
+        return NULL;
+    }
+    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen_now(), token};
     return slot;
 }
 
@@ -168,7 +175,8 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
     m->last_seen = now;
     if ((int32_t)(p->seq - m->join_id) > 0)
         m->join_id = p->seq;
-    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq};
+    struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = m->session, .seq = p->seq,
+                             .token = m->token};
     send_packet(from, &ack);
 }
 
@@ -182,11 +190,12 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
-    if (!m || p->session != m->session || p->mod_version != mod_version)
-        return;
+    if (!m || p->session != m->session || p->mod_version != mod_version || p->token != m->token)
+        return; /* the token: a spoofed source address alone does not make a member */
     m->last_seen = now;
     p->player = m->player;
     p->gen = m->gen;
+    p->token = 0; /* never forwarded */
     if (p->type == W3C_STATE) {
         broadcast(m, p);
     } else if (p->type == W3C_PING) {

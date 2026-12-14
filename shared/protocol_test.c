@@ -28,6 +28,7 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
         assert(out.reason == in.reason);
     if (in.type == W3C_STATE || in.type == W3C_LEAVE)
         assert(out.gen == in.gen);
+    assert(out.token == in.token);
     if (in.type == W3C_STATE) {
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
         assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
@@ -49,11 +50,16 @@ int main(void)
     uint8_t buf[W3C_MAX_PACKET + 1];
     size_t len;
 
-    for (int t = W3C_JOIN; t <= W3C_PONG; t++) {
-        if (t == W3C_JOIN_REJECT || t == W3C_STATE || t == W3C_LEAVE)
-            continue;
-        roundtrip(make((uint8_t)t), W3C_HEADER_SIZE);
-    }
+    roundtrip(make(W3C_JOIN), W3C_HEADER_SIZE);
+    roundtrip(make(W3C_PONG), W3C_HEADER_SIZE);
+    p = make(W3C_JOIN_ACK);
+    p.token = 0x0102030405060708ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_TOKEN_SIZE);
+    assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_TOKEN_SIZE); /* little-endian, last 8 bytes */
+    assert(buf[20] == 0x08 && buf[27] == 0x01);
+    p = make(W3C_PING);
+    p.token = 0xFFFFFFFF00000001ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_TOKEN_SIZE);
     p = make(W3C_JOIN_REJECT);
     p.reason = W3C_REJECT_VERSION;
     roundtrip(p, W3C_HEADER_SIZE + 1);
@@ -61,6 +67,7 @@ int main(void)
     roundtrip(p, W3C_HEADER_SIZE + 1);
     p = make(W3C_LEAVE);
     p.gen = 0x01020304u;
+    p.token = 0xA0A1A2A3A4A5A6A7ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_LEAVE_SIZE);
 
     p = make(W3C_STATE);
@@ -72,17 +79,18 @@ int main(void)
     p.state.area = 0xDEADBEEFu;
     p.state.flags = W3C_STATE_MOUNTED;
     p.gen = 0xFEEDF00Du;
+    p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_MAX_PACKET);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_MAX_PACKET); /* flags then generation */
-    assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE);
+    assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE && buf[52] == 0x88 && buf[59] == 0x11);
 
     /* layout: little-endian, magic bytes "W3CO" */
-    p = make(W3C_PING);
+    p = make(W3C_PONG);
     p.player = 2;
     p.mod_version = 0x00010203u;
     p.session = 0x11223344u;
     p.seq = 0xAABBCCDDu;
-    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', W3C_PROTOCOL_VERSION, 0, W3C_PING, 2, 0x03, 0x02, 0x01, 0x00,
+    const uint8_t want[W3C_HEADER_SIZE] = {'W', '3', 'C', 'O', W3C_PROTOCOL_VERSION, 0, W3C_PONG, 2, 0x03, 0x02, 0x01, 0x00,
                                            0x44, 0x33, 0x22, 0x11, 0xDD, 0xCC, 0xBB, 0xAA};
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE);
     assert(memcmp(buf, want, sizeof want) == 0);
@@ -128,7 +136,7 @@ int main(void)
     w3c_put_u16(buf + 4, 2);
     assert(w3c_decode(buf, len + 1, &out) == W3C_ERR_LENGTH); /* the frozen length still applies */
 
-    /* v3 28-byte STATE payload; a LEAVE without its generation */
+    /* v4 32-byte STATE payload; a LEAVE without its token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
     p = make(W3C_LEAVE);
