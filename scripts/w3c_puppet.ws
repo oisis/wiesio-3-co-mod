@@ -609,6 +609,8 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	}
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
+	if (!w3cPuppets[id])  // the puppet went another way (destroyed by the engine): no riderless horse left behind
+		W3CPuppetDropHorse(id);
 	if (w3cPuppets[id])
 	{
 		W3CPuppetSyncHorse(id, now);

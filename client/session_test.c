@@ -221,7 +221,7 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 30 * W3C_REJOIN_FULL_GRACE_MS); /* seq 0: sent at the end of the grace period, arriving late */
     assert(s.status == W3C_JOINING);
-    rej.seq = 2;
+    rej.seq = 1; /* the first JOIN after the grace period: full_from stays there */
     feed(&s, rej, 30 * W3C_REJOIN_FULL_GRACE_MS);
     assert(s.status == W3C_REJECTED_FULL);
     rej.seq = 0;
@@ -311,6 +311,10 @@ int main(void)
     assert(s.peers[4].gen == 5);
     feed(&s, gen_pkt(W3C_STATE, 4, 1, 0x90000005u), 101 + W3C_PEER_TIMEOUT_MS);
     assert(s.peers[4].gen == 0x90000005u && s.peers[4].last_seq == 1);
+    feed(&s, gen_pkt(W3C_STATE, 4, 1, 0x90000005u), 102 + 2 * W3C_PEER_TIMEOUT_MS); /* a timed-out peer's duplicate */
+    assert(s.peers[4].last_heard_ms == 101 + W3C_PEER_TIMEOUT_MS);
+    feed(&s, gen_pkt(W3C_LEAVE, 4, 2, 5), 102 + 2 * W3C_PEER_TIMEOUT_MS); /* a LEAVE no longer looks late */
+    assert(!s.peers[4].present && s.peers[4].left_gen == 5);
 
     puts("session_test ok");
     return 0;

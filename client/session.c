@@ -72,15 +72,20 @@ static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
     return 0;
 }
 
+/* Heard within the peer timeout: a timed-out peer's generation (its LEAVE lost) no longer orders a successor's. */
+static int peer_current(const struct w3c_peer *peer, uint32_t now_ms)
+{
+    return now_ms - peer->last_heard_ms <= W3C_PEER_TIMEOUT_MS;
+}
+
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
     if (left_since(peer, p->gen, now_ms))
         return; /* reordered behind its LEAVE */
-    if (peer->present && now_ms - peer->last_heard_ms <= W3C_PEER_TIMEOUT_MS) { /* a timed-out peer's generation
-                                                                                 * no longer orders anything */
+    if (peer->present) {
         int32_t newer_gen = (int32_t)(p->gen - peer->gen);
-        if (newer_gen < 0 || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
+        if ((newer_gen < 0 && peer_current(peer, now_ms)) || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
             return;
     }
     peer->present = 1;
@@ -127,7 +132,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         on_state(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {
         struct w3c_peer *peer = &s->peers[p->player];
-        if (peer->present && (int32_t)(p->gen - peer->gen) < 0)
+        if (peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) < 0)
             return; /* a late LEAVE of the previous occupant */
         if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
             return; /* older than the newest LEAVE */
