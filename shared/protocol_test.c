@@ -26,8 +26,10 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
     assert(out.session == in.session && out.seq == in.seq);
     if (in.type == W3C_JOIN_REJECT)
         assert(out.reason == in.reason);
-    if (in.type == W3C_STATE || in.type == W3C_LEAVE)
+    if (in.type == W3C_STATE || in.type == W3C_LEAVE || in.type == W3C_LOOK)
         assert(out.gen == in.gen);
+    if (in.type == W3C_LOOK)
+        assert(out.look.slot == in.look.slot && strcmp(out.look.name, in.look.name) == 0);
     if (in.type == W3C_JOIN_COOKIE)
         assert(out.cookie == in.cookie && out.session_hi == in.session_hi);
     assert(out.token == in.token);
@@ -103,8 +105,8 @@ int main(void)
     p.state.flags = W3C_STATE_MOUNTED;
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
-    roundtrip(p, W3C_MAX_PACKET);
-    assert(w3c_encode(&p, buf, sizeof buf) == W3C_MAX_PACKET); /* flags then generation */
+    roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
+    assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* flags then generation */
     assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE && buf[52] == 0x88 && buf[59] == 0x11);
 
     /* layout: little-endian, magic bytes "W3CO" */
@@ -120,7 +122,7 @@ int main(void)
 
     /* header rejects */
     len = encode_state(buf);
-    assert(len == W3C_MAX_PACKET);
+    assert(len == W3C_HEADER_SIZE + W3C_STATE_SIZE);
     buf[0] ^= 0xFF;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_MAGIC);
     len = encode_state(buf);
@@ -131,7 +133,7 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
-    buf[6] = W3C_JOIN_COOKIE + 1;
+    buf[6] = W3C_LOOK + 1;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
     /* handshake frame: a JOIN or JOIN_REJECT of another protocol version decodes, a foreign REJECT reads as version */
@@ -205,8 +207,42 @@ int main(void)
     assert(len == W3C_HEADER_SIZE + 1);
     assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
 
+    /* LOOK: a name, an empty slot, a full 48 characters; bad slot, padding, characters and gaps are refused */
+    p = make(W3C_LOOK);
+    p.look.slot = W3C_LOOK_STEEL_SWORD;
+    strcpy(p.look.name, "Long Steel Sword");
+    p.gen = 9;
+    p.token = 0x0102030405060708ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_LOOK_SIZE);
+    p.look.name[0] = '\0';
+    p.look.slot = W3C_LOOK_SLOTS - 1;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_LOOK_SIZE);
+    memset(p.look.name, 'x', W3C_LOOK_NAME);
+    p.look.name[W3C_LOOK_NAME] = '\0';
+    roundtrip(p, W3C_HEADER_SIZE + W3C_LOOK_SIZE);
+    assert(W3C_HEADER_SIZE + W3C_LOOK_SIZE == W3C_MAX_PACKET && 21 + W3C_LOOK_NAME + 3 + 4 + W3C_TOKEN_SIZE == W3C_MAX_PACKET);
+    strcpy(p.look.name, "Starting Armor");
+    len = w3c_encode(&p, buf, sizeof buf);
+    buf[20] = W3C_LOOK_SLOTS;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[20] = 0;
+    buf[70] = 1; /* padding */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[70] = 0;
+    buf[23] = 0x7f; /* not printable */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[23] = 0xc3; /* not ASCII */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[23] = 'a';
+    buf[21 + 20] = 'z'; /* a byte after the end of the name */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[21 + 20] = 0;
+    assert(w3c_decode(buf, len, &out) == 0 && strcmp(out.look.name, "Starting Armor") == 0);
+
     /* encode limits */
     p = make(W3C_STATE);
+    assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_STATE_SIZE - 1) == 0);
+    p = make(W3C_LOOK);
     assert(w3c_encode(&p, buf, W3C_MAX_PACKET - 1) == 0);
     p = make(0);
     assert(w3c_encode(&p, buf, sizeof buf) == 0);

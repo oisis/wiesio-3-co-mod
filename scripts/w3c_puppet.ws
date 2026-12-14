@@ -248,6 +248,19 @@ var w3cPuppetSeqTime : array<float>;
 @addField(CR4Player)
 var w3cPuppetArea : array<int>;
 
+// Look version applied to the puppet (W3C_PeerLook), 0 = still the default dress.
+@addField(CR4Player)
+var w3cPuppetLookVer : array<int>;
+
+// Engine time the look was last applied: at most once a second, as often as an honest peer changes it (W3CLookTick),
+// so a peer flooding LOOKs cannot make us re-dress every frame or fill the engine's name pool.
+@addField(CR4Player)
+var w3cPuppetLookTime : array<float>;
+
+// Item the puppet wears per look slot, index id * 9 + slot ('' = nothing).
+@addField(CR4Player)
+var w3cPuppetWorn : array<name>;
+
 @addMethod(CR4Player)
 function W3CPuppetUp(id : int) : bool
 {
@@ -465,27 +478,84 @@ function W3CPuppetResetSpeed(id : int) : void
 	w3cPuppetMeasured[id] = 0.0;
 }
 
-// Dress as in the T19a spike (VERIFIED): the Geralt NPC spawns bald and bare-chested.
+// Default item of a look slot until the peer's look arrives (T19a spike, VERIFIED): the Geralt NPC spawns bald and
+// bare-chested.
+function W3CPuppetDefaultItem(slot : int) : name
+{
+	switch (slot)
+	{
+		case 0:
+			return 'Starting Armor';
+		case 1:
+			return 'Starting Pants';
+		case 2:
+			return 'Starting Boots';
+		case 3:
+			return 'Starting Gloves';
+		case 6:
+			return 'Half With Tail Hairstyle';
+		default:
+			return '';
+	}
+}
+
+// Puts an item on the puppet in place of the one it wears in that slot (T48: no respawn needed).
 @addMethod(CR4Player)
-function W3CPuppetDress(npc : CNewNPC) : void
+function W3CPuppetWear(id : int, slot : int, item : name) : void
 {
 	var inv : CInventoryComponent;
-	var items : array<name>;
 	var ids : array<SItemUniqueId>;
-	var i : int;
+	var old : name;
 
-	inv = npc.GetInventory();
-	items.PushBack('Starting Armor');
-	items.PushBack('Starting Pants');
-	items.PushBack('Starting Boots');
-	items.PushBack('Starting Gloves');
-	items.PushBack('Half With Tail Hairstyle');
-	for (i = 0; i < items.Size(); i += 1)
+	old = w3cPuppetWorn[id * 9 + slot];
+	if (item == old)
+		return;
+	inv = w3cPuppets[id].GetInventory();
+	if (old != '')
 	{
-		ids = inv.AddAnItem(items[i], 1);
-		if (ids.Size() > 0)
-			inv.MountItem(ids[0]);
+		ids = inv.GetItemsByName(old);
+		if (ids.Size() > 0)  // one: another slot may hold an item of the same name
+		{
+			inv.UnmountItem(ids[0], true);
+			inv.RemoveItem(ids[0], 1);
+		}
 	}
+	w3cPuppetWorn[id * 9 + slot] = item;
+	if (item == '')
+		return;
+	ids = inv.AddAnItem(item, 1);  // an unknown name adds nothing
+	if (ids.Size() > 0)
+		inv.MountItem(ids[0]);
+}
+
+@addMethod(CR4Player)
+function W3CPuppetDress(id : int) : void
+{
+	var slot : int;
+
+	w3cPuppetLookVer[id] = 0;
+	for (slot = 0; slot < 9; slot += 1)
+	{
+		w3cPuppetWorn[id * 9 + slot] = '';
+		W3CPuppetWear(id, slot, W3CPuppetDefaultItem(slot));
+	}
+}
+
+// The peer's look, once all of it arrived and whenever it changes.
+@addMethod(CR4Player)
+function W3CPuppetLook(id : int, now : float) : void
+{
+	var look : int;
+	var slot : int;
+
+	look = W3C_PeerLook(id);
+	if (look == 0 || look == w3cPuppetLookVer[id] || (w3cPuppetLookVer[id] != 0 && now - w3cPuppetLookTime[id] < 1.0))
+		return;
+	w3cPuppetLookVer[id] = look;
+	w3cPuppetLookTime[id] = now;
+	for (slot = 0; slot < 9; slot += 1)
+		W3CPuppetWear(id, slot, W3C_PeerItem(id, slot));
+	LogChannel('W3C', "W3C puppet look " + IntToString(id));
 }
 
 // Every frame: teleport when far, stand when arrived, slide after a peer faster than a sprint, else walk, run or sprint
@@ -638,7 +708,7 @@ function W3CPuppetSpawn(id : int) : void
 		return;
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
 	W3CPuppetNeutralise(w3cPuppets[id]);
-	W3CPuppetDress(w3cPuppets[id]);
+	W3CPuppetDress(id);
 	W3CPuppetStoreTarget(id);
 	w3cPuppetGait[id] = 0;
 	w3cPuppetStuckSince[id] = 0.0;
@@ -729,6 +799,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	{
 		W3CPuppetSyncHorse(id, now);
 		W3CPuppetSyncSwim(id);
+		W3CPuppetLook(id, now);
 		W3CPuppetDrive(id, now);
 	}
 }
@@ -788,6 +859,9 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetMeasured.Resize(6);
 		w3cPuppetTeleports.Resize(6);
 		w3cPuppetArea.Resize(6);
+		w3cPuppetLookVer.Resize(6);
+		w3cPuppetLookTime.Resize(6);
+		w3cPuppetWorn.Resize(6 * 9);
 		for (id = 0; id <= 5; id += 1)
 			w3cPuppetArea[id] = -1;
 		W3CPuppetDestroyOrphans();

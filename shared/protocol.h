@@ -29,12 +29,15 @@
  *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
  *     u32 membership generation, u64 member token; 40 bytes (floats are IEEE-754 bits, little-endian). A mounted
  *     player sends the horse's position, heading and speed.
+ *   LOOK: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero = nothing in
+ *     that slot), 3 zero bytes, u32 membership generation, u64 member token; 64 bytes. A member sends its slots in
+ *     turn, so a lost LOOK is repeated within one round.
  * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
- * PING, STATE and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
- * enough). Every STATE, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
+ * PING, STATE, LOOK and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
+ * enough). Every STATE, LOOK, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
  * another one (a spoofed relay source alone is not enough either). A sender's token is never forwarded.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
- * increasing (wrap-safe compare), and stamps the sender's into every STATE and LEAVE it forwards; clients send 0. A
+ * increasing (wrap-safe compare), and stamps the sender's into every STATE, LOOK and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
  */
 #ifndef W3C_PROTOCOL_H
@@ -52,7 +55,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 6
+#define W3C_PROTOCOL_VERSION 7
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -61,7 +64,9 @@
 #define W3C_JOIN_COOKIE_SIZE 8
 #define W3C_STATE_SIZE 40
 #define W3C_LEAVE_SIZE 12
-#define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_STATE_SIZE)
+#define W3C_LOOK_SIZE 64
+#define W3C_LOOK_NAME 48 /* item name bytes in a LOOK */
+#define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_LOOK_SIZE)
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
@@ -75,7 +80,21 @@ enum w3c_type {
     W3C_PING,
     W3C_PONG,
     W3C_CHALLENGE,
-    W3C_JOIN_COOKIE
+    W3C_JOIN_COOKIE,
+    W3C_LOOK
+};
+/* LOOK slots: what a puppet wears (docs/re/witcherscript-api.md, "Puppet appearance"). Append only. */
+enum w3c_look_slot {
+    W3C_LOOK_ARMOR,
+    W3C_LOOK_PANTS,
+    W3C_LOOK_BOOTS,
+    W3C_LOOK_GLOVES,
+    W3C_LOOK_STEEL_SWORD,
+    W3C_LOOK_SILVER_SWORD,
+    W3C_LOOK_HAIR,
+    W3C_LOOK_STEEL_SCABBARD,
+    W3C_LOOK_SILVER_SCABBARD,
+    W3C_LOOK_SLOTS
 };
 
 enum w3c_reject { W3C_REJECT_VERSION = 1, W3C_REJECT_FULL = 2 };
@@ -102,6 +121,10 @@ struct w3c_packet {
             float x, y, z, yaw, speed;
             uint32_t area, flags;
         } state;
+        struct {
+            uint8_t slot;
+            char name[W3C_LOOK_NAME + 1]; /* NUL-terminated; "" = empty slot */
+        } look;
     };
 };
 
@@ -174,6 +197,8 @@ static inline int w3c_payload_size(uint8_t type)
         return W3C_LEAVE_SIZE;
     case W3C_STATE:
         return W3C_STATE_SIZE;
+    case W3C_LOOK:
+        return W3C_LOOK_SIZE;
     default:
         return -1;
     }
@@ -211,8 +236,15 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     } else if (p->type == W3C_JOIN_COOKIE) {
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
+    } else if (p->type == W3C_LOOK) {
+        memset(buf + 20, 0, W3C_LOOK_SIZE);
+        buf[20] = p->look.slot;
+        for (size_t i = 0; i < W3C_LOOK_NAME && p->look.name[i] != '\0'; i++)
+            buf[21 + i] = (uint8_t)p->look.name[i];
+        w3c_put_u32(buf + 72, p->gen);
     }
-    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_STATE || p->type == W3C_LEAVE)
+    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_STATE || p->type == W3C_LEAVE ||
+        p->type == W3C_LOOK)
         w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
     return len;
 }
@@ -267,8 +299,22 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
     } else if (out.type == W3C_JOIN_COOKIE) {
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);
+    } else if (out.type == W3C_LOOK) {
+        out.look.slot = buf[20];
+        if (out.look.slot >= W3C_LOOK_SLOTS || buf[69] || buf[70] || buf[71])
+            return W3C_ERR_VALUE;
+        size_t n = 0;
+        while (n < W3C_LOOK_NAME && buf[21 + n] >= 0x20 && buf[21 + n] <= 0x7e) {
+            out.look.name[n] = (char)buf[21 + n];
+            n++;
+        }
+        for (size_t i = n; i < W3C_LOOK_NAME; i++)
+            if (buf[21 + i] != 0)
+                return W3C_ERR_VALUE; /* not printable ASCII, or a byte after the end of the name */
+        out.gen = w3c_get_u32(buf + 72);
     }
-    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_STATE || out.type == W3C_LEAVE)
+    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_STATE || out.type == W3C_LEAVE ||
+        out.type == W3C_LOOK)
         out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
     *p = out;
     return 0;

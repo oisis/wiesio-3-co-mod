@@ -32,6 +32,9 @@ struct w3c_peer {
     uint32_t last_seq;
     uint32_t last_heard_ms;
     struct w3c_packet last_state; /* the accepted STATE packet */
+    char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* LOOK names of this membership ("" = empty slot) */
+    uint32_t look_seen;           /* bit per slot: a LOOK of this membership arrived for it */
+    uint32_t look_changes;        /* counts every new or changed slot; kept across memberships until a LEAVE */
 };
 
 struct w3c_session {
@@ -64,6 +67,10 @@ struct w3c_session {
 
 /* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
+
+/* Look version of an alive peer once a LOOK of every slot arrived: changes with every new or changed slot, never 0.
+ * 0 while incomplete or for no such peer. */
+int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);
 
 /* Status JOINING for the given session id at now_ms; clears everything else. */
 void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);

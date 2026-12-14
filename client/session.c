@@ -100,11 +100,36 @@ static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t
         if ((newer_gen < 0 && peer_current(peer, now_ms)) || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
             return;
     }
+    if (!peer->present || p->gen != peer->gen) { /* another membership: its look is not this one's */
+        memset(peer->look, 0, sizeof peer->look);
+        peer->look_seen = 0;
+    }
     peer->present = 1;
     peer->gen = p->gen;
     peer->last_seq = p->seq;
     peer->last_heard_ms = now_ms;
     peer->last_state = *p;
+}
+
+/* A LOOK counts only for the membership whose STATEs we accepted: none before the first STATE. */
+static void on_look(struct w3c_session *s, const struct w3c_packet *p)
+{
+    struct w3c_peer *peer = &s->peers[p->player];
+    uint32_t bit = 1u << p->look.slot;
+    if (!peer->present || p->gen != peer->gen)
+        return;
+    if (!(peer->look_seen & bit) || strcmp(peer->look[p->look.slot], p->look.name) != 0) {
+        strcpy(peer->look[p->look.slot], p->look.name);
+        peer->look_seen |= bit;
+        peer->look_changes++;
+    }
+}
+
+int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms)
+{
+    if (!session_peer_alive(s, id, now_ms) || s->peers[id].look_seen != (1u << W3C_LOOK_SLOTS) - 1)
+        return 0;
+    return (int)(s->peers[id].look_changes & 0x7fffffffu) | 1; /* never 0 once complete */
 }
 
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
@@ -138,7 +163,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
         return;
-    if ((p->type == W3C_STATE || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != s->token)
+    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != s->token)
         return; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
@@ -153,6 +178,8 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         return;
     } else if (p->type == W3C_STATE) {
         on_state(s, p, now_ms);
+    } else if (p->type == W3C_LOOK) {
+        on_look(s, p);
     } else if (p->type == W3C_LEAVE) {
         struct w3c_peer *peer = &s->peers[p->player];
         if (peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) < 0)

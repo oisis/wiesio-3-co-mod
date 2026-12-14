@@ -2,6 +2,7 @@
 #define W3C_NET_H
 
 #include "config.h"
+#include "protocol.h"
 
 /* Starts the UDP thread if relay and session are configured, otherwise logs why not. Call after bridge_init. */
 void net_start(const struct w3c_config *c);
@@ -24,5 +25,15 @@ int net_peer_seq(int id);
 /* Field of the state captured by the last net_peer_seq(id): 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (known bits).
  * 0.0 for no peer, no net_peer_seq(id) call yet, or bad field. */
 float net_peer_field(int id, int field);
+
+/* Stores the item name the local player wears in a LOOK slot ("" = nothing); the net thread sends the slots in turn
+ * while joined. A bad slot, a name over W3C_LOOK_NAME characters or one that is not printable ASCII is ignored. */
+void net_set_look(int slot, const char *name);
+
+/* Look version of a peer (session_peer_look): 0 until every slot arrived, then changes with every change. */
+int net_peer_look(int id);
+
+/* Item name of a peer's LOOK slot; "" for an empty slot, an incomplete look, no such peer or a bad slot. */
+void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
 
 #endif

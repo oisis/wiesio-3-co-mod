@@ -416,6 +416,47 @@ int main(void)
         assert(s.since_ms == 1001);
     }
 
+    /* LOOK: only for the membership whose STATEs were accepted, complete once every slot arrived, changes counted,
+     * cleared for a new membership and by its LEAVE; a wrong token is dropped */
+    {
+        joined(&s);
+        struct w3c_packet lk = gen_pkt(W3C_LOOK, 3, 1, 7);
+        strcpy(lk.look.name, "Starting Armor");
+        feed(&s, lk, 1);
+        assert(s.peers[3].look_seen == 0); /* no STATE yet */
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1);
+        for (int slot = 0; slot < W3C_LOOK_SLOTS - 1; slot++) {
+            lk.look.slot = (uint8_t)slot;
+            feed(&s, lk, 2);
+            assert(session_peer_look(&s, 3, 2) == 0); /* incomplete */
+        }
+        lk.look.slot = W3C_LOOK_SLOTS - 1;
+        lk.look.name[0] = '\0'; /* an empty slot counts as arrived */
+        feed(&s, lk, 2);
+        int v = session_peer_look(&s, 3, 2);
+        assert(v != 0);
+        feed(&s, lk, 3); /* the same again: no change */
+        assert(session_peer_look(&s, 3, 3) == v);
+        strcpy(lk.look.name, "scabbard_silver_1_01");
+        feed(&s, lk, 3);
+        assert(session_peer_look(&s, 3, 3) != v && strcmp(s.peers[3].look[W3C_LOOK_SLOTS - 1], "scabbard_silver_1_01") == 0);
+        v = session_peer_look(&s, 3, 3);
+        lk.token = TOKEN + 1;
+        strcpy(lk.look.name, "x");
+        feed(&s, lk, 3);
+        assert(session_peer_look(&s, 3, 3) == v); /* another token */
+        lk.token = TOKEN;
+        lk.gen = 6;
+        feed(&s, lk, 3);
+        assert(session_peer_look(&s, 3, 3) == v); /* an older membership */
+        assert(session_peer_look(&s, 3, 3 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* timed out */
+        feed(&s, gen_pkt(W3C_STATE, 3, 2, 8), 4); /* a new membership in the slot */
+        assert(s.peers[3].look_seen == 0 && s.peers[3].look[0][0] == '\0' && session_peer_look(&s, 3, 4) == 0);
+        feed(&s, gen_pkt(W3C_LEAVE, 3, 3, 8), 5);
+        assert(s.peers[3].look_changes == 0);
+        assert(session_peer_look(&s, 2, 5) == 0 && session_peer_look(&s, 9, 5) == 0); /* ourselves, out of range */
+    }
+
     puts("session_test ok");
     return 0;
 }

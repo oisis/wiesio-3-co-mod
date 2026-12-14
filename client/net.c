@@ -15,6 +15,7 @@
 #define PING_INTERVAL_MS 1000
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
+#define LOOK_INTERVAL_MS 200  /* one slot per LOOK: every slot once in W3C_LOOK_SLOTS * 200 ms */
 #define RECV_TIMEOUT_MS 10
 #define RESOLVE_RETRY_MS 5000
 #define UNREACHABLE_RESOLVE_MS 30000 /* the relay may have moved: look its name up again this often */
@@ -29,6 +30,8 @@ struct local_state {
 static SRWLOCK lock = SRWLOCK_INIT;
 static struct w3c_session session;     /* guarded by lock */
 static struct local_state local_state; /* guarded by lock */
+static char local_look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* guarded by lock; W3C_SetLook fills it */
+static uint32_t local_look_set;                            /* guarded by lock: bit per slot the scripts set */
 
 static SOCKET sock = INVALID_SOCKET;
 static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
@@ -63,6 +66,19 @@ static void send_state(uint64_t token)
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
+        send_packet(&p);
+    }
+}
+
+static void send_look(uint64_t token, int slot)
+{
+    struct w3c_packet p = {.type = W3C_LOOK, .token = token};
+    p.look.slot = (uint8_t)slot;
+    AcquireSRWLockShared(&lock);
+    int set = (local_look_set >> slot) & 1u; /* a slot the scripts have not set yet is not sent as empty */
+    memcpy(p.look.name, local_look[slot], sizeof p.look.name);
+    ReleaseSRWLockShared(&lock);
+    if (set) {
         send_packet(&p);
     }
 }
@@ -184,7 +200,8 @@ static DWORD WINAPI net_thread(LPVOID arg)
     session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
     ReleaseSRWLockExclusive(&lock);
 
-    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_resolve = 0;
+    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_resolve = 0;
+    int look_slot = 0;
     /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */
     if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&seq, sizeof seq, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
         log_line("net: no random join id, using the tick count");
@@ -216,6 +233,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
             if (now >= next_state) {
                 send_state(token);
                 next_state = now + STATE_INTERVAL_MS;
+            }
+            if (now >= next_look) {
+                send_look(token, look_slot);
+                look_slot = (look_slot + 1) % W3C_LOOK_SLOTS;
+                next_look = now + LOOK_INTERVAL_MS;
             }
         }
         if (last == W3C_UNREACHABLE && now >= next_resolve) {
@@ -395,4 +417,41 @@ float net_peer_field(int id, int field)
     default:
         return 0.0f;
     }
+}
+
+void net_set_look(int slot, const char *name)
+{
+    if (slot < 0 || slot >= W3C_LOOK_SLOTS || strlen(name) > W3C_LOOK_NAME) {
+        return;
+    }
+    for (const char *c = name; *c; c++) {
+        if (*c < 0x20 || *c > 0x7e) {
+            return; /* the wire takes printable ASCII only */
+        }
+    }
+    AcquireSRWLockExclusive(&lock);
+    strcpy(local_look[slot], name);
+    local_look_set |= 1u << slot;
+    ReleaseSRWLockExclusive(&lock);
+}
+
+int net_peer_look(int id)
+{
+    AcquireSRWLockShared(&lock);
+    int v = session_peer_look(&session, id, (uint32_t)GetTickCount64());
+    ReleaseSRWLockShared(&lock);
+    return v;
+}
+
+void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1])
+{
+    out[0] = '\0';
+    if (id < 1 || id > W3C_MAX_PLAYERS || slot < 0 || slot >= W3C_LOOK_SLOTS) {
+        return;
+    }
+    AcquireSRWLockShared(&lock);
+    if (session_peer_look(&session, id, (uint32_t)GetTickCount64()) != 0) {
+        memcpy(out, session.peers[id].look[slot], W3C_LOOK_NAME + 1);
+    }
+    ReleaseSRWLockShared(&lock);
 }

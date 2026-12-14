@@ -96,6 +96,52 @@ static void native_peer(void *ctx, void *frame, void *result)
     return_float(frame, result, net_peer_field(id, field));
 }
 
+/* W3C_SetLook(slot, 12 ints): an item name packed by the scripts, 4 ASCII codes per int, low byte first, ending at
+ * the first 0 (docs/re/witcherscript-api.md, "Puppet appearance"). */
+static void native_set_look(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    int slot = read_int_parameter(frame);
+    char name[W3C_LOOK_NAME + 1];
+    size_t n = 0;
+    int ended = 0;
+    for (int i = 0; i < W3C_LOOK_NAME / 4; i++) {
+        unsigned v = (unsigned)read_int_parameter(frame);
+        for (int b = 0; b < 4; b++) {
+            char c = (char)((v >> (8 * b)) & 0xffu);
+            ended |= c == '\0';
+            if (!ended)
+                name[n++] = c;
+        }
+    }
+    name[n] = '\0';
+    net_set_look(slot, name);
+    return_void(frame);
+}
+
+static void native_peer_look(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_peer_look(read_int_parameter(frame)));
+}
+
+static void native_peer_item(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int id = read_int_parameter(frame);
+    int slot = read_int_parameter(frame);
+    char name[W3C_LOOK_NAME + 1];
+    wchar_t wide[W3C_LOOK_NAME + 1];
+    net_peer_item(id, slot, name);
+    size_t i = 0;
+    for (; name[i] != '\0'; i++) {
+        wide[i] = (wchar_t)(unsigned char)name[i]; /* printable ASCII (protocol.h), so widening is exact */
+    }
+    wide[i] = L'\0';
+    return_name_from_string(frame, result, wide);
+}
+
 static int fail(const char *reason, const char *detail)
 {
     log_line("bridge failed: %s%s", reason, detail);
@@ -134,6 +180,9 @@ int bridge_init(const char *test_scenario)
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},
         {"W3C_Peer", native_peer},
+        {"W3C_SetLook", native_set_look},
+        {"W3C_PeerLook", native_peer_look},
+        {"W3C_PeerItem", native_peer_item},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {
         if (!register_native(natives[i].name, natives[i].impl)) {

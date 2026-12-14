@@ -97,6 +97,23 @@ case_relay-state() {
     [[ $(count "^STATE $idb " "$a") -gt 0 ]] || { echo "A got nothing from B"; return 1; }
 }
 
+case_look() {
+    # A's LOOK reaches B with A's id, its generation and B's token; every slot comes round; a change arrives
+    local a=$TMP/lk-a b=$TMP/lk-b pa pb ida
+    fc --session 202 --seconds 6 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 202 --seconds 5 --look 4 'Long Steel Sword' --look 0 'Starting Armor' --look-at 3 0 '' >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    ida=$(player_of "$a")
+    ! grep -q '^TOKEN-MISMATCH' "$b" || { echo "B got a LOOK with another token"; return 1; }
+    grep -q "^LOOK $ida 4 [0-9]* Long Steel Sword\$" "$b" || { echo "no steel sword LOOK from A"; return 1; }
+    [[ $(awk -v id="$ida" '$1 == "LOOK" && $2 == id {s[$3]} END {print length(s)}' "$b") == 9 ]] || { echo "not every slot came round"; return 1; }
+    awk -v id="$ida" '$1 == "LOOK" && $2 == id && $3 == 0 {if ($5 == "Starting") a = 1; else if (a && NF == 4) e = 1}
+        END {exit !e}' "$b" || { echo "armour then empty armour not seen"; return 1; }
+    [[ $(count '^LOOK [0-9]' "$a") == 0 ]] || { echo "LOOK echoed to sender"; return 1; }
+    grep -q '^LOOK-CHANGED 0$' "$a" || { echo "A did not change its armour"; return 1; }
+}
+
 case_isolation() {
     local pa pb
     fc --session 301 --seconds 3 >"$TMP/iso-a" & pa=$!
@@ -257,7 +274,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state look isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

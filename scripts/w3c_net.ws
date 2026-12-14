@@ -139,6 +139,144 @@ var w3cNetHorseTime : float;
 @addField(CR4Player)
 var w3cNetHorseSpeed : float;
 
+// Own look (T48, docs/re/witcherscript-api.md "Puppet appearance"). Slots in the order of enum w3c_look_slot
+// (shared/protocol.h): armour, trousers, boots, gloves, steel sword, silver sword, hair, steel and silver scabbard.
+@addMethod(CR4Player)
+function W3CLookItem(slot : int) : name
+{
+	var witcher : W3PlayerWitcher;
+	var item : SItemUniqueId;
+	var ids : array<SItemUniqueId>;
+	var category : name;
+	var i : int;
+
+	witcher = GetWitcherPlayer();
+	switch (slot)
+	{
+		case 0:
+			if (witcher.GetItemEquippedOnSlot(EES_Armor, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 1:
+			if (witcher.GetItemEquippedOnSlot(EES_Pants, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 2:
+			if (witcher.GetItemEquippedOnSlot(EES_Boots, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 3:
+			if (witcher.GetItemEquippedOnSlot(EES_Gloves, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 4:
+			if (witcher.GetItemEquippedOnSlot(EES_SteelSword, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 5:
+			if (witcher.GetItemEquippedOnSlot(EES_SilverSword, item))
+				return GetInventory().GetItemName(item);
+			return '';
+		case 6:
+			category = 'hair';
+			break;
+		case 7:
+			category = 'steel_scabbards';
+			break;
+		default:
+			category = 'silver_scabbards';
+	}
+	ids = GetInventory().GetItemsByCategory(category);
+	for (i = 0; i < ids.Size(); i += 1)
+	{
+		if (GetInventory().IsItemMounted(ids[i]) && GetInventory().GetItemName(ids[i]) != 'Preview Hair')
+			return GetInventory().GetItemName(ids[i]);
+	}
+	return '';
+}
+
+// Code of a printable ASCII character (32..126), 0 for anything else: scripts have no other way to read one (T48).
+function W3CLookCharCode(c : string) : int
+{
+	var code : int;
+
+	for (code = 32; code < 127; code += 1)
+	{
+		if (StrCmp(StrChar(code), c) == 0)
+			return code;
+	}
+	return 0;
+}
+
+// Hands an item name to the plugin, 4 character codes per int, low byte first. A name the wire cannot carry (over 48
+// characters, not printable ASCII) goes as nothing.
+function W3CLookSet(slot : int, item : name) : void
+{
+	var text : string;
+	var v : array<int>;
+	var k, i, code, mul : int;
+
+	v.Resize(12);
+	if (item != '')
+		text = NameToString(item);
+	if (StrLen(text) > 48)
+		text = "";
+	for (k = 0; k < StrLen(text); k += 1)
+	{
+		code = W3CLookCharCode(StrMid(text, k, 1));
+		if (code == 0)
+		{
+			v.Clear();
+			v.Resize(12);
+			break;
+		}
+		mul = 1;
+		for (i = 0; i < k % 4; i += 1)
+			mul *= 256;
+		v[k / 4] += code * mul;
+	}
+	W3C_SetLook(slot, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
+}
+
+// Last item handed to the plugin per look slot, and the engine time of the next check (once a second).
+@addField(CR4Player)
+var w3cLookSent : array<name>;
+
+@addField(CR4Player)
+var w3cLookNext : float;
+
+@addMethod(CR4Player)
+function W3CLookTick() : void
+{
+	var slot : int;
+	var item : name;
+	var now : float;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	if (now < w3cLookNext || !GetWitcherPlayer())  // Ciri has none of Geralt's slots: the last look stays
+		return;
+	w3cLookNext = now + 1.0;
+	if (w3cLookSent.Size() != 9)
+	{
+		w3cLookSent.Resize(9);
+		for (slot = 0; slot < 9; slot += 1)  // a new player object: every slot once, the plugin may hold an older look
+		{
+			w3cLookSent[slot] = W3CLookItem(slot);
+			W3CLookSet(slot, w3cLookSent[slot]);
+		}
+		return;
+	}
+	for (slot = 0; slot < 9; slot += 1)
+	{
+		item = W3CLookItem(slot);
+		if (item != w3cLookSent[slot])
+		{
+			W3CLookSet(slot, item);
+			w3cLookSent[slot] = item;
+		}
+	}
+}
+
 @addMethod(CR4Player)
 timer function W3CNetTick(dt : float, id : int) : void
 {
@@ -180,6 +318,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 			flags = 2;  // W3C_STATE_SWIMMING, shared/protocol.h
 	}
 	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags);
+	W3CLookTick();
 	W3CPuppetTick(area);
 }
 

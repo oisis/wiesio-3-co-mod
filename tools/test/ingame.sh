@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -45,6 +45,10 @@ case $SCENARIO in
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
+    # the orbiter wears no armour, both swords in scabbards, then the starting armour from 40 s of its orbit on
+    ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
+        --look 3 'Starting Gloves' --look 4 'Long Steel Sword' --look 5 'Witcher Silver Sword' --look 6 'Half With Tail Hairstyle'
+        --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
@@ -270,6 +274,11 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
+    fi
+    if [[ $SCENARIO == ghost_look ]] && ! { fresh "$RESULTS/fakeclient.log" &&
+        grep -Eq '^LOOK [1-5] 0 [0-9]+ Starting Armor$' "$RESULTS/fakeclient.log" &&
+        grep -Eq '^LOOK [1-5] 6 [0-9]+ Half With Tail Hairstyle$' "$RESULTS/fakeclient.log"; }; then
+        finish 1 "ingame: ghost_look passed in the script but the orbiter got no LOOK of the player's armour and hair"
     fi
     if [[ $SCENARIO == area_change ]] && ! { fresh "$SLOG" &&
         awk '/W3C peer (left|arrived) / {n++; if (n == 1 && $0 ~ /W3C peer left [1-5] 4 "[^"]+"\r?$/) {id = $5; ok = 1}

@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change';
+		|| scenario == 'area_change' || scenario == 'ghost_look';
 }
 
 @addField(CR4Game)
@@ -568,6 +568,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestRelayRestart())
 			return;
 	}
+	else if (scenario == 'ghost_look')
+	{
+		if (!W3CTestGhostLook())
+			return;
+	}
 	else if (scenario == 'area_change')
 	{
 		if (!W3CTestAreaChange())
@@ -694,5 +699,67 @@ function W3CTestAreaChange() : bool
 	}
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail("phase " + IntToString(w3cGhostPhase) + " after 180 s");
+	return false;
+}
+
+// The puppet wears an item: one of that name in its inventory is mounted.
+function W3CTestWears(npc : CNewNPC, item : name) : bool
+{
+	var inv : CInventoryComponent;
+	var ids : array<SItemUniqueId>;
+	var i : int;
+
+	inv = npc.GetInventory();
+	ids = inv.GetItemsByName(item);
+	for (i = 0; i < ids.Size(); i += 1)
+	{
+		if (inv.IsItemMounted(ids[i]))
+			return true;
+	}
+	return false;
+}
+
+// ghost_look: the orbiter advertises no armour, both swords and scabbards, then (at 40 s of its orbit) the starting
+// armour. Phases (w3cGhostPhase): 0 = start, 1 = waiting for the puppet, 2 = waiting for the look, 3 = waiting for the
+// armour on the same puppet.
+@addField(CR4Player)
+var w3cLookPuppet : CNewNPC;
+
+@addMethod(CR4Player)
+function W3CTestGhostLook() : bool
+{
+	var id : int;
+	var npc : CNewNPC;
+
+	id = W3CTestAnyPuppet();
+	if (id != 0)
+		npc = w3cPuppets[id];
+	if (w3cGhostPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && npc)
+	{
+		w3cLookPuppet = npc;
+		w3cGhostUpTime = w3cTestTime;
+		w3cGhostPhase = 2;
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+	}
+	else if (w3cGhostPhase >= 2 && npc != w3cLookPuppet)
+		return W3CTestGhostFail("the puppet was replaced or is gone");
+	else if (w3cGhostPhase == 2 && W3CTestWears(npc, 'Long Steel Sword') && W3CTestWears(npc, 'scabbard_silver_1_01')
+		&& !W3CTestWears(npc, 'Starting Armor'))
+	{
+		w3cGhostPhase = 3;
+		LogChannel('W3C', "W3C-TEST-INFO look applied after " + FloatToStringPrec(w3cTestTime - w3cGhostUpTime, 1) + " s");
+	}
+	else if (w3cGhostPhase == 3 && W3CTestWears(npc, 'Starting Armor'))
+	{
+		LogChannel('W3C', "W3C-TEST PASS ghost_look");
+		return true;
+	}
+	if (w3cTestTime > 240.0)
+		return W3CTestGhostFail("phase " + IntToString(w3cGhostPhase) + " after 240 s");
 	return false;
 }

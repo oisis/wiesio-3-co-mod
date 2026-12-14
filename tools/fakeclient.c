@@ -102,20 +102,22 @@ static int join(void)
 
 static void print_packet(const struct w3c_packet *p)
 {
-    if ((p->type == W3C_STATE || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != token)
+    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != token)
         printf("TOKEN-MISMATCH %u\n", p->type); /* the relay stamps the recipient's token, never the sender's */
     if (p->type == W3C_STATE)
         printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
                p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags);
     else if (p->type == W3C_LEAVE)
         printf("LEAVE %u %u\n", p->player, p->gen);
+    else if (p->type == W3C_LOOK)
+        printf("LOOK %u %u %u %s\n", p->player, p->look.slot, p->gen, p->look.name);
     else if (p->type == W3C_PONG)
         printf("PONG %u\n", p->seq);
 }
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -127,6 +129,10 @@ int main(int argc, char **argv)
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
+    char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1] = {{0}}; /* --look: sent one slot per 200 ms while sending STATEs */
+    int have_look = 0;
+    long look_at = -1, look_at_slot = 0; /* --look-at: from that second of sending on, the slot holds look_at_name */
+    const char *look_at_name = "";
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -153,6 +159,27 @@ int main(int argc, char **argv)
             away_area = strtol(argv[++i], &end3, 10);
             if (end1 == argv[i - 2] || end2 == argv[i - 1] || end3 == argv[i] || *end1 || *end2 || *end3 || away_from < 0 || away_to <= away_from || away_area < 1 || away_area > 255)
                 return usage();
+        } else if ((!strcmp(argv[i], "--look") && i + 2 < argc) || (!strcmp(argv[i], "--look-at") && i + 3 < argc)) {
+            int at = argv[i][6] == '-';
+            char *end;
+            long sec = at ? strtol(argv[++i], &end, 10) : 0;
+            if (at && (end == argv[i] || *end || sec < 0))
+                return usage();
+            long slot = strtol(argv[++i], &end, 10);
+            const char *name = argv[++i];
+            if (end == argv[i - 1] || *end || slot < 0 || slot >= W3C_LOOK_SLOTS || strlen(name) > W3C_LOOK_NAME)
+                return usage();
+            for (const char *c = name; *c; c++)
+                if (*c < 0x20 || *c > 0x7e)
+                    return usage();
+            if (at) {
+                look_at = sec;
+                look_at_slot = slot;
+                look_at_name = name;
+            } else {
+                strcpy(look[slot], name);
+            }
+            have_look = 1;
         } else if (!strcmp(argv[i], "--orbit-speed") && has_arg) {
             char *end;
             orbit_speed = strtod(argv[++i], &end);
@@ -252,6 +279,17 @@ int main(int argc, char **argv)
             if (sent == 1)
                 printf("SELF %.3f %.3f %.3f\n", s.state.x, s.state.y, s.state.z);
             send_packet(&s);
+            if (look_at >= 0 && t >= look_at) {
+                strcpy(look[look_at_slot], look_at_name);
+                look_at = -1;
+                printf("LOOK-CHANGED %ld\n", look_at_slot);
+            }
+            if (have_look && sent % 4 == 0) {
+                struct w3c_packet l = {.type = W3C_LOOK, .seq = sent, .token = sent_token};
+                l.look.slot = (uint8_t)(sent / 4 % W3C_LOOK_SLOTS);
+                strcpy(l.look.name, look[l.look.slot]);
+                send_packet(&l);
+            }
             next_tick += 50;
         }
         struct w3c_packet r;
