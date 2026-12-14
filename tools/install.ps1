@@ -26,8 +26,8 @@ function Die([string]$msg) { [Console]::Error.WriteLine("error: $msg"); exit 1 }
 function Say([string]$msg) { if ($DryRun) { Write-Host "[dry-run] $msg" } else { Write-Host $msg } }
 function In-Game([string]$rel) { Join-Path $GameDir $rel }
 function Exists([string]$path) { $null -ne (Get-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue) } # a dangling link too
-# a game-dir path from the manifest or the pins: relative, '/' only, no '..'
-function Test-Rel([string]$rel) { $rel -and $rel -notmatch '^/|^[A-Za-z]:|\\|(^|/)\.\.(/|$)' }
+# a game-dir path from the manifest or the pins: relative, '/' only, no '.' or '..' segment
+function Test-Rel([string]$rel) { $rel -and $rel -notmatch '^/|^[A-Za-z]:|\\|(^|/)\.\.?(/|$)' }
 function Sha256([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash }
 
 if (-not $GameDir) {
@@ -133,6 +133,8 @@ foreach ($f in $wsFiles) {
 
 $ours = @(if (Exists $Manifest) { [IO.File]::ReadAllLines($Manifest) })
 foreach ($it in $items) {
+    # the temporary copy is deleted after use: never overwrite or delete a file of that name that is not ours
+    if (Exists (In-Game "$($it.Rel).w3c-tmp")) { Die "$($it.Rel).w3c-tmp already exists, resolve by hand" }
     if (-not (Exists (In-Game "$($it.Rel).w3c-backup"))) { continue }
     # ours from a previous install: the uninstall below restores it first
     if ($ours -cnotcontains "$($it.Rel)`t$($it.Rel).w3c-backup") { Die "backup $($it.Rel).w3c-backup already exists, resolve by hand" }
@@ -166,7 +168,7 @@ foreach ($it in $items) {
     if (Exists $dest) {
         Add-Manifest "$rel`t$rel.w3c-backup" # manifest first: an interrupted run stays uninstallable
         Say "backup $rel -> $rel.w3c-backup"
-        if (-not $DryRun) { Move-Item -LiteralPath $dest -Destination "$dest.w3c-backup" }
+        if (-not $DryRun) { Move-Item -LiteralPath $dest -Destination "$dest.w3c-backup" -Force } # -Force: hidden files too
     } else {
         Add-Manifest $rel
     }
@@ -206,7 +208,7 @@ if ($settings -and (Exists $settings)) {
     foreach ($l in [IO.File]::ReadAllLines($settings)) {
         $l = $l.Trim()
         if ($l -match '^\[') { $inSec = $l -eq '[modWitcher3Coop]' }
-        elseif ($inSec -and $l -eq 'enabled=false') {
+        elseif ($inSec -and $l -match '^enabled=(false|0)$') {
             [Console]::Error.WriteLine("warning: the game has disabled the mod in '$settings'; delete that section (or the file) to re-enable it")
         }
     }

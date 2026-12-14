@@ -59,8 +59,8 @@ static int parse_ipv4(const char *s, uint8_t out[4])
         if (dot != NULL)
             *dot = '\0';
         uint32_t v;
-        if (!parse_number(part, 255, &v))
-            return 0;
+        if ((part[0] == '0' && part[1] != '\0') || !parse_number(part, 255, &v))
+            return 0; /* no leading zeros: a resolver reads 010 as octal (8) */
         out[i] = (uint8_t)v;
         if (dot != NULL)
             part = dot + 1;

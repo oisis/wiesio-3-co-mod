@@ -71,6 +71,15 @@ foreign=$(snapshot)
 if install >"$tmp/log" 2>&1; then fail "a foreign .w3c-backup did not abort"; fi
 [[ $(snapshot) == "$foreign" ]] || fail "a foreign .w3c-backup changed the game dir"
 rm "$dll.w3c-backup"
+# a file named like our temporary copy is not ours either
+echo "someone else's" >"$dll.w3c-tmp"
+if install >"$tmp/log" 2>&1; then fail "a foreign .w3c-tmp did not abort"; fi
+[[ $(cat "$dll.w3c-tmp") == "someone else's" ]] || fail "a foreign .w3c-tmp was overwritten"
+rm "$dll.w3c-tmp"
+# a manifest line naming the game dir itself
+printf './\n' >"$game/witcher3-coop.install"
+if install -Uninstall >"$tmp/log" 2>&1; then fail "a manifest line of ./ did not abort"; fi
+rm "$game/witcher3-coop.install"
 # an interrupted install (manifest and backup written, our file not yet copied): uninstall restores the old file
 mv "$dll" "$dll.w3c-backup"
 printf 'bin/x64_dx12/dinput8.dll\tbin/x64_dx12/dinput8.dll.w3c-backup\n' >"$game/witcher3-coop.install"

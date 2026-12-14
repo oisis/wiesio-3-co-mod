@@ -46,7 +46,7 @@ uninstall() {
         IFS=$'\t' read -r rel backup <<<"$line"
         [[ -n $rel ]] || die "bad manifest line: $line"
         for field in "$rel" "$backup"; do
-            [[ -z $field || ( $field != /* && /$field/ != */../* ) ]] || die "bad manifest line: $line"
+            [[ -z $field || ( $field != /* && /$field/ != */../* && /$field/ != */./* ) ]] || die "bad manifest line: $line"
         done
     done
     for line in "${lines[@]}"; do
@@ -110,7 +110,7 @@ while IFS= read -r line; do
         '') notes=; continue ;;
     esac
     read -r name version sha member dest url <<<"$line"
-    [[ -n $dest && $dest != /* && $dest != *\\* && /$dest/ != */../* ]] || die "bad destination in tools/third_party.txt: $dest"
+    [[ -n $dest && $dest != /* && $dest != *\\* && /$dest/ != */../* && /$dest/ != */./* ]] || die "bad destination in tools/third_party.txt: $dest"
     zip=vendor/$name-$version.zip
     if [[ ! -f $zip ]]; then
         [[ $url != - ]] || die "$zip is missing, get it by hand:"$'\n'"$notes"
@@ -139,6 +139,8 @@ while IFS= read -r -d '' f; do
 done < <(find out/scripts -type f -print0 | sort -z)
 
 for rel in "${REL[@]}"; do
+    # the temporary copy is deleted after use: never overwrite or delete a file of that name that is not ours
+    [[ ! -e $GAME_DIR/$rel.w3c-tmp && ! -L $GAME_DIR/$rel.w3c-tmp ]] || die "$rel.w3c-tmp already exists, resolve by hand"
     [[ -e $GAME_DIR/$rel.w3c-backup || -L $GAME_DIR/$rel.w3c-backup ]] || continue
     # ours from a previous install: the uninstall below restores it first
     grep -qsxF -- "$rel"$'\t'"$rel.w3c-backup" "$MANIFEST" || die "backup $rel.w3c-backup already exists, resolve by hand"
@@ -194,6 +196,6 @@ done
 # The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled.
 settings=${PREFIX:+$PREFIX/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings}
 if [[ -n $settings && -f $settings ]] && tr -d '\r' <"$settings" |
-    awk 'tolower($0) == "[modwitcher3coop]" {in_sec = 1; next} /^\[/ {in_sec = 0} in_sec && tolower($0) == "enabled=false" {found = 1} END {exit !found}'; then
+    awk 'tolower($0) == "[modwitcher3coop]" {in_sec = 1; next} /^\[/ {in_sec = 0} in_sec && (tolower($0) == "enabled=false" || tolower($0) == "enabled=0") {found = 1} END {exit !found}'; then
     echo "warning: the game has disabled the mod in '$settings'; delete that section (or the file) to re-enable it" >&2
 fi

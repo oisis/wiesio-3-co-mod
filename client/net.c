@@ -103,9 +103,13 @@ static int resolve_relay(struct sockaddr_in *out)
     out->sin_port = htons(relay_port);
     freeaddrinfo(res);
     /* a blocking resolver answers 0.0.0.0; connect() to it, to broadcast or to multicast would leave no relay */
+    static uint32_t last_rejected; /* logged once per address, not on every retry */
     const uint8_t *b = (const uint8_t *)&out->sin_addr;
     if (b[0] == 0 || b[0] >= 224) {
-        log_line("relay %s -> %u.%u.%u.%u rejected", relay_name, b[0], b[1], b[2], b[3]);
+        if (out->sin_addr.s_addr != last_rejected || last_rejected == 0) {
+            log_line("relay %s -> %u.%u.%u.%u rejected", relay_name, b[0], b[1], b[2], b[3]);
+        }
+        last_rejected = out->sin_addr.s_addr ? out->sin_addr.s_addr : 1;
         return 0;
     }
     return 1;
@@ -132,7 +136,8 @@ static void resolve_again(void)
     } else if (addr.sin_addr.s_addr != relay_addr.sin_addr.s_addr && !use_relay(&addr)) {
         log_line("net: connect %d, keeping the old address", WSAGetLastError());
         if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
-            log_line("net: connect %d to the old address", WSAGetLastError()); /* the next lookup tries again */
+            log_line("net: connect %d to the old address", WSAGetLastError());
+            relay_addr.sin_addr.s_addr = 0; /* connected nowhere: the next lookup connects whatever it finds */
         }
     }
 }
@@ -167,10 +172,10 @@ static DWORD WINAPI net_thread(LPVOID arg)
         do {
             Sleep(RESOLVE_RETRY_MS);
         } while (!resolve_relay(&addr));
-        AcquireSRWLockExclusive(&lock);
-        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* the join deadline starts now */
-        ReleaseSRWLockExclusive(&lock);
     }
+    AcquireSRWLockExclusive(&lock);
+    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
+    ReleaseSRWLockExclusive(&lock);
     if (!use_relay(&addr)) {
         log_line("net failed: connect %d", WSAGetLastError());
         closesocket(sock);
@@ -214,7 +219,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         }
         if (last == W3C_UNREACHABLE && now >= next_resolve) {
             resolve_again();
-            next_resolve = now + UNREACHABLE_RESOLVE_MS;
+            next_resolve = GetTickCount64() + UNREACHABLE_RESOLVE_MS; /* the lookup may have blocked for a while */
         }
         receive_one();
         uint32_t cookie;
