@@ -101,6 +101,10 @@ until set). Editing it from a script is fragile:
 
 Set the launch option **once**, by hand, to the wrapper, and control everything else through the wrapper's control file.
 
+**Relay host names.** **VERIFIED (2026-12-14, Proton, T52 in-game runs)**: the plugin's `getaddrinfo(AF_INET)` on its
+network thread resolves `localhost` to 127.0.0.1 (every relay scenario logs `relay localhost -> 127.0.0.1`) and fails
+at once for a `.invalid` name (`relay_unresolved`). On native Windows: U.
+
 **Proton diagnostics:** `PROTON_LOG=1` (set by the wrapper) writes `~/steam-292030.log`. Add `WINEDEBUG=+loaddll` to
 confirm that `dinput8.dll` loads as native (V-src: [Proton README](https://github.com/ValveSoftware/Proton#runtime-config-options)).
 

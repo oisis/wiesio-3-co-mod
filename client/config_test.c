@@ -24,7 +24,7 @@ int main(void)
 
     /* host names */
     char line[300], name[300];
-    const char *good_relay[] = {"localhost", "relay.example.org", "Relay-1.Example.ORG", "a.b", "1a.b2", "xn--bcher-kva.de"};
+    const char *good_relay[] = {"localhost", "LocalHost", "relay.example.org", "Relay-1.Example.ORG", "a.b", "1a.b2", "xn--bcher-kva.de"};
     for (size_t i = 0; i < sizeof good_relay / sizeof *good_relay; i++) {
         config_init(&c);
         snprintf(line, sizeof line, "relay=%s\n", good_relay[i]);
@@ -53,7 +53,7 @@ int main(void)
                                "relay=", "relay=1.2.3.4.", "relay=-a.org", "relay=a-.org", "relay=a..org",
                                "relay=.a.org", "relay=a.org.", "relay=a b.org", "relay=http://x", "relay=a_b.org",
                                "relay=1.2.3.4:40100", "relay=::1", "relay=\xC4\x85.pl", "relay=myrelay",
-                               "relay=0x7f.1", "relay=0x7f000001", "relay=1.0x1", "relay=a.2b", "relay=a.-b"};
+                               "relay=localhosts", "relay=0x7f.1", "relay=0x7f000001", "relay=1.0x1", "relay=a.2b", "relay=a.-b"};
     for (size_t i = 0; i < sizeof bad_relay / sizeof *bad_relay; i++) {
         config_init(&c);
         config_parse(&c, bad_relay[i]);

@@ -30,7 +30,7 @@ docs/    re/ (verified facts), testing docs
   | Wire protocol (packet types, layout, protocol version) | `shared/protocol.h` |
   | Supported exe build (PE timestamp, version) | `docs/re/native-bridge.md` + one constant in `client/` |
   | Bridge byte patterns | `tools/re/exe_check.py` |
-  | Pinned third-party binaries (URL, version, sha256) | one manifest read by `tools/install.sh` |
+  | Pinned third-party binaries (URL, version, sha256) | one manifest (`tools/third_party.txt`) read by `tools/install.sh` and `tools/install.ps1` |
   | Game script API facts | `docs/re/witcherscript-api.md` |
   | Launch, logs, platform facts | `docs/re/runtime-and-platforms.md` |
   | What to test and when | `docs/testing.md` |
@@ -50,7 +50,7 @@ docs/    re/ (verified facts), testing docs
    scripts change the game only through annotations (`@wrapMethod`, `@addMethod`, `@addField`) in our own
    files. Never ship a modified vanilla `.ws`; avoid `@replaceMethod`.
 2. License is MIT. WitcherOnline is GPL-3.0: read it for ideas, never copy its code or scripts.
-3. Third-party binaries (Ultimate ASI Loader, WitcherNativeBridge) are fetched by `tools/install.sh` from
+3. Third-party binaries (Ultimate ASI Loader, WitcherNativeBridge) are fetched by `tools/install.sh` / `tools/install.ps1` from
    pinned URLs with sha256 checks. Never commit them.
 4. The plugin stays inert on an unknown exe build (PE timestamp check), logs why, and never crashes the game.
 5. Native functions are registered with WitcherNativeBridge right at plugin load; later registrations are
@@ -78,7 +78,7 @@ docs/    re/ (verified facts), testing docs
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
 - `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
-- `tools/install.sh [--dry-run] [--uninstall]`: installs ASI loader, WitcherNativeBridge, plugin and scripts into the game dir, tracked in `witcher3-coop.install` (backups as `*.w3c-backup`). `GAME_DIR` env overrides the detected game dir; pins (sha256, url) only in `tools/third_party.txt`, archives in `vendor/`.
+- `tools/install.sh [--dry-run] [--uninstall]`: installs ASI loader, WitcherNativeBridge, plugin and scripts into the game dir, tracked in `witcher3-coop.install` (backups as `*.w3c-backup`). `GAME_DIR` env overrides the detected game dir; pins (sha256, url) only in `tools/third_party.txt`, archives in `vendor/`. Windows: `tools\install.cmd` (wraps `install.ps1 [-DryRun] [-Uninstall] [-GameDir <dir>]`), same pins and manifest; tested in the PowerShell container by `tools/test/installer.sh`.
 - `tools/test/ingame.sh <scenario> [timeout_s]`: runs `compile` or `smoke` in the real game (Linux, Steam + Proton); exit 0 PASS, 1 FAIL, 2 timeout or mod not loaded; logs in `test-results/`.
 
 ## Testing

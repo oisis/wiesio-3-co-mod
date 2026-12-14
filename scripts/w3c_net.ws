@@ -66,7 +66,8 @@ function W3CNetStatusText(status : int) : string
 	}
 }
 
-// One notification per status change once the HUD can show it. The first connect attempt (1) is not announced.
+// One notification per status change once the HUD can show it. The first connect attempt (1) is not announced, nor is
+// the one after the relay name finally resolved (-4): nothing was connected that could have been lost.
 @addMethod(CR4Game)
 function W3CNetNotify(status : int) : void
 {
@@ -78,7 +79,7 @@ function W3CNetNotify(status : int) : void
 		return;
 	if ((status == w3cNetShownStatus && (status != 2 || id == w3cNetShownId)) || IsLoadingScreenVideoPlaying() || !GetHud())
 		return;
-	if (status == 1 && w3cNetShownStatus == 0)
+	if (status == 1 && (w3cNetShownStatus == 0 || w3cNetShownStatus == -4))
 	{
 		w3cNetShownStatus = 1;
 		return;

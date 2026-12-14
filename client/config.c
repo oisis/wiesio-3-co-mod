@@ -81,8 +81,13 @@ static int valid_relay(const char *s)
         uint8_t ip[4];
         return parse_ipv4(s, ip);
     }
-    if (strcmp(s, "localhost") == 0)
-        return 1;
+    if (n == 9) { /* "localhost" in any case */
+        size_t i = 0;
+        while (i < n && (char)(s[i] | 0x20) == "localhost"[i])
+            i++;
+        if (i == n)
+            return 1;
+    }
     const char *last = strrchr(s, '.');
     if (last == NULL || !(((last[1] | 0x20) >= 'a') && ((last[1] | 0x20) <= 'z')))
         return 0;

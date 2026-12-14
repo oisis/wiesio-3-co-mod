@@ -106,6 +106,7 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'third_party.
         if (-not $DryRun) {
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             New-Item -ItemType Directory -Force -Path (Join-Path $Root 'vendor') | Out-Null
+            $ProgressPreference = 'SilentlyContinue' # Windows PowerShell 5.1 downloads many times slower with the bar
             Invoke-WebRequest -Uri $url -OutFile "$zip.part" -UseBasicParsing
             if ((Sha256 "$zip.part") -ne $sha) { Remove-Item -LiteralPath "$zip.part" -Force; Die "sha256 mismatch for $url" }
             Move-Item -LiteralPath "$zip.part" -Destination $zip
