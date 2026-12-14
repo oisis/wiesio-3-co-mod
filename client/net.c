@@ -106,10 +106,11 @@ static int resolve_relay(struct sockaddr_in *out)
     static uint32_t last_rejected; /* logged once per address, not on every retry */
     const uint8_t *b = (const uint8_t *)&out->sin_addr;
     if (b[0] == 0 || b[0] >= 224) {
-        if (out->sin_addr.s_addr != last_rejected || last_rejected == 0) {
+        uint32_t key = out->sin_addr.s_addr != 0 ? out->sin_addr.s_addr : 1; /* 0 means none logged yet */
+        if (key != last_rejected) {
             log_line("relay %s -> %u.%u.%u.%u rejected", relay_name, b[0], b[1], b[2], b[3]);
         }
-        last_rejected = out->sin_addr.s_addr ? out->sin_addr.s_addr : 1;
+        last_rejected = key;
         return 0;
     }
     return 1;
@@ -135,7 +136,7 @@ static void resolve_again(void)
         log_line("relay %s not resolved, keeping the old address", relay_name);
     } else if (addr.sin_addr.s_addr != relay_addr.sin_addr.s_addr && !use_relay(&addr)) {
         log_line("net: connect %d, keeping the old address", WSAGetLastError());
-        if (connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
+        if (relay_addr.sin_addr.s_addr != 0 && connect(sock, (const struct sockaddr *)&relay_addr, sizeof relay_addr) != 0) {
             log_line("net: connect %d to the old address", WSAGetLastError());
             relay_addr.sin_addr.s_addr = 0; /* connected nowhere: the next lookup connects whatever it finds */
         }
@@ -173,15 +174,15 @@ static DWORD WINAPI net_thread(LPVOID arg)
             Sleep(RESOLVE_RETRY_MS);
         } while (!resolve_relay(&addr));
     }
-    AcquireSRWLockExclusive(&lock);
-    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
-    ReleaseSRWLockExclusive(&lock);
     if (!use_relay(&addr)) {
         log_line("net failed: connect %d", WSAGetLastError());
         closesocket(sock);
         set_status_off();
         return 0;
     }
+    AcquireSRWLockExclusive(&lock);
+    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
+    ReleaseSRWLockExclusive(&lock);
 
     uint64_t next_join = 0, next_ping = 0, next_state = 0, next_resolve = 0;
     /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */

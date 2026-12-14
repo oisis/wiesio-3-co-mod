@@ -80,7 +80,9 @@ $fix = "`nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms
 if (-not $env:SystemRoot) {
     Write-Host 'skip runtime check (not Windows)'
 } else {
-    $dll = Join-Path $env:SystemRoot 'System32\msvcp140.dll'
+    # a 32-bit PowerShell on 64-bit Windows sees SysWOW64 as System32; the game is 64-bit
+    $sys = if ([Environment]::Is64BitOperatingSystem -and -not [Environment]::Is64BitProcess) { 'Sysnative' } else { 'System32' }
+    $dll = Join-Path $env:SystemRoot "$sys\msvcp140.dll"
     if (-not (Exists $dll)) { Die "no VC++ runtime ($dll)$fix" }
     $v = (Get-Item -LiteralPath $dll).VersionInfo
     if ($v.FileMajorPart -lt 14 -or ($v.FileMajorPart -eq 14 -and $v.FileMinorPart -lt 40)) {
@@ -107,9 +109,13 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'third_party.
             [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
             New-Item -ItemType Directory -Force -Path (Join-Path $Root 'vendor') | Out-Null
             $ProgressPreference = 'SilentlyContinue' # Windows PowerShell 5.1 downloads many times slower with the bar
-            Invoke-WebRequest -Uri $url -OutFile "$zip.part" -UseBasicParsing
-            if ((Sha256 "$zip.part") -ne $sha) { Remove-Item -LiteralPath "$zip.part" -Force; Die "sha256 mismatch for $url" }
-            Move-Item -LiteralPath "$zip.part" -Destination $zip
+            try {
+                Invoke-WebRequest -Uri $url -OutFile "$zip.part" -UseBasicParsing
+                if ((Sha256 "$zip.part") -ne $sha) { Die "sha256 mismatch for $url" }
+                Move-Item -LiteralPath "$zip.part" -Destination $zip
+            } finally {
+                if (Exists "$zip.part") { Remove-Item -LiteralPath "$zip.part" -Force }
+            }
         }
     }
     if (Exists $zip) {
@@ -151,7 +157,7 @@ function Add-Manifest([string]$entry) {
 # create missing parent dirs of $rel, recording each one; a dry run creates nothing, so it remembers what it announced
 $announced = @{}
 function Confirm-Dir([string]$rel) {
-    if ($rel -eq '' -or (Exists (In-Game $rel)) -or $announced.ContainsKey($rel)) { return }
+    if ($rel -eq '' -or (Test-Path -LiteralPath (In-Game $rel) -PathType Container) -or $announced.ContainsKey($rel)) { return }
     $announced[$rel] = $true
     $slash = $rel.LastIndexOf('/')
     if ($slash -gt 0) { Confirm-Dir $rel.Substring(0, $slash) }
