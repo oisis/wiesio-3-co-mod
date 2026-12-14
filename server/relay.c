@@ -19,6 +19,8 @@
 
 #define MAX_MEMBERS 256
 #define TIMEOUT_MS 10000
+/* The session code admits anyone who knows it: logs show only its top 16 bits, as the plugin's log does. */
+#define SESSION_HINT(code) ((unsigned)((code) >> 48))
 
 struct member {
     int used;
@@ -92,7 +94,7 @@ static struct member *find_member(const struct sockaddr_in *a)
 
 static void remove_member(struct member *m, const char *why)
 {
-    printf("%s s=%u p=%u %s\n", why, (uint32_t)m->session, m->player, addr_str(&m->addr));
+    printf("%s s=%04x... p=%u %s\n", why, SESSION_HINT(m->session), m->player, addr_str(&m->addr));
     struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = (uint32_t)m->session, .gen = m->gen};
     m->used = 0;
     broadcast(m, &leave);
@@ -150,7 +152,7 @@ static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, 
     if (reject_logged != 0 && now - reject_logged < 1000) {
         reject_quiet++;
     } else {
-        printf("reject %s s=%u %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", join->session, addr_str(to));
+        printf("reject %s %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", addr_str(to));
         reject_logged = now;
     }
     struct w3c_packet p = {.protocol = join->protocol, .type = W3C_JOIN_REJECT, .session = join->session,
@@ -199,7 +201,7 @@ static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_
             reject(from, p, W3C_REJECT_FULL);
             return;
         }
-        printf("join s=%u p=%u %s\n", (uint32_t)m->session, m->player, addr_str(from));
+        printf("join s=%04x... p=%u %s\n", SESSION_HINT(m->session), m->player, addr_str(from));
     }
     /* a repeated join is re-ACKed but keeps nothing alive: only PING/STATE with the token refresh last_seen */
     struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = p->session, .seq = p->seq,

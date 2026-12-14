@@ -61,6 +61,37 @@ add `-GameDir "C:\path\to\The Witcher 3"`.
 On macOS, `tools/launch/macos.sh` launches the game in a CrossOver bottle. It is untested, and the game
 itself needs community fixes to run there.
 
+## Joining a session
+
+Everyone who wants to play together writes the same relay address and session code into
+`bin/x64_dx12/witcher3-coop.ini` in the game folder:
+
+```ini
+relay=203.0.113.10
+port=40100
+session=<16 hex digits, see below>
+```
+
+`relay` must be an IPv4 address (no host names yet). `port` is optional and defaults to 40100. `session` is
+exactly 16 hex digits. Anyone who knows the code can join, so make it with one of the commands below rather than
+typing one yourself, and share it only with your group. One player makes the code and sends it to the others.
+
+On Linux or macOS:
+
+```bash
+od -An -N8 -tx8 /dev/urandom | tr -d ' \n'; echo
+```
+
+On Windows (PowerShell):
+
+```powershell
+$b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString("x2") })
+```
+
+Traffic is not encrypted yet: someone on the same network path, or whoever runs the relay, can see the code. A code
+that is not 16 hex digits turns networking off. The plugin log (`bin/x64_dx12/witcher3-coop.log`) then says
+`net off: bad session`.
+
 ## Documentation
 
 - [ROADMAP.md](ROADMAP.md): milestones and how we work

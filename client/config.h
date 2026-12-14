@@ -14,7 +14,7 @@ enum w3c_cfg_state { W3C_CFG_UNSET, W3C_CFG_OK, W3C_CFG_INVALID };
 struct w3c_config {
     uint8_t relay[4]; /* IPv4 dotted literal, no DNS */
     uint16_t port;    /* 1..65535, default W3C_DEFAULT_PORT */
-    uint32_t session;
+    uint64_t session; /* exactly 16 hex digits: a random code, guessing it is how strangers would join */
     char test[W3C_TEST_NAME_SIZE]; /* in-game test scenario: 1..31 chars of [a-z0-9_-] */
     enum w3c_cfg_state relay_state, port_state, session_state, test_state;
 };

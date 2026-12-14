@@ -10,7 +10,7 @@ int main(void)
     config_init(&c);
     assert(c.port == W3C_DEFAULT_PORT && c.relay_state == W3C_CFG_UNSET);
 
-    config_parse(&c, "# comment\n\n  relay = 10.1.2.3  \nport=4000\nsession=4000000000\nunknown=1\nno equals sign\n");
+    config_parse(&c, "# comment\n\n  relay = 10.1.2.3  \nport=4000\nsession=00000000EE6B2800\nunknown=1\nno equals sign\n");
     assert(c.relay_state == W3C_CFG_OK && c.relay[0] == 10 && c.relay[1] == 1 && c.relay[2] == 2 && c.relay[3] == 3);
     assert(c.port_state == W3C_CFG_OK && c.port == 4000);
     assert(c.session_state == W3C_CFG_OK && c.session == 4000000000u);
@@ -37,10 +37,18 @@ int main(void)
         assert(c.port_state == W3C_CFG_INVALID && c.port == W3C_DEFAULT_PORT);
     }
     config_init(&c);
-    config_parse(&c, "session=4294967296\n");
-    assert(c.session_state == W3C_CFG_INVALID);
-    config_parse(&c, "session=7\n");
-    assert(c.session_state == W3C_CFG_OK && c.session == 7);
+    const char *bad_session[] = {"session=123", "session=0123456789abcde", "session=0123456789abcdef0",
+                                 "session=0123456789abcdeg", "session=0x23456789abcdef", "session=", "session=-123456789abcdef",
+                                 "session=0123456789abcde f"};
+    for (size_t i = 0; i < sizeof bad_session / sizeof *bad_session; i++) {
+        config_init(&c);
+        config_parse(&c, bad_session[i]);
+        assert(c.session_state == W3C_CFG_INVALID && c.session == 0);
+    }
+    config_parse(&c, "session=0123456789abcdef\n");
+    assert(c.session_state == W3C_CFG_OK && c.session == 0x0123456789ABCDEFull);
+    config_parse(&c, "session=FEDCBA9876543210\n");
+    assert(c.session_state == W3C_CFG_OK && c.session == 0xFEDCBA9876543210ull);
 
     /* test scenario name */
     config_init(&c);

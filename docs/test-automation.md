@@ -61,7 +61,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
 | `config test invalid` | plugin, same log | a `test=` value is not 1..31 chars of `[a-z0-9_-]`; no scenario runs |
 | `net off: no config` / `net off: bad relay\|port\|session` | plugin, same log | network disabled (no ini, or a bad key); no thread started |
-| `config relay=<a.b.c.d>:<port> session=<n>` | plugin, same log | network enabled with these settings |
+| `config relay=<a.b.c.d>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings (the rest of the session code is not logged) |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
 | `rejected version` / `rejected full` | plugin, same log | relay rejected the JOIN; terminal, the net thread ends |
 | `net failed: <what> <code>` | plugin, same log | WSAStartup, socket, connect or thread creation failed; game keeps running without network |
@@ -96,11 +96,12 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `bad-token` | B joins; A joins, then sends STATE and LEAVE with a wrong member token; a recorder pings with a wrong token, then with its own | B gets no STATE and no LEAVE of A, the relay logs no leave; no PONG for the wrong token, PONGs for the right one; no fakeclient in any case ever sees a token (`TOKEN-LEAK`, checked over all case outputs) |
 | `relay-state` | A and B join, A sends 20 `STATE`/s for 5 s | B receives ≥ 95 % of A's states; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |
+| `session-code` | clients with session codes `0x100000065` and `0x200000065` (same low half) | both get player id 1, no STATE crosses |
 | `timeout` | A goes silent | relay drops A after 10 s; B gets `LEAVE` |
 | `leave` | A and B join, A quits after 1 s | B gets `LEAVE` for A; the relay logs a leave, not a timeout |
 | `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |
 | `netem` (not yet automated) | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
-| `move` | one client (fixed local port) joins 801, then JOINs 802, rejoins 801 and leaves, then JOINs 802 | the JOIN to 802 while in 801 gets no reply; after the LEAVE it is ACKed (3 ACKs); one `join s=801` in the relay log |
+| `move` | one client (fixed local port) joins 801, then JOINs 802, rejoins 801 and leaves, then JOINs 802 | the JOIN to 802 while in 801 gets no reply; after the LEAVE it is ACKed (3 ACKs); one `join s=0801...` in the relay log (the relay logs only a code's top 16 bits) |
 | `orbit` | A joins and moves normally; B joins with `--orbit 5` and circles A's first position | A sees ≥ 40 states from B, all 5 ± 0.1 m (x/y) from A's first position |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
 | `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions; then one with the default quota; then invalid `--max-per-ip` values | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and, while running, `reject suppressed 3`; the default relay admits 8 and rejects the 9th; invalid values exit 2 |

@@ -56,25 +56,25 @@ case_protocol-reject() {
 case_cookie() {
     # a JOIN gets a CHALLENGE and joins nobody; a wrong cookie gets no reply and joins nobody; the session stays empty
     local rc=0
-    fc --session 106 --bad-cookie --silent >"$TMP/ck" || rc=$?
+    fc --session 0x0106000000000106 --bad-cookie --silent >"$TMP/ck" || rc=$?
     [[ $rc == 4 ]] || { echo "--bad-cookie: rc=$rc, want 4 (no reply)"; return 1; }
     grep -q '^CHALLENGE$' "$TMP/ck" || { echo "no CHALLENGE for a JOIN"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q '^join s=106 ' || { echo "relay logged a join for a bad cookie"; return 1; }
-    fc --session 106 --silent >"$TMP/ck2" || { echo "good cookie: exit $?"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q '^join s=0106\.\.\. ' || { echo "relay logged a join for a bad cookie"; return 1; }
+    fc --session 0x0106000000000106 --silent >"$TMP/ck2" || { echo "good cookie: exit $?"; return 1; }
     grep -Eq '^ACK 1$' "$TMP/ck2" || { echo "want player 1 after the bad cookie: $(cat "$TMP/ck2")"; return 1; }
 }
 
 case_bad-token() {
     # a member whose packets carry another token: no PONG, its STATE reaches nobody, its LEAVE removes nothing
     local a=$TMP/bt-a b=$TMP/bt-b r=$TMP/bt-r pb ida
-    fc --session 104 --seconds 4 >"$b" & pb=$!
+    fc --session 0x0104000000000104 --seconds 4 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 104 --seconds 1 --bad-token >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    fc --session 0x0104000000000104 --seconds 1 --bad-token >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
     wait "$pb" || { echo "B failed"; return 1; }
     ida=$(player_of "$a")
     ! grep -q "^STATE $ida " "$b" || { echo "B got a STATE with a bad token"; return 1; }
     ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=104 p=$ida " || { echo "relay logged a leave for A"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=0104\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
     fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
     ! grep -q '^PONG' "$r" || { echo "PONG for a bad token"; return 1; }
     fc --session 105 --record --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
@@ -106,28 +106,38 @@ case_isolation() {
     [[ $(count '^STATE' "$TMP/iso-a") == 0 && $(count '^STATE' "$TMP/iso-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
 }
 
+case_session-code() {
+    # two codes with the same low half are two sessions: both get player 1 and no STATE crosses
+    local pa pb
+    fc --session 0x100000065 --seconds 3 >"$TMP/sc-a" & pa=$!
+    fc --session 0x200000065 --seconds 3 >"$TMP/sc-b" & pb=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    if ! grep -Eq '^ACK 1$' "$TMP/sc-a" || ! grep -Eq '^ACK 1$' "$TMP/sc-b"; then echo "want player 1 in both"; return 1; fi
+    [[ $(count '^STATE' "$TMP/sc-a") == 0 && $(count '^STATE' "$TMP/sc-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
+}
+
 case_timeout() {
     local a=$TMP/to-a b=$TMP/to-b pa pb
-    fc --session 401 --silent --seconds 13 >"$a" & pa=$!
+    fc --session 0x0401000000000401 --silent --seconds 13 >"$a" & pa=$!
     wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
-    fc --session 401 --seconds 14 >"$b" & pb=$!
+    fc --session 0x0401000000000401 --seconds 14 >"$b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     grep -q "^LEAVE $(player_of "$a") " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^timeout s=401 p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^timeout s=0401\.\.\. p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
 }
 
 case_leave() {
     # A leaves, C takes the freed id: the relay stamps A's generation into its STATEs and LEAVE, and C's is newer
     local a=$TMP/lv-a b=$TMP/lv-b c=$TMP/lv-c pb ida ga gl gc
-    fc --session 701 --seconds 5 >"$b" & pb=$!
+    fc --session 0x0701000000000701 --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 701 --seconds 1 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
-    fc --session 701 --seconds 1 >"$c" || { kill "$pb" 2>/dev/null; echo "C failed"; return 1; }
+    fc --session 0x0701000000000701 --seconds 1 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    fc --session 0x0701000000000701 --seconds 1 >"$c" || { kill "$pb" 2>/dev/null; echo "C failed"; return 1; }
     wait "$pb" || { echo "B failed"; return 1; }
     ida=$(player_of "$a")
     [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
     grep -q "^LEAVE $ida " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^leave s=701 p=$ida " || { echo "no leave line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^leave s=0701\.\.\. p=$ida " || { echo "no leave line in relay log"; return 1; }
     ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
     gl=$(awk -v id="$ida" '$1 == "LEAVE" && $2 == id {print $3; exit}' "$b")
     gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
@@ -164,13 +174,13 @@ case_move() {
     # a live member's JOIN to another session gets no reply and ends nothing (JOIN has no token, so a spoofed one
     # must not evict); after its LEAVE the same address joins the other session
     local port=30211 a=$TMP/mv-a rc=0
-    fc --local-port $port --session 801 --silent >"$a" || { echo "JOIN 801 exit $?"; return 1; }
+    fc --local-port $port --session 0x0801000000000801 --silent >"$a" || { echo "JOIN 801 exit $?"; return 1; }
     fc --local-port $port --session 802 --silent >>"$a" || rc=$?
     [[ $rc == 4 ]] || { echo "JOIN 802 while in 801: rc=$rc, want 4 (no reply)"; return 1; }
-    fc --local-port $port --session 801 --seconds 1 >>"$a" || { echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
+    fc --local-port $port --session 0x0801000000000801 --seconds 1 >>"$a" || { echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
     fc --local-port $port --session 802 --silent >>"$a" || { echo "JOIN 802 after LEAVE exit $?"; return 1; }
     [[ $(count '^ACK' "$a") == 3 ]] || { echo "want 3 ACKs: $(cat "$a")"; return 1; }
-    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want one join s=801"; return 1; }
+    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=0801\.\.\. ') == 1 ]] || { echo "relay log: want one join s=0801..."; return 1; }
 }
 
 case_orbit() {
@@ -247,7 +257,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
@@ -256,8 +266,8 @@ for c in "${cases[@]}"; do
     cat "$TMP/$c.res"
     grep -q '^FAIL' "$TMP/$c.res" && failed=1
 done
-if grep -l '^TOKEN-LEAK' "$TMP"/* >/dev/null 2>&1; then  # the relay never forwards a member token
-    echo "FAIL token-leak: $(grep -l '^TOKEN-LEAK' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
+if grep -l '^TOKEN-MISMATCH' "$TMP"/* >/dev/null 2>&1; then  # the relay stamps each recipient's own token
+    echo "FAIL token-mismatch: $(grep -l '^TOKEN-MISMATCH' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
 fi
 if ((failed)); then
     docker logs "$NAME" 2>&1 | tail -n 60

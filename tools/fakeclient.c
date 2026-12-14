@@ -172,10 +172,13 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--session") && has_arg) {
             char *end;
             errno = 0;
-            unsigned long v = strtoul(argv[++i], &end, 10);
-            if (!isdigit((unsigned char)*argv[i]) || *end != '\0' || errno == ERANGE || v > UINT32_MAX)
+            const char *arg = argv[++i];
+            int hex = arg[0] == '0' && (arg[1] == 'x' || arg[1] == 'X'); /* 0x + the ini's code, or decimal */
+            unsigned long long v = strtoull(hex ? arg + 2 : arg, &end, hex ? 16 : 10);
+            if (!isxdigit((unsigned char)arg[hex ? 2 : 0]) || *end != '\0' || errno == ERANGE)
                 return usage();
             session = (uint32_t)v;
+            session_hi = (uint32_t)(v >> 32);
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
             seconds = atol(argv[++i]);
         } else if (!strcmp(argv[i], "--version") && has_arg) {

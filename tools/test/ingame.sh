@@ -122,15 +122,16 @@ if [[ -n $RELAY ]]; then
     source tools/test/relay.sh
     relay_up=1
     relay_start 40198 "${RELAY_ARGS[@]}"
-    session=$(shuf -i 1-999999 -n 1)
-    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$session" >>"$CONTROL"
+    code=$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # 16 hex digits, as in the ini
+    session=0x$code  # the fakeclients' form
+    printf 'relay=127.0.0.1\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"
     if [[ -n $RECORDER ]]; then
         # runs until cleanup kills it
         out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
 elif [[ -n $NO_RELAY ]]; then
-    printf 'relay=127.0.0.1\nport=40197\nsession=1\n' >>"$CONTROL"  # nothing listens on 40197
+    printf 'relay=127.0.0.1\nport=40197\nsession=%s\n' "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
 tools/launch/linux.sh run

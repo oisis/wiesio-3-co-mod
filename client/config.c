@@ -25,6 +25,26 @@ static int parse_number(const char *s, uint32_t max, uint32_t *out)
     return 1;
 }
 
+/* Exactly 16 hex digits, either case. */
+static int parse_session(const char *s, uint64_t *out)
+{
+    uint64_t v = 0;
+    size_t n = 0;
+    for (;; n++) { /* explicit ranges: the CRT's isxdigit follows the locale */
+        char c = s[n], l = (char)(c | 0x20);
+        if (c >= '0' && c <= '9')
+            v = v << 4 | (uint64_t)(c - '0');
+        else if (l >= 'a' && l <= 'f')
+            v = v << 4 | (uint64_t)(l - 'a' + 10);
+        else
+            break;
+    }
+    if (n != 16 || s[n] != '\0')
+        return 0;
+    *out = v;
+    return 1;
+}
+
 static int parse_ipv4(const char *s, uint8_t out[4])
 {
     char buf[16];
@@ -79,8 +99,9 @@ static void set_key(struct w3c_config *c, const char *key, const char *val)
             c->port_state = W3C_CFG_INVALID;
         }
     } else if (strcmp(key, "session") == 0) {
-        if (parse_number(val, UINT32_MAX, &v)) {
-            c->session = v;
+        uint64_t code;
+        if (parse_session(val, &code)) {
+            c->session = code;
             c->session_state = W3C_CFG_OK;
         } else {
             c->session_state = W3C_CFG_INVALID;

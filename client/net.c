@@ -28,14 +28,14 @@ static struct local_state local_state; /* guarded by lock */
 
 static SOCKET sock = INVALID_SOCKET;
 static struct sockaddr_in relay_addr;
-static uint32_t session_id;
+static uint64_t session_id; /* the code: header session = low half, JOIN_COOKIE carries the high half */
 static uint32_t seq; /* JOIN: join request id; later packets: send counter */
 
 static void send_packet(struct w3c_packet *p)
 {
     uint8_t buf[W3C_MAX_PACKET];
     p->mod_version = W3C_MOD_VERSION;
-    p->session = session_id;
+    p->session = (uint32_t)session_id;
     p->seq = seq++;
     size_t len = w3c_encode(p, buf, sizeof buf);
     if (len > 0) {
@@ -149,7 +149,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         int have_cookie = session_take_cookie(&session, &cookie);
         ReleaseSRWLockExclusive(&lock);
         if (have_cookie) {
-            struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .cookie = cookie};
+            struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .cookie = cookie, .session_hi = (uint32_t)(session_id >> 32)};
             send_packet(&jc);
             AcquireSRWLockExclusive(&lock);
             session_cookie_sent(&session, jc.seq);
@@ -199,15 +199,15 @@ void net_start(const struct w3c_config *c)
         log_line("net off: no config");
         return;
     }
-    log_line("config relay=%u.%u.%u.%u:%u session=%u", c->relay[0], c->relay[1], c->relay[2], c->relay[3],
-             (unsigned)c->port, (unsigned)c->session);
+    log_line("config relay=%u.%u.%u.%u:%u session=%04x...", c->relay[0], c->relay[1], c->relay[2], c->relay[3],
+             (unsigned)c->port, (unsigned)(c->session >> 48)); /* the code admits anyone: log only a hint */
 
     relay_addr.sin_family = AF_INET;
     memcpy(&relay_addr.sin_addr, c->relay, 4);
     relay_addr.sin_port = htons(c->port);
     session_id = c->session;
     AcquireSRWLockExclusive(&lock);
-    session_start(&session, session_id, (uint32_t)GetTickCount64());
+    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
     HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
     if (h == NULL) {
