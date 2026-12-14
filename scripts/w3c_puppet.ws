@@ -13,7 +13,8 @@ function W3CPuppetTimeout() : float
 	return 3.0;
 }
 
-// Farther than this from the target (m): teleport instead of walking.
+// Farther than this from the target (m) plus one second of the peer's motion (a running puppet trails ~0.8 s,
+// section 1.7): teleport instead of walking.
 function W3CPuppetTeleportDistance() : float
 {
 	return 5.0;
@@ -257,7 +258,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetStuckSince[id] = 0.0;
 	else if (w3cPuppetStuckSince[id] == 0.0)
 		w3cPuppetStuckSince[id] = now;
-	if (dist > W3CPuppetTeleportDistance() || AbsF(delta.Z) > W3CPuppetTeleportHeight()
+	if (dist > W3CPuppetTeleportDistance() + w3cPuppetSpeed[id] || AbsF(delta.Z) > W3CPuppetTeleportHeight()
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
 	{
 		w3cPuppetStuckSince[id] = 0.0;

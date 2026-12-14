@@ -285,9 +285,9 @@ function W3CTestGhostMove() : void
 	Teleport(spot);
 }
 
+// ghost: within 1.5 m in 90 % of 30 samples. ghost_run: every sample within 4.5 m and running (gait 2 or 3) in 80 %:
+// a running puppet trails the latest state by ~0.8 s (~3.2 m at 4 m/s, section 1.7).
 @addMethod(CR4Player)
-// ghost: within 1.5 m in 90 % of 30 samples. ghost_run: every sample within 4.5 m (below the 5 m snap) and running
-// (gait 2 or 3) in 80 %: a running puppet trails the latest state by ~0.8 s (~3.2 m at 4 m/s, section 1.7).
 function W3CTestGhostSample() : bool
 {
 	var err : float;
