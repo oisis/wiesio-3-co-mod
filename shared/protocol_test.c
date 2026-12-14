@@ -26,6 +26,8 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
     assert(out.session == in.session && out.seq == in.seq);
     if (in.type == W3C_JOIN_REJECT)
         assert(out.reason == in.reason);
+    if (in.type == W3C_STATE || in.type == W3C_LEAVE)
+        assert(out.gen == in.gen);
     if (in.type == W3C_STATE) {
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
         assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
@@ -47,7 +49,7 @@ int main(void)
     size_t len;
 
     for (int t = W3C_JOIN; t <= W3C_PONG; t++) {
-        if (t == W3C_JOIN_REJECT || t == W3C_STATE)
+        if (t == W3C_JOIN_REJECT || t == W3C_STATE || t == W3C_LEAVE)
             continue;
         roundtrip(make((uint8_t)t), W3C_HEADER_SIZE);
     }
@@ -56,6 +58,9 @@ int main(void)
     roundtrip(p, W3C_HEADER_SIZE + 1);
     p.reason = W3C_REJECT_FULL;
     roundtrip(p, W3C_HEADER_SIZE + 1);
+    p = make(W3C_LEAVE);
+    p.gen = 0x01020304u;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_LEAVE_SIZE);
 
     p = make(W3C_STATE);
     p.state.x = -1234.5f;
@@ -64,6 +69,7 @@ int main(void)
     p.state.yaw = -179.5f;
     p.state.speed = 5.5f;
     p.state.area = 0xDEADBEEFu;
+    p.gen = 0xFEEDF00Du;
     roundtrip(p, W3C_MAX_PACKET);
 
     /* layout: little-endian, magic bytes "W3CO" */
@@ -83,7 +89,7 @@ int main(void)
     buf[0] ^= 0xFF;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_MAGIC);
     len = encode_state(buf);
-    buf[4] = 1; /* v1 packet */
+    buf[4] = 2; /* v2 packet */
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL);
     len = encode_state(buf);
     buf[6] = 0;
@@ -91,9 +97,12 @@ int main(void)
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
-    /* old 16-byte STATE payload */
+    /* v2 24-byte STATE payload; a LEAVE without its generation */
     len = encode_state(buf);
-    assert(w3c_decode(buf, len - 8, &out) == W3C_ERR_LENGTH);
+    assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
+    p = make(W3C_LEAVE);
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(w3c_decode(buf, len - 4, &out) == W3C_ERR_LENGTH);
 
     /* every truncation, then a trailing byte */
     len = encode_state(buf);

@@ -17,6 +17,13 @@ static struct w3c_packet pkt(uint8_t type, uint8_t player, uint32_t seq)
     return p;
 }
 
+static struct w3c_packet gen_pkt(uint8_t type, uint8_t player, uint32_t seq, uint32_t gen)
+{
+    struct w3c_packet p = pkt(type, player, seq);
+    p.gen = gen;
+    return p;
+}
+
 static void feed(struct w3c_session *s, struct w3c_packet p, uint32_t now)
 {
     session_on_packet(s, &p, now);
@@ -70,20 +77,47 @@ int main(void)
     st.seq = 5;
     feed(&s, st, 300);
     assert(s.peers[3].last_state.state.x == 2.0f);
-    assert(s.peers[3].last_heard_ms == 200); /* dropped packets do not refresh the silence timer */
+    assert(s.peers[3].last_heard_ms == 200); /* dropped packets do not refresh the alive timer */
 
-    /* seq tracking resets after 2 s of silence; exactly 2 s is not yet silence */
+    /* a newer membership generation restarts seq tracking at once; an older generation is dropped */
     st.seq = 1;
-    feed(&s, st, 200 + W3C_PEER_SILENCE_MS);
-    assert(s.peers[3].last_seq == 5);
-    feed(&s, st, 200 + W3C_PEER_SILENCE_MS + 1);
+    st.gen = 1;
+    feed(&s, st, 300);
+    assert(s.peers[3].last_seq == 1 && s.peers[3].gen == 1);
+    st.seq = 9;
+    st.gen = 0;
+    feed(&s, st, 300);
     assert(s.peers[3].last_seq == 1);
 
-    /* LEAVE clears the peer (and a restarted peer is accepted at once) */
-    feed(&s, pkt(W3C_LEAVE, 3, 9), 5000);
+    /* LEAVE clears the peer; a STATE of that generation reordered behind it does not bring it back; a new generation
+     * (the next occupant of the id) is accepted at once */
+    feed(&s, gen_pkt(W3C_LEAVE, 3, 9, 1), 5000);
     assert(!s.peers[3].present && s.peers[3].last_seq == 0);
-    feed(&s, pkt(W3C_STATE, 3, 1), 5001);
+    feed(&s, gen_pkt(W3C_STATE, 3, 99, 1), 5001);
+    assert(!s.peers[3].present);
+    feed(&s, gen_pkt(W3C_STATE, 3, 1, 2), 5001);
+    assert(s.peers[3].present && s.peers[3].gen == 2);
+
+    /* a late LEAVE of the previous occupant does not remove the new one; a LEAVE of the current one does */
+    feed(&s, gen_pkt(W3C_LEAVE, 3, 10, 1), 5002);
     assert(s.peers[3].present);
+    feed(&s, gen_pkt(W3C_LEAVE, 3, 10, 2), 5003);
+    assert(!s.peers[3].present);
+
+    /* a LEAVE that overtakes the first STATE of its generation still blocks that generation */
+    feed(&s, gen_pkt(W3C_LEAVE, 4, 1, 7), 5004);
+    feed(&s, gen_pkt(W3C_STATE, 4, 1, 7), 5005);
+    assert(!s.peers[4].present);
+    feed(&s, gen_pkt(W3C_LEAVE, 4, 1, 6), 5005); /* an older LEAVE does not lower the mark */
+    feed(&s, gen_pkt(W3C_STATE, 4, 2, 7), 5006);
+    assert(!s.peers[4].present && s.peers[4].left_gen == 7);
+
+    /* generations compare wrap-safe */
+    feed(&s, gen_pkt(W3C_STATE, 5, 1, UINT32_MAX), 5007);
+    feed(&s, gen_pkt(W3C_STATE, 5, 1, 0), 5008);
+    assert(s.peers[5].gen == 0);
+    feed(&s, gen_pkt(W3C_STATE, 5, 2, UINT32_MAX), 5009);
+    assert(s.peers[5].gen == 0 && s.peers[5].last_seq == 1);
 
     /* REJECT sets the status */
     session_start(&s, SESSION, 0);
@@ -119,8 +153,6 @@ int main(void)
     feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100);
     assert(session_peer_alive(&s, 3, 100));
     assert(!session_peer_alive(&s, 3, W3C_PEER_TIMEOUT_MS));
-    feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1); /* silence restarts seq tracking */
-    assert(s.peers[3].last_heard_ms == UINT32_MAX - 100 + W3C_PEER_SILENCE_MS + 1);
 
     /* JOINING past the deadline is UNREACHABLE (exactly the deadline is not); an ACK or REJECT still applies */
     session_start(&s, SESSION, 1000);

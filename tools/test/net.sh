@@ -72,18 +72,27 @@ case_timeout() {
     wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
     fc --session 401 --seconds 14 >"$b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
-    grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
+    grep -q "^LEAVE $(player_of "$a") " "$b" || { echo "B got no LEAVE for A"; return 1; }
     docker logs "$NAME" 2>&1 | grep -q "^timeout s=401 p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
 }
 
 case_leave() {
-    local a=$TMP/lv-a b=$TMP/lv-b pa pb
-    fc --session 701 --seconds 4 >"$b" & pb=$!
+    # A leaves, C takes the freed id: the relay stamps A's generation into its STATEs and LEAVE, and C's is newer
+    local a=$TMP/lv-a b=$TMP/lv-b c=$TMP/lv-c pb ida ga gl gc
+    fc --session 701 --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 701 --seconds 1 >"$a" & pa=$!
-    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
-    grep -q "^LEAVE $(player_of "$a")\$" "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^leave s=701 p=$(player_of "$a") " || { echo "no leave line in relay log"; return 1; }
+    fc --session 701 --seconds 1 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    fc --session 701 --seconds 1 >"$c" || { kill "$pb" 2>/dev/null; echo "C failed"; return 1; }
+    wait "$pb" || { echo "B failed"; return 1; }
+    ida=$(player_of "$a")
+    [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
+    grep -q "^LEAVE $ida " "$b" || { echo "B got no LEAVE for A"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^leave s=701 p=$ida " || { echo "no leave line in relay log"; return 1; }
+    ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
+    gl=$(awk -v id="$ida" '$1 == "LEAVE" && $2 == id {print $3; exit}' "$b")
+    gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
+    [[ -n $ga && $ga == "$gl" ]] || { echo "A's STATE generation '$ga' != its LEAVE generation '$gl'"; return 1; }
+    ((gc > ga)) || { echo "C's generation $gc is not newer than A's $ga"; return 1; }
 }
 
 case_full-party() {

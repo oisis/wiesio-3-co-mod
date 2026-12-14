@@ -24,11 +24,13 @@ struct member {
     struct sockaddr_in addr;
     int64_t last_seen;
     uint32_t join_id;  /* newest JOIN request id (header seq), wrap-safe order */
+    uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
 };
 
 static struct member members[MAX_MEMBERS];
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
+static uint32_t next_gen; /* starts at the start time in seconds: a restarted relay does not reuse recent values */
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -83,7 +85,7 @@ static struct member *find_member(const struct sockaddr_in *a)
 static void remove_member(struct member *m, const char *why)
 {
     printf("%s s=%u p=%u %s\n", why, m->session, m->player, addr_str(&m->addr));
-    struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = m->session};
+    struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = m->session, .gen = m->gen};
     m->used = 0;
     broadcast(m, &leave);
 }
@@ -104,7 +106,7 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS)
         return NULL;
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id};
+    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen++};
     return slot;
 }
 
@@ -170,6 +172,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         return;
     m->last_seen = now;
     p->player = m->player;
+    p->gen = m->gen;
     if (p->type == W3C_STATE) {
         broadcast(m, p);
     } else if (p->type == W3C_PING) {
@@ -226,6 +229,7 @@ int main(int argc, char **argv)
             return usage();
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
+    next_gen = (uint32_t)time(NULL);
     /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */
     struct sigaction sa = {.sa_handler = on_signal};  /* no SA_RESTART: poll must return */
     sigaction(SIGTERM, &sa, NULL);

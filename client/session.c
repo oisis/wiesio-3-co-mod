@@ -23,10 +23,15 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
-    int silent = !peer->present || now_ms - peer->last_heard_ms > W3C_PEER_SILENCE_MS;
-    if (!silent && (int32_t)(p->seq - peer->last_seq) <= 0)
-        return;
+    if (peer->left && (int32_t)(p->gen - peer->left_gen) <= 0)
+        return; /* reordered behind its LEAVE */
+    if (peer->present) {
+        int32_t newer_gen = (int32_t)(p->gen - peer->gen);
+        if (newer_gen < 0 || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
+            return;
+    }
     peer->present = 1;
+    peer->gen = p->gen;
     peer->last_seq = p->seq;
     peer->last_heard_ms = now_ms;
     peer->last_state = *p;
@@ -64,6 +69,13 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     } else if (p->type == W3C_STATE) {
         on_state(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {
-        memset(&s->peers[p->player], 0, sizeof s->peers[0]);
+        struct w3c_peer *peer = &s->peers[p->player];
+        if (peer->present && (int32_t)(p->gen - peer->gen) < 0)
+            return; /* a late LEAVE of the previous occupant */
+        if (peer->left && (int32_t)(p->gen - peer->left_gen) < 0)
+            return;
+        memset(peer, 0, sizeof *peer);
+        peer->left = 1;
+        peer->left_gen = p->gen;
     }
 }

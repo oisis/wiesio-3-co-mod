@@ -75,10 +75,10 @@ static int join(void)
 static void print_packet(const struct w3c_packet *p)
 {
     if (p->type == W3C_STATE)
-        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
-               p->state.yaw, p->state.speed, p->state.area);
+        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
+               p->state.yaw, p->state.speed, p->state.area, p->gen);
     else if (p->type == W3C_LEAVE)
-        printf("LEAVE %u\n", p->player);
+        printf("LEAVE %u %u\n", p->player, p->gen);
     else if (p->type == W3C_PONG)
         printf("PONG %u\n", p->seq);
 }

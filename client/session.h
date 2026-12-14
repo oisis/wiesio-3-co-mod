@@ -18,11 +18,11 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
  * timeout. After that the session really is full. */
 #define W3C_REJOIN_FULL_GRACE_MS 12000
 
-/* After this much silence from a peer its seq tracking restarts (a restarted peer begins at a low seq). */
-#define W3C_PEER_SILENCE_MS 2000
-
 struct w3c_peer {
     int present;            /* a STATE was accepted and no LEAVE since */
+    uint32_t gen;           /* membership generation of the accepted STATEs */
+    int left;               /* a LEAVE was seen for this player id: STATEs up to left_gen are stale */
+    uint32_t left_gen;
     uint32_t last_seq;
     uint32_t last_heard_ms;
     struct w3c_packet last_state; /* the accepted STATE packet */
@@ -55,8 +55,9 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
  * player id outside 1..W3C_MAX_PLAYERS, or not applicable to the status are ignored. JOIN_ACK and JOIN_REJECT
- * apply while JOINING or UNREACHABLE; a PONG for our id keeps a JOINED session alive. A STATE whose seq is
- * not newer than the last one (equal counts as a duplicate and is dropped) is ignored. */
+ * apply while JOINING or UNREACHABLE; a PONG for our id keeps a JOINED session alive. A STATE of a newer membership
+ * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
+ * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one. */
 void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms);
 
 #endif
