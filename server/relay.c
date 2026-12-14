@@ -134,6 +134,7 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
         if ((int32_t)(p->seq - m->join_id) < 0)  /* delayed retry of an older request */
             return;
         if (session_size(p->session) >= W3C_MAX_PLAYERS) {  /* keep the old membership */
+            m->join_id = p->seq;  /* a delayed older JOIN must not move the member after this newer one */
             reject(from, p->session, W3C_REJECT_FULL);
             return;
         }

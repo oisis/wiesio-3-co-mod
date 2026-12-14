@@ -125,6 +125,21 @@ case_stale-join() {
     [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=801 ') == 1 ]] || { echo "relay log: want exactly one join s=801"; return 1; }
 }
 
+case_full-move() {
+    # a move into a full session is rejected; a delayed older JOIN to a third session must not move the member
+    local port=30212 a=$TMP/fm-a i rc=0
+    fc --local-port $port --session 1101 --join-seq 10 --silent >"$a" || { echo "JOIN 1101 exit $?"; return 1; }
+    for i in 1 2 3 4 5; do
+        fc --session 1102 --silent >"$TMP/fm$i" || { echo "filler $i exit $?"; return 1; }
+    done
+    fc --local-port $port --session 1102 --join-seq 20 --silent >>"$a" || rc=$?
+    [[ $rc == 3 ]] || { echo "move into full session: rc=$rc, want 3"; return 1; }
+    rc=0
+    fc --local-port $port --session 1103 --join-seq 15 --silent >>"$a" || rc=$?
+    [[ $rc == 4 ]] || { echo "delayed older JOIN: rc=$rc, want 4 (no reply)"; return 1; }
+    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=1103 ') == 0 ]] || { echo "member moved to 1103"; return 1; }
+}
+
 case_orbit() {
     local a=$TMP/ob-a b=$TMP/ob-b pa pb idb
     # B waits for A's first STATE and circles 5 m around it
@@ -156,7 +171,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version)
+cases=(join version-reject relay-state isolation timeout leave full-party garbage stale-join orbit relay-mod-version full-move)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
