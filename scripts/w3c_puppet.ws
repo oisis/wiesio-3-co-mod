@@ -204,7 +204,6 @@ function W3CPuppetBoatInteractions(boat : W3Boat) : bool
 	return wasOn;
 }
 
-
 function W3CPuppetOneliners() : CR4HudModuleOneliners
 {
 	var hud : CR4ScriptedHud;
@@ -431,8 +430,19 @@ function W3CPuppetBoatTrigger(boat : W3Boat) : bool
 	return false;
 }
 
-// A mount interaction or the trigger of the puppet's boat is on, so the player could board it (read by ghost_boat; the next drive
-// frame switches it off).
+// The puppet's boat has the trigger W3CPuppetBoatTrigger switches off (read by ghost_boat: a wrong name would do nothing).
+@addMethod(CR4Player)
+function W3CPuppetBoatHasTrigger(id : int) : bool
+{
+	if (!W3CPuppetUp(id) || !w3cPuppetBoat[id])
+		return false;
+	if (w3cPuppetBoat[id].GetComponent("OnBoatTrigger"))
+		return true;
+	return false;
+}
+
+// A mount interaction or the trigger of the puppet's boat is on, so the player could board it (read by ghost_boat;
+// switches them off).
 @addMethod(CR4Player)
 function W3CPuppetBoatBoardable(id : int) : bool
 {

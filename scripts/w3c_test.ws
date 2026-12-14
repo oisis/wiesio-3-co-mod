@@ -366,6 +366,8 @@ function W3CTestGhostSample() : bool
 	{
 		if (sails != 1)
 			return W3CTestGhostFail("the puppet is not in its boat in sample " + IntToString(w3cGhostSamples + 1));
+		if (!W3CPuppetBoatHasTrigger(w3cGhostId))
+			return W3CTestGhostFail("the puppet's boat has no OnBoatTrigger component");
 		if (W3CPuppetBoatBoardable(w3cGhostId))
 			return W3CTestGhostFail("the player could board the puppet's boat");
 		if (IsOnBoat())  // the boat circles the swimming player: its trigger would say so (boat.ws OnAreaEnter)

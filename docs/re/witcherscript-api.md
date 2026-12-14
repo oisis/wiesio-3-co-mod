@@ -263,6 +263,9 @@ frame toward the latest state. Players cannot board a puppet's boat: its interac
 (`GetComponent(name).SetEnabled(false)`; `boat.ws` OnAreaEnter switches them on when the player comes close).
 `@wrapMethod(W3Boat) function OnInteractionActivationTest(interactionComponentName : string, activator : CEntity) : bool`
 does not compile (the game disables the mod, 2026-12-14; T55): `W3Boat` is an `import class`, which may be why.
+The boat's trigger area `OnBoatTrigger` (`boat.ws` OnAreaEnter: `SetIsOnBoat(true)`, sprint and horse call blocked)
+is switched off right after the spawn (`GetComponent("OnBoatTrigger").SetEnabled(false)`); VERIFIED in `ghost_boat`:
+the component exists on a spawned boat, and the swimming player next to the circling boat never reads `IsOnBoat()`.
 
 ### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
 
