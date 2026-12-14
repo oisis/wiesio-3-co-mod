@@ -234,6 +234,31 @@ Driving approach (T39): a swimming peer's puppet gets `SetSwimming(true)` and ig
 teleport fallback (a diving peer is deeper than the puppet floats); the in-air state is not sent, since a puppet has no
 jump to play and a jump stays under the 2 m height teleport.
 
+Swim and jump animations, second try (T54 spike runs 1–4, 2026-12-14, build 5.0.17; same fixture and river):
+
+| What | Result |
+|---|---|
+| `ActivateBehaviorsSync(['PlayerSwimming'])` on `geralt_npc` (the player's swimming graph, `swimming.ws:158`) | **REFUTED**: returns false and leaves the NPC with only its `NpcOverlay` graph (`GetBehaviorGraphInstanceName(0..2)` before: `Exploration`, `NpcOverlay`); no swim pose (screenshots). `SetBehaviorVariable('isSwimming', 1)` false. |
+| `ChangeStance(NS_Swim)` (the stance swimming monsters use, `npc.ws:1998`) | **REFUTED**: false. |
+| `SetBehaviorVariable('DodgeDirection', 0)` + `RaiseForceEvent('Dodge')`; `SetBehaviorVariable('JumpType', 1)` + `RaiseForceEvent('Jump')` / `RaiseEvent('Jump')`; the same after `ActivateBehaviorsSync(['Exploration'])` (true) | **REFUTED**: every call false, no animation. |
+
+No swim or jump animation is reachable on `geralt_npc`: a swimming puppet stays upright, chest-deep (T39).
+
+Boats (T54 spike runs 1–4, 2026-12-14, build 5.0.17; same river, screenshots):
+
+| What | Result |
+|---|---|
+| `theGame.CreateEntity((CEntityTemplate)LoadResource('boat'), p, rot, true, false, false, PM_DontPersist)` with `p.Z = GetWorld().GetWaterLevel(p, true)` (`boatSpawner.ws:103`) | **VERIFIED**: a `W3Boat` with a `GetBoatComponent()`, slots `seat` and `seat_passenger` (`HasSlot(name, true)`); it floats with its origin at water level − 0.2. |
+| `boat.TeleportWithRotation(p, EulerAngles(0, yaw, 0))` every frame along a 2.5 m circle at 0.6 m/s | **VERIFIED**: the boat follows, 0–0.21 m behind the target (once 0.67 m), Z steady at −0.2 (once −0.69), no visible jumps between screenshots. `GetBoatComponent().GetLinearVelocityXY()` reads 0 with short spikes: useless, the speed comes from positions as for a horse (T31). |
+| `geralt_npc`: `ActivateBehaviorsSync(['VehicleBoat'])` (true), `SetBehaviorVariable('isPassenger', 0)` (true), `RaiseForceEvent('InstantMount')` (false), `EnableCollisions(false)`, `CreateAttachment(boat, 'seat')` (true) (`btBaseRidingManager.ws:67-98`) | **VERIFIED**: the NPC stays at the helm, 3.27 m from the boat's origin, while the boat moves; it stands (no sitting pose). Graphs after: `VehicleBoat`, `NpcOverlay`. |
+| Such a boat and the local player: `boat.OnInteractionActivationTest("mountExplorationInteraction", thePlayer)` | Returns true: the player could board a puppet's boat (`boatComponent.ws:170` mounts when it has no user). A puppet's boat needs a guard. |
+| Player on a `PM_DontPersist` boat's deck, `boat.GetBoatComponent().Mount(thePlayer, VMT_ImmediateUse, EVS_driver_slot)` (`vehicleComponent.ws:130`) | Stuck in state `MountBoat` for 15 s (runs 2–3; also 2 s after the spawn). The riding manager finds the boat by `EntityHandleSet` (`mountBoat.ws:72`), which needs a persistent entity. |
+| The same on a `PM_Persist` boat (run 4; the boat destroyed at the end, saves unchanged) | **VERIFIED**: within 1 s state `Sailing`; `IsSailing()`, `IsUsingBoat()`, `IsUsingVehicle()` true; `GetUsedVehicle()` is the boat; the player is at the helm, 3.4 m from the boat's origin; `boat.GetWorldPosition()` and `GetHeading()` read the boat. |
+
+Driving approach (T55): a sailing player sends its boat's position and heading (`(W3Boat)GetUsedVehicle()`) with speed
+measured over 0.5 s; the peer's puppet stands at the helm (`seat`) of a `PM_DontPersist` boat that is teleported every
+frame toward the latest state. Players cannot board a puppet's boat.
+
 ### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
 
 Setup: one save in White Orchard (village by the notice board), loaded twice in two launches on the dev
