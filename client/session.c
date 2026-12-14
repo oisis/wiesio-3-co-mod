@@ -22,16 +22,27 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
             s->peers[id].left = kept[id].left;
             s->peers[id].left_gen = kept[id].left_gen;
+            s->peers[id].left_ms = kept[id].left_ms;
         }
     }
 }
 
-void session_join_sent(struct w3c_session *s, uint32_t seq)
+void session_join_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
 {
     if (!s->join_sent)
         s->join_first = seq;
     s->join_sent = 1;
     s->join_last = seq;
+    if (!s->full_final && (!s->rejoin || now_ms - s->since_ms > W3C_REJOIN_FULL_GRACE_MS)) {
+        s->full_final = 1;
+        s->full_from = seq;
+    }
+}
+
+/* A LEAVE of this peer's id up to gen within W3C_LEAVE_MARK_MS. */
+static int left_since(const struct w3c_peer *peer, uint32_t gen, uint32_t now_ms)
+{
+    return peer->left && now_ms - peer->left_ms <= W3C_LEAVE_MARK_MS && (int32_t)(gen - peer->left_gen) <= 0;
 }
 
 void session_ping_sent(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
@@ -64,7 +75,7 @@ static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
-    if (peer->left && (int32_t)(p->gen - peer->left_gen) <= 0)
+    if (left_since(peer, p->gen, now_ms))
         return; /* reordered behind its LEAVE */
     if (peer->present) {
         int32_t newer_gen = (int32_t)(p->gen - peer->gen);
@@ -93,8 +104,9 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     if ((p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK) && (!joining || !answers_join(s, p->seq)))
         return; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {
-        if (s->rejoin && p->reason == W3C_REJECT_FULL && now_ms - s->since_ms <= W3C_REJOIN_FULL_GRACE_MS)
-            return; /* our old membership (another address after a NAT change) expires within 10 s */
+        if (p->reason == W3C_REJECT_FULL && (!s->full_final || (int32_t)(p->seq - s->full_from) < 0))
+            return; /* answers a JOIN of the re-join grace period: our old membership (another address after a NAT
+                     * change) expires within 10 s */
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         return;
     }
@@ -116,10 +128,11 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         struct w3c_peer *peer = &s->peers[p->player];
         if (peer->present && (int32_t)(p->gen - peer->gen) < 0)
             return; /* a late LEAVE of the previous occupant */
-        if (peer->left && (int32_t)(p->gen - peer->left_gen) < 0)
-            return;
+        if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
+            return; /* older than the newest LEAVE */
         memset(peer, 0, sizeof *peer);
         peer->left = 1;
         peer->left_gen = p->gen;
+        peer->left_ms = now_ms;
     }
 }

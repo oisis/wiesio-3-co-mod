@@ -30,8 +30,8 @@ struct member {
 static struct member members[MAX_MEMBERS];
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
-static uint32_t next_gen; /* starts at the wall clock in ms: a restarted relay starts above the values it gave out
-                           * unless it gave out more than one per millisecond of uptime */
+static uint64_t next_gen; /* at least the wall clock in ms: a restarted relay continues above the values it gave out
+                           * unless it gave out more than one per millisecond of uptime or the clock went back */
 static volatile sig_atomic_t stop;
 
 static void on_signal(int sig)
@@ -92,6 +92,16 @@ static void remove_member(struct member *m, const char *why)
 }
 
 /* Lowest free player id in the session; NULL when the session or the table is full. */
+static uint32_t next_gen_now(void)
+{
+    struct timespec wall;
+    clock_gettime(CLOCK_REALTIME, &wall);
+    uint64_t ms = (uint64_t)wall.tv_sec * 1000 + (uint64_t)wall.tv_nsec / 1000000;
+    if (next_gen < ms)
+        next_gen = ms;
+    return (uint32_t)next_gen++;
+}
+
 static struct member *add_member(const struct sockaddr_in *from, uint32_t session, uint32_t join_id, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
@@ -107,7 +117,7 @@ static struct member *add_member(const struct sockaddr_in *from, uint32_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS)
         return NULL;
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen++};
+    *slot = (struct member){1, session, (uint8_t)id, *from, now, join_id, next_gen_now()};
     return slot;
 }
 
@@ -230,9 +240,6 @@ int main(int argc, char **argv)
             return usage();
     }
     setvbuf(stdout, NULL, _IOLBF, 0);
-    struct timespec wall;
-    clock_gettime(CLOCK_REALTIME, &wall);
-    next_gen = (uint32_t)((uint64_t)wall.tv_sec * 1000 + (uint64_t)wall.tv_nsec / 1000000);
     /* Before anything slow: as PID 1 in a container, SIGTERM without a handler is ignored. */
     struct sigaction sa = {.sa_handler = on_signal};  /* no SA_RESTART: poll must return */
     sigaction(SIGTERM, &sa, NULL);

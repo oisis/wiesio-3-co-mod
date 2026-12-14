@@ -33,7 +33,7 @@ static void feed(struct w3c_session *s, struct w3c_packet p, uint32_t now)
 static void start(struct w3c_session *s, uint32_t now)
 {
     session_start(s, SESSION, now);
-    session_join_sent(s, 0);
+    session_join_sent(s, 0, now);
 }
 
 static void joined(struct w3c_session *s)
@@ -184,12 +184,14 @@ int main(void)
     feed(&s, pkt(W3C_STATE, 3, 1), 1000);
     session_ping_sent(&s, 0, 3999);
     feed(&s, pkt(W3C_PONG, 2, 0), 4000);
-    feed(&s, pkt(W3C_PONG, 3, 0), 8000); /* another player's id does not count */
+    session_ping_sent(&s, 1, 7999);
+    feed(&s, pkt(W3C_PONG, 3, 1), 8000); /* another player's id does not count, though the PING is open */
+    assert(s.since_ms == 4000);
     session_tick(&s, 4000 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED);
     session_tick(&s, 4001 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINING && s.own_id == 0 && !s.peers[3].present);
-    session_join_sent(&s, 0);
+    session_join_sent(&s, 0, 4001 + W3C_PONG_TIMEOUT_MS);
     session_tick(&s, 4001 + W3C_PONG_TIMEOUT_MS + W3C_JOIN_DEADLINE_MS); /* the new deadline starts at the re-join */
     assert(s.status == W3C_JOINING);
     feed(&s, pkt(W3C_JOIN_ACK, 1, 0), 20000);
@@ -200,25 +202,29 @@ int main(void)
     /* during a re-join REJECT full is ignored (our old address may still hold a slot); REJECT version is final */
     joined(&s);
     session_tick(&s, W3C_PONG_TIMEOUT_MS + 1);
-    session_join_sent(&s, 0);
+    session_join_sent(&s, 0, W3C_PONG_TIMEOUT_MS + 1);
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2);
     assert(s.status == W3C_JOINING);
     feed(&s, pkt(W3C_JOIN_ACK, 3, 0), W3C_PONG_TIMEOUT_MS + 3);
     assert(s.status == W3C_JOINED && !s.rejoin);
     session_tick(&s, 2 * W3C_PONG_TIMEOUT_MS + 4);
-    session_join_sent(&s, 0);
+    session_join_sent(&s, 0, 2 * W3C_PONG_TIMEOUT_MS + 4);
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, 2 * W3C_PONG_TIMEOUT_MS + 5);
     assert(s.status == W3C_REJECTED_VERSION);
-    joined(&s); /* after the grace period REJECT full is final */
+    joined(&s); /* a REJECT full of a JOIN sent after the grace period is final, of one sent within it never */
     session_tick(&s, W3C_PONG_TIMEOUT_MS + 1);
-    session_join_sent(&s, 0);
+    session_join_sent(&s, 0, W3C_PONG_TIMEOUT_MS + 1 + W3C_REJOIN_FULL_GRACE_MS);
+    session_join_sent(&s, 1, W3C_PONG_TIMEOUT_MS + 2 + W3C_REJOIN_FULL_GRACE_MS);
+    session_join_sent(&s, 2, W3C_PONG_TIMEOUT_MS + 3 + W3C_REJOIN_FULL_GRACE_MS);
     rej.reason = W3C_REJECT_FULL;
-    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 1 + W3C_REJOIN_FULL_GRACE_MS);
-    assert(s.status != W3C_REJECTED_FULL);
-    feed(&s, rej, W3C_PONG_TIMEOUT_MS + 2 + W3C_REJOIN_FULL_GRACE_MS);
+    feed(&s, rej, 30 * W3C_REJOIN_FULL_GRACE_MS); /* seq 0: sent at the end of the grace period, arriving late */
+    assert(s.status == W3C_JOINING);
+    rej.seq = 2;
+    feed(&s, rej, 30 * W3C_REJOIN_FULL_GRACE_MS);
     assert(s.status == W3C_REJECTED_FULL);
+    rej.seq = 0;
     start(&s, 0); /* a first join still ends on REJECT full */
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 1);
@@ -237,8 +243,8 @@ int main(void)
     session_start(&s, SESSION, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
     assert(s.status == W3C_JOINING);
-    session_join_sent(&s, 100);
-    session_join_sent(&s, 101);
+    session_join_sent(&s, 100, 0);
+    session_join_sent(&s, 101, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 99), 1);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 102), 1);
     rej = pkt(W3C_JOIN_REJECT, 0, 99);
@@ -248,14 +254,14 @@ int main(void)
     feed(&s, pkt(W3C_JOIN_ACK, 2, 100), 1); /* an earlier JOIN of this attempt counts */
     assert(s.status == W3C_JOINED);
     session_tick(&s, 2 + W3C_PONG_TIMEOUT_MS); /* re-join: JOINs 100-101 belong to the old attempt */
-    session_join_sent(&s, 200);
+    session_join_sent(&s, 200, 2 + W3C_PONG_TIMEOUT_MS);
     feed(&s, pkt(W3C_JOIN_ACK, 4, 101), 3 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINING);
     feed(&s, pkt(W3C_JOIN_ACK, 4, 200), 3 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED && s.own_id == 4);
     session_start(&s, SESSION, 0); /* JOIN seqs wrap */
-    session_join_sent(&s, UINT32_MAX);
-    session_join_sent(&s, 1);
+    session_join_sent(&s, UINT32_MAX, 0);
+    session_join_sent(&s, 1, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
     assert(s.status == W3C_JOINED);
 
@@ -291,10 +297,12 @@ int main(void)
     feed(&s, gen_pkt(W3C_STATE, 3, 1, 5), 100);
     feed(&s, gen_pkt(W3C_LEAVE, 3, 2, 5), 200);
     session_tick(&s, 201 + W3C_PONG_TIMEOUT_MS);
-    session_join_sent(&s, 0);
+    session_join_sent(&s, 0, 201 + W3C_PONG_TIMEOUT_MS);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 300 + W3C_PONG_TIMEOUT_MS);
     feed(&s, gen_pkt(W3C_STATE, 3, 3, 5), 301 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED && !s.peers[3].present);
+    feed(&s, gen_pkt(W3C_STATE, 3, 4, 5), 201 + W3C_LEAVE_MARK_MS); /* the mark expires: generations may go back */
+    assert(s.peers[3].present);
 
     puts("session_test ok");
     return 0;
