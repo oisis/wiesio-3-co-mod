@@ -170,6 +170,22 @@ Driving approach for now: per-frame `TeleportWithRotation` toward the interpolat
 no walk animation). Speed → move type from the player's own `GetRelativeMoveSpeed()`: < 0.3 idle, < 0.8 walk,
 < 1.25 run, else sprint (values 0.6 / 1.0 / 1.5 measured above). Animated locomotion is T19's problem.
 
+Puppet on a horse (T30 spikes 1–4, 2026-12-14, build 5.0.17; White Orchard road):
+
+| What | Result |
+|---|---|
+| `CVehicleComponent.Mount` / `IssueCommandToMount` for an NPC rider | **REFUTED** from the code: `vehicleComponent.ws` (~186) returns unless `actorToMount == thePlayer`. |
+| NPC mounting: `(CAIStorageRiderData)npc.GetScriptStorageObject('RiderData')`, `.PairWithTaggedHorse(npc, tag, range)`, then `SignalGameplayEventParamInt('RidingManagerMountHorse', MT_instant \| MT_fromScript)` (spike 1) | Pairing returns true for every rider. A vanilla `LoadResource('rider')` NPC mounts (`IsUsingHorse()` true, mount status mounted); `geralt_npc` never does (status dismounted): its behaviour graph has no riding. |
+| Locomotion C (`SetGameplayMoveDirection` + `SetGameplayRelativeMoveSpeed`) on a horse ridden by a vanilla `rider`, on the horse or on the rider (spikes 1–2) | **REFUTED**: the horse does not move. `ActionMoveToAsync` on the rider returned false 26 of 26 times and the rider dismounted and walked away. |
+| `geralt_npc.CreateAttachment(horse, '', Vector(0, -0.1, 0.95), EulerAngles(0, 0, 0))` on a riderless `LoadResource('horse')` horse, after `EnableCollisions(false)` (spikes 2–4) | **VERIFIED**: returns true; the NPC stays on the horse (distance 0.96 m) while the horse moves. Screenshot from behind (spike 3): two Geralts seated on two horses. The pose up close (legs through the horse) is UNKNOWN. |
+| Locomotion C on that riderless horse (spike 4, back and forth along a road) | **VERIFIED** follows: error 1.5–6 m at a peak target speed of 2 m/s, up to 19 m when reversing from 6 m/s (the horse turns in a wide arc). Target speed `GetSpeed()`: rel 1 → 1.77 m/s, rel 3 → 6.12 m/s; `GetMaxSpeed()` 3.19 (not a clamp). Measured `GetVelocity()` on the horse reads 0 most of the time: useless as a check. |
+| The same with `CAIHorseDoNothingAction` forced (`ForceAIBehavior(ai, BTAP_AboveEmergency2, ...)`) | **REFUTED**: the horse runs off in one direction (error grows to 106 m). |
+| `horse.ActionMoveToAsync(pos, MT_Walk/MT_Run, ...)` re-issued every 0.5 s | **REFUTED**: false 65 of 65 times, the horse never moves. |
+| Rider's own state while mounted: `CActor.IsUsingHorse(true)` (mount status mounted), `(CNewNPC)GetUsedVehicle()` is the horse (`actor.ws:6408/6432`) | From the code; the player's values while riding are UNKNOWN in game (owner check). |
+
+Driving approach (T31): a mounted peer's puppet sits attached to a riderless horse; the horse is driven like a puppet on
+foot (locomotion C toward the lead point, the teleport fallback) with speeds mapped through the horse's table above.
+
 ### 1.8 `GetGuidHash` stability, part 1 (VERIFIED in game 2026-12-13, spike T22a)
 
 Setup: one save in White Orchard (village by the notice board), loaded twice in two launches on the dev
