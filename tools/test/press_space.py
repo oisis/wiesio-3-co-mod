@@ -42,6 +42,8 @@ def main():
             emit(fd, EV_SYN, SYN_REPORT, 0)
             time.sleep(interval)
     finally:
+        emit(fd, EV_KEY, KEY_SPACE, 0)  # never leave the key held when killed between down and up
+        emit(fd, EV_SYN, SYN_REPORT, 0)
         fcntl.ioctl(fd, UI_DEV_DESTROY)
         os.close(fd)
 

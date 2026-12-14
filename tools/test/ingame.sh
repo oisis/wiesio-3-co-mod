@@ -87,7 +87,7 @@ space_pid=""
 launched=0
 start_space() {
     if [[ -w /dev/uinput ]]; then
-        python3 -I tools/test/press_space.py >/dev/null 2>&1 &
+        python3 -I tools/test/press_space.py >"$RESULTS/press_space.log" 2>&1 &
         space_pid=$!
     else
         echo "ingame: /dev/uinput not writable, intro movies play in full"
@@ -203,9 +203,9 @@ restart_relay() {
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
+    watch_menu
     result=$(find_result)
     [[ -n $result ]] && break
-    watch_menu
     start_orbiter
     restart_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
@@ -213,6 +213,7 @@ while ((SECONDS < deadline)); do
     sleep 2
 done
 
+stop_space  # main-menu scenarios log W3C-BUILD and their result together; no Space into the desktop after the game
 if [[ -z $result ]]; then  # the game may have written the result and exited between the last check and now
     result=$(find_result)
 fi

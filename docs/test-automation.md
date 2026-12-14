@@ -69,7 +69,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `config relay=<a.b.c.d>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings (the rest of the session code is not logged) |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
 | `rejected version` | plugin, same log | relay runs another protocol or mod version; terminal, the net thread ends |
-| `rejected full, still trying` | plugin, same log | party or address quota full; JOINs go on every 5 s and an ACK joins (status -2 until then; no reply for 10 s: unreachable) |
+| `rejected full, still trying` | plugin, same log | party or address quota full; JOINs go on every 5 s and an ACK joins (status -2 until then; no reply for 20 s after the last REJECT full: unreachable) |
 | `net failed: <what> <code>` | plugin, same log | WSAStartup, socket, connect or thread creation failed; game keeps running without network |
 | `W3C-TEST-INFO tutorial unpaused` | scripts in a world scenario | the tutorial popup paused the world after the load and was unpaused (once per run) |
 | `W3C-TEST-INFO point <i> <x> <y> <z>` | scripts, `send_state` | position of the player 1 s after the teleport to point `i` (1..3), 3 decimals; the harness compares it with the STATEs the recorder received |
@@ -79,7 +79,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C status <n>` | scripts, every run with a relay configured | the player was told about a status change (`ShowNotification`); `n` is `W3C_Status()`. The first attempt (1) and changes during a loading screen are not announced; a re-join faster than a frame is never seen |
 | `W3C-TEST-INFO waiting for relay restart` | scripts, `relay_restart` | the join was announced; the harness restarts the relay container on seeing this line |
 | `relay unreachable, still trying` | plugin log | no reply to JOINs for 10 s; status -3, JOINs continue every 2 s |
-| `rejoin: no pong for 5000 ms` | plugin log, `relay_restart` | the joined session got no PONG for 5 s; status 1 and a new JOIN at once (a REJECT full is not final while re-joining) |
+| `rejoin: no pong for 5000 ms` | plugin log, `relay_restart` | the joined session got no PONG for 5 s; status 1 and a new JOIN at once |
 | `W3C puppet up <id>` / `W3C puppet gone <id>` | scripts, channel `W3C`, normal play too | puppet of peer `id` spawned / removed |
 | `W3C puppet mounted <id>` / `W3C puppet dismounted <id>` / `W3C puppet horse attach failed <id>` | scripts, channel `W3C`, normal play too | the puppet got its horse / left it / the attachment failed (the puppet stays on foot and tries again after 5 s) |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |

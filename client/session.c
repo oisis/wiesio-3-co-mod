@@ -129,10 +129,10 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
     }
     if ((p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK) && (!joining || !answers_join(s, p->seq)))
         return; /* a reply to an earlier attempt, or after we joined */
-    if (p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK)
-        s->challenge_open = s->cookie_ready = 0; /* the next JOIN opens a new handshake */
     if (p->type == W3C_JOIN_REJECT) {
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
+        if (s->status == W3C_REJECTED_VERSION) /* final: no JOIN_COOKIE after it; full keeps the newest handshake */
+            s->challenge_open = s->cookie_ready = 0;
         s->since_ms = now_ms; /* full: the relay answers; no answer for the deadline makes it UNREACHABLE */
         return;
     }
@@ -142,6 +142,7 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         return; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
+        s->challenge_open = s->cookie_ready = 0; /* joined: no JOIN_COOKIE after it */
         s->own_id = p->player;
         s->token = p->token;
         s->since_ms = now_ms;

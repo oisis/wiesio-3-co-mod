@@ -71,13 +71,17 @@ static int join(void)
                 continue;
             if (r.type == W3C_CHALLENGE && r.session == session) {
                 printf("CHALLENGE\n");
-                struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .seq = join_seq, .cookie = r.seq ^ bad_cookie,
+                struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .seq = join_seq + 1, .cookie = r.seq ^ bad_cookie,
                                         .session_hi = session_hi};
                 send_packet(&jc);
                 continue;
             }
-            if ((r.type == W3C_JOIN_REJECT || r.type == W3C_JOIN_ACK) && r.seq != join_seq)
-                continue; /* the relay echoes the JOIN's (or JOIN_COOKIE's) seq */
+            /* the relay echoes the seq of what it answers: REJECT version a JOIN (join_seq), ACK and REJECT full only a
+             * JOIN_COOKIE (join_seq + 1) */
+            if (r.type == W3C_JOIN_ACK && r.seq != join_seq + 1)
+                continue;
+            if (r.type == W3C_JOIN_REJECT && r.seq != join_seq + 1 && !(r.seq == join_seq && r.reason == W3C_REJECT_VERSION))
+                continue;
             if (r.type == W3C_JOIN_REJECT && r.protocol != W3C_PROTOCOL_VERSION) {
                 printf("REJECT version protocol %u reason %u\n", r.protocol, wire_reason);
                 exit(3);

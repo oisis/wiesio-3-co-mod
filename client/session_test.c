@@ -222,10 +222,11 @@ int main(void)
         assert(s.status == W3C_UNREACHABLE);
         feed(&s, rej, t0 + 3 * W3C_FULL_DEADLINE_MS);
         assert(s.status == W3C_REJECTED_FULL);
-        /* a slot frees: the next JOIN's handshake runs while full and the ACK echoing its JOIN_COOKIE joins */
+        /* a slot frees: the next JOIN's handshake runs while full and the ACK echoing its JOIN_COOKIE joins; a REJECT
+         * full (maybe a late one) does not close the open handshake */
         uint32_t ck;
-        feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C0u), t0 + 3 * W3C_FULL_DEADLINE_MS); /* the REJECT closed the old one */
-        assert(!session_take_cookie(&s, &ck));
+        feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C0u), t0 + 3 * W3C_FULL_DEADLINE_MS);
+        assert(session_take_cookie(&s, &ck) && ck == 0xC0C0u);
         session_join_sent(&s, 2);
         feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C1u), t0 + 3 * W3C_FULL_DEADLINE_MS);
         assert(session_take_cookie(&s, &ck) && ck == 0xC0C1u);
@@ -242,11 +243,20 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 1);
     assert(s.status == W3C_REJECTED_FULL);
+    session_join_sent(&s, 1); /* a JOIN whose CHALLENGE is still open when REJECT version arrives */
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, 2);
     assert(s.status == W3C_REJECTED_VERSION);
+    feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C3u), 3);
+    uint32_t ck2;
+    assert(!session_take_cookie(&s, &ck2)); /* final: no JOIN_COOKIE */
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 3);
     assert(s.status == W3C_REJECTED_VERSION);
+    /* an ACK with a player id out of range is dropped and leaves the handshake open */
+    start(&s, 0);
+    feed(&s, pkt(W3C_JOIN_ACK, 9, 0), 1);
+    feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C4u), 1);
+    assert(s.status == W3C_JOINING && session_take_cookie(&s, &ck2) && ck2 == 0xC0C4u);
 
     /* PONG timer is wrap-safe */
     start(&s, UINT32_MAX - 10);
