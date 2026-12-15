@@ -912,7 +912,7 @@ function W3CTestBoatGone() : bool
 	return true;
 }
 
-// version_mismatch, relay_down, relay_unresolved: the plugin ends in a failed status and the player was told exactly once.
+// relay_down, relay_unresolved: the plugin ends in a failed status and the player was told exactly once.
 // A second notice within 5 s of the first would be a repeat.
 @addField(CR4Player)
 var w3cStatusSeenTime : float;
@@ -938,6 +938,45 @@ function W3CTestFailedStatus(want : int) : bool
 	}
 	if (w3cTestTime > 30.0 && w3cStatusSeenTime == 0.0)
 		return W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices) + " notifications");
+	return false;
+}
+
+// version_mismatch: rejected for the version and told once (as W3CTestFailedStatus), then the harness replaces the relay
+// with one at our version: the plugin's next JOIN (every 30 s of wall time) joins and the player is told, within 50 s
+// (engine time).
+@addMethod(CR4Player)
+function W3CTestVersionRetry() : bool
+{
+	var status : int;
+	var notices : int;
+
+	status = W3C_Status();
+	notices = theGame.W3CNetNotices();
+	if (w3cRestartPhase == 0)
+	{
+		if (w3cStatusSeenTime == 0.0 && status == -1 && notices > 0)
+			w3cStatusSeenTime = w3cTestTime;
+		if (w3cStatusSeenTime > 0.0 && w3cTestTime - w3cStatusSeenTime >= 5.0)
+		{
+			if (notices != 1 || status != -1)
+				return W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices)
+					+ " notifications, want -1 and 1");
+			LogChannel('W3C', "W3C-TEST-INFO waiting for relay update");
+			w3cRestartPhase = 1;
+			w3cRestartTime = w3cTestTime;
+		}
+		else if (w3cTestTime > 30.0 && w3cStatusSeenTime == 0.0)
+			return W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices) + " notifications");
+		return false;
+	}
+	if (status == 2 && notices == 2)
+	{
+		LogChannel('W3C', "W3C-TEST PASS version_mismatch");
+		return true;
+	}
+	if (w3cTestTime - w3cRestartTime > 50.0)
+		return W3CTestGhostFail("status " + IntToString(status) + ", " + IntToString(notices)
+			+ " notifications 50 s after the relay update, want 2 and 2");
 	return false;
 }
 
@@ -1047,7 +1086,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 	}
 	else if (scenario == 'version_mismatch')
 	{
-		if (!W3CTestFailedStatus(-1))
+		if (!W3CTestVersionRetry())
 			return;
 	}
 	else if (scenario == 'relay_down')

@@ -28,6 +28,7 @@ KEEP_USER=""  # the scenario writes the user settings (options page): back them 
 RELAY_ARGS=()  # extra relay arguments
 NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothing listens, or a name that never resolves
 RESTART=""   # the relay container restarts when the script asks for it
+UPDATE=""    # the relay is replaced by one at our version when the script asks for it
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
@@ -55,7 +56,7 @@ case $SCENARIO in
     # the orbiter circles 3 m out, from 8 s of its orbit 0.5 m around the player (its puppet would walk into the player),
     # from 50 s 3 m out again
     ghost_bump) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-to 0.5 8 --orbit-to 3 50 --orbit-speed 0.8 --seconds 120) ;;
-    version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
+    version_mismatch) FIXTURE=white-orchard RELAY=1 UPDATE=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
     relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
     relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
@@ -271,6 +272,17 @@ restart_relay() {
     echo "ingame: relay restarted"
 }
 
+# version_mismatch: once the script has seen the rejection, the relay is replaced by one at our version (an update).
+updated=""
+update_relay() {
+    [[ -n $UPDATE && -z $updated ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for relay update' "$SLOG" || return 0
+    updated=1
+    relay_stop
+    relay_start 40198
+    echo "ingame: relay updated"
+}
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
@@ -279,6 +291,7 @@ while ((SECONDS < deadline)); do
     [[ -n $result ]] && break
     start_orbiter
     restart_relay
+    update_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     pgrep -f "$GAME_RE" >/dev/null || break
     sleep 2
