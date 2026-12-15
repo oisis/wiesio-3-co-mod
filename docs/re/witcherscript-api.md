@@ -698,12 +698,21 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
     `EDM_QuestAvailable`) shows nothing for our puppet. `enable = false` removes it (scenario `area_change`). Only
     pin types the HUD already knows have an icon (`hudModuleMinimap2.ws`, `mapMenu.ws`); none means "player". The
     world map is not checked.
-16. Can players collide with each other's puppets (owner request, 2026-12-14)? Today `W3CPuppetNeutralise` turns
-    character collisions off (`EnableCharacterCollisions(false)`), so the player walks through a peer's puppet. UNKNOWN:
-    does `EnableCharacterCollisions(true)` on a `geralt_npc` puppet driven by `SetGameplayMoveDirection` (§1.7) block
-    the local player, and does it push the player or stop the puppet (driving then falls back to the teleport, which
-    would jump into the player)? Same for the puppet's horse (`EnableCollisions` is toggled around the mount). Note for
-    PvP (CLAUDE.md, rule 6): blocking is local and visual only, no hit is decided from it.
+16. ~~Can players collide with each other's puppets?~~ Yes (VERIFIED in game 2026-12-15, spike T61, two runs; the
+    orbiter circled 0.5 m around the standing player, samples every 0.25 s):
+    - Collisions as before (`EnableCharacterCollisions(false)`): the walking puppet passes 0.16-0.34 m from the
+      player's centre, through the player; the player is never pushed.
+    - After `EnableCharacterCollisions(true)` on the puppet (returns false, the previous state): the puppet never
+      comes closer than ~1.0 m (0.98-2.4 m over 80 samples), keeps walking (no stuck teleport, error ~1 m), and a
+      walking puppet never pushes the player. The one push seen (1.28 m) came at the switch itself, when the puppet
+      stood inside the player: overlapping bodies are separated by moving the player.
+    - The puppet's horse (`LoadResource('horse')`) already collides with the player without any call:
+      `EnableCharacterCollisions(true)` on it returns false and changes nothing seen; a horse teleported next to the
+      player (the stuck fallback on a 1.5 m orbit) pushed the player 0.62 m. The seated puppet has
+      `EnableCollisions(false)`.
+    So T62 turns character collisions on, but never while the puppet or its horse may overlap the player: off at spawn
+    and at each teleport, back on once the puppet is farther than the separation distance from the player. Blocking is
+    local and visual only (CLAUDE.md, rule 6).
 
 ---
 
