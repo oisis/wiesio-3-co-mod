@@ -151,7 +151,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -168,6 +168,7 @@ int main(int argc, char **argv)
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     double orbit_to[4];
     long orbit_to_at[4]; /* --orbit-to, up to 4 in rising seconds: from that second of the orbit on, that radius */
+    double alt_speed = 0, alt_period = 0; /* --orbit-speed-alt V S: every S seconds it switches between both speeds */
     int orbit_tos = 0;
     long flags_at[4];      /* --flags-at, up to 4 in rising seconds: from that second of its clock on, those flags */
     uint32_t flags_to[4];
@@ -213,6 +214,13 @@ int main(int argc, char **argv)
                 return usage();
             orbit_to[orbit_tos] = r;
             orbit_to_at[orbit_tos++] = at;
+        } else if (!strcmp(argv[i], "--orbit-speed-alt") && i + 2 < argc) {
+            char *end1, *end2;
+            alt_speed = strtod(argv[++i], &end1);
+            alt_period = strtod(argv[++i], &end2);
+            if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || !(alt_speed > 0) || !isfinite(alt_speed)
+                || !(alt_period > 0) || !isfinite(alt_period))
+                return usage();
         } else if (!strcmp(argv[i], "--flags-at") && i + 2 < argc && flags_ats < 4) {
             char *end1, *end2;
             long at = strtol(argv[++i], &end1, 10);
@@ -321,7 +329,7 @@ int main(int argc, char **argv)
         }
     }
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
-        || (orbit_tos && !orbit_radius))
+        || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)))
         return usage();
     if (!orbit_speed)
         orbit_speed = 1.6;
@@ -362,18 +370,24 @@ int main(int argc, char **argv)
             double t = (double)sent / rate * time_scale;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
-                double r = orbit_radius, from = 0, angle = 0; /* the angle sums each radius's stretch: no jump round */
+                double r = orbit_radius, from = 0, angle = 0, v = orbit_speed; /* the angle sums each stretch: no jump */
                 for (int k = 0; k < orbit_tos && t >= orbit_to_at[k]; k++) {
                     angle += (orbit_to_at[k] - from) * orbit_speed / r;
                     from = orbit_to_at[k];
                     r = orbit_to[k];
                 }
-                angle += (t - from) * orbit_speed / r;
+                if (alt_period) { /* n whole periods, the even ones at --orbit-speed, then the current one */
+                    long n = (long)(t / alt_period);
+                    v = n % 2 ? alt_speed : orbit_speed;
+                    from = n * alt_period;
+                    angle = ((n - n / 2) * orbit_speed + n / 2 * alt_speed) * alt_period / r;
+                }
+                angle += (t - from) * v / r;
                 s.state = centre.state;
                 s.state.x += (float)(r * cos(angle));
                 s.state.y += (float)(r * sin(angle));
                 s.state.yaw = (float)((angle + PI / 2) * 180 / PI);
-                s.state.speed = (float)orbit_speed;
+                s.state.speed = (float)v;
             } else {
                 s.state.x = (float)(5 * cos(t));
                 s.state.y = (float)(5 * sin(t));

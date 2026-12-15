@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
 #                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
@@ -39,8 +39,10 @@ case $SCENARIO in
     # 0.8 m/s of engine time (CLOCK, T70): a slow walk; the walking puppet tops out at 1.9 m/s (docs/re, T19a).
     # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
     ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
-    # 3.2 m/s of engine time: the run gait throughout; 2-2.5 m/s and run/sprint flips stall the puppet (docs/re, T72)
-    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed 3.2 --seconds 90) ;;
+    # 4.0 m/s of engine time (GHOST_RUN_SPEED): the run gait throughout; ghost_sprint: 4.0 and 6.6 m/s every 3 s. Both on
+    # a clear orbit the script picks: round the fixture's start obstacles stop the puppet every lap (docs/re, T72)
+    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed "${GHOST_RUN_SPEED:-4.0}" --seconds 90) ;;
+    ghost_sprint) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed 4.0 --orbit-speed-alt 6.6 3 --seconds 90) ;;
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
     # turns in arcs, T30)
     ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;
@@ -243,7 +245,7 @@ start_space
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
-# ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
+# ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_swim, ghost_boat: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
 start_orbiter() {
     [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0

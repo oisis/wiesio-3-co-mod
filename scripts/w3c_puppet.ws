@@ -1087,11 +1087,6 @@ function W3CPuppetDrive(id : int, now : float) : void
 	moving = VecLength2D(mac.GetVelocity());
 	if (horse)
 		moving = w3cPuppetMeasured[id];
-	// Blocked (walls stop locomotion C, T19a): no ground speed while still away from the target.
-	if (dist < W3CPuppetStuckDistance() || moving > W3CPuppetStuckSpeed())
-		w3cPuppetStuckSince[id] = 0.0;
-	else if (w3cPuppetStuckSince[id] == 0.0)
-		w3cPuppetStuckSince[id] = now;
 	// No new state for longer than the lead: walk to the last known position instead of past it.
 	speed = w3cPuppetSpeed[id];
 	lead = W3CPuppetLead();
@@ -1100,6 +1095,12 @@ function W3CPuppetDrive(id : int, now : float) : void
 		speed = 0.0;
 		lead = 0.0;
 	}
+	// Blocked (walls stop locomotion C, T19a): no ground speed while still away from the target, or on foot while the peer
+	// moves (a sprinting peer ran past a puppet stopped on a slope and restarted the count, T72).
+	if ((dist < W3CPuppetStuckDistance() && (horse || speed < W3CPuppetIdleSpeed())) || moving > W3CPuppetStuckSpeed())
+		w3cPuppetStuckSince[id] = 0.0;
+	else if (w3cPuppetStuckSince[id] == 0.0)
+		w3cPuppetStuckSince[id] = now;
 	if (dist > W3CPuppetTeleportDistance() + MinF(MaxF(speed, mac.GetSpeed()), W3CPuppetMaxFootSpeed())
 		|| (!afloat && AbsF(delta.Z) > W3CPuppetTeleportHeight())
 		|| (w3cPuppetStuckSince[id] > 0.0 && now - w3cPuppetStuckSince[id] > W3CPuppetStuckTime()))
