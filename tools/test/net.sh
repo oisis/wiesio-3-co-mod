@@ -103,18 +103,19 @@ case_relay-state() {
 }
 
 case_flood() {
-    # A sends 500 STATE a second for 3 s: the relay forwards at most 40 a second after a burst of 80 and logs the drops;
-    # a client joining meanwhile is answered at once
+    # A sends 500 STATE and 125 LOOK a second for 3 s: the relay forwards at most 40 of both together a second after a
+    # burst of 80 and logs the drops; a client joining meanwhile is answered at once
     local a=$TMP/fl-a b=$TMP/fl-b c=$TMP/fl-c pa pb ida got
     fc --session 0x00d2000000000210 --record --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 0x00d2000000000210 --rate 500 --seconds 3 >"$a" & pa=$!
+    fc --session 0x00d2000000000210 --rate 500 --look 0 'Starting Armor' --seconds 3 >"$a" & pa=$!
     sleep 1
     timeout 2 out/fakeclient --port "$PORT" --session 211 --silent >"$c" || { kill "$pa" "$pb" 2>/dev/null; echo "C not answered during the flood"; return 1; }
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     ida=$(player_of "$a")
-    got=$(count "^STATE $ida " "$b")
-    ((got >= 150 && got <= 80 + 40 * 4)) || { echo "B got $got STATEs from A, want 150..240 (40/s after 80)"; return 1; }
+    got=$(awk -v id="$ida" '($1 == "STATE" || $1 == "LOOK") && $2 == id {n++} END {print n + 0}' "$b")
+    ((got >= 150 && got <= 80 + 40 * 4)) || { echo "B got $got STATE+LOOK from A, want 150..240 (40/s after 80)"; return 1; }
+    [[ $(count "^LOOK $ida " "$b") -gt 0 ]] || { echo "B got no LOOK from A"; return 1; }
     docker logs "$NAME" 2>&1 | grep -Eq "^limit s=00d2\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
     (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=00d2\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
 }

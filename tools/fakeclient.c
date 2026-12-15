@@ -125,7 +125,7 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     double toggle = 0; /* --flag-toggle S: MOUNTED on for S seconds, off for S seconds, ... */
-    long interval = 50; /* ms between STATEs: 20 a second, as the game; --rate N sends N a second (1..1000) */
+    long rate = 20; /* STATEs a second, as the game; --rate N (1..1000) */
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
@@ -247,10 +247,9 @@ int main(int argc, char **argv)
                 return usage();
         } else if (!strcmp(argv[i], "--rate") && has_arg) {
             char *end;
-            long rate = strtol(argv[++i], &end, 10);
+            rate = strtol(argv[++i], &end, 10);
             if (*argv[i] == '\0' || *end != '\0' || rate < 1 || rate > 1000)
                 return usage();
-            interval = 1000 / rate;
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
             seconds = atol(argv[++i]);
         } else if (!strcmp(argv[i], "--version") && has_arg) {
@@ -284,7 +283,7 @@ int main(int argc, char **argv)
     uint32_t sent = 0;
     struct w3c_packet centre;
     int have_centre = 0;
-    int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms();
+    int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
     while (now_ms() < end) {
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
             struct w3c_packet ping = {.type = W3C_PING, .token = sent_token};
@@ -292,7 +291,7 @@ int main(int argc, char **argv)
             next_ping += 1000;
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
-            double t = sent * interval / 1000.0;
+            double t = (double)sent / rate;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
                 double r = orbit_radius, from = 0, angle = 0; /* the angle sums each radius's stretch: no jump round */
@@ -315,7 +314,7 @@ int main(int argc, char **argv)
             }
             s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
             if (toggle > 0)
-                s.state.flags = (long)(t / toggle) % 2 == 0 ? W3C_STATE_MOUNTED : 0;
+                s.state.flags = fmod(t, 2 * toggle) < toggle ? W3C_STATE_MOUNTED : 0;
             s.state.time = 0;      /* unknown, as is the weather, unless --world */
             s.state.weather = 0;
             if (world_time >= 0) { /* the clock runs as the game's by default: 15 game seconds a second */
@@ -338,7 +337,7 @@ int main(int argc, char **argv)
                 strcpy(l.look.name, look[l.look.slot]);
                 send_packet(&l);
             }
-            next_tick += interval;
+            next_tick = start + (int64_t)sent * 1000 / rate; /* from the start: no rounding drift at any rate */
         }
         struct w3c_packet r;
         int64_t wake = silent || record || next_tick > end ? end : next_tick;
@@ -349,7 +348,7 @@ int main(int argc, char **argv)
             if (orbit_radius && !have_centre && r.type == W3C_STATE) {
                 centre = r;
                 have_centre = 1;
-                next_tick = now_ms();
+                next_tick = start = now_ms(); /* STATEs start now: none went out before the centre */
             } else if (orbit_radius && r.type == W3C_STATE && r.player == centre.player && r.state.area != 0 && r.state.area != centre.state.area) {
                 centre = r; /* the peer changed area or world: follow it there */
                 printf("RECENTRE %u\n", (unsigned)r.state.area);

@@ -161,28 +161,30 @@ static struct member *add_member(const struct sockaddr_in *from, uint64_t sessio
     return slot;
 }
 
-/* Ends a full one-second window: the count of the lines it suppressed, then a new window. */
+/* Ends a window one second after its first line: the count of the lines it suppressed. The next line opens a new
+ * window, so a burst never straddles two (rejects stay one line a second). */
 static void flush_log(struct log_budget *b, int64_t now)
 {
-    if (now - b->window < 1000)
+    if (b->lines == 0 || now - b->window < 1000)
         return;
     if (b->quiet > 0) {
         printf("%s %u\n", b->label, b->quiet);
         b->quiet = 0;
     }
-    b->window = now;
     b->lines = 0;
 }
 
 /* Prints a line and returns 1, unless b's lines for this second are used up: then it is only counted (0). */
 __attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b, const char *fmt, ...)
 {
-    flush_log(b, now_ms());
+    int64_t now = now_ms();
+    flush_log(b, now);
     if (b->lines >= b->max) {
         b->quiet++;
         return 0;
     }
-    b->lines++;
+    if (b->lines++ == 0)
+        b->window = now;
     va_list ap;
     va_start(ap, fmt);
     vprintf(fmt, ap);
@@ -202,13 +204,13 @@ static int within_rate(struct member *m, int64_t now)
         return 1;
     }
     m->dropped++;
-    /* one line a second per member over the limit; a suppressed line keeps the count for the next. Drops of the last
+    /* one try a second per member over the limit; a suppressed line keeps the count for the next. Drops of the last
      * second before the member stops or leaves are not logged. */
-    if ((m->limit_logged == 0 || now - m->limit_logged >= 1000) &&
-        log_event(&member_log, "limit s=%04x... p=%u %s dropped %u\n", SESSION_HINT(m->session), m->player,
-                  addr_str(&m->addr), m->dropped)) {
+    if (m->limit_logged == 0 || now - m->limit_logged >= 1000) {
         m->limit_logged = now;
-        m->dropped = 0;
+        if (log_event(&member_log, "limit s=%04x... p=%u %s dropped %u\n", SESSION_HINT(m->session), m->player,
+                      addr_str(&m->addr), m->dropped))
+            m->dropped = 0;
     }
     return 0;
 }

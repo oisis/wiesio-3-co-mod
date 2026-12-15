@@ -599,12 +599,12 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		horse = (CNewNPC)theGame.CreateEntity(template,
 			W3CPuppetClear(npc.GetWorldPosition(), w3cPuppetTarget[id], true), EulerAngles(0, w3cPuppetYaw[id], 0),
 			true, false, false, PM_DontPersist, tags);
-		w3cPuppetHorseSpawns[id] += 1;
 		if (!horse)
 		{
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
 		}
+		w3cPuppetHorseSpawns[id] += 1;
 		horse.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
 		horse.SetAttackableByPlayerPersistent(false);
 		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
@@ -657,7 +657,9 @@ function W3CPuppetDropHorse(id : int) : void
 }
 
 // Open water at pos: the static ground under it lies at least 1 m below the water level (a boat floats at the level
-// - 0.2), or no ground within 50 m (docs/re/witcherscript-api.md, T38: water level minus a StaticTrace down).
+// - 0.2; docs/re/witcherscript-api.md, T38 and T69: water level minus a StaticTrace down). No ground within 200 m below
+// the level (collision not loaded, a forged position) is not water. Under a bridge the first hit is the bridge: refused
+// (UNKNOWN in game).
 function W3CPuppetOnWater(pos : Vector) : bool
 {
 	var level : float;
@@ -670,9 +672,9 @@ function W3CPuppetOnWater(pos : Vector) : bool
 	top = pos;
 	top.Z = MaxF(level, pos.Z) + 50.0;
 	bottom = pos;
-	bottom.Z = level - 50.0;
+	bottom.Z = level - 200.0;
 	if (!theGame.GetWorld().StaticTrace(top, bottom, hit, normal))
-		return true;
+		return false;
 	return hit.Z < level - 1.0;
 }
 
@@ -1211,6 +1213,7 @@ function W3CPuppetDespawn(id : int) : void
 	W3CPuppetPin(id, false);
 	W3CPuppetDropHorse(id);
 	W3CPuppetDropBoat(id);
+	w3cPuppetBoatRefused[id] = false;  // the next puppet of this id logs its own refusal
 	if (w3cPuppets[id])
 		w3cPuppets[id].Destroy();
 	w3cPuppets[id] = NULL;

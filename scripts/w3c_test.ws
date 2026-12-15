@@ -334,6 +334,9 @@ function W3CTestToggle() : bool
 		if (id == 0)
 		{
 			LogChannel('W3C', "W3C-TEST-INFO toggle horses " + IntToString(spawns) + " in " + FloatToStringPrec(up, 1) + " s");
+			if (theGame.GetEngineTimeAsSeconds() - W3CPuppetSeqTime(w3cGhostId) > 1.0)  // the LEAVE, not the silence timeout
+				return W3CTestGhostFail("the puppet went " + FloatToStringPrec(theGame.GetEngineTimeAsSeconds()
+					- W3CPuppetSeqTime(w3cGhostId), 1) + " s after the last state");
 			if (theGame.GetEntityByTag(W3CPuppetHorseTag(w3cGhostId)))
 				return W3CTestGhostFail("a horse of player " + IntToString(w3cGhostId) + " is left after the LEAVE");
 			if (up < 10.0 || spawns < 5)
