@@ -59,6 +59,13 @@ function W3CWorldTimeSlack() : int
 	return 300;
 }
 
+// Seconds the difference stays past the slack before the clock is set: the value it is set to is then from a fresh state,
+// not one from a backlog of states the plugin drains after a stall (T75: a single set 300 game seconds short).
+function W3CWorldTimeSettle() : float
+{
+	return 1.0;
+}
+
 // The authority's time of day minus ours in game seconds, the shorter way round the clock.
 function W3CWorldTimeDiff(time : int) : int
 {
@@ -94,6 +101,10 @@ var w3cWorldWeatherAt : float;
 @addField(CR4Player)
 var w3cWorldSetAt : float;
 
+// Engine time when the difference went past the slack, 0 while it is inside
+@addField(CR4Player)
+var w3cWorldOutAt : float;
+
 @addMethod(CR4Player)
 function W3CWorldTick(area : int) : void
 {
@@ -122,8 +133,12 @@ function W3CWorldTick(area : int) : void
 		else
 			diff += 86400;
 	}
-	if ((diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack()) && playerState != 'Meditation' && playerState != 'MeditationWaiting'
-		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
+	if (diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack())
+		w3cWorldOutAt = 0.0;
+	else if (w3cWorldOutAt == 0.0)
+		w3cWorldOutAt = now;
+	if (w3cWorldOutAt > 0.0 && now - w3cWorldOutAt >= W3CWorldTimeSettle() && playerState != 'Meditation'
+		&& playerState != 'MeditationWaiting' && (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
 	{
 		w3cWorldSetAt = now;
 		t = GameTimeToSeconds(theGame.GetGameTime());
