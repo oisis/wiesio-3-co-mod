@@ -59,8 +59,9 @@ function W3CWorldTimeSlack() : int
 	return 300;
 }
 
-// Seconds the difference stays past the slack before the clock is set: the value it is set to is then from a fresh state,
-// not one from a backlog of states the plugin drains after a stall (T75: a single set 300 game seconds short).
+// Seconds the difference stays past the slack, from one authority, in ticks without a gap, before the clock is set: the
+// value it is set to is then from a fresh state, not one from a backlog of states the plugin drains after a stall (T75: a
+// single set 300 game seconds short).
 function W3CWorldTimeSettle() : float
 {
 	return 1.0;
@@ -101,9 +102,16 @@ var w3cWorldWeatherAt : float;
 @addField(CR4Player)
 var w3cWorldSetAt : float;
 
-// Engine time when the difference went past the slack, 0 while it is inside
+// Engine time when the difference went past the slack, 0 while it is inside or the wait restarts; from which authority
 @addField(CR4Player)
 var w3cWorldOutAt : float;
+
+@addField(CR4Player)
+var w3cWorldOutFrom : int;
+
+// Engine time of the previous tick: a gap (a stall, a loading screen) restarts the wait
+@addField(CR4Player)
+var w3cWorldTickAt : float;
 
 @addMethod(CR4Player)
 function W3CWorldTick(area : int) : void
@@ -115,11 +123,17 @@ function W3CWorldTick(area : int) : void
 	var playerState : name;
 	var now : float;
 
+	now = theGame.GetEngineTimeAsSeconds();
+	if (now - w3cWorldTickAt > 0.5)
+		w3cWorldOutAt = 0.0;
+	w3cWorldTickAt = now;
 	a = W3CWorldAuthority();
 	if (a == 0)
+	{
+		w3cWorldOutAt = 0.0;  // a new authority's first state waits too
 		return;
+	}
 	diff = W3CWorldTimeDiff((int)W3C_Peer(a, 7));
-	now = theGame.GetEngineTimeAsSeconds();
 	playerState = GetCurrentStateName();
 	// Not while we meditate (the clock runs fast to the chosen hour: set back, it would never get there), and at most
 	// every 10 s (while the authority meditates its clock runs past the slack every frame; a hostile authority cannot
@@ -133,14 +147,20 @@ function W3CWorldTick(area : int) : void
 		else
 			diff += 86400;
 	}
-	if (diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack())
+	if ((diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack()) || a != w3cWorldOutFrom
+		|| playerState == 'Meditation' || playerState == 'MeditationWaiting')
 		w3cWorldOutAt = 0.0;
-	else if (w3cWorldOutAt == 0.0)
+	if (w3cWorldOutAt == 0.0 && (diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack())
+		&& playerState != 'Meditation' && playerState != 'MeditationWaiting')
+	{
 		w3cWorldOutAt = now;
-	if (w3cWorldOutAt > 0.0 && now - w3cWorldOutAt >= W3CWorldTimeSettle() && playerState != 'Meditation'
-		&& playerState != 'MeditationWaiting' && (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
+		w3cWorldOutFrom = a;
+	}
+	if (w3cWorldOutAt > 0.0 && now - w3cWorldOutAt >= W3CWorldTimeSettle()
+		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
 	{
 		w3cWorldSetAt = now;
+		w3cWorldOutAt = 0.0;
 		t = GameTimeToSeconds(theGame.GetGameTime());
 		// callEvents false: the quest system's time events stay as they were (Open question 14)
 		theGame.SetGameTime(GameTimeCreateFromGameSeconds(t + diff), false);
