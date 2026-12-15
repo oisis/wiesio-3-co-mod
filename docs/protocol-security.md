@@ -1,0 +1,202 @@
+# Protocol security: traffic encryption (T50 decision record)
+
+Status: PROPOSED, waiting for the owner's approval. T51 implements it as protocol version 9. Reviewed by the
+`security-auditor` on 2026-12-15; its findings are folded in.
+
+## 1. Threat model
+
+Today (protocol 8) everything on the wire is plaintext. Two parties can read it without being a player:
+
+- An on-path observer: the same Wi-Fi, an ISP, or a host between a player and the relay.
+- The relay operator: anyone who runs the public relay or a copy of it.
+
+Both see the session code (the header's low half and the JOIN_COOKIE's high half), every member token, and every
+STATE and LOOK: positions, heading, area, mount and swim state, and equipment. Knowing the code is enough to join the
+session and receive the same data from then on.
+
+The design protects members' STATE and LOOK contents from both parties, keeps the session code out of the relay's
+hands, and stops a relay from passing one member's packets off as another's. These remain out of scope, each with
+its remedy where there is one:
+
+| Not protected | Why, and the remedy |
+|---|---|
+| Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
+| Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
+| A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
+| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), as today. A later ticket can authenticate them with a relay key. |
+| Members are not authenticated to each other | The key is shared by the session. Someone who knows the code and sees a receiver's token (tokens are plaintext) can inject a STATE under any member's id. We trust that whoever has the code is a player. Remedy: NewSession. |
+| Former members | Anyone who once knew the code reads the session until NewSession. |
+| No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
+| Replay of an old recording to a receiver that never saw it | The key lives as long as the code. A malicious relay can replay a recorded stream of an earlier day to a player who joined later or restarted the game: a phantom player. True freshness would need challenges between peers, not worth it here. Remedy: NewSession. |
+| Offline guessing of a code by someone who captured traffic or a routing id | See 2. |
+
+## 2. Key source
+
+The session code is the only secret the players already share, and the options page enters it as 16 hex digits
+(T60). A second secret in the ini file would add a setup step for every player and a way to get it wrong. Decision:
+derive all key material from the 64-bit session code, with domain separation:
+
+```
+code8   = the session code, u64 little-endian (8 bytes)
+key     = crypto_blake2b_keyed(hash_size = 32, key = code8, message = "w3c-coop v9 key")
+routing = bytes 0..7 of crypto_blake2b_keyed(hash_size = 32, key = code8, message = "w3c-coop v9 routing"),
+          read as u64 little-endian: its low half (bytes 0..3) goes in the header, its high half in JOIN_COOKIE
+```
+
+`hash_size` is 32 in both: a BLAKE2b with `hash_size = 8` gives a different value. Known-answer vectors are computed
+independently with Python's `hashlib.blake2b(message, key = code8, digest_size = 32)`.
+
+Strength. 64 bits hold only for a code drawn by NewSession (BCryptGenRandom). A code typed by hand can be much
+weaker; the README says so. Every code used with protocol 8 went over the wire in plaintext, and v8 logs hold its top
+16 bits, so v8 codes count as known: the v9 release notes tell players to draw a new code (NewSession) after the
+update. The cheapest oracle for guessing is the routing id, one BLAKE2b compression per guess. A GPU does on the order
+of 10^10 a second, so 2^63 guesses on average take about 30 years on one GPU and weeks on a large cluster. A routing id
+does not pin the code down uniquely (about one other code matches on average), but one sealed packet confirms a
+guess. That is acceptable for game positions, and NewSession resets the clock. A slow KDF such as Argon2 would raise
+the cost per guess; it also delays every join and every NewSession on slow machines. Decision: no slow KDF in v9.
+
+`key` lives in the plugin's memory only and is never logged. It is wiped with `crypto_wipe` on leave and on a code
+change. The wipe is cheap and protects little, since the code the key comes from stays in memory (the network
+thread, the config, the options page).
+
+## 3. What the relay reads
+
+The relay routes by `routing` in place of the session code: the same 64 bits in the same places as today. The relay
+never sees the code or the key. It still sees and writes:
+
+- the header (magic, protocol and mod version, type, player id, routing id, seq);
+- JOIN, CHALLENGE, JOIN_COOKIE, JOIN_ACK, JOIN_REJECT, PING, PONG and LEAVE, which are unchanged and unencrypted;
+- the plaintext trailer of STATE and LOOK: the membership generation it stamps and the member token it checks and
+  replaces.
+
+The sealed part of a STATE or LOOK goes through the relay byte for byte. The relay forwards it, counts it against the
+rate limit (T67), and checks only its length: field validation (finite floats, speed not negative, time of day at most
+`W3C_DAY_SECONDS`, LOOK slot, printable ASCII then zero bytes) moves from `w3c_decode` to the client, after
+decryption.
+
+Someone who learns a routing id but not the code can join the relay session and occupy a slot (up to five members,
+`--max-per-ip`). Its packets fail authentication at every member and are dropped. Members receive nothing from it, and
+it can read nothing.
+
+## 4. AEAD, nonces and replay
+
+Cipher: XChaCha20-Poly1305 (`crypto_aead_lock` / `crypto_aead_unlock`), key 32 bytes, nonce 24 bytes, MAC 16 bytes.
+
+Each STATE and LOOK body is sealed by its sender:
+
+```
+nonce (24)   = instance (16) || counter (8, u64 little-endian)
+instance     = 16 random bytes, new for every member token (see below)
+counter      = 1, 2, 3, ... per instance, one sequence shared by STATE and LOOK, never reused
+ad           = protocol version (u16) || type (u8) || sender's player id (u8) || routing id (u64)
+sealed       = nonce (24) || ciphertext (body) || mac (16)
+```
+
+Instance lifetime. The instance and its counter belong to the member token of the JOIN_ACK. A new token (a new
+membership) means a new instance and a counter from 1. A repeated ACK with the same token, which the relay sends when
+a client re-joins within its 10 s timeout after losing PONGs for 5 s, keeps the instance and the counter running.
+Without that, peers pinned to the old instance would drop the member after a short network hiccup.
+
+Randomness. The instance comes from BCryptGenRandom (plugin) or getrandom (fakeclient), with no fallback: a
+predictable or repeated instance reuses nonces, which leaks the XOR of plaintexts and lets an attacker forge MACs. If
+the random source fails, the plugin logs it and does not join (as `net_new_session` does today), and the fakeclient
+exits.
+
+Player id in the AD. The sender knows its id from JOIN_ACK, and the relay stamps the same value into the header of
+every packet it forwards. The receiver uses the header's id in the AD, so a relay that relabels member A's packets
+with B's id fails the MAC. The generation is not in the AD: the sender does not know it (clients send 0, the relay
+stamps it). Neither is the token, which the relay replaces for every recipient.
+
+Receiver state, per instance (not per player id and generation):
+
+- An instance is bound to the slot (player id) of its first authenticated packet. A packet whose instance is bound to
+  another slot, or is on the retired list, is dropped. A slot whose member leaves (LEAVE or timeout) retires its
+  instance; the list keeps the last 16 per session.
+- The highest accepted counter is kept per instance and per type: STATE is latest-wins, and LOOK is latest-wins per
+  member, so no sliding window is needed and a LOOK overtaken by a later STATE still counts. A packet whose counter is
+  not higher than the highest of its type is dropped.
+- Ordering uses the counter, not the unauthenticated header seq: `on_state` orders by it, and the scripts get its low
+  32 bits where they get `net_peer_seq` today.
+
+Check order, cheapest first, and state changes only after a good MAC:
+
+1. length, routing id, the recipient's own token, player id in range;
+2. instance retired or bound to another slot, counter not higher than the last of its type;
+3. `crypto_aead_unlock`;
+4. only now: bind the instance, store the counter, refresh last-heard, validate the body fields.
+
+A forged packet therefore cannot change any state. A forged counter of 2^64 − 1 that failed the MAC cannot lock a
+sender out.
+
+Packet sizes in v9 (payload after the 20-byte header):
+
+| Type | v8 | v9 | Layout v9 |
+|---|---|---|---|
+| STATE | 48 | 88 | sealed: nonce 24, body 36 (x, y, z, yaw, speed, area, flags, time, weather), mac 16; then u32 generation, u64 token |
+| LOOK | 64 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
+
+At 20 STATE and 5 LOOK a second per member, that adds about 1 KB/s per member per peer. W3C_MAX_PACKET grows to 124.
+Decryption costs little: the client's socket is connected to the relay only, the token is checked before the unlock,
+and the relay forwards at most 40 packets a second per member (T67), so a client decrypts at most about 200 small
+packets a second.
+
+## 5. The frozen JOIN frame and the cookie handshake
+
+Nothing changes in either. JOIN (type 1, no payload) and JOIN_REJECT (type 3, one reason byte) keep the frozen
+handshake frame: a v9 relay still answers a v8 client "version mismatch" in its own version, and the reverse. The
+session fields carried an opaque 64-bit id; in v9 that id is the routing id instead of the code. The cookie is a
+SipHash of the sender's address under the relay's secret (server/cookie.h) and does not involve the code. A v8 and a
+v9 party never share a session, because protocol versions must match (`W3C_REJECT_VERSION`). JOIN_ACK is not part of
+the frozen frame, so a later version can still add the generation to it if the AD ever needs it.
+
+## 6. Crypto implementation
+
+Decision: Monocypher, committed as source in a tracked directory, `third_party/monocypher/` (`monocypher.c`,
+`monocypher.h`, `LICENCE.md`; not the optional Ed25519 file). `vendor/` is gitignored and holds the installer's
+downloads, and `tools/third_party.txt` describes binary archives the installers fetch, so neither fits. Hard rule 3
+of CLAUDE.md is about binaries. The version, the release URL and the sha256 of the release tarball the files came
+from go into `third_party/monocypher/VERSION`, and T51 checks the tarball against the official release before
+committing. Checked on 2026-12-15:
+
+| Check | Result |
+|---|---|
+| Name and source | Monocypher by Loup Vaillant, github.com/LoupVaillant/Monocypher, monocypher.org |
+| Version | 4.0.3, released 2026-06-15: https://github.com/LoupVaillant/Monocypher/releases/tag/4.0.3 (fixes a timing leak in EdDSA, which we do not use). A plain web search still shows 4.0.2 (2023-08-24) as the latest; the release page above is the source. Last commit on master 2026-11-29 (read by a web fetch, not checked a second time) |
+| License | CC0-1.0 OR BSD-2-Clause (changelog 2.0.2; T51 confirms in LICENCE.md). Both are compatible with MIT. |
+| API we use | `crypto_aead_lock`, `crypto_aead_unlock` (returns -1 on a bad MAC, compares in constant time), `crypto_blake2b_keyed`, `crypto_wipe` |
+| Language | C99, two files, no allocation, no RNG of its own: we supply the random bytes |
+| Builds with zig for x86_64-windows-gnu and x86_64-linux-musl | **UNKNOWN**: needs the source. T51's first step builds it with its own flags (not our `-Werror`: our warning set should not decide about outside code) and checks the XChaCha20-Poly1305 vector of draft-irtf-cfrg-xchacha, A.3.1. If either fails, T51 stops and comes back here. |
+
+Our own ChaCha20-Poly1305 code was rejected: hand-written crypto needs a review this project cannot provide. libsodium
+was also rejected: it is a large build with platform code, and zig would have to build it for both targets. Monocypher
+needs only the two files.
+
+The relay does not link Monocypher: it never decrypts. Only the plugin, the fakeclient and the unit tests do.
+
+## 7. What T51 must cover
+
+- Known-answer vectors for the derivation (code → key, routing id), computed with Python's hashlib, and for one
+  sealed STATE.
+- Dropped packets: a flipped bit in the sealed part, a replayed packet, a lower counter per type, a wrong key (a forged
+  one: finding another code with the same routing id is infeasible), an instance bound to another slot, a retired
+  instance, a packet relabelled with another player id, and a forged counter of 2^64 − 1 that leaves the sender's
+  state unchanged.
+- A PONG gap between 5 and 10 s: the re-joined member keeps its instance and its peers see it again.
+- A net case captures one session's traffic and finds neither the code nor a plaintext STATE in it.
+- A client with another code never sees peers.
+- Logging: never the key or the code; 16 bits of the routing id replace the code hint in the three places that log it
+  today (client/net.c twice, `SESSION_HINT` in server/relay.c). An authentication failure is logged once per peer and
+  at most once a second: with a different code the routing id differs, so in normal play it never happens.
+- Stale comments about the relay dropping STATE in client/net.c.
+- README: the "Traffic is not encrypted yet" paragraph, what stays visible (section 1), and "draw a new code after the
+  update".
+- In game: `connect`, `ghost`, `relay_restart`, `version_mismatch`.
+
+## 8. Decisions for the owner
+
+1. Key material from the session code only, with no second secret: chosen for setup simplicity. The cost is 64-bit
+   strength against offline guessing, only for codes from NewSession.
+2. Signalling (JOIN, PING, LEAVE, tokens) stays unauthenticated, so an on-path observer can still kick a member as
+   today. Members are not authenticated to each other, and a malicious relay can replay an old recording to a player
+   who never saw it.
+3. Monocypher committed as source under `third_party/` (a new dependency).
