@@ -249,7 +249,7 @@ start_orbiter() {
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0
     if [[ -n $CLOCK ]]; then
         local scale
-        scale=$(grep -aoE 'W3C-TEST-INFO clock [0-9.]+' "$SLOG" | tail -1 | awk '{print $3}')
+        scale=$(grep -aoE 'W3C-TEST-INFO clock [0-9.]+' "$SLOG" | tail -1 | awk '{print $3}' || true)
         [[ -n $scale ]] || finish 1 "ingame: no clock line before waiting for peer"
         ORBIT+=(--time-scale "$scale")
         echo "ingame: orbiter on engine time, scale $scale"

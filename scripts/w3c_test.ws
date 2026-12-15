@@ -356,8 +356,8 @@ function W3CTestToggle() : bool
 }
 
 // ghost_transitions: the peer walks, rides, walks, swims and walks (STATE flags 0, 1, 0, 2, 0). Each time its flags
-// change, the puppet's mode (1 on its horse, 2 swimming, 0 neither) follows within 3 s and keeps it; 3 s after the
-// dismount no horse of the peer is left. PASS 5 s into the last walk. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
+// change, the puppet's mode (1 on its horse, 2 swimming, 4 in a boat, summed) follows within 3 s and keeps it, before
+// the next change; from 3 s after the dismount on no horse of the peer is left. PASS 5 s into the last walk. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
 @addField(CR4Player)
 var w3cTransStep : int;  // index into the flag sequence of the flags last received
 
@@ -419,24 +419,28 @@ function W3CTestTransitions() : bool
 	{
 		if (w3cTransStep == 4 || flags != W3CTestTransitionFlags(w3cTransStep + 1))
 			return W3CTestGhostFail("flags " + IntToString(flags) + " after step " + IntToString(w3cTransStep));
+		if (!w3cTransFollowed)
+			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + " never followed before flags " + IntToString(flags));
 		w3cTransStep += 1;
 		w3cTransSince = w3cTestTime;
 		w3cTransFollowed = false;
 		LogChannel('W3C', "W3C-TEST-INFO transition " + IntToString(w3cTransStep) + " flags " + IntToString(flags));
 	}
-	mode = 0;
+	mode = 0;  // the same bits as the flags: two modes at once never match one flag
 	if (W3CPuppetRiding(id) == 1)
-		mode = 1;
-	else if (W3CPuppetSwims(id) == 1)
-		mode = 2;
+		mode += 1;
+	if (W3CPuppetSwims(id) == 1)
+		mode += 2;
+	if (W3CPuppetSails(id) == 1)
+		mode += 4;
 	since = w3cTestTime - w3cTransSince;
+	if (!w3cTransFollowed && since > 3.0)
+		return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " 3 s after flags "
+			+ IntToString(flags));
 	if (mode != flags)
 	{
 		if (w3cTransFollowed)
 			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " after it followed");
-		if (since > 3.0)
-			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " 3 s after flags "
-				+ IntToString(flags));
 		return false;
 	}
 	if (!w3cTransFollowed)
@@ -444,8 +448,9 @@ function W3CTestTransitions() : bool
 		w3cTransFollowed = true;
 		LogChannel('W3C', "W3C-TEST-INFO transition " + IntToString(w3cTransStep) + " followed in " + FloatToStringPrec(since, 1) + " s");
 	}
-	if (w3cTransStep == 2 && since > 3.0 && theGame.GetEntityByTag(W3CPuppetHorseTag(id)))
-		return W3CTestGhostFail("a horse of player " + IntToString(id) + " is left 3 s after the dismount");
+	if ((w3cTransStep > 2 || (w3cTransStep == 2 && since > 3.0)) && theGame.GetEntityByTag(W3CPuppetHorseTag(id)))
+		return W3CTestGhostFail("a horse of player " + IntToString(id) + " is left " + IntToString(w3cTransStep - 1)
+			+ " steps after the dismount");
 	if (w3cTransStep == 4 && since > 5.0)
 	{
 		LogChannel('W3C', "W3C-TEST PASS ghost_transitions");

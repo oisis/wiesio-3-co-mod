@@ -183,7 +183,7 @@ int main(int argc, char **argv)
             char *end1, *end2;
             long at = strtol(argv[++i], &end1, 10);
             long f = strtol(argv[++i], &end2, 10);
-            if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || at < 0 || f < 0 || f > 7
+            if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || at < 0 || (f != 0 && f != 1 && f != 2 && f != 4)
                 || (flags_ats && at <= flags_at[flags_ats - 1]))
                 return usage();
             flags_at[flags_ats] = at;
