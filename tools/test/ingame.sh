@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -34,11 +34,11 @@ case $SCENARIO in
     ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
     # the peer mounts and dismounts every 0.2 s for 30 s, then leaves: at most one horse a second, none left behind
     ghost_toggle) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 4 --orbit-speed 0.8 --flag-toggle 0.2 --seconds 30) ;;
-    # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
-    # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
+    # walk, ride, walk, swim (on land: only the mode is checked), walk; 12-15 s each
+    ghost_transitions) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 4 --orbit-speed 0.8 --flags-at 12 1 --flags-at 27 0 --flags-at 39 2 --flags-at 51 0 --seconds 80) ;;
+    # 0.8 m/s of engine time (CLOCK, T70): a slow walk; the walking puppet tops out at 1.9 m/s (docs/re, T19a).
     # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
     ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
-    # 2.4 m/s of wall time is ~4 m/s in the game below 15 fps: the run gait (T28)
     # 4 m/s of engine time: what the wall-time orbit at 2.4 m/s ran at below 15 fps before T70; 2-2.5 m/s stalls (docs/re)
     ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed 4.0 --seconds 90) ;;
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse

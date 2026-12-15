@@ -117,7 +117,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -135,6 +135,9 @@ int main(int argc, char **argv)
     double orbit_to[4];
     long orbit_to_at[4]; /* --orbit-to, up to 4 in rising seconds: from that second of the orbit on, that radius */
     int orbit_tos = 0;
+    long flags_at[4];      /* --flags-at, up to 4 in rising seconds: from that second of its clock on, those flags */
+    uint32_t flags_to[4];
+    int flags_ats = 0;
     long world_time = -1, world_weather = 0; /* --world: time of day in game seconds at the first STATE, weather code */
     long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
     char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1] = {{0}}; /* --look: sent one slot per 200 ms while sending STATEs */
@@ -176,6 +179,15 @@ int main(int argc, char **argv)
                 return usage();
             orbit_to[orbit_tos] = r;
             orbit_to_at[orbit_tos++] = at;
+        } else if (!strcmp(argv[i], "--flags-at") && i + 2 < argc && flags_ats < 4) {
+            char *end1, *end2;
+            long at = strtol(argv[++i], &end1, 10);
+            long f = strtol(argv[++i], &end2, 10);
+            if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || at < 0 || f < 0 || f > 7
+                || (flags_ats && at <= flags_at[flags_ats - 1]))
+                return usage();
+            flags_at[flags_ats] = at;
+            flags_to[flags_ats++] = (uint32_t)f;
         } else if (!strcmp(argv[i], "--area-away") && i + 3 < argc) {
             char *end1, *end2, *end3;
             away_from = strtol(argv[++i], &end1, 10);
@@ -268,7 +280,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if ((toggle > 0 && flags) || (record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (orbit_tos && !orbit_radius))
         return usage();
     if (!orbit_speed)
@@ -320,6 +332,8 @@ int main(int argc, char **argv)
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
             s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
+            for (int k = 0; k < flags_ats && t >= flags_at[k]; k++)
+                s.state.flags = flags_to[k];
             if (toggle > 0)
                 s.state.flags = fmod(t, 2 * toggle) < toggle ? W3C_STATE_MOUNTED : 0;
             s.state.time = 0;      /* unknown, as is the weather, unless --world */

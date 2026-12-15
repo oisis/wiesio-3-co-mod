@@ -6,7 +6,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land';
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
+		|| scenario == 'ghost_transitions';
 }
 
 @addField(CR4Game)
@@ -348,6 +349,107 @@ function W3CTestToggle() : bool
 			LogChannel('W3C', "W3C-TEST PASS ghost_toggle");
 			return true;
 		}
+	}
+	if (w3cTestTime > 240.0)
+		return W3CTestGhostFail("no result within 240 s");
+	return false;
+}
+
+// ghost_transitions: the peer walks, rides, walks, swims and walks (STATE flags 0, 1, 0, 2, 0). Each time its flags
+// change, the puppet's mode (1 on its horse, 2 swimming, 0 neither) follows within 3 s and keeps it; 3 s after the
+// dismount no horse of the peer is left. PASS 5 s into the last walk. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
+@addField(CR4Player)
+var w3cTransStep : int;  // index into the flag sequence of the flags last received
+
+@addField(CR4Player)
+var w3cTransSince : float;  // test time the flags last changed
+
+@addField(CR4Player)
+var w3cTransFollowed : bool;  // the puppet's mode matched the flags since
+
+function W3CTestTransitionFlags(step : int) : int
+{
+	if (step == 1)
+		return 1;
+	if (step == 3)
+		return 2;
+	return 0;
+}
+
+@addMethod(CR4Player)
+function W3CTestTransitions() : bool
+{
+	var id : int;
+	var flags : int;
+	var mode : int;
+	var since : float;
+
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+		return false;
+	}
+	if (w3cGhostPhase == 1)
+	{
+		if (id == 0)
+		{
+			if (w3cTestTime > 120.0)
+				return W3CTestGhostFail("no puppet within 120 s");
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cTransStep = 0;
+		w3cTransSince = w3cTestTime;
+		w3cTransFollowed = false;
+	}
+	if (id != w3cGhostId)
+		return W3CTestGhostFail("the puppet went away in step " + IntToString(w3cTransStep));
+	flags = 0;
+	if (w3cPuppetMounted[id])
+		flags += 1;
+	if (w3cPuppetSwimming[id])
+		flags += 2;
+	if (flags != W3CTestTransitionFlags(w3cTransStep))
+	{
+		if (w3cTransStep == 4 || flags != W3CTestTransitionFlags(w3cTransStep + 1))
+			return W3CTestGhostFail("flags " + IntToString(flags) + " after step " + IntToString(w3cTransStep));
+		w3cTransStep += 1;
+		w3cTransSince = w3cTestTime;
+		w3cTransFollowed = false;
+		LogChannel('W3C', "W3C-TEST-INFO transition " + IntToString(w3cTransStep) + " flags " + IntToString(flags));
+	}
+	mode = 0;
+	if (W3CPuppetRiding(id) == 1)
+		mode = 1;
+	else if (W3CPuppetSwims(id) == 1)
+		mode = 2;
+	since = w3cTestTime - w3cTransSince;
+	if (mode != flags)
+	{
+		if (w3cTransFollowed)
+			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " after it followed");
+		if (since > 3.0)
+			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " 3 s after flags "
+				+ IntToString(flags));
+		return false;
+	}
+	if (!w3cTransFollowed)
+	{
+		w3cTransFollowed = true;
+		LogChannel('W3C', "W3C-TEST-INFO transition " + IntToString(w3cTransStep) + " followed in " + FloatToStringPrec(since, 1) + " s");
+	}
+	if (w3cTransStep == 2 && since > 3.0 && theGame.GetEntityByTag(W3CPuppetHorseTag(id)))
+		return W3CTestGhostFail("a horse of player " + IntToString(id) + " is left 3 s after the dismount");
+	if (w3cTransStep == 4 && since > 5.0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS ghost_transitions");
+		return true;
 	}
 	if (w3cTestTime > 240.0)
 		return W3CTestGhostFail("no result within 240 s");
@@ -819,6 +921,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost_toggle')
 	{
 		if (!W3CTestToggle())
+			return;
+	}
+	else if (scenario == 'ghost_transitions')
+	{
+		if (!W3CTestTransitions())
 			return;
 	}
 	else if (scenario == 'ghost_leave')
