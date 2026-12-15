@@ -4,7 +4,8 @@
 #include "config.h"
 #include "protocol.h"
 
-/* Starts the UDP thread if relay and session are configured, otherwise logs why not. Call after bridge_init. */
+/* Starts the UDP thread if a relay is configured (port and session optional; without a session it waits, status 0, for
+ * net_join), otherwise logs why not. Call after bridge_init. */
 void net_start(const struct w3c_config *c);
 
 /* Thread-safe access for the script natives (bridge.c). */

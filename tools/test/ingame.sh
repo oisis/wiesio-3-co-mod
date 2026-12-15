@@ -76,6 +76,7 @@ BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
 SETTINGS=$DOCS/mods.settings
 USER_SETTINGS=$DOCS/dx12user.settings
+USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results: it may hold the player's session code
 
 pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
 
@@ -142,7 +143,10 @@ cleanup() {
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
     if [[ $user_saved == 1 ]]; then  # the game is gone: put the player's settings back
-        cp -p "$RESULTS/dx12user.settings.before" "$USER_SETTINGS"
+        if ! mv "$USER_BACKUP" "$USER_SETTINGS"; then
+            echo "ingame: $USER_SETTINGS not restored, the original is $USER_BACKUP"
+            rc=2
+        fi
     elif [[ $user_saved == none ]]; then
         rm -f "$USER_SETTINGS"
     fi
@@ -167,10 +171,12 @@ if [[ -f $SETTINGS ]]; then
 fi
 # the player's own options page values (maybe a real code with Online on) must not take part: drop our section
 if [[ -n $KEEP_USER ]]; then
-    user_saved=none  # no settings file yet: cleanup removes the one the game writes
-    if [[ -f $USER_SETTINGS ]]; then
-        cp -p "$USER_SETTINGS" "$RESULTS/dx12user.settings.before"
-        user_saved=1
+    [[ ! -e $USER_BACKUP ]] || finish 2 "ingame: $USER_BACKUP exists (an earlier run did not restore it): put it back first"
+    if [[ ! -e $USER_SETTINGS ]]; then
+        user_saved=none  # no settings file yet: cleanup removes the one the game writes
+    else
+        cp -p "$USER_SETTINGS" "$USER_BACKUP"
+        user_saved=1  # only once the copy exists
         awk '/^\[/ {skip = (tolower($0) ~ /^\[w3coop\]/)} !skip' "$USER_SETTINGS" >"$USER_SETTINGS.w3c-tmp"
         mv "$USER_SETTINGS.w3c-tmp" "$USER_SETTINGS"
     fi

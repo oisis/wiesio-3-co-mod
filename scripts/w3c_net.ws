@@ -124,6 +124,14 @@ function W3CNetNotify(status : int) : void
 	w3cNetNotices += 1;
 }
 
+// The next status is announced as if nothing was shown before: a session switch is not a lost connection.
+@addMethod(CR4Game)
+function W3CNetNoticeReset() : void
+{
+	w3cNetShownStatus = 0;
+	w3cNetShownId = 0;
+}
+
 @addMethod(CR4Game)
 function W3CNetNotices() : int
 {
@@ -293,8 +301,6 @@ timer function W3CNetTick(dt : float, id : int) : void
 	var flags : int;
 
 	theGame.W3CNetNotify(W3C_Status());
-	if (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame')  // tests set their session in the control file
-		W3CMenuTick();
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
 	flags = 0;
 	horse = (CNewNPC)GetUsedVehicle();
@@ -347,6 +353,10 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 	// also when rejected or unreachable (the tick tells the player), and off with a relay (the options page can join)
 	if (W3C_Status() != 0 || W3C_NetReady() == 1)
 		AddTimer('W3CNetTick', 0.f, true);
+	// the options page (scripts/w3c_menu.ws); tests set their session in the control file, except join_ingame
+	if (theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") >= 0
+		&& (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame'))
+		AddTimer('W3CMenuTimer', 1.0, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);
 }

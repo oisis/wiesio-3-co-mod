@@ -230,7 +230,9 @@ static DWORD WINAPI net_thread(LPVOID arg)
         uint64_t want = code;
         request = REQ_NONE;
         ReleaseSRWLockExclusive(&lock);
-        if (req != REQ_NONE && !(req == REQ_JOIN && want == session_id && last != W3C_OFF)) {
+        /* no-ops: joining the session we are in or joining, leaving while off */
+        if (req != REQ_NONE && !(req == REQ_JOIN && want == session_id && last != W3C_OFF) &&
+            !(req == REQ_LEAVE && last == W3C_OFF)) {
             if (last == W3C_JOINED) { /* the relay frees our slot at once instead of after its timeout */
                 struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
                 send_packet(&leave);
@@ -384,7 +386,8 @@ void net_join(uint64_t want)
         return; /* 0 means no session */
     }
     AcquireSRWLockExclusive(&lock);
-    if (net_running) {
+    /* the session we are in or joining stays as it is (a reload re-applies the page): no request, no status blip */
+    if (net_running && !(want == code && request != REQ_LEAVE && session.status != W3C_OFF)) {
         code = want;
         request = REQ_JOIN;
     }
@@ -409,11 +412,14 @@ int net_new_session(void)
             return 0; /* never a guessable code */
         }
     }
-    if (!net_ready()) {
-        return 0;
+    AcquireSRWLockExclusive(&lock); /* one lock: the thread may end between a check and the request */
+    int running = net_running;
+    if (running) {
+        code = fresh;
+        request = REQ_JOIN;
     }
-    net_join(fresh);
-    return 1;
+    ReleaseSRWLockExclusive(&lock);
+    return running;
 }
 
 int net_ready(void)
@@ -459,6 +465,9 @@ int net_status(void)
 {
     AcquireSRWLockShared(&lock);
     enum w3c_status status = session.status;
+    if (request != REQ_NONE) { /* the thread has not taken it yet: the scripts see the outcome at once */
+        status = request == REQ_JOIN ? W3C_JOINING : W3C_OFF;
+    }
     ReleaseSRWLockShared(&lock);
     switch (status) {
     case W3C_JOINING:

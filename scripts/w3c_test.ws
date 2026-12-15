@@ -812,7 +812,7 @@ function W3CTestJoinIngame() : bool
 		w.SetVarValue('W3Coop', 'NewSession', "true");
 		W3CTestJoinStep(4, "join new session");
 	}
-	else if (w3cJoinPhase == 4 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != w3cJoinOld
+	else if (w3cJoinPhase == 4 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != "" && W3CMenuCode() != w3cJoinOld
 		&& w.GetVarValue('W3Coop', 'Online') == "true" && w.GetVarValue('W3Coop', 'NewSession') == "false")
 	{
 		LogChannel('W3C', "W3C-TEST PASS join_ingame");

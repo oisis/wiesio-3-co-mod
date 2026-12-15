@@ -108,9 +108,9 @@ In the game, the options menu has a Co-op page:
 - Online joins the code on the page when turned on and leaves the session when turned off. Changing a digit while
   online joins the new code.
 
-The page keeps its values for the next start, in `Documents/The Witcher 3/dx12user.settings`; that file holds the
-code too, so do not share it. When it was never used, the plugin joins the code from the ini file, and
-the page shows that code. The page does nothing without a `relay` line in the ini file.
+Changes on the page take effect within a second once you are back in the game. The page keeps its values for the next start, in `Documents/The Witcher 3/dx12user.settings`; that file holds the
+code too, so do not share it. Until Online is used, the plugin joins the code from the ini file, and the
+page shows that code at the start of the game. The page does nothing without a `relay` line in the ini file.
 
 To make a code outside the game:
 

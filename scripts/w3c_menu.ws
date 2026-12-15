@@ -27,7 +27,7 @@ function W3CMenuDigitVar(k : int) : name
 	return '';
 }
 
-// The page's code as 16 hex digits, "" while a digit is unset (-1) or out of range.
+// The page's code as 16 hex digits, "" while a digit is unset (-1) or out of range, or all are 0 (no session).
 function W3CMenuCode() : string
 {
 	var w : CInGameConfigWrapper;
@@ -44,6 +44,8 @@ function W3CMenuCode() : string
 			return "";
 		code += StrMid("0123456789abcdef", d, 1);
 	}
+	if (code == "0000000000000000")
+		return "";
 	return code;
 }
 
@@ -99,42 +101,57 @@ function W3CMenuJoin(code : string) : void
 }
 
 @addField(CR4Player)
-var w3cMenuAt : float;
-
-@addField(CR4Player)
 var w3cMenuOnline : string;
 
 @addField(CR4Player)
 var w3cMenuSeenCode : string;
 
-// Once a second: New session draws a code, puts it on the page and goes online; Online true joins the page's code
-// (again when a digit changes), false leaves; while Online was never set the plugin keeps the ini's session and the page
-// shows that code.
+// The page was set to the plugin's code once this launch (CR4Game: it outlives the player across loads).
+@addField(CR4Game)
+var w3cMenuSynced : bool;
+
+@addMethod(CR4Game)
+function W3CMenuSynced() : bool
+{
+	var was : bool;
+
+	was = w3cMenuSynced;
+	w3cMenuSynced = true;
+	return was;
+}
+
+// Why the page cannot go online: no relay in the ini, or nothing when the version notice already told the player.
+function W3CMenuNoRelay() : void
+{
+	if (W3C_Status() != -1)
+		theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
+}
+
+// Every second while playing (whether it runs while the options menu is open is UNKNOWN). New session
+// draws a code, puts it on the page and goes online; Online true joins the page's code (again when a digit changes),
+// false leaves. While Online was never set the plugin keeps the ini's session, and the page gets that code once per
+// launch.
 @addMethod(CR4Player)
-function W3CMenuTick() : void
+timer function W3CMenuTimer(dt : float, id : int) : void
 {
 	var w : CInGameConfigWrapper;
 	var online : string;
 	var code : string;
-	var now : float;
 
-	now = theGame.GetEngineTimeAsSeconds();
-	if (w3cMenuAt > 0.0 && now - w3cMenuAt < 1.0)
+	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud())  // notifications need the HUD
 		return;
-	w3cMenuAt = now;
 	w = theGame.GetInGameConfigWrapper();
-	if (w.GetGroupIdx("W3Coop") < 0)  // the page is not installed
-		return;
 	online = w.GetVarValue('W3Coop', 'Online');
-	if (online == "" && W3CMenuCode() != W3CMenuPluginCode() && W3CMenuFill())
+	if (online == "" && !theGame.W3CMenuSynced() && W3CMenuCode() != W3CMenuPluginCode() && W3CMenuFill())
 		theGame.SaveUserSettings();
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");
 		if (W3C_NewSession() == 0)
-			theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
+			W3CMenuNoRelay();
 		else if (W3CMenuFill())
 		{
+			theGame.W3CNetNoticeReset();
 			w.SetVarValue('W3Coop', 'Online', "true");
 			w3cMenuOnline = "true";
 			w3cMenuSeenCode = W3CMenuCode();
@@ -146,10 +163,19 @@ function W3CMenuTick() : void
 		return;
 	}
 	code = W3CMenuCode();
-	if (online == "true" && W3C_NetReady() == 0 && online != w3cMenuOnline)
-		theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
+	if (online == "true" && online != w3cMenuOnline && (W3C_NetReady() == 0 || code == ""))
+	{
+		if (W3C_NetReady() == 0)
+			W3CMenuNoRelay();
+		else
+			theGame.GetGuiManager().ShowNotification("Co-op: set all 16 code digits (not all 0) or turn on New session");
+	}
 	if (online == "true" && code != "" && (online != w3cMenuOnline || code != w3cMenuSeenCode))
+	{
+		if (code != W3CMenuPluginCode())
+			theGame.W3CNetNoticeReset();  // a new session, not a lost connection: announce only the join
 		W3CMenuJoin(code);
+	}
 	else if (online == "false" && w3cMenuOnline != "false")
 		W3C_Leave();
 	w3cMenuOnline = online;
