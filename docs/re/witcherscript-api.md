@@ -25,6 +25,7 @@ General rules seen in code (VERIFIED):
   In short: wrap events and timer functions with the keyword `function`; `timer function` in a wrap and
   reading an added field through `theGame.` do not compile.
 - `any` cannot be a variable name (`var any : bool;` disables the mod with a compile error, T55, 2026-12-14).
+- `state` cannot be a variable name either (keyword of `state X in Y`; compile error, T57, 2026-12-15).
 - Main-menu hook: `CR4GuiManager.OnEnteredMainMenu()` (`game/gui/r4guimanager.ws:714`), called from
   `CR4CommonMainMenuBase.OnConfigUI` (`commonMainMenuBase.ws:25`); runs on every launch before any save is loaded.
 
@@ -702,8 +703,11 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
     - Weather names: the 19 `WT_*` names in the vanilla scripts (table in `scripts/w3c_world.ws`); which of them each
       area accepts is UNKNOWN (an area may refuse another area's weather: T57 asks only while both are in one area).
     - UNKNOWN: whether a visible sky jump, quest time conditions or NPC schedules suffer from `SetGameTime`
-      (`callEvents = false` skips the time events); meditation and fast travel by the following player are overridden
-      by the authority's clock within 300 game seconds. T57 sets the clock only when it is more than 300 game seconds
+      (`callEvents = false` skips the time events); whether `RequestWeatherChangeTo(..., false)` from T57 fights a
+      quest's own weather (T57 asks again every 10 s while the weather differs). A following player's fast travel is
+      overridden by the authority's clock; while it meditates (states `Meditation`, `MeditationWaiting`) T57 leaves its
+      clock alone, and corrects it afterwards. Setting back across midnight would run the day counter back: T57 moves
+      forward to that time of day on the same day instead. T57 sets the clock only when it is more than 300 game seconds
       (20 s at the default rate) off.
 15. ~~Does `EnableDynamicMappin` work for a dynamically spawned tagged entity?~~ Yes, with `useAgents = false`
     (VERIFIED in game 2026-12-14, spike T56, screenshots of scenario `ghost`):

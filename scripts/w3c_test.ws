@@ -747,9 +747,17 @@ timer function W3CTestTick(dt : float, id : int) : void
 
 // world_sync: the fakeclient joined before us (player 1) and advertises a time of day and a storm. Once its state is
 // here, one sample a second: within 10 samples our time of day is within the slack of its and our weather is its, with
-// the clock set once; then 10 more samples without another set.
+// the clock set once; then 10 more samples in step, with no set while the previous sample was 50 game seconds inside the
+// slack (the fakeclient's clock runs on wall time, ours on engine time, slower below 15 fps: they drift apart, and past
+// the slack a set is right).
 @addField(CR4Player)
 var w3cWorldSyncAt : int;
+
+@addField(CR4Player)
+var w3cWorldPrevDiff : int;
+
+@addField(CR4Player)
+var w3cWorldPrevSets : int;
 
 @addMethod(CR4Player)
 function W3CTestWorldSync() : bool
@@ -776,16 +784,23 @@ function W3CTestWorldSync() : bool
 	LogChannel('W3C', "W3C-TEST-INFO world player " + IntToString(W3C_PlayerId()) + " authority " + IntToString(a) + " diff "
 		+ IntToString(diff) + " weather " + NameToString(GetWeatherConditionName()) + " want " + NameToString(weather) + " sets "
 		+ IntToString(w3cWorldSets));
-	if (w3cWorldSets > 1)
-		return W3CTestGhostFail("the clock was set " + IntToString(w3cWorldSets) + " times");
 	if (w3cWorldSyncAt == 0)
 	{
+		if (w3cWorldSets > 1)
+			return W3CTestGhostFail("the clock was set " + IntToString(w3cWorldSets) + " times before it was in step");
 		if (synced && w3cWorldSets == 1)
 			w3cWorldSyncAt = w3cGhostSamples;
 		else if (w3cGhostSamples >= 10)
 			return W3CTestGhostFail("not in step after 10 s");
+		w3cWorldPrevDiff = diff;
+		w3cWorldPrevSets = w3cWorldSets;
 		return false;
 	}
+	if (w3cWorldSets != w3cWorldPrevSets && w3cWorldPrevDiff <= W3CWorldTimeSlack() - 50
+		&& w3cWorldPrevDiff >= 50 - W3CWorldTimeSlack())
+		return W3CTestGhostFail("the clock was set again " + IntToString(w3cWorldPrevDiff) + " s off");
+	w3cWorldPrevDiff = diff;
+	w3cWorldPrevSets = w3cWorldSets;
 	if (!synced)
 		return W3CTestGhostFail("out of step again in sample " + IntToString(w3cGhostSamples));
 	if (w3cGhostSamples - w3cWorldSyncAt < 10)

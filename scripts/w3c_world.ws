@@ -89,29 +89,44 @@ var w3cWorldSets : int;
 @addField(CR4Player)
 var w3cWorldWeatherAt : float;
 
+@addField(CR4Player)
+var w3cWorldSetAt : float;
+
 @addMethod(CR4Player)
 function W3CWorldTick(area : int) : void
 {
 	var a : int;
 	var diff : int;
+	var t : int;
 	var weather : name;
+	var playerState : name;
 	var now : float;
 
 	a = W3CWorldAuthority();
 	if (a == 0)
 		return;
 	diff = W3CWorldTimeDiff((int)W3C_Peer(a, 7));
-	if (diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack())
+	now = theGame.GetEngineTimeAsSeconds();
+	playerState = GetCurrentStateName();
+	// Not while we meditate (the clock runs fast to the chosen hour: set back, it would never get there), and at most
+	// every 10 s (while the authority meditates its clock runs past the slack every frame; a hostile authority cannot
+	// jump our sky every frame). The day never runs back: a peer cannot rewind the save's game time.
+	if ((diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack()) && playerState != 'Meditation' && playerState != 'MeditationWaiting'
+		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
 	{
+		w3cWorldSetAt = now;
+		t = GameTimeToSeconds(theGame.GetGameTime());
+		if (diff < 0 && GameTimeDays(GameTimeCreateFromGameSeconds(t + diff)) < GameTimeDays(theGame.GetGameTime()))
+			diff += 86400;  // back across midnight: the same time of day later on our day, the day never runs back
 		// callEvents false: the quest system's time events stay as they were (Open question 14)
-		theGame.SetGameTime(GameTimeCreateFromGameSeconds(GameTimeToSeconds(theGame.GetGameTime()) + diff), false);
+		theGame.SetGameTime(GameTimeCreateFromGameSeconds(t + diff), false);
 		w3cWorldSets += 1;
 		LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s");
 	}
 	weather = W3CWeatherName((int)W3C_Peer(a, 8));
-	now = theGame.GetEngineTimeAsSeconds();
-	// The game changes its weather on its own as well: ask again, at most every 10 s (a blend takes 5 s).
-	if (weather != '' && weather != GetWeatherConditionName() && (int)W3C_Peer(a, 5) == area
+	// The game changes its weather on its own as well: ask again, at most every 10 s (a blend takes 5 s). Quest weather
+	// is overridden too (Open question 14).
+	if (weather != '' && weather != GetWeatherConditionName() && area != 0 && (int)W3C_Peer(a, 5) == area
 		&& (w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
 	{
 		w3cWorldWeatherAt = now;
