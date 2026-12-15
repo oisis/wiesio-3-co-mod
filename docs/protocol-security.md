@@ -156,7 +156,7 @@ Decision: Monocypher, committed as source in a tracked directory, `third_party/m
 downloads, and `tools/third_party.txt` describes binary archives the installers fetch, so neither fits. Hard rule 3
 of CLAUDE.md is about binaries. The version, the release URL and the sha256 of the release tarball the files came
 from go into `third_party/monocypher/VERSION`, and T51 checks the tarball against the official release before
-committing. Checked on 2026-12-15:
+committing. Checked on 2026-12-15; the tarball's sha256 and sha512 are in `third_party/monocypher/VERSION`:
 
 | Check | Result |
 |---|---|
@@ -165,7 +165,7 @@ committing. Checked on 2026-12-15:
 | License | CC0-1.0 OR BSD-2-Clause (changelog 2.0.2; T51 confirms in LICENCE.md). Both are compatible with MIT. |
 | API we use | `crypto_aead_lock`, `crypto_aead_unlock` (returns -1 on a bad MAC, compares in constant time), `crypto_blake2b_keyed`, `crypto_wipe` |
 | Language | C99, two files, no allocation, no RNG of its own: we supply the random bytes |
-| Builds with zig for x86_64-windows-gnu and x86_64-linux-musl | **UNKNOWN**: needs the source. T51's first step builds it with its own flags (not our `-Werror`: our warning set should not decide about outside code) and checks the XChaCha20-Poly1305 vector of draft-irtf-cfrg-xchacha, A.3.1. If either fails, T51 stops and comes back here. |
+| Builds with zig for x86_64-windows-gnu and x86_64-linux-musl | VERIFIED 2026-12-15 (zig 0.17.1): it compiles for both targets, even with our `-Wall -Wextra -Werror`. The XChaCha20-Poly1305 vector of draft-irtf-cfrg-xchacha, A.3.1, gives the published tag `c0875924c1c7987947deafd8780acf49`, and the ciphertext matches an independent Python implementation; a flipped bit fails `crypto_aead_unlock`; `crypto_blake2b_keyed` matches `hashlib.blake2b` |
 
 Our own ChaCha20-Poly1305 code was rejected: hand-written crypto needs a review this project cannot provide. libsodium
 was also rejected: it is a large build with platform code, and zig would have to build it for both targets. Monocypher

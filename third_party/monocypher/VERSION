@@ -1,0 +1,7 @@
+Monocypher 4.0.3 (released 2026-06-15)
+Release: https://github.com/LoupVaillant/Monocypher/releases/tag/4.0.3
+Tarball: https://github.com/LoupVaillant/Monocypher/releases/download/4.0.3/monocypher-4.0.3.tar.gz (940390 bytes)
+sha256:  8cc9bc341a66249016db9bd70e9142d8d0aef9945973744b1ac05dbc55d8ee66 (matches the GitHub release asset digest)
+sha512:  40904ada5c7ee4f7741733e38b69a30a4b0561cbffba5ffe7c2dce16136d540251ec0d9056ff606510d3b5b708fb8a40db7e0870d4a0b2dc17ba2bfb880f8965 (matches https://monocypher.org/download/monocypher-4.0.3.tar.gz.sha512)
+Files taken unmodified from the tarball: src/monocypher.c, src/monocypher.h, LICENCE.md (CC0-1.0 OR BSD-2-Clause).
+Checked 2026-12-15.
