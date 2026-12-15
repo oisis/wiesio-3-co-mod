@@ -133,6 +133,18 @@ function W3CPuppetGaitFor(rel : float) : int
 	return 1;
 }
 
+// Peer speeds (m/s) that switch the puppet to MT_Sprint and back: the player runs at up to 5.38 and sprints at 6.66
+// (T28). A puppet that only catches up stays under MT_Run, so it shows the peer's own gait (T72).
+function W3CPuppetSprintFrom() : float
+{
+	return 6.0;
+}
+
+function W3CPuppetSprintUntil() : float
+{
+	return 5.6;
+}
+
 // Oneliner ids are 90000 + peer id.
 function W3CPuppetOnelinerId(id : int) : int
 {
@@ -1030,6 +1042,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var speed : float;
 	var lead : float;
 	var rel : float;
+	var gait : int;
 	var horse : bool;
 	var afloat : bool;
 	var target : Vector;
@@ -1136,7 +1149,13 @@ function W3CPuppetDrive(id : int, now : float) : void
 		return;
 	}
 	rel = W3CPuppetRelativeSpeed(mps);
-	W3CPuppetSetGait(id, mac, W3CPuppetGaitFor(rel));
+	gait = W3CPuppetGaitFor(rel);
+	if (gait == 3 && speed <= W3CPuppetSprintFrom() && !(w3cPuppetGait[id] == 3 && speed > W3CPuppetSprintUntil()))
+	{
+		gait = 2;  // the peer does not sprint: catch up at the top of the run (rel 3, 5.38 m/s)
+		rel = MinF(rel, 3.0);
+	}
+	W3CPuppetSetGait(id, mac, gait);
 	mac.SetGameplayRelativeMoveSpeed(rel);
 }
 
