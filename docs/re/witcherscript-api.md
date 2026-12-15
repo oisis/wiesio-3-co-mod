@@ -704,7 +704,8 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
       area accepts is UNKNOWN (an area may refuse another area's weather: T57 asks only while both are in one area).
     - UNKNOWN: whether a visible sky jump, quest time conditions or NPC schedules suffer from `SetGameTime`
       (`callEvents = false` skips the time events); whether `RequestWeatherChangeTo(..., false)` from T57 fights a
-      quest's own weather (T57 asks again every 10 s while the weather differs). A following player's fast travel is
+      quest's own weather that is not paused (T57 asks again every 10 s while the weather differs, but not while
+      `IsWeatherPauseRequested()` is true: quests and scenes pause it with `questPause = true`, meditation reads it). A following player's fast travel is
       overridden by the authority's clock; while it meditates (states `Meditation`, `MeditationWaiting`) T57 leaves its
       clock alone, and corrects it afterwards. Setting back across midnight would run the day counter back: T57 waits
       for the authority to pass midnight when it is at most an hour behind, and otherwise moves forward to its time of

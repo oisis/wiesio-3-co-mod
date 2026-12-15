@@ -801,7 +801,8 @@ function W3CTestWorldSync() : bool
 		return W3CTestGhostFail("the clock was set again " + IntToString(w3cWorldPrevDiff) + " s off");
 	w3cWorldPrevDiff = diff;
 	w3cWorldPrevSets = w3cWorldSets;
-	if (!synced)
+	// a sample can come between the drift past the slack and the tick that sets the clock again
+	if (weather == '' || weather != GetWeatherConditionName() || diff > W3CWorldTimeSlack() + 50 || diff < -W3CWorldTimeSlack() - 50)
 		return W3CTestGhostFail("out of step again in sample " + IntToString(w3cGhostSamples));
 	if (w3cGhostSamples - w3cWorldSyncAt < 10)
 		return false;

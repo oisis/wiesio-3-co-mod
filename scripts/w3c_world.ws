@@ -133,9 +133,11 @@ function W3CWorldTick(area : int) : void
 		LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s");
 	}
 	weather = W3CWeatherName((int)W3C_Peer(a, 8));
-	// The game changes its weather on its own as well: ask again, at most every 10 s (a blend takes 5 s). Quest weather
-	// is overridden too (Open question 14).
-	if (weather != '' && weather != GetWeatherConditionName() && area != 0 && (int)W3C_Peer(a, 5) == area
+	// The game changes its weather on its own as well: ask again, at most every 10 s (a blend takes 5 s). Not while a
+	// quest, a scene or meditation has paused the weather (IsWeatherPauseRequested, environment.ws:57; quests ask with
+	// questPause true, quest_function.ws:1622).
+	if (weather != '' && weather != GetWeatherConditionName() && !IsWeatherPauseRequested() && area != 0
+		&& (int)W3C_Peer(a, 5) == area
 		&& (w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
 	{
 		w3cWorldWeatherAt = now;

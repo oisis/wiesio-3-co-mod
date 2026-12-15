@@ -146,6 +146,7 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
 # Patch 5.02 writes Enabled=false on a compile error and keeps the mod disabled after a fix: drop our section.
 if [[ -f $SETTINGS ]]; then
@@ -176,6 +177,11 @@ if [[ -n $RELAY ]]; then
     if [[ -n $EARLY ]]; then
         out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
         orbiter_pid=$!
+        for _ in $(seq 50); do  # it must be player 1 before the game starts
+            grep -q '^ACK 1$' "$RESULTS/fakeclient.log" && break
+            sleep 0.1
+        done
+        grep -q '^ACK 1$' "$RESULTS/fakeclient.log" || finish 2 "ingame: the early orbiter did not join as player 1 (fakeclient.log)"
     fi
 elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
@@ -191,7 +197,6 @@ mod_disabled() {
         awk '/^\[/ {in_mod = (tolower($0) ~ /^\[modwitcher3coop\]/)} in_mod && /^Enabled=(false|0)/ {found = 1} END {exit !found}' "$SETTINGS"
 }
 
-finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
 
 echo "ingame: waiting for the game process"
