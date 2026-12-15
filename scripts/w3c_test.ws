@@ -493,7 +493,11 @@ var w3cGhostSpeedSum : float;
 @addField(CR4Player)
 var w3cGhostFloat : int;
 
-// ghost_sprint: samples with move type sprint, the previous sample's move type and how often it changed
+// ghost_run, ghost_sprint: no spot round the player had a clear orbit
+@addField(CR4Player)
+var w3cGhostNoOrbit : bool;
+
+// ghost_sprint: samples with move type sprint, the previous run or sprint sample's move type and how often it changed
 @addField(CR4Player)
 var w3cGhostSprints : int;
 
@@ -563,6 +567,7 @@ function W3CTestGhostMove() : void
 		if (k == 48)
 		{
 			LogChannel('W3C', "W3C-TEST-INFO no open orbit");
+			w3cGhostNoOrbit = true;
 			spot = p + VecFromHeading(h - 90.0) * 6.0 + VecFromHeading(h) * 2.0;
 			spot.Z = p.Z;
 		}
@@ -581,9 +586,9 @@ function W3CTestGhostMove() : void
 // 4.5 m (a running puppet trails the latest state by ~0.8 s, ~3.2 m at 4 m/s, section 1.7), move type run or sprint in
 // 80 % and a mean engine ground speed above 2.0 m/s (walking measures ~1.4, a teleport gives none; one sample of
 // GetVelocity swings 1.7-5.4 m/s while running, so only the mean is checked).
-// ghost_sprint: as ghost_run, within 6 m (a sprinting puppet trails further), at most 2 teleports while sampling (a
+// ghost_run also: no teleport and no sprint sample. ghost_sprint: as ghost_run, within 6 m (a sprinting puppet trails further), at most 2 teleports while sampling (a
 // sprinting puppet that turns round past its lead point stops; the stuck teleport ends it, backlog), at least 5
-// samples each with move type sprint and run and at least 3 switches between them: the peer switches between run and
+// samples each with move type sprint and run and at least 3 switches between run and sprint: the peer switches between run and
 // sprint speed every 3 s (T72).
 // ghost_swim: the puppet swims in every sample, floats within 0.5 m of swimming depth (1.05 m below the surface, T38) in
 // 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
@@ -678,11 +683,18 @@ function W3CTestGhostSample() : bool
 		return W3CTestGhostFail("the puppet of a peer on land swims");
 	if (sprint && tp > 2)  // a sprinting puppet that turned round stands until the stuck teleport (1.5 s, T72)
 		return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
+	if (run && !sprint && tp > 0)
+		return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
+	if (run && !sprint && gait == 3)  // a running peer is not shown sprinting (T72)
+		return W3CTestGhostFail("the puppet of a running peer sprints in sample " + IntToString(w3cGhostSamples + 1));
 	if (gait == 3)
 		w3cGhostSprints += 1;
-	if (w3cGhostSamples > 0 && gait != w3cGhostLastGait)
-		w3cGhostSwitches += 1;
-	w3cGhostLastGait = gait;
+	if (gait == 2 || gait == 3)  // run/sprint switches only, not a walk or the reset after a teleport
+	{
+		if (w3cGhostLastGait != 0 && gait != w3cGhostLastGait)
+			w3cGhostSwitches += 1;
+		w3cGhostLastGait = gait;
+	}
 	w3cGhostSamples += 1;
 	if (err <= limit)
 		w3cGhostGood += 1;
@@ -759,6 +771,8 @@ function W3CTestGhost() : bool
 			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
 		if ((theGame.W3CTestWorldScenario() == 'ghost_swim' || theGame.W3CTestWorldScenario() == 'ghost_boat') && !IsSwimming())
 			return W3CTestGhostFail("the player does not swim at the river spot");
+		if (w3cGhostNoOrbit)
+			return W3CTestGhostFail("no spot with a clear orbit");
 		W3CTestClock(w3cTestTime - w3cGhostUpTime, theGame.GetLocalTimeAsMilliseconds() - w3cClockMs);
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cBumpStart = GetWorldPosition();

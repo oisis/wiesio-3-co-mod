@@ -377,10 +377,10 @@ int main(int argc, char **argv)
                     r = orbit_to[k];
                 }
                 if (alt_period) { /* n whole periods, the even ones at --orbit-speed, then the current one */
-                    long n = (long)(t / alt_period);
-                    v = n % 2 ? alt_speed : orbit_speed;
+                    double n = floor(t / alt_period), odd = floor(n / 2);
+                    v = n - 2 * odd > 0.5 ? alt_speed : orbit_speed;
                     from = n * alt_period;
-                    angle = ((n - n / 2) * orbit_speed + n / 2 * alt_speed) * alt_period / r;
+                    angle = ((n - odd) * orbit_speed + odd * alt_speed) * alt_period / r;
                 }
                 angle += (t - from) * v / r;
                 s.state = centre.state;

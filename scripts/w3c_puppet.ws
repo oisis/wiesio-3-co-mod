@@ -265,6 +265,10 @@ var w3cPuppetYaw : array<float>;
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
 
+// The peer's speed smoothed over ~0.3 s for the sprint switch: the sender's GetVelocity swings 3-7 m/s while running.
+@addField(CR4Player)
+var w3cPuppetGaitSpeed : array<float>;
+
 // Move type last set on the puppet: 0 none yet, else W3CPuppetGaitFor.
 @addField(CR4Player)
 var w3cPuppetGait : array<int>;
@@ -429,6 +433,7 @@ function W3CPuppetStoreTarget(id : int) : void
 	w3cPuppetTarget[id] = next;
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
 	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
+	w3cPuppetGaitSpeed[id] += (w3cPuppetSpeed[id] - w3cPuppetGaitSpeed[id]) * 0.15;  // 20 states a second
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
@@ -1151,7 +1156,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	rel = W3CPuppetRelativeSpeed(mps);
 	gait = W3CPuppetGaitFor(rel);
-	if (gait == 3 && speed <= W3CPuppetSprintFrom() && !(w3cPuppetGait[id] == 3 && speed > W3CPuppetSprintUntil()))
+	if (gait == 3 && w3cPuppetGaitSpeed[id] <= W3CPuppetSprintFrom()
+		&& !(w3cPuppetGait[id] == 3 && w3cPuppetGaitSpeed[id] > W3CPuppetSprintUntil()))
 	{
 		gait = 2;  // the peer does not sprint: catch up at the top of the run (rel 3, 5.38 m/s)
 		rel = MinF(rel, 3.0);
@@ -1359,6 +1365,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetVel.Resize(6);
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
+		w3cPuppetGaitSpeed.Resize(6);
 		w3cPuppetStuckSince.Resize(6);
 		w3cPuppetGait.Resize(6);
 		w3cPuppetMounted.Resize(6);
