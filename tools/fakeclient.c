@@ -117,13 +117,15 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
 int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
+    double toggle = 0; /* --flag-toggle S: MOUNTED on for S seconds, off for S seconds, ... */
+    long interval = 50; /* ms between STATEs: 20 a second, as the game; --rate N sends N a second (1..1000) */
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
@@ -238,6 +240,17 @@ int main(int argc, char **argv)
                 return usage();
             session = (uint32_t)v;
             session_hi = (uint32_t)(v >> 32);
+        } else if (!strcmp(argv[i], "--flag-toggle") && has_arg) {
+            char *end;
+            toggle = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(toggle > 0) || !isfinite(toggle))
+                return usage();
+        } else if (!strcmp(argv[i], "--rate") && has_arg) {
+            char *end;
+            long rate = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || rate < 1 || rate > 1000)
+                return usage();
+            interval = 1000 / rate;
         } else if (!strcmp(argv[i], "--seconds") && has_arg) {
             seconds = atol(argv[++i]);
         } else if (!strcmp(argv[i], "--version") && has_arg) {
@@ -249,7 +262,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+    if ((toggle > 0 && flags) || (record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (orbit_tos && !orbit_radius))
         return usage();
     if (!orbit_speed)
@@ -279,7 +292,7 @@ int main(int argc, char **argv)
             next_ping += 1000;
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
-            double t = sent * 0.05;
+            double t = sent * interval / 1000.0;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
                 double r = orbit_radius, from = 0, angle = 0; /* the angle sums each radius's stretch: no jump round */
@@ -301,6 +314,8 @@ int main(int argc, char **argv)
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
             s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
+            if (toggle > 0)
+                s.state.flags = (long)(t / toggle) % 2 == 0 ? W3C_STATE_MOUNTED : 0;
             s.state.time = 0;      /* unknown, as is the weather, unless --world */
             s.state.weather = 0;
             if (world_time >= 0) { /* the clock runs as the game's by default: 15 game seconds a second */
@@ -323,7 +338,7 @@ int main(int argc, char **argv)
                 strcpy(l.look.name, look[l.look.slot]);
                 send_packet(&l);
             }
-            next_tick += 50;
+            next_tick += interval;
         }
         struct w3c_packet r;
         int64_t wake = silent || record || next_tick > end ? end : next_tick;

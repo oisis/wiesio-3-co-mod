@@ -6,6 +6,7 @@
 #include <netinet/in.h>
 #include <poll.h>
 #include <signal.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -19,6 +20,11 @@
 
 #define MAX_MEMBERS 256
 #define TIMEOUT_MS 10000
+/* STATE and LOOK per member: a client sends 20 STATE and 5 LOOK a second; more is dropped, not forwarded. Credit is in
+ * thousandths of a packet: RATE_PER_S packets a second refill it, up to BURST packets. */
+#define RATE_PER_S 40
+#define BURST 80
+
 /* The session code admits anyone who knows it: logs show only its top 16 bits, as the plugin's log does. */
 #define SESSION_HINT(code) ((unsigned)((code) >> 48))
 
@@ -30,12 +36,26 @@ struct member {
     int64_t last_seen;
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
     uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
+    int64_t credit;    /* STATE/LOOK allowance in thousandths of a packet, at most BURST * 1000 */
+    int64_t credit_ms; /* when credit was last refilled */
+    unsigned dropped;  /* STATE/LOOK over the limit since the last limit line */
+    int64_t limit_logged; /* when the last limit line of this member was printed (0: never) */
 };
 
 static struct member members[MAX_MEMBERS];
 static int max_per_ip = 8; /* members from one source address; --max-per-ip (behind docker-proxy all share one) */
-static int64_t reject_logged;    /* when the last reject line was printed */
-static unsigned reject_quiet;    /* rejects since then, not printed */
+/* Log lines at most max a second; the rest are counted in one "<label> <n>" line: a flood cannot fill the log, and
+ * ordinary traffic (tests too) keeps every line. Rejects answer anyone, even a spoofed source, so they have their own
+ * budget (one a second, as before T67) and cannot hide the members' join, leave, timeout and limit lines. */
+struct log_budget {
+    unsigned max;
+    const char *label;
+    int64_t window;  /* start of the current one-second window */
+    unsigned lines;  /* lines printed in it */
+    unsigned quiet;  /* lines not printed since the last label line */
+};
+static struct log_budget reject_log = {.max = 1, .label = "reject suppressed"};
+static struct log_budget member_log = {.max = 50, .label = "suppressed"}; /* the concurrent net.sh cases stay well below */
 static int sock;
 static uint8_t secret[16]; /* JOIN cookies (server/cookie.h), random per relay run */
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
@@ -96,9 +116,11 @@ static struct member *find_member(const struct sockaddr_in *a)
     return NULL;
 }
 
+__attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b, const char *fmt, ...);
+
 static void remove_member(struct member *m, const char *why)
 {
-    printf("%s s=%04x... p=%u %s\n", why, SESSION_HINT(m->session), m->player, addr_str(&m->addr));
+    log_event(&member_log, "%s s=%04x... p=%u %s\n", why, SESSION_HINT(m->session), m->player, addr_str(&m->addr));
     struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = (uint32_t)m->session, .gen = m->gen};
     m->used = 0;
     broadcast(m, &leave);
@@ -135,30 +157,66 @@ static struct member *add_member(const struct sockaddr_in *from, uint64_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
         return NULL;
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, next_gen_now(), token};
+    *slot = (struct member){1, session, (uint8_t)id, *from, now, next_gen_now(), token, BURST * 1000, now, 0, 0};
     return slot;
 }
 
-/* A reject line at most once a second, so a JOIN flood cannot fill the log; the count of the others follows. */
-static void flush_rejects(int64_t now)
+/* Ends a full one-second window: the count of the lines it suppressed, then a new window. */
+static void flush_log(struct log_budget *b, int64_t now)
 {
-    if (reject_quiet > 0 && now - reject_logged >= 1000) {
-        printf("reject suppressed %u\n", reject_quiet);
-        reject_quiet = 0; /* the next reject prints its own line */
+    if (now - b->window < 1000)
+        return;
+    if (b->quiet > 0) {
+        printf("%s %u\n", b->label, b->quiet);
+        b->quiet = 0;
     }
+    b->window = now;
+    b->lines = 0;
+}
+
+/* Prints a line and returns 1, unless b's lines for this second are used up: then it is only counted (0). */
+__attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b, const char *fmt, ...)
+{
+    flush_log(b, now_ms());
+    if (b->lines >= b->max) {
+        b->quiet++;
+        return 0;
+    }
+    b->lines++;
+    va_list ap;
+    va_start(ap, fmt);
+    vprintf(fmt, ap);
+    va_end(ap);
+    return 1;
+}
+
+/* 1 if m may send one more STATE or LOOK now; else counts the drop. */
+static int within_rate(struct member *m, int64_t now)
+{
+    m->credit += (now - m->credit_ms) * RATE_PER_S; /* ms * packets/s = thousandths of a packet */
+    m->credit_ms = now;
+    if (m->credit > BURST * 1000)
+        m->credit = BURST * 1000;
+    if (m->credit >= 1000) {
+        m->credit -= 1000;
+        return 1;
+    }
+    m->dropped++;
+    /* one line a second per member over the limit; a suppressed line keeps the count for the next. Drops of the last
+     * second before the member stops or leaves are not logged. */
+    if ((m->limit_logged == 0 || now - m->limit_logged >= 1000) &&
+        log_event(&member_log, "limit s=%04x... p=%u %s dropped %u\n", SESSION_HINT(m->session), m->player,
+                  addr_str(&m->addr), m->dropped)) {
+        m->limit_logged = now;
+        m->dropped = 0;
+    }
+    return 0;
 }
 
 /* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
 static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, uint8_t reason)
 {
-    int64_t now = now_ms();
-    flush_rejects(now);
-    if (reject_logged != 0 && now - reject_logged < 1000) {
-        reject_quiet++;
-    } else {
-        printf("reject %s %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", addr_str(to));
-        reject_logged = now;
-    }
+    log_event(&reject_log, "reject %s %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", addr_str(to));
     struct w3c_packet p = {.protocol = join->protocol, .type = W3C_JOIN_REJECT, .session = join->session,
                            .seq = join->seq, .reason = reason};
     send_packet(to, &p);
@@ -205,7 +263,7 @@ static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_
             reject(from, p, W3C_REJECT_FULL);
             return;
         }
-        printf("join s=%04x... p=%u %s\n", SESSION_HINT(m->session), m->player, addr_str(from));
+        log_event(&member_log, "join s=%04x... p=%u %s\n", SESSION_HINT(m->session), m->player, addr_str(from));
     }
     /* a repeated join is re-ACKed but keeps nothing alive: only PING/STATE with the token refresh last_seen */
     struct w3c_packet ack = {.type = W3C_JOIN_ACK, .player = m->player, .session = p->session, .seq = p->seq,
@@ -236,7 +294,8 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     p->player = m->player;
     p->gen = m->gen;
     if (p->type == W3C_STATE || p->type == W3C_LOOK) {
-        broadcast(m, p);
+        if (within_rate(m, now))
+            broadcast(m, p);
     } else if (p->type == W3C_PING) {
         struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq,
                                   .token = m->token};
@@ -324,9 +383,11 @@ int main(int argc, char **argv)
         if (poll(&pfd, 1, 1000) > 0)
             receive_one();
         expire_members(now_ms());
-        flush_rejects(now_ms());
+        flush_log(&reject_log, now_ms());
+        flush_log(&member_log, now_ms());
     }
-    flush_rejects(now_ms() + 1000);
+    flush_log(&reject_log, now_ms() + 1000);
+    flush_log(&member_log, now_ms() + 1000);
     printf("stopping\n");
     return 0;
 }
