@@ -1,6 +1,6 @@
 # Protocol security: traffic encryption (T50 decision record)
 
-Status: PROPOSED, waiting for the owner's approval. T51 implements it as protocol version 9. Reviewed by the
+Status: ACCEPTED by the owner on 2026-12-15. T51 implements it as protocol version 9. Reviewed by the
 `security-auditor` on 2026-12-15; its findings are folded in.
 
 ## 1. Threat model
@@ -192,11 +192,15 @@ The relay does not link Monocypher: it never decrypts. Only the plugin, the fake
   update".
 - In game: `connect`, `ghost`, `relay_restart`, `version_mismatch`.
 
-## 8. Decisions for the owner
+## 8. Decisions
 
-1. Key material from the session code only, with no second secret: chosen for setup simplicity. The cost is 64-bit
-   strength against offline guessing, only for codes from NewSession.
-2. Signalling (JOIN, PING, LEAVE, tokens) stays unauthenticated, so an on-path observer can still kick a member as
-   today. Members are not authenticated to each other, and a malicious relay can replay an old recording to a player
-   who never saw it.
-3. Monocypher committed as source under `third_party/` (a new dependency).
+Decided by the owner on 2026-12-15.
+
+1. DECIDED: the key comes from the 64-bit session code alone, with no second secret. A second password would make
+   joining harder, and 64 bits are enough against a passive eavesdropper on a game session. Only codes from NewSession
+   have that strength.
+2. DECIDED: signalling (JOIN, PING, LEAVE, tokens) stays unauthenticated, which matches today's threat level. An
+   on-path observer can still kick a member, members are not authenticated to each other, and a malicious relay can
+   replay an old recording to a player who never saw it. Authenticating signalling is a separate backlog ticket.
+3. DECIDED: Monocypher 4.0.3 is accepted as a dependency, committed as source under `third_party/`. Its license is
+   compatible with MIT, it is one C file with its header, and it needs no system libraries.
