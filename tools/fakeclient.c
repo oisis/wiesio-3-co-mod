@@ -270,8 +270,10 @@ int main(int argc, char **argv)
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
-                double r = orbit_to_at >= 0 && t >= orbit_to_at ? orbit_to : orbit_radius;
-                double angle = t * orbit_speed / r;
+                int to = orbit_to_at >= 0 && t >= orbit_to_at;
+                double r = to ? orbit_to : orbit_radius;
+                double angle = to ? (orbit_to_at / orbit_radius + (t - orbit_to_at) / orbit_to) * orbit_speed
+                                  : t * orbit_speed / orbit_radius; /* no jump round the circle at the switch */
                 s.state = centre.state;
                 s.state.x += (float)(r * cos(angle));
                 s.state.y += (float)(r * sin(angle));

@@ -456,6 +456,7 @@ function W3CTestGhost() : bool
 		if ((theGame.W3CTestWorldScenario() == 'ghost_swim' || theGame.W3CTestWorldScenario() == 'ghost_boat') && !IsSwimming())
 			return W3CTestGhostFail("the player does not swim at the river spot");
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cBumpStart = GetWorldPosition();
 		w3cGhostUpTime = w3cTestTime;
 		w3cGhostPhase = 2;
 	}
@@ -483,44 +484,41 @@ function W3CTestGhost() : bool
 	return false;
 }
 
-// ghost_bump: where the player stood at the previous sample.
+// ghost_bump: where the player stood before the peer came.
 @addField(CR4Player)
-var w3cBumpLast : Vector;
+var w3cBumpStart : Vector;
 
 // ghost_bump: the orbiter circles 0.5 m around the standing player, inside the player's body. In every one of 30
-// samples the puppet has character collisions on and the player moved at most 0.5 m since the previous sample (a
-// puppet walking into the player shoved it 0.9 m in a second, T62; bodies switched on while they overlap 1.3 m, T61);
-// the puppet's centre is at least 0.9 m from the player's in 90 % (it waits at the edge, 1.2 m; without collisions it
-// walked through, 0.16-0.34 m, T61); at most 2 teleports.
+// samples the puppet has character collisions on and the player stands within 0.5 m of where it stood before the peer
+// came (a puppet walking into the player shoved it 0.9 m in a second, T62; bodies switched on while they overlap
+// 1.3 m, T61); the puppet's centre is 0.9-2.0 m from the player's in 90 % (it waits at the edge, 1.2 m; without
+// collisions it walked through, 0.16-0.34 m, T61); at most 2 teleports. The script cannot walk the player into a
+// standing puppet, so whether the engine then blocks the player is a manual check.
 @addMethod(CR4Player)
 function W3CTestBumpSample() : bool
 {
 	var me : Vector;
 	var d : float;
-	var step : float;
+	var moved : float;
 	var tp : int;
 
 	if (!W3CPuppetUp(w3cGhostId))
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	me = GetWorldPosition();
 	if (w3cGhostSamples == 0)
-	{
-		w3cBumpLast = me;
 		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
-	}
 	d = VecDistance2D(me, w3cPuppets[w3cGhostId].GetWorldPosition());
-	step = VecDistance2D(me, w3cBumpLast);
-	w3cBumpLast = me;
+	moved = VecDistance2D(me, w3cBumpStart);
 	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
-	LogChannel('W3C', "W3C-TEST-INFO bump d " + FloatToStringPrec(d, 2) + " step " + FloatToStringPrec(step, 2) + " tp "
+	LogChannel('W3C', "W3C-TEST-INFO bump d " + FloatToStringPrec(d, 2) + " moved " + FloatToStringPrec(moved, 2) + " tp "
 		+ IntToString(tp) + " collide " + IntToString(W3CPuppetColliding(w3cGhostId)));
 	if (W3CPuppetColliding(w3cGhostId) != 1)
 		return W3CTestGhostFail("the puppet has no collisions in sample " + IntToString(w3cGhostSamples + 1));
-	if (step > 0.5)
-		return W3CTestGhostFail("the player was shoved " + FloatToStringPrec(step, 2) + " m in one second");
+	if (moved > 0.5)
+		return W3CTestGhostFail("the player was pushed " + FloatToStringPrec(moved, 2) + " m");
 	if (tp > 2)
 		return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
-	if (d >= 0.9)
+	if (d >= 0.9 && d <= 2.0)
 		w3cGhostGood += 1;
 	w3cGhostSamples += 1;
 	w3cGhostNext += 1.0;
@@ -528,7 +526,7 @@ function W3CTestBumpSample() : bool
 		return false;
 	if (w3cGhostGood * 10 < w3cGhostSamples * 9)
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples)
-			+ " samples with the puppet at least 0.9 m from the player");
+			+ " samples with the puppet 0.9-2.0 m from the player");
 	LogChannel('W3C', "W3C-TEST PASS ghost_bump");
 	return true;
 }
