@@ -185,9 +185,11 @@ static int use_relay(const struct sockaddr_in *addr)
 }
 
 /* The relay unreachable: it may have moved. A changed address takes over; a failed lookup keeps the old one. */
-static void resolve_again(void)
+/* 1 when the relay moved to another address (connected there) */
+static int resolve_again(void)
 {
     struct sockaddr_in addr;
+    uint32_t old = relay_addr.sin_addr.s_addr;
     if (!resolve_relay(&addr)) {
         log_line("relay %s not resolved, keeping the old address", relay_name);
     } else if (addr.sin_addr.s_addr != relay_addr.sin_addr.s_addr && !use_relay(&addr)) {
@@ -197,6 +199,7 @@ static void resolve_again(void)
             relay_addr.sin_addr.s_addr = 0; /* connected nowhere: the next lookup connects whatever it finds */
         }
     }
+    return relay_addr.sin_addr.s_addr != old && relay_addr.sin_addr.s_addr != 0;
 }
 
 static DWORD WINAPI net_thread(LPVOID arg)
@@ -288,6 +291,14 @@ static DWORD WINAPI net_thread(LPVOID arg)
             ReleaseSRWLockExclusive(&lock);
         }
         uint64_t now = GetTickCount64();
+        /* before the JOIN: the first one after a move goes to the new address. Rejected for the version too: an updated
+         * relay may run elsewhere while the old one still answers */
+        if ((last == W3C_UNREACHABLE || last == W3C_REJECTED_VERSION) && now >= next_resolve) {
+            if (resolve_again())
+                next_join = 0;
+            now = GetTickCount64(); /* the lookup may have blocked for a while */
+            next_resolve = now + UNREACHABLE_RESOLVE_MS;
+        }
         if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL || last == W3C_REJECTED_VERSION) &&
             now >= next_join) {
             struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
@@ -317,10 +328,6 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 look_slot = (look_slot + 1) % W3C_LOOK_SLOTS;
                 next_look = now + LOOK_INTERVAL_MS;
             }
-        }
-        if (last == W3C_UNREACHABLE && now >= next_resolve) {
-            resolve_again();
-            next_resolve = GetTickCount64() + UNREACHABLE_RESOLVE_MS; /* the lookup may have blocked for a while */
         }
         receive_one();
         uint32_t cookie;
@@ -367,7 +374,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         } else if (status == W3C_UNREACHABLE) {
             log_line("relay unreachable, still trying");
             next_resolve = 0; /* at once, then every UNREACHABLE_RESOLVE_MS */
-            next_join = 0;    /* rejected for the version, the next JOIN was up to 30 s away */
+            next_join = 0;    /* at once: after a rejection the next JOIN may be up to 30 s away */
         } else if (status == W3C_JOINING) {
             log_line("rejoin: no pong for %d ms", W3C_PONG_TIMEOUT_MS);
             next_join = 0;
@@ -377,6 +384,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         } else {
             log_line("rejected version, trying again every %d s", VERSION_JOIN_INTERVAL_MS / 1000);
             next_join = now + VERSION_JOIN_INTERVAL_MS;
+            next_resolve = now + UNREACHABLE_RESOLVE_MS; /* then the relay name every 30 s: an update may move it */
         }
     }
 }

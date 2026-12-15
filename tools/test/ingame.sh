@@ -341,6 +341,10 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         awk '/joined p=/ {j++} /rejoin:/ && j {r++} /joined p=/ && r && j > 1 {ok = 1} END {exit !(ok && r == 1)}' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, one rejoin, join sequence"
     fi
+    if [[ $SCENARIO == version_mismatch ]] && ! { [[ -n $updated ]] && fresh "$BIN/witcher3-coop.log" &&
+        awk '/rejected version/ {r++} /joined p=/ && r {ok = 1} END {exit !(ok && r == 1)}' "$BIN/witcher3-coop.log"; }; then
+        finish 1 "ingame: version_mismatch passed in the script but the plugin log has no single rejected version, then joined"
+    fi
     # in ghost the game joins first: as player 1 it follows nobody's clock or weather (the orbiter advertises both)
     if [[ $SCENARIO == ghost ]] && grep -q 'W3C world:' "$SLOG"; then
         finish 1 "ingame: ghost passed in the script but the game, player 1, followed another player's time or weather (scriptslog.txt)"

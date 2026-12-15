@@ -3,7 +3,7 @@
 import function W3C_Ping(v : int) : int;
 import function W3C_TestScenario() : name;
 
-// Network state (T15, T20). Status: 0 off, 1 joining, 2 joined, -1 version rejected, -2 no free slot (still retrying),
+// Network state (T15, T20). Status: 0 off, 1 joining, 2 joined, -1 version rejected (JOIN again every 30 s), -2 no free slot (still retrying),
 // -3 relay unreachable (the plugin keeps trying; a later ACK joins), -4 the relay name does not resolve (retried every 5 s).
 // W3C_PeerSeq: 0 = no such peer, otherwise changes whenever a new state arrives.
 // W3C_Peer reads the state captured by the last W3C_PeerSeq(id) call (0.0 before any, or for no peer).
