@@ -7,16 +7,22 @@
 #include <poll.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <sys/random.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
-#include "protocol.h"
+#include "seal.h"
 
 static int sock;
 static uint32_t mod_version = W3C_MOD_VERSION;
-static uint32_t session = 1;
-static uint32_t session_hi;  /* high half of the session code, sent in JOIN_COOKIE */
+static uint64_t code = 1;    /* --session: the session code, never sent */
+static struct w3c_keys keys; /* derived from the code */
+static uint32_t session;     /* routing id, low half: the header field */
+static uint32_t session_hi;  /* routing id, high half, sent in JOIN_COOKIE */
+static uint8_t own_id;       /* from JOIN_ACK: the sender id in the associated data of STATE and LOOK */
+static struct w3c_sender tx; /* the instance (random per run: one membership) and the counter of STATE and LOOK */
+static FILE *dump;           /* --dump: every datagram received, raw */
 static uint32_t bad_cookie;  /* --bad-cookie: answer CHALLENGE with a wrong cookie */
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
@@ -42,7 +48,19 @@ static void send_packet(struct w3c_packet *p)
         send(sock, buf, len, 0);
 }
 
-/* Waits up to timeout_ms; 1 if a decodable packet arrived. */
+static int random_bytes(uint8_t *buf, size_t n)
+{
+    return getrandom(buf, n, 0) == (ssize_t)n;
+}
+
+static void send_sealed(struct w3c_packet *p)
+{
+    p->player = own_id;
+    w3c_seal_next(p, &keys, &tx);
+    send_packet(p);
+}
+
+/* Waits up to timeout_ms; 1 if a decodable packet arrived. A STATE or LOOK counts only if it opens and validates. */
 static int receive(struct w3c_packet *p, int64_t timeout_ms)
 {
     struct pollfd pfd = {.fd = sock, .events = POLLIN};
@@ -52,8 +70,17 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
     if (poll(&pfd, 1, (int)timeout_ms) <= 0)
         return 0;
     ssize_t n = recv(sock, buf, sizeof buf, 0);
+    if (n > 0 && dump) {
+        fwrite(buf, 1, (size_t)n, dump);
+        fflush(dump);
+    }
     if (n < 0 || w3c_decode(buf, (size_t)n, p) != 0)
         return 0;
+    if (p->type == W3C_STATE || p->type == W3C_LOOK) {
+        uint8_t body[W3C_BODY_MAX];
+        if (w3c_unseal(p, &keys, body) != 0 || w3c_body_get(p, body) != 0)
+            return 0;
+    }
     if (p->type == W3C_JOIN_REJECT)
         wire_reason = buf[20]; /* decode reads any foreign reason as version; tests check the byte sent */
     return 1;
@@ -117,7 +144,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -253,8 +280,13 @@ int main(int argc, char **argv)
             unsigned long long v = strtoull(hex ? arg + 2 : arg, &end, hex ? 16 : 10);
             if (!isxdigit((unsigned char)arg[hex ? 2 : 0]) || *end != '\0' || errno == ERANGE)
                 return usage();
-            session = (uint32_t)v;
-            session_hi = (uint32_t)(v >> 32);
+            code = v;
+        } else if (!strcmp(argv[i], "--dump") && has_arg) {
+            dump = fopen(argv[++i], "wb");
+            if (!dump) {
+                perror("fakeclient: --dump");
+                return 1;
+            }
         } else if (!strcmp(argv[i], "--flag-toggle") && has_arg) {
             char *end;
             toggle = strtod(argv[++i], &end);
@@ -287,6 +319,10 @@ int main(int argc, char **argv)
     if (!orbit_speed)
         orbit_speed = 1.6;
     setvbuf(stdout, NULL, _IOLBF, 0);
+    w3c_derive_keys(&keys, code);
+    session = (uint32_t)keys.routing;
+    session_hi = (uint32_t)(keys.routing >> 32);
+    printf("HINT %04x\n", (unsigned)(keys.routing >> 48)); /* what the relay logs for this session */
 
     struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
     relay.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
@@ -297,7 +333,12 @@ int main(int argc, char **argv)
         perror("fakeclient: socket/connect");
         return 1;
     }
-    printf("ACK %d\n", join());
+    own_id = (uint8_t)join();
+    printf("ACK %d\n", own_id);
+    if (!w3c_sender_member(&tx, token, random_bytes)) {
+        perror("fakeclient: getrandom"); /* never a guessable instance */
+        return 1;
+    }
     uint64_t sent_token = bad_token ? token ^ 1 : token;
 
     uint32_t sent = 0;
@@ -347,7 +388,7 @@ int main(int argc, char **argv)
                 s.state.area = (uint32_t)away_area; /* gone to another area, still sending */
             if (sent == 1)
                 printf("SELF %.3f %.3f %.3f\n", s.state.x, s.state.y, s.state.z);
-            send_packet(&s);
+            send_sealed(&s);
             if (look_at >= 0 && t >= look_at) {
                 strcpy(look[look_at_slot], look_at_name);
                 look_at = -1;
@@ -357,7 +398,7 @@ int main(int argc, char **argv)
                 struct w3c_packet l = {.type = W3C_LOOK, .seq = sent, .token = sent_token};
                 l.look.slot = (uint8_t)((sent / 4 - 1) % W3C_LOOK_SLOTS); /* slot 0 first */
                 strcpy(l.look.name, look[l.look.slot]);
-                send_packet(&l);
+                send_sealed(&l);
             }
             next_tick = start + (int64_t)sent * 1000 / rate; /* from the start: no rounding drift at any rate */
         }

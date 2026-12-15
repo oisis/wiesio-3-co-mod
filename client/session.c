@@ -2,11 +2,12 @@
 
 #include <string.h>
 
-void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms)
+void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t now_ms)
 {
     memset(s, 0, sizeof *s);
     s->status = W3C_JOINING;
-    s->session = session;
+    s->keys = keys;
+    s->session = (uint32_t)keys->routing;
     s->since_ms = now_ms;
 }
 
@@ -18,8 +19,14 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
     } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
         struct w3c_peer kept[W3C_MAX_PLAYERS + 1];
         memcpy(kept, s->peers, sizeof kept);
-        session_start(s, s->session, now_ms);
+        uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE];
+        memcpy(retired, s->retired, sizeof retired);
+        unsigned retired_count = s->retired_count;
+        session_start(s, s->keys, now_ms);
+        memcpy(s->retired, retired, sizeof retired); /* what was retired or counted stays so across the re-join */
+        s->retired_count = retired_count;
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
+            s->peers[id].chan = kept[id].chan;
             s->peers[id].left = kept[id].left;
             s->peers[id].left_gen = kept[id].left_gen;
             s->peers[id].left_ms = kept[id].left_ms;
@@ -117,7 +124,7 @@ static void on_look(struct w3c_session *s, const struct w3c_packet *p)
 {
     struct w3c_peer *peer = &s->peers[p->player];
     if (p->look.slot >= W3C_LOOK_SLOTS)
-        return; /* w3c_decode rejects it; a slot indexes the arrays below */
+        return; /* w3c_body_get rejects it; a slot indexes the arrays below */
     uint32_t bit = 1u << p->look.slot;
     if (!peer->present || p->gen != peer->gen)
         return;
@@ -143,10 +150,73 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
     return now_ms - s->peers[id].last_heard_ms <= W3C_PEER_TIMEOUT_MS;
 }
 
-void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
+static int is_retired(const struct w3c_session *s, const uint8_t *instance)
 {
+    unsigned n = s->retired_count < W3C_RETIRED_INSTANCES ? s->retired_count : W3C_RETIRED_INSTANCES;
+    for (unsigned i = 0; i < n; i++)
+        if (memcmp(s->retired[i], instance, W3C_INSTANCE_SIZE) == 0)
+            return 1;
+    return 0;
+}
+
+static void retire(struct w3c_session *s, const uint8_t *instance)
+{
+    memcpy(s->retired[s->retired_count++ % W3C_RETIRED_INSTANCES], instance, W3C_INSTANCE_SIZE);
+}
+
+/* 1 if the STATE or LOOK p is authentic and fresh: then its body is in p, its instance and counter are recorded and
+ * p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC; *auth_failed is set
+ * for a bad MAC. */
+static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
+{
+    struct w3c_chan *chan = &s->peers[p->player].chan;
+    const uint8_t *instance = p->sealed;
+    uint64_t counter = w3c_get_u64(p->sealed + W3C_INSTANCE_SIZE);
+    int type = p->type == W3C_LOOK;
+    int mine = chan->bound && memcmp(chan->instance, instance, W3C_INSTANCE_SIZE) == 0;
+    if (is_retired(s, instance))
+        return 0;
+    for (int id = 1; id <= W3C_MAX_PLAYERS; id++) /* bound to another slot */
+        if (id != p->player && s->peers[id].chan.bound &&
+            memcmp(s->peers[id].chan.instance, instance, W3C_INSTANCE_SIZE) == 0)
+            return 0;
+    if (counter <= (mine ? chan->counter[type] : 0))
+        return 0;
+    const struct w3c_peer *peer = &s->peers[p->player];
+    if (!mine && chan->bound && peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) <= 0)
+        return 0; /* the member we hear is not replaced by an older or equal generation: a delayed packet of its predecessor */
+    uint8_t body[W3C_BODY_MAX];
+    if (w3c_unseal(p, s->keys, body) != 0) {
+        *auth_failed = 1;
+        return 0;
+    }
+    if (!mine) { /* a new member in the slot: the old instance (its LEAVE lost) must not come back */
+        if (chan->bound)
+            retire(s, chan->instance);
+        memset(chan, 0, sizeof *chan);
+        chan->bound = 1;
+        memcpy(chan->instance, instance, W3C_INSTANCE_SIZE);
+    }
+    chan->counter[type] = counter;
+    p->seq = (uint32_t)counter;
+    return w3c_body_get(p, body) == 0;
+}
+
+/* The player id to log for a failed MAC: once per player, and not twice within a second. */
+static int report_auth_failure(struct w3c_session *s, uint8_t player, uint32_t now_ms)
+{
+    if ((s->auth_logged & (1u << player)) || (s->auth_logged && now_ms - s->auth_report_ms < 1000))
+        return 0;
+    s->auth_logged |= 1u << player;
+    s->auth_report_ms = now_ms;
+    return player;
+}
+
+int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms)
+{
+    int auth_failed = 0;
     if (s->status == W3C_OFF || p->session != s->session)
-        return;
+        return 0;
     int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE || s->status == W3C_REJECTED_FULL;
     if (p->type == W3C_CHALLENGE) {
         if (joining && s->challenge_open) { /* one JOIN_COOKIE per JOIN: duplicates and strays are dropped */
@@ -154,21 +224,21 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
             s->cookie_ready = 1;
             s->cookie = p->seq;
         }
-        return;
+        return 0;
     }
     if ((p->type == W3C_JOIN_REJECT || p->type == W3C_JOIN_ACK) && (!joining || !answers_join(s, p->seq)))
-        return; /* a reply to an earlier attempt, or after we joined */
+        return 0; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
         if (s->status == W3C_REJECTED_VERSION) /* final: no JOIN_COOKIE after it; full keeps the newest handshake */
             s->challenge_open = s->cookie_ready = 0;
         s->since_ms = now_ms; /* full: the relay answers; no answer for the deadline makes it UNREACHABLE */
-        return;
+        return 0;
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
-        return;
+        return 0;
     if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != s->token)
-        return; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
+        return 0; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
         s->challenge_open = s->cookie_ready = 0; /* joined: no JOIN_COOKIE after it */
@@ -179,22 +249,28 @@ void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32
         if (answers_ping(s, p->seq, now_ms))
             s->since_ms = now_ms;
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {
-        return;
-    } else if (p->type == W3C_STATE) {
-        on_state(s, p, now_ms);
-    } else if (p->type == W3C_LOOK) {
-        on_look(s, p);
+        return 0;
+    } else if (p->type == W3C_STATE || p->type == W3C_LOOK) {
+        if (!accept_sealed(s, p, now_ms, &auth_failed))
+            return auth_failed ? report_auth_failure(s, p->player, now_ms) : 0;
+        if (p->type == W3C_STATE)
+            on_state(s, p, now_ms);
+        else
+            on_look(s, p);
     } else if (p->type == W3C_LEAVE) {
         struct w3c_peer *peer = &s->peers[p->player];
         if (peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) < 0)
-            return; /* a late LEAVE of the previous occupant */
+            return 0; /* a late LEAVE of the previous occupant */
         if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
-            return; /* older than the newest LEAVE */
+            return 0; /* older than the newest LEAVE */
         uint32_t look_changes = peer->look_changes;
+        if (peer->chan.bound)
+            retire(s, peer->chan.instance);
         memset(peer, 0, sizeof *peer);
         peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
         peer->left = 1;
         peer->left_gen = p->gen;
         peer->left_ms = now_ms;
     }
+    return 0;
 }

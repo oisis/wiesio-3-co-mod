@@ -1,6 +1,7 @@
 /* UDP relay: sessions, party, forwarding. No game simulation.
  * A sender's identity is its source address plus, after JOIN, its member token; header player/session are never
- * trusted. */
+ * trusted. It routes by the routing id and forwards the sealed part of a STATE or LOOK byte for byte: it never has the
+ * session code or the key. */
 #define _POSIX_C_SOURCE 200809L
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -25,12 +26,12 @@
 #define RATE_PER_S 40
 #define BURST 80
 
-/* The session code admits anyone who knows it: logs show only its top 16 bits, as the plugin's log does. */
-#define SESSION_HINT(code) ((unsigned)((code) >> 48))
+/* The relay sees a routing id, never the session code. Logs show only its top 16 bits, as the plugin's log does. */
+#define SESSION_HINT(routing) ((unsigned)((routing) >> 48))
 
 struct member {
     int used;
-    uint64_t session;  /* the session code: header session is its low half, JOIN_COOKIE carries the high half */
+    uint64_t session;  /* the routing id: header session is its low half, JOIN_COOKIE carries the high half */
     uint8_t player;
     struct sockaddr_in addr;
     int64_t last_seen;

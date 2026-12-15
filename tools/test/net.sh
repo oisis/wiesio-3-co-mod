@@ -21,6 +21,7 @@ NAME=$RELAY_NAME
 
 fc() { out/fakeclient --port "$PORT" "$@"; }
 player_of() { awk '/^ACK/ {print $2}' "$1"; }
+hint_of() { awk '/^HINT/ {print $2; exit}' "$1"; }  # what the relay logs of a session: the top 16 bits of its routing id, not of the code
 count() { grep -c "$1" "$2" || true; }  # grep -c prints 0 but exits 1 on no match
 wait_both() { local rc=0; wait "$1" || rc=1; wait "$2" || rc=1; return $rc; }  # plain `wait a b` reports only b
 wait_ack() {
@@ -59,7 +60,7 @@ case_cookie() {
     fc --session 0x0106000000000106 --bad-cookie --silent >"$TMP/ck" || rc=$?
     [[ $rc == 4 ]] || { echo "--bad-cookie: rc=$rc, want 4 (no reply)"; return 1; }
     grep -q '^CHALLENGE$' "$TMP/ck" || { echo "no CHALLENGE for a JOIN"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q '^join s=0106\.\.\. ' || { echo "relay logged a join for a bad cookie"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q "^join s=$(hint_of "$TMP/ck")\.\.\. " || { echo "relay logged a join for a bad cookie"; return 1; }
     fc --session 0x0106000000000106 --silent >"$TMP/ck2" || { echo "good cookie: exit $?"; return 1; }
     grep -Eq '^ACK 1$' "$TMP/ck2" || { echo "want player 1 after the bad cookie: $(cat "$TMP/ck2")"; return 1; }
 }
@@ -75,7 +76,7 @@ case_bad-token() {
     ! grep -q "^STATE $ida " "$b" || { echo "B got a STATE with a bad token"; return 1; }
     ! grep -q "^LOOK $ida " "$b" || { echo "B got a LOOK with a bad token"; return 1; }
     ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=0104\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
+    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
     fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
     ! grep -q '^PONG' "$r" || { echo "PONG for a bad token"; return 1; }
     fc --session 105 --record --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
@@ -116,8 +117,10 @@ case_flood() {
     got=$(awk -v id="$ida" '($1 == "STATE" || $1 == "LOOK") && $2 == id {n++} END {print n + 0}' "$b")
     ((got >= 150 && got <= 215)) || { echo "B got $got STATE+LOOK from A in 3 s, want 150..215 (40/s after 80: 200; 50/s would be 230)"; return 1; }
     [[ $(count "^LOOK $ida " "$b") -gt 0 ]] || { echo "B got no LOOK from A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -Eq "^limit s=00d2\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
-    (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=00d2\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
+    local hint
+    hint=$(hint_of "$a")
+    docker logs "$NAME" 2>&1 | grep -Eq "^limit s=$hint\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
+    (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=$hint\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
 }
 
 case_log-limit() {
@@ -156,6 +159,25 @@ case_look() {
     grep -q '^LOOK-CHANGED 0$' "$a" || { echo "A did not change its armour"; return 1; }
 }
 
+case_capture() {
+    # B dumps every datagram it receives, A sends STATEs: the dump holds neither the code nor A's first position in the
+    # clear, and B still reads A's STATE (it opens it)
+    local a=$TMP/cp-a b=$TMP/cp-b dump=$TMP/cp-dump pa pb ida
+    local code_le=8877665544332211 pos_hex=0000a0400000000000000000  # the code 0x1122334455667788 as bytes; x = 5.0, y = z = 0.0 as float bytes
+    fc --session 0x1122334455667788 --dump "$dump" --seconds 5 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 0x1122334455667788 --seconds 3 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    ida=$(player_of "$a")
+    grep -q "^STATE $ida 1 5.000 0.000 0.000 " "$b" || { echo "B did not read A's first STATE: $(grep -c '^STATE' "$b") STATEs"; return 1; }
+    local hex
+    hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
+    ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
+    [[ $hex != *"$code_le"* ]] || { echo "the code is in the traffic"; return 1; }
+    [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
+    [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }
+}
+
 case_isolation() {
     local pa pb
     fc --session 301 --seconds 3 >"$TMP/iso-a" & pa=$!
@@ -166,7 +188,7 @@ case_isolation() {
 }
 
 case_session-code() {
-    # two codes with the same low half are two sessions: both get player 1 and no STATE crosses
+    # two codes that differ only in the high half are two sessions: both get player 1 and no STATE crosses
     local pa pb
     fc --session 0x100000065 --seconds 3 >"$TMP/sc-a" & pa=$!
     fc --session 0x200000065 --seconds 3 >"$TMP/sc-b" & pb=$!
@@ -182,7 +204,7 @@ case_timeout() {
     fc --session 0x0401000000000401 --seconds 14 >"$b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     grep -q "^LEAVE $(player_of "$a") " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^timeout s=0401\.\.\. p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^timeout s=$(hint_of "$a")\.\.\. p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
 }
 
 case_leave() {
@@ -196,7 +218,7 @@ case_leave() {
     ida=$(player_of "$a")
     [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
     grep -q "^LEAVE $ida " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^leave s=0701\.\.\. p=$ida " || { echo "no leave line in relay log"; return 1; }
+    docker logs "$NAME" 2>&1 | grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "no leave line in relay log"; return 1; }
     ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
     gl=$(awk -v id="$ida" '$1 == "LEAVE" && $2 == id {print $3; exit}' "$b")
     gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
@@ -239,7 +261,7 @@ case_move() {
     fc --local-port $port --session 0x0801000000000801 --seconds 1 >>"$a" || { echo "rejoin 801 exit $?"; return 1; }  # ends with LEAVE
     fc --local-port $port --session 802 --silent >>"$a" || { echo "JOIN 802 after LEAVE exit $?"; return 1; }
     [[ $(count '^ACK' "$a") == 3 ]] || { echo "want 3 ACKs: $(cat "$a")"; return 1; }
-    [[ $(docker logs "$NAME" 2>&1 | grep -c '^join s=0801\.\.\. ') == 1 ]] || { echo "relay log: want one join s=0801..."; return 1; }
+    [[ $(docker logs "$NAME" 2>&1 | grep -c "^join s=$(hint_of "$a")\.\.\. ") == 1 ]] || { echo "relay log: want one join s=$(hint_of "$a")..."; return 1; }
 }
 
 case_orbit() {
@@ -316,7 +338,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood log-limit look isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

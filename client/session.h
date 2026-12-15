@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "protocol.h"
+#include "seal.h"
 
 /* UNREACHABLE: no reply to JOINs within W3C_JOIN_DEADLINE_MS. REJECTED_FULL: the party or the address quota was full
  * (another player may leave, our old membership may expire). In both, JOINs continue and an ACK still joins; only
@@ -24,12 +25,24 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 /* PINGs remembered for matching PONGs; at one a second this outlasts the PONG timeout. */
 #define W3C_PINGS_TRACKED 8
 
+/* Receiver state of one peer: the instance its first authenticated packet carried, and the highest accepted counter
+ * per type (docs/protocol-security.md, section 4). */
+struct w3c_chan {
+    int bound;
+    uint8_t instance[W3C_INSTANCE_SIZE];
+    uint64_t counter[2]; /* [0] STATE, [1] LOOK */
+};
+
+/* Instances of members that left, remembered per session: their packets are dropped. */
+#define W3C_RETIRED_INSTANCES 16
+
 struct w3c_peer {
+    struct w3c_chan chan;
     int present;            /* a STATE was accepted and no LEAVE since */
     uint32_t gen;           /* membership generation of the accepted STATEs */
     int left;               /* a LEAVE was seen for this player id at left_ms: STATEs up to left_gen are stale */
     uint32_t left_gen, left_ms;
-    uint32_t last_seq;
+    uint32_t last_seq; /* low 32 bits of the counter of the accepted STATE */
     uint32_t last_heard_ms;
     struct w3c_packet last_state; /* the accepted STATE packet */
     char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* LOOK names of this membership ("" = empty slot) */
@@ -39,7 +52,8 @@ struct w3c_peer {
 
 struct w3c_session {
     enum w3c_status status;
-    uint32_t session;
+    const struct w3c_keys *keys;              /* the code's key and routing id; owned by the caller */
+    uint32_t session;                         /* routing id, low half: the header field */
     uint8_t own_id;                           /* from JOIN_ACK, 0 while not joined */
     uint64_t token;                           /* from JOIN_ACK: goes into our PING, STATE and LEAVE */
     uint32_t since_ms;                        /* JOINING: when it started; REJECTED_FULL: the last REJECT full;
@@ -55,6 +69,10 @@ struct w3c_session {
     } pings[W3C_PINGS_TRACKED];
     unsigned ping_next;
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
+    uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE]; /* a ring: the last ones retired */
+    unsigned retired_count;
+    uint32_t auth_logged;                     /* bit per player id: a failed authentication was reported for it */
+    uint32_t auth_report_ms;                  /* when the last one was reported */
 };
 
 /* A peer not heard from for this long counts as gone: the relay's single LEAVE may have been lost.
@@ -72,8 +90,8 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
  * 0 while incomplete or for no such peer. */
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);
 
-/* Status JOINING for the given session id at now_ms; clears everything else. */
-void session_start(struct w3c_session *s, uint32_t session, uint32_t now_ms);
+/* Status JOINING for the session of keys (kept by pointer) at now_ms; clears everything else. */
+void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t now_ms);
 
 /* The net thread reports each JOIN and PING it sends: a JOIN_ACK or JOIN_REJECT counts only if it answers a JOIN of
  * the current attempt, a PONG only if it answers a PING sent within W3C_PONG_TIMEOUT_MS, once. */
@@ -92,10 +110,16 @@ void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
- * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LEAVE, PONG) without our token are
- * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_FULL; a PONG for our id keeps a JOINED session alive. A STATE of a newer membership
+ * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, LEAVE, PONG) without our token are
+ * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_FULL; a PONG for our id keeps a JOINED session alive.
+ * A STATE or LOOK is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
+ * retired and not bound to another player, its counter higher than the last of its type, its MAC good; only then
+ * does any state change, and p->seq becomes the low 32 bits of the counter. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
- * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one. */
-void session_on_packet(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms);
+ * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one and retires the
+ * peer's instance.
+ * Returns the player id of a STATE or LOOK that failed its MAC when that is to be logged (once per player,
+ * at most once a second), else 0. */
+int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms);
 
 #endif

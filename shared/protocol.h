@@ -8,7 +8,7 @@
  *     6    1   type (enum w3c_type)
  *     7    1   player id (0 = none)
  *     8    4   mod version (W3C_MOD_VERSION)
- *    12    4   session id
+ *    12    4   routing id, low half (the session code is never on the wire: the routing id is derived from it, shared/seal.h)
  *    16    4   seq (JOIN, JOIN_COOKIE: join request id, a new one per JOIN; JOIN_ACK and JOIN_REJECT carry the
  *                  seq of the JOIN or JOIN_COOKIE they answer, PONG that of its PING; CHALLENGE: the cookie)
  * Join handshake: JOIN → CHALLENGE (the relay's cookie for the sender's address, nothing stored) → JOIN_COOKIE (that
@@ -22,18 +22,20 @@
  * "version mismatch" in that client's own version.
  * Payload after the header:
  *   JOIN, CHALLENGE: none
- *   JOIN_COOKIE: u32 cookie (from CHALLENGE), u32 session high half (the header session is the low half); 8 bytes
+ *   JOIN_COOKIE: u32 cookie (from CHALLENGE), u32 routing id high half (the header field is the low half); 8 bytes
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
  *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
- *   STATE: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags (W3C_STATE_*),
- *     u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32 weather code
- *     (1 + the index into the weather table of scripts/w3c_world.ws; 0 = unknown), u32 membership generation, u64
- *     member token; 48 bytes (floats are IEEE-754 bits, little-endian). A mounted player sends the horse's position,
- *     heading and speed, a sailing one its boat's.
- *   LOOK: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero = nothing in
- *     that slot), 3 zero bytes, u32 membership generation, u64 member token; 64 bytes. A member sends its slots in
- *     turn, so a lost LOOK is repeated within one round.
+ *   STATE, LOOK: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
+ *     STATE 88 bytes, LOOK 104 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
+ *     STATE body, 36 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
+ *       (W3C_STATE_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
+ *       weather code (1 + the index into the weather table of scripts/w3c_world.ws; 0 = unknown). Floats are IEEE-754
+ *       bits, little-endian. A mounted player sends the horse's position, heading and speed, a sailing one its boat's.
+ *     LOOK body, 52 bytes: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero =
+ *       nothing in that slot), 3 zero bytes. A member sends its slots in turn, so a lost LOOK is repeated within one round.
+ *     w3c_decode checks only the length of STATE and LOOK; w3c_body_get validates a body after decryption.
  * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
  * PING, STATE, LOOK and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
  * enough). Every STATE, LOOK, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
@@ -57,18 +59,26 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 8
+#define W3C_PROTOCOL_VERSION 9
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20
 #define W3C_TOKEN_SIZE 8
 #define W3C_JOIN_COOKIE_SIZE 8
-#define W3C_STATE_SIZE 48
 #define W3C_DAY_SECONDS 86400u
 #define W3C_LEAVE_SIZE 12
-#define W3C_LOOK_SIZE 64
 #define W3C_LOOK_NAME 48 /* item name bytes in a LOOK */
+#define W3C_INSTANCE_SIZE 16 /* random per membership; with the u64 counter it is the 24-byte nonce */
+#define W3C_NONCE_SIZE 24
+#define W3C_MAC_SIZE 16
+#define W3C_STATE_BODY 36
+#define W3C_LOOK_BODY (1 + W3C_LOOK_NAME + 3)
+#define W3C_BODY_MAX W3C_LOOK_BODY
+#define W3C_SEALED_MAX (W3C_NONCE_SIZE + W3C_BODY_MAX + W3C_MAC_SIZE)
+#define W3C_TRAILER_SIZE (4 + W3C_TOKEN_SIZE) /* generation and token behind the sealed part */
+#define W3C_STATE_SIZE (W3C_NONCE_SIZE + W3C_STATE_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
+#define W3C_LOOK_SIZE (W3C_NONCE_SIZE + W3C_LOOK_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_LOOK_SIZE)
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
@@ -115,16 +125,17 @@ enum w3c_err {
 struct w3c_packet {
     uint16_t protocol; /* decode: the sender's protocol version; encode: 0 = W3C_PROTOCOL_VERSION */
     uint8_t type, player;
-    uint32_t mod_version, session, seq;
-    uint32_t gen;   /* STATE, LEAVE */
-    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LEAVE */
+    uint32_t mod_version, session, seq; /* session: routing id, low half */
+    uint32_t gen;   /* STATE, LOOK, LEAVE */
+    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, LEAVE */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
+    uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK: nonce || ciphertext || mac, as on the wire */
     union {
         uint8_t reason;
         struct {
             float x, y, z, yaw, speed;
             uint32_t area, flags, time, weather;
-        } state;
+        } state; /* STATE, LOOK: the body, filled by w3c_body_get (after decryption) */
         struct {
             uint8_t slot;
             char name[W3C_LOOK_NAME + 1]; /* NUL-terminated; "" = empty slot */
@@ -208,6 +219,70 @@ static inline int w3c_payload_size(uint8_t type)
     }
 }
 
+/* Sealed bytes of a STATE or LOOK: nonce, ciphertext, mac. */
+static inline size_t w3c_sealed_size(uint8_t type)
+{
+    return (size_t)w3c_payload_size(type) - W3C_TRAILER_SIZE;
+}
+
+/* The plaintext body of a STATE or LOOK (p->state / p->look), the bytes that get sealed. */
+static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
+{
+    if (p->type == W3C_STATE) {
+        w3c_put_f32(b, p->state.x);
+        w3c_put_f32(b + 4, p->state.y);
+        w3c_put_f32(b + 8, p->state.z);
+        w3c_put_f32(b + 12, p->state.yaw);
+        w3c_put_f32(b + 16, p->state.speed);
+        w3c_put_u32(b + 20, p->state.area);
+        w3c_put_u32(b + 24, p->state.flags);
+        w3c_put_u32(b + 28, p->state.time);
+        w3c_put_u32(b + 32, p->state.weather);
+    } else {
+        memset(b, 0, W3C_LOOK_BODY);
+        b[0] = p->look.slot;
+        for (size_t i = 0; i < W3C_LOOK_NAME && p->look.name[i] != '\0'; i++)
+            b[1 + i] = (uint8_t)p->look.name[i];
+    }
+}
+
+/* Reads and validates a decrypted body into p->state or p->look (p is unchanged on error): 0 or W3C_ERR_VALUE. */
+static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
+{
+    if (p->type == W3C_STATE) {
+        float x = w3c_get_f32(b), y = w3c_get_f32(b + 4), z = w3c_get_f32(b + 8), yaw = w3c_get_f32(b + 12);
+        float speed = w3c_get_f32(b + 16);
+        uint32_t time = w3c_get_u32(b + 28);
+        if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed) || speed < 0.0f ||
+            time > W3C_DAY_SECONDS)
+            return W3C_ERR_VALUE;
+        p->state.x = x;
+        p->state.y = y;
+        p->state.z = z;
+        p->state.yaw = yaw;
+        p->state.speed = speed;
+        p->state.area = w3c_get_u32(b + 20);
+        p->state.flags = w3c_get_u32(b + 24);
+        p->state.time = time;
+        p->state.weather = w3c_get_u32(b + 32);
+        return 0;
+    }
+    if (b[0] >= W3C_LOOK_SLOTS || b[1 + W3C_LOOK_NAME] || b[2 + W3C_LOOK_NAME] || b[3 + W3C_LOOK_NAME])
+        return W3C_ERR_VALUE;
+    char name[W3C_LOOK_NAME + 1] = {0};
+    size_t n = 0;
+    while (n < W3C_LOOK_NAME && b[1 + n] >= 0x20 && b[1 + n] <= 0x7e) {
+        name[n] = (char)b[1 + n];
+        n++;
+    }
+    for (size_t i = n; i < W3C_LOOK_NAME; i++)
+        if (b[1 + i] != 0)
+            return W3C_ERR_VALUE; /* not printable ASCII, or a byte after the end of the name */
+    p->look.slot = b[0];
+    memcpy(p->look.name, name, sizeof name);
+    return 0;
+}
+
 /* Returns bytes written; 0 if cap is too small or the type is unknown. */
 static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t cap)
 {
@@ -226,28 +301,15 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     w3c_put_u32(buf + 16, p->seq);
     if (p->type == W3C_JOIN_REJECT) {
         buf[20] = p->reason;
-    } else if (p->type == W3C_STATE) {
-        w3c_put_f32(buf + 20, p->state.x);
-        w3c_put_f32(buf + 24, p->state.y);
-        w3c_put_f32(buf + 28, p->state.z);
-        w3c_put_f32(buf + 32, p->state.yaw);
-        w3c_put_f32(buf + 36, p->state.speed);
-        w3c_put_u32(buf + 40, p->state.area);
-        w3c_put_u32(buf + 44, p->state.flags);
-        w3c_put_u32(buf + 48, p->state.time);
-        w3c_put_u32(buf + 52, p->state.weather);
-        w3c_put_u32(buf + 56, p->gen);
+    } else if (p->type == W3C_STATE || p->type == W3C_LOOK) {
+        size_t sealed = w3c_sealed_size(p->type);
+        memcpy(buf + W3C_HEADER_SIZE, p->sealed, sealed);
+        w3c_put_u32(buf + W3C_HEADER_SIZE + sealed, p->gen);
     } else if (p->type == W3C_LEAVE) {
         w3c_put_u32(buf + 20, p->gen);
     } else if (p->type == W3C_JOIN_COOKIE) {
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
-    } else if (p->type == W3C_LOOK) {
-        memset(buf + 20, 0, W3C_LOOK_SIZE);
-        buf[20] = p->look.slot;
-        for (size_t i = 0; i < W3C_LOOK_NAME && p->look.name[i] != '\0'; i++)
-            buf[21 + i] = (uint8_t)p->look.name[i];
-        w3c_put_u32(buf + 72, p->gen);
     }
     if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_STATE || p->type == W3C_LEAVE ||
         p->type == W3C_LOOK)
@@ -288,38 +350,15 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.reason = buf[20];
         if (out.reason != W3C_REJECT_VERSION && out.reason != W3C_REJECT_FULL)
             return W3C_ERR_VALUE;
-    } else if (out.type == W3C_STATE) {
-        out.state.x = w3c_get_f32(buf + 20);
-        out.state.y = w3c_get_f32(buf + 24);
-        out.state.z = w3c_get_f32(buf + 28);
-        out.state.yaw = w3c_get_f32(buf + 32);
-        out.state.speed = w3c_get_f32(buf + 36);
-        out.state.area = w3c_get_u32(buf + 40);
-        out.state.flags = w3c_get_u32(buf + 44);
-        out.state.time = w3c_get_u32(buf + 48);
-        out.state.weather = w3c_get_u32(buf + 52);
-        out.gen = w3c_get_u32(buf + 56);
-        if (!isfinite(out.state.x) || !isfinite(out.state.y) || !isfinite(out.state.z) || !isfinite(out.state.yaw) ||
-            !isfinite(out.state.speed) || out.state.speed < 0.0f || out.state.time > W3C_DAY_SECONDS)
-            return W3C_ERR_VALUE;
+    } else if (out.type == W3C_STATE || out.type == W3C_LOOK) {
+        size_t sealed = w3c_sealed_size(out.type);
+        memcpy(out.sealed, buf + W3C_HEADER_SIZE, sealed);
+        out.gen = w3c_get_u32(buf + W3C_HEADER_SIZE + sealed);
     } else if (out.type == W3C_LEAVE) {
         out.gen = w3c_get_u32(buf + 20);
     } else if (out.type == W3C_JOIN_COOKIE) {
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);
-    } else if (out.type == W3C_LOOK) {
-        out.look.slot = buf[20];
-        if (out.look.slot >= W3C_LOOK_SLOTS || buf[69] || buf[70] || buf[71])
-            return W3C_ERR_VALUE;
-        size_t n = 0;
-        while (n < W3C_LOOK_NAME && buf[21 + n] >= 0x20 && buf[21 + n] <= 0x7e) {
-            out.look.name[n] = (char)buf[21 + n];
-            n++;
-        }
-        for (size_t i = n; i < W3C_LOOK_NAME; i++)
-            if (buf[21 + i] != 0)
-                return W3C_ERR_VALUE; /* not printable ASCII, or a byte after the end of the name */
-        out.gen = w3c_get_u32(buf + 72);
     }
     if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_STATE || out.type == W3C_LEAVE ||
         out.type == W3C_LOOK)

@@ -31,7 +31,7 @@ int net_status(void);
 /* Own player id, 0 until joined. */
 int net_player_id(void);
 
-/* Last accepted state seq of a peer as an int; 0 means no such peer (a real seq of 0 is reported as 1).
+/* Counter (low 32 bits) of the last accepted state of a peer as an int; 0 means no such peer (a counter of 0 is reported as 1).
  * Also captures the peer's state for net_peer_field. Script thread only. */
 int net_peer_seq(int id);
 

@@ -127,7 +127,13 @@ On Windows (PowerShell):
 $b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString("x2") })
 ```
 
-Traffic is not encrypted yet, so someone on the same network path, or whoever runs the relay, can see the code.
+Positions and looks are encrypted with a key derived from the session code, so neither someone on the same network
+path nor whoever runs the relay can read them or learn the code. They can still see who plays together, when, from
+which IP address, and how much traffic flows, and they can disconnect a player. Anyone who knows the code can read
+the session, including traffic they recorded earlier, so start a New session when someone leaves the group. A code
+from New session or the commands above is strong; a code typed by hand, such as `1111111111111111`, can be guessed.
+Codes used before version 9 of the protocol went over the network unencrypted: draw a new code after updating. The
+details are in [docs/protocol-security.md](docs/protocol-security.md).
 
 If the code is not 16 hex digits, the plugin turns networking off and writes `net off: bad session` to
 `bin/x64_dx12/witcher3-coop.log`.

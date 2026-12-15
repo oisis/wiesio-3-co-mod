@@ -4,7 +4,8 @@
 
 #include "session.c"
 
-#define SESSION 42u
+static struct w3c_keys keys, other_keys; /* the session's code and another one */
+#define SESSION ((uint32_t)keys.routing)
 #define TOKEN 0xC0FFEE0012345678ull /* the relay's: in our JOIN_ACK and in every STATE, LEAVE, PONG to us */
 
 static struct w3c_packet pkt(uint8_t type, uint8_t player, uint32_t seq)
@@ -26,15 +27,44 @@ static struct w3c_packet gen_pkt(uint8_t type, uint8_t player, uint32_t seq, uin
     return p;
 }
 
+/* The members of these tests: one instance per (player, generation, salt). A new salt is a new member in the slot. */
+static uint8_t salt;
+
+static void seal_as(struct w3c_packet *p, const struct w3c_keys *k, uint64_t counter)
+{
+    uint8_t instance[W3C_INSTANCE_SIZE] = {p->player, 0, 0, 0, 0, salt};
+    w3c_put_u32(instance + 1, p->gen);
+    w3c_seal(p, k, instance, counter);
+}
+
+/* A STATE or LOOK is sealed as the member of its player and generation, with the given counter. */
+static void feed_counter(struct w3c_session *s, struct w3c_packet p, uint64_t counter, uint32_t now)
+{
+    if (p.type == W3C_STATE || p.type == W3C_LOOK)
+        seal_as(&p, &keys, counter);
+    session_on_packet(s, &p, now);
+}
+
 static void feed(struct w3c_session *s, struct w3c_packet p, uint32_t now)
 {
-    session_on_packet(s, &p, now);
+    feed_counter(s, p, p.seq, now);
+}
+
+/* Feeds an already sealed packet that must change no receiver state; returns session_on_packet's result. */
+static int feed_dropped(struct w3c_session *s, struct w3c_packet p, uint32_t now)
+{
+    struct w3c_session before;
+    memcpy(&before, s, sizeof before);
+    int r = session_on_packet(s, &p, now);
+    assert(memcmp(before.peers, s->peers, sizeof s->peers) == 0);
+    assert(memcmp(before.retired, s->retired, sizeof s->retired) == 0 && before.retired_count == s->retired_count);
+    return r;
 }
 
 /* session_start and one JOIN with seq 0 sent, so ACK/REJECT with seq 0 answer it */
 static void start(struct w3c_session *s, uint32_t now)
 {
-    session_start(s, SESSION, now);
+    session_start(s, &keys, now);
     session_join_sent(s, 0);
 }
 
@@ -49,6 +79,8 @@ static void joined(struct w3c_session *s)
 int main(void)
 {
     struct w3c_session s;
+    w3c_derive_keys(&keys, 42);
+    w3c_derive_keys(&other_keys, 43);
 
     /* ids outside 1..5 are ignored, incl. an ACK */
     start(&s, 0);
@@ -71,21 +103,18 @@ int main(void)
     feed(&s, other, 0);
     assert(!s.peers[3].present);
 
-    /* seq: wrap-safe, equal and older dropped */
-    struct w3c_packet st = pkt(W3C_STATE, 3, 0xFFFFFFF0u);
+    /* counter: 64 bits, only its low 32 are the seq; lower and equal dropped */
+    struct w3c_packet st = pkt(W3C_STATE, 3, 0);
     st.state.x = 1.0f;
-    feed(&s, st, 100);
+    feed_counter(&s, st, 0xFFFFFFF0u, 100);
     assert(s.peers[3].present && s.peers[3].last_seq == 0xFFFFFFF0u && s.peers[3].last_state.state.x == 1.0f);
-    st.seq = 5;
     st.state.x = 2.0f;
-    feed(&s, st, 200);
+    feed_counter(&s, st, 0x100000005ull, 200); /* the seq wraps: still newer */
     assert(s.peers[3].last_seq == 5 && s.peers[3].last_state.state.x == 2.0f);
-    st.seq = 0xFFFFFFF1u;
     st.state.x = 3.0f;
-    feed(&s, st, 300);
+    feed_counter(&s, st, 0xFFFFFFF1u, 300);
     assert(s.peers[3].last_seq == 5 && s.peers[3].last_state.state.x == 2.0f);
-    st.seq = 5;
-    feed(&s, st, 300);
+    feed_counter(&s, st, 0x100000005ull, 300);
     assert(s.peers[3].last_state.state.x == 2.0f);
     assert(s.peers[3].last_heard_ms == 200); /* dropped packets do not refresh the alive timer */
 
@@ -268,7 +297,7 @@ int main(void)
 
     /* replies must answer a JOIN of the current attempt: a reply to the attempt before a re-join, to a JOIN not sent
      * yet, or before any JOIN, is ignored */
-    session_start(&s, SESSION, 0);
+    session_start(&s, &keys, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
     assert(s.status == W3C_JOINING);
     session_join_sent(&s, 100);
@@ -287,7 +316,7 @@ int main(void)
     assert(s.status == W3C_JOINING);
     feed(&s, pkt(W3C_JOIN_ACK, 4, 200), 3 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED && s.own_id == 4);
-    session_start(&s, SESSION, 0); /* JOIN seqs wrap */
+    session_start(&s, &keys, 0); /* JOIN seqs wrap */
     session_join_sent(&s, UINT32_MAX);
     session_join_sent(&s, 1);
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
@@ -329,6 +358,7 @@ int main(void)
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 300 + W3C_PONG_TIMEOUT_MS);
     feed(&s, gen_pkt(W3C_STATE, 3, 3, 5), 301 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED && !s.peers[3].present);
+    salt++; /* a new member of the slot, whose generation is the old one's again */
     feed(&s, gen_pkt(W3C_STATE, 3, 4, 5), 201 + W3C_LEAVE_MARK_MS); /* the mark expires: generations may go back */
     assert(s.peers[3].present);
 
@@ -427,30 +457,37 @@ int main(void)
         feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1);
         for (int slot = 0; slot < W3C_LOOK_SLOTS - 1; slot++) {
             lk.look.slot = (uint8_t)slot;
+            lk.seq++;
             feed(&s, lk, 2);
             assert(session_peer_look(&s, 3, 2) == 0); /* incomplete */
         }
         lk.look.slot = W3C_LOOK_SLOTS - 1;
         lk.look.name[0] = '\0'; /* an empty slot counts as arrived */
+        lk.seq++;
         feed(&s, lk, 2);
         int v = session_peer_look(&s, 3, 2);
         assert(v != 0);
+        lk.seq++;
         feed(&s, lk, 3); /* the same again: no change */
         assert(session_peer_look(&s, 3, 3) == v);
         strcpy(lk.look.name, "scabbard_silver_1_01");
+        lk.seq++;
         feed(&s, lk, 3);
         assert(session_peer_look(&s, 3, 3) != v && strcmp(s.peers[3].look[W3C_LOOK_SLOTS - 1], "scabbard_silver_1_01") == 0);
         v = session_peer_look(&s, 3, 3);
         strcpy(lk.look.name, "scabbard_silver_2_01"); /* every change, not every second one */
+        lk.seq++;
         feed(&s, lk, 3);
         assert(session_peer_look(&s, 3, 3) != v);
         v = session_peer_look(&s, 3, 3);
         lk.token = TOKEN + 1;
         strcpy(lk.look.name, "x");
+        lk.seq++;
         feed(&s, lk, 3);
         assert(session_peer_look(&s, 3, 3) == v); /* another token */
         lk.token = TOKEN;
         lk.gen = 6;
+        lk.seq++;
         feed(&s, lk, 3);
         assert(session_peer_look(&s, 3, 3) == v); /* an older membership */
         assert(session_peer_look(&s, 3, 3 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* timed out */
@@ -462,6 +499,117 @@ int main(void)
         assert(session_peer_look(&s, 2, 5) == 0 && session_peer_look(&s, 9, 5) == 0); /* ourselves, out of range */
         session_tick(&s, s.since_ms + W3C_PONG_TIMEOUT_MS + 1); /* the re-join after a lost relay keeps the count too */
         assert(s.status == W3C_JOINING && s.peers[3].look_changes == changes);
+    }
+
+    /* sealed STATE and LOOK (docs/protocol-security.md, section 4): nothing changes before a good MAC */
+    {
+        joined(&s);
+        struct w3c_packet a = gen_pkt(W3C_STATE, 3, 0, 7), sa;
+        a.state.x = 1.0f;
+        sa = a;
+        seal_as(&sa, &keys, 10);
+        session_on_packet(&s, &sa, 100);
+        assert(s.peers[3].present && s.peers[3].last_seq == 10 && s.peers[3].chan.bound && s.peers[3].chan.counter[0] == 10);
+        assert(feed_dropped(&s, sa, 101) == 0); /* a replay */
+        struct w3c_packet next = a; /* counter 11, genuine */
+        seal_as(&next, &keys, 11);
+        int reported = 0;
+        for (size_t i = 0; i < w3c_sealed_size(W3C_STATE); i++) { /* a bit flipped anywhere in the sealed part */
+            struct w3c_packet t = next;
+            t.sealed[i] ^= 1u << (i % 8);
+            reported += feed_dropped(&s, t, 101);
+        }
+        assert(reported == 3); /* a bad MAC is reported, once for the player */
+        struct w3c_packet forged = next; /* a forged counter of 2^64 - 1 */
+        memset(forged.sealed + W3C_INSTANCE_SIZE, 0xFF, 8);
+        feed_dropped(&s, forged, 101);
+        session_on_packet(&s, &next, 102); /* the sender's next real packet still counts */
+        assert(s.peers[3].last_seq == 11 && s.peers[3].chan.counter[0] == 11);
+
+        struct w3c_packet wrong = a; /* sealed with another code's key: reported once per player, once a second */
+        seal_as(&wrong, &other_keys, 12);
+        assert(feed_dropped(&s, wrong, 200) == 0); /* player 3 was reported above */
+        wrong.player = 4;
+        seal_as(&wrong, &other_keys, 12);
+        assert(feed_dropped(&s, wrong, 201) == 0); /* another player, but within a second */
+        assert(feed_dropped(&s, wrong, 1300) == 4);
+        assert(feed_dropped(&s, wrong, 1301) == 0);
+
+        struct w3c_packet relabelled = gen_pkt(W3C_STATE, 1, 0, 7); /* sealed as player 1, the header says 5 */
+        seal_as(&relabelled, &keys, 1);
+        relabelled.player = 5;
+        assert(feed_dropped(&s, relabelled, 2400) == 5 && !s.peers[5].chan.bound); /* the MAC fails: reported */
+
+        struct w3c_packet other_slot = gen_pkt(W3C_STATE, 4, 0, 7); /* player 3's instance, sealed for player 4 */
+        {
+            uint8_t instance[W3C_INSTANCE_SIZE] = {3, 0, 0, 0, 0, salt};
+            w3c_put_u32(instance + 1, 7);
+            w3c_seal(&other_slot, &keys, instance, 50);
+        }
+        assert(feed_dropped(&s, other_slot, 301) == 0 && !s.peers[4].chan.bound);
+
+        /* a counter is kept per type: a LOOK overtaken by a later STATE still counts, a lower one of its own type does not */
+        struct w3c_packet lk = gen_pkt(W3C_LOOK, 3, 0, 7), slk;
+        strcpy(lk.look.name, "x");
+        slk = lk;
+        seal_as(&slk, &keys, 5);
+        session_on_packet(&s, &slk, 302);
+        assert(s.peers[3].look_seen == 1 && s.peers[3].chan.counter[1] == 5);
+        feed_dropped(&s, slk, 303);
+        slk = lk;
+        seal_as(&slk, &keys, 4);
+        feed_dropped(&s, slk, 303);
+        struct w3c_packet later = a;
+        seal_as(&later, &keys, 30);
+        session_on_packet(&s, &later, 304);
+        slk = lk;
+        lk.look.slot = 1;
+        slk = lk;
+        seal_as(&slk, &keys, 6);
+        session_on_packet(&s, &slk, 305);
+        assert(s.peers[3].look_seen == 3 && s.peers[3].chan.counter[0] == 30 && s.peers[3].chan.counter[1] == 6);
+        struct w3c_packet lower = a; /* a STATE below the highest STATE counter, above the LOOK's */
+        seal_as(&lower, &keys, 20);
+        feed_dropped(&s, lower, 306);
+
+        /* a LEAVE retires the instance: its packets are dropped, whatever their counter */
+        uint8_t old_instance[W3C_INSTANCE_SIZE];
+        memcpy(old_instance, s.peers[3].chan.instance, sizeof old_instance);
+        feed(&s, gen_pkt(W3C_LEAVE, 3, 1, 7), 400);
+        assert(!s.peers[3].present && !s.peers[3].chan.bound && is_retired(&s, old_instance));
+        struct w3c_packet late = a;
+        seal_as(&late, &keys, 99);
+        assert(feed_dropped(&s, late, 401) == 0);
+        late.type = W3C_LOOK;
+        late.look.slot = 0;
+        seal_as(&late, &keys, 99);
+        assert(feed_dropped(&s, late, 401) == 0);
+
+        /* a member who replaces another in a slot (its LEAVE lost) retires it; the list keeps the last 16 */
+        for (uint32_t g = 1; g <= W3C_RETIRED_INSTANCES + 2; g++)
+            feed(&s, gen_pkt(W3C_STATE, 4, 1, 100 + g), 500);
+        uint8_t first[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt}, second[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt};
+        w3c_put_u32(first + 1, 101);
+        w3c_put_u32(second + 1, 102);
+        assert(!is_retired(&s, first) && is_retired(&s, second)); /* 17 retired, the oldest forgotten */
+    }
+
+    /* a re-join (lost PONGs) keeps what the receiver knows: the same members go on, replays stay dropped; a repeated
+     * ACK has the same token */
+    {
+        joined(&s);
+        struct w3c_packet st = gen_pkt(W3C_STATE, 3, 5, 7), sealed = st;
+        seal_as(&sealed, &keys, 5);
+        session_on_packet(&s, &sealed, 100);
+        assert(s.peers[3].present);
+        session_tick(&s, 101 + W3C_PONG_TIMEOUT_MS);
+        assert(s.status == W3C_JOINING && !s.peers[3].present);
+        session_join_sent(&s, 0);
+        feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 200 + W3C_PONG_TIMEOUT_MS);
+        assert(s.status == W3C_JOINED && s.token == TOKEN);
+        assert(feed_dropped(&s, sealed, 201 + W3C_PONG_TIMEOUT_MS) == 0 && !s.peers[3].present);
+        feed(&s, gen_pkt(W3C_STATE, 3, 6, 7), 201 + W3C_PONG_TIMEOUT_MS);
+        assert(s.peers[3].present && s.peers[3].last_seq == 6);
     }
 
     puts("session_test ok");

@@ -20,13 +20,19 @@ CFLAGS=(-std=c11 -Wall -Wextra -Werror -O2 "-DW3C_VERSION=\"$VERSION\"" -DW3C_VE
 WIN=(-target x86_64-windows-gnu)
 LINUX=(-target x86_64-linux-musl)
 
-rm -rf out && mkdir -p out/test  # stale outputs (deleted tests) must not survive
+rm -rf out && mkdir -p out/test out/obj  # stale outputs (deleted tests) must not survive
+
+# Monocypher (third_party/monocypher, vendored unmodified) is compiled on its own: its flags, no -Werror. The plugin,
+# the fakeclient and the tests link it; the relay never does (it never decrypts).
+MC_INC=(-I third_party/monocypher)
+"$ZIG" cc -std=c99 -O2 "${WIN[@]}" -c third_party/monocypher/monocypher.c -o out/obj/monocypher-win.o
+"$ZIG" cc -std=c99 -O2 "${LINUX[@]}" -c third_party/monocypher/monocypher.c -o out/obj/monocypher-linux.o
 
 client=(); for f in client/*.c; do [[ $f == *_test.c ]] || client+=("$f"); done
 server=(); for f in server/*.c; do [[ $f == *_test.c ]] || server+=("$f"); done
 
 if ((${#client[@]})); then
-    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${client[@]}" -lws2_32 -lbcrypt
+    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${MC_INC[@]}" "${client[@]}" out/obj/monocypher-win.o -lws2_32 -lbcrypt
     echo "built out/witcher3-coop.asi"
 fi
 if ((${#server[@]})); then
@@ -37,12 +43,12 @@ if ((${#server[@]})); then
     echo "built out/relay"
 fi
 if [[ -f tools/fakeclient.c ]]; then
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -o out/fakeclient tools/fakeclient.c
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" -o out/fakeclient tools/fakeclient.c out/obj/monocypher-linux.o
     echo "built out/fakeclient"
 fi
 for t in shared/*_test.c server/*_test.c client/*_test.c; do
     name=$(basename "$t" .c)
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -o "out/test/$name" "$t"
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" -o "out/test/$name" "$t" out/obj/monocypher-linux.o
     echo "built out/test/$name"
 done
 

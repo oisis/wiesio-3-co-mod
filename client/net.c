@@ -37,7 +37,10 @@ static SOCKET sock = INVALID_SOCKET;
 static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
 static uint16_t relay_port;
 static struct sockaddr_in relay_addr; /* the resolved relay_name; the socket is connected to it */
-static uint64_t session_id; /* the code: header session = low half, JOIN_COOKIE carries the high half; 0 = none */
+static uint64_t session_id; /* the session code, never on the wire; 0 = none */
+static struct w3c_keys keys; /* derived from session_id: the key and the routing id (header session = its low half,
+                              * JOIN_COOKIE carries the high half); the network thread only, after net_start */
+static struct w3c_sender tx; /* sealing of STATE and LOOK, network thread only */
 /* Requests from the scripts (W3C_Join, W3C_Leave, W3C_NewSession), guarded by lock: the network thread acts on them.
  * code is the session the scripts see (W3C_CodeQuarter): the configured one, then the last one asked for. */
 enum { REQ_NONE, REQ_JOIN, REQ_LEAVE };
@@ -50,7 +53,7 @@ static void send_packet(struct w3c_packet *p)
 {
     uint8_t buf[W3C_MAX_PACKET];
     p->mod_version = W3C_MOD_VERSION;
-    p->session = (uint32_t)session_id;
+    p->session = (uint32_t)keys.routing;
     p->seq = seq++;
     size_t len = w3c_encode(p, buf, sizeof buf);
     if (len > 0) {
@@ -58,7 +61,15 @@ static void send_packet(struct w3c_packet *p)
     }
 }
 
-static void send_state(uint64_t token)
+/* Seals p (a STATE or LOOK with its body filled in) with the next counter and sends it. */
+static void send_sealed(struct w3c_packet *p, uint8_t own_id)
+{
+    p->player = own_id; /* part of the associated data: the relay stamps the same id */
+    w3c_seal_next(p, &keys, &tx);
+    send_packet(p);
+}
+
+static void send_state(uint64_t token, uint8_t own_id)
 {
     struct w3c_packet p = {.type = W3C_STATE, .token = token};
     AcquireSRWLockShared(&lock);
@@ -74,11 +85,11 @@ static void send_state(uint64_t token)
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
-        send_packet(&p);
+        send_sealed(&p, own_id);
     }
 }
 
-static void send_look(uint64_t token, int slot)
+static void send_look(uint64_t token, uint8_t own_id, int slot)
 {
     struct w3c_packet p = {.type = W3C_LOOK, .token = token};
     p.look.slot = (uint8_t)slot;
@@ -88,7 +99,7 @@ static void send_look(uint64_t token, int slot)
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (set && updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) { /* in the world, as for STATE */
-        send_packet(&p);
+        send_sealed(&p, own_id);
     }
 }
 
@@ -105,8 +116,17 @@ static void receive_one(void)
         return; /* timeout, ICMP reset or malformed: drop silently */
     }
     AcquireSRWLockExclusive(&lock);
-    session_on_packet(&session, &p, (uint32_t)GetTickCount64());
+    int failed = session_on_packet(&session, &p, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
+    if (failed != 0) {
+        log_line("net: p=%d fails authentication (another code, or not a member)", failed);
+    }
+}
+
+/* The instance of a membership: never guessable, a repeated one reuses nonces. */
+static int random_bytes(uint8_t *buf, size_t n)
+{
+    return BCRYPT_SUCCESS(BCryptGenRandom(NULL, buf, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
 
 /* A failed startup must show as off to the scripts, not as joining forever. */
@@ -209,7 +229,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
     }
     AcquireSRWLockExclusive(&lock);
     if (session_id != 0) {
-        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
+        session_start(&session, &keys, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
     } else {
         session.status = W3C_OFF; /* the lookup loop may have left UNRESOLVED */
     }
@@ -239,16 +259,18 @@ static DWORD WINAPI net_thread(LPVOID arg)
             }
             if (req == REQ_JOIN) {
                 session_id = code;
-                session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
+                w3c_derive_keys(&keys, session_id); /* overwrites the old key */
+                session_start(&session, &keys, (uint32_t)GetTickCount64());
             } else {
-                session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* peers cleared */
+                w3c_wipe_keys(&keys);
+                session_start(&session, &keys, (uint32_t)GetTickCount64()); /* peers cleared */
                 session.status = W3C_OFF;
             }
             last = session.status;
             ReleaseSRWLockExclusive(&lock);
             next_join = 0;
             if (req == REQ_JOIN) {
-                log_line("join session=%04x...", (unsigned)(session_id >> 48)); /* the code admits anyone: a hint only */
+                log_line("join session=%04x...", (unsigned)(keys.routing >> 48)); /* a hint: the routing id, never the code */
             } else {
                 log_line("left");
             }
@@ -275,11 +297,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 next_ping = now + PING_INTERVAL_MS;
             }
             if (now >= next_state) {
-                send_state(token);
+                send_state(token, own_id);
                 next_state = now + STATE_INTERVAL_MS;
             }
             if (now >= next_look) {
-                send_look(token, look_slot);
+                send_look(token, own_id, look_slot);
                 look_slot = (look_slot + 1) % W3C_LOOK_SLOTS;
                 next_look = now + LOOK_INTERVAL_MS;
             }
@@ -294,7 +316,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         int have_cookie = session_take_cookie(&session, &cookie);
         ReleaseSRWLockExclusive(&lock);
         if (have_cookie) {
-            struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .cookie = cookie, .session_hi = (uint32_t)(session_id >> 32)};
+            struct w3c_packet jc = {.type = W3C_JOIN_COOKIE, .cookie = cookie, .session_hi = (uint32_t)(keys.routing >> 32)};
             send_packet(&jc);
             AcquireSRWLockExclusive(&lock);
             session_cookie_sent(&session, jc.seq);
@@ -307,6 +329,14 @@ static DWORD WINAPI net_thread(LPVOID arg)
         own_id = session.own_id;
         token = session.token;
         ReleaseSRWLockExclusive(&lock);
+        if (status == W3C_JOINED && !w3c_sender_member(&tx, token, random_bytes)) {
+            log_line("net failed: no random instance, not joined");
+            struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
+            send_packet(&leave); /* free the slot now */
+            closesocket(sock);
+            set_status_off();
+            return 0;
+        }
         if (status == last || status == W3C_OFF) {
             last = status;
             if (status == W3C_OFF) {
@@ -358,8 +388,9 @@ void net_start(const struct w3c_config *c)
     }
     session_id = c->session_state == W3C_CFG_OK ? c->session : 0;
     if (session_id != 0) {
+        w3c_derive_keys(&keys, session_id);
         log_line("config relay=%s:%u session=%04x...", c->relay, (unsigned)c->port,
-                 (unsigned)(session_id >> 48)); /* the code admits anyone: log only a hint */
+                 (unsigned)(keys.routing >> 48)); /* a hint: the routing id, never the code */
     } else {
         log_line("config relay=%s:%u, no session: off until one is joined", c->relay, (unsigned)c->port);
     }
@@ -370,7 +401,7 @@ void net_start(const struct w3c_config *c)
     code = session_id;
     net_running = 1;
     if (session_id != 0) {
-        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
+        session_start(&session, &keys, (uint32_t)GetTickCount64());
     }
     ReleaseSRWLockExclusive(&lock);
     HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
@@ -449,13 +480,13 @@ void net_set_state(float x, float y, float z, float yaw, float speed, int area, 
         return;
     }
     if (time < 0 || (uint32_t)time > W3C_DAY_SECONDS) {
-        time = 0; /* unknown: the relay drops a STATE with a time of day past midnight */
+        time = 0; /* unknown: a receiver drops a STATE with a time of day past midnight */
     }
     if (weather < 0) {
         weather = 0;
     }
     if (speed < 0.0f) {
-        speed = 0.0f; /* the relay drops a STATE with a negative speed */
+        speed = 0.0f; /* a receiver drops a STATE with a negative speed */
     }
     AcquireSRWLockExclusive(&lock);
     local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, (uint32_t)flags, (uint32_t)time, (uint32_t)weather,
