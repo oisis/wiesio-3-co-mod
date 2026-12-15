@@ -28,7 +28,7 @@ its remedy where there is one:
 | Former members | Anyone who once knew the code reads the session until NewSession. |
 | No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
 | Replay of an old recording to a receiver that never saw it | The key lives as long as the code. A malicious relay can replay a recorded stream of an earlier day to a player who joined later or restarted the game: a phantom player. True freshness would need challenges between peers, not worth it here. Remedy: NewSession. |
-| A replayed membership displacing a present member | The membership generation is plaintext and not in the AD (the relay stamps it). A relay or an on-path observer that recorded an earlier membership of a slot, which the receiver never saw, can replay it with a newer generation: the receiver takes it as the slot's new member and drops the real one until it joins again. The same remedy as the row above: NewSession; authenticated signalling is backlog T73. |
+| A replayed membership displacing a present member | The membership generation is plaintext and not in the AD (the relay stamps it). A relay or an on-path observer that recorded an earlier membership of a slot, which the receiver never saw, can replay it with a newer generation, or with any generation while the current member has been silent for more than 10 s (a loading screen): the receiver takes it as the slot's new member and drops the real one until it joins again. The same remedy as the row above: NewSession; authenticated signalling is backlog T73. |
 | Offline guessing of a code by someone who captured traffic or a routing id | See 2. |
 
 ## 2. Key source

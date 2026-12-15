@@ -133,8 +133,8 @@ static int random_bytes(uint8_t *buf, size_t n)
 static void set_status_off(void)
 {
     AcquireSRWLockExclusive(&lock);
+    session_start(&session, &keys, (uint32_t)GetTickCount64()); /* no player id, no peers */
     session.status = W3C_OFF;
-    session.own_id = 0;
     net_running = 0; /* the thread is gone: join requests can no longer be served */
     w3c_wipe_keys(&keys);
     request = REQ_NONE;
