@@ -285,6 +285,14 @@ var w3cPuppetBoat : array<W3Boat>;
 @addField(CR4Player)
 var w3cPuppetBoatSpawned : array<float>;
 
+// Engine time of the last horse spawn: at most one a second, as the boat (a peer flipping its mounted flag cannot churn
+// entities), and how many were spawned (read by ghost_toggle).
+@addField(CR4Player)
+var w3cPuppetHorseSpawned : array<float>;
+
+@addField(CR4Player)
+var w3cPuppetHorseSpawns : array<int>;
+
 @addField(CR4Player)
 var w3cPuppetBoatTime : array<float>;
 
@@ -356,6 +364,15 @@ function W3CPuppetUp(id : int) : bool
 	if (w3cPuppets[id])
 		return true;
 	return false;
+}
+
+// Horses spawned for peer id's puppets so far (ghost_toggle).
+@addMethod(CR4Player)
+function W3CPuppetHorseSpawns(id : int) : int
+{
+	if (w3cPuppetHorseSpawns.Size() != 6)
+		return 0;
+	return w3cPuppetHorseSpawns[id];
 }
 
 @addMethod(CR4Player)
@@ -558,9 +575,11 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 
 	npc = w3cPuppets[id];
 	horse = w3cPuppetHorse[id];
-	if (w3cPuppetMounted[id] && !horse && !w3cPuppetBoat[id] && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry()))
+	if (w3cPuppetMounted[id] && !horse && !w3cPuppetBoat[id] && (w3cPuppetHorseFailed[id] == 0.0 || now - w3cPuppetHorseFailed[id] > W3CPuppetHorseRetry())
+		&& (w3cPuppetHorseSpawned[id] == 0.0 || now - w3cPuppetHorseSpawned[id] > 1.0))
 	{
 		w3cPuppetHorseFailed[id] = now;  // cleared below once the puppet sits on its horse
+		w3cPuppetHorseSpawned[id] = now;
 		template = (CEntityTemplate)LoadResource('horse');
 		if (!template)
 		{
@@ -571,6 +590,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		horse = (CNewNPC)theGame.CreateEntity(template,
 			W3CPuppetClear(npc.GetWorldPosition(), w3cPuppetTarget[id], true), EulerAngles(0, w3cPuppetYaw[id], 0),
 			true, false, false, PM_DontPersist, tags);
+		w3cPuppetHorseSpawns[id] += 1;
 		if (!horse)
 		{
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
@@ -1289,6 +1309,8 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetSailing.Resize(6);
 		w3cPuppetBoat.Resize(6);
 		w3cPuppetBoatSpawned.Resize(6);
+		w3cPuppetHorseSpawned.Resize(6);
+		w3cPuppetHorseSpawns.Resize(6);
 		w3cPuppetBoatTime.Resize(6);
 		w3cPuppetInBoat.Resize(6);
 		w3cPuppetCollide.Resize(6);

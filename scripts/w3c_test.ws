@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame';
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle';
 }
 
 @addField(CR4Game)
@@ -254,6 +254,56 @@ function W3CTestGhostLeave() : bool
 		return W3CTestGhostGone(now);
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail("no result within 180 s");
+	return false;
+}
+
+// ghost_toggle: the peer flips its mounted flag every 0.2 s until it leaves. While its puppet is up, at most one horse a
+// second is spawned (and some are: the toggling arrives); after the LEAVE no horse of it is left.
+// (w3cGhostPhase, w3cGhostId, w3cGhostUpTime as in ghost_leave; w3cGhostSamples: horse spawns when the puppet came up)
+@addMethod(CR4Player)
+function W3CTestToggle() : bool
+{
+	var id : int;
+	var up : float;
+	var spawns : int;
+
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && id != 0)
+	{
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cGhostUpTime = w3cTestTime;
+		w3cGhostSamples = W3CPuppetHorseSpawns(id);
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+	}
+	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)
+		return W3CTestGhostFail("no puppet within 120 s");
+	else if (w3cGhostPhase == 2)
+	{
+		up = w3cTestTime - w3cGhostUpTime;
+		spawns = W3CPuppetHorseSpawns(w3cGhostId) - w3cGhostSamples;
+		if (spawns > FloorF(up) + 2)  // one a second, the first at once, and one more for rounding
+			return W3CTestGhostFail(IntToString(spawns) + " horses in " + FloatToStringPrec(up, 1) + " s");
+		if (id == 0)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO toggle horses " + IntToString(spawns) + " in " + FloatToStringPrec(up, 1) + " s");
+			if (theGame.GetEntityByTag(W3CPuppetHorseTag(w3cGhostId)))
+				return W3CTestGhostFail("a horse of player " + IntToString(w3cGhostId) + " is left after the LEAVE");
+			if (up < 10.0 || spawns < 5)
+				return W3CTestGhostFail(IntToString(spawns) + " horses in " + FloatToStringPrec(up, 1) + " s: the toggling did not arrive");
+			LogChannel('W3C', "W3C-TEST PASS ghost_toggle");
+			return true;
+		}
+	}
+	if (w3cTestTime > 240.0)
+		return W3CTestGhostFail("no result within 240 s");
 	return false;
 }
 
@@ -698,6 +748,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'world_sync')
 	{
 		if (!W3CTestWorldSync())
+			return;
+	}
+	else if (scenario == 'ghost_toggle')
+	{
+		if (!W3CTestToggle())
 			return;
 	}
 	else if (scenario == 'ghost_leave')
