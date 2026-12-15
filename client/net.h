@@ -12,6 +12,16 @@ void net_start(const struct w3c_config *c);
 /* Stores the local player state; the net thread sends it while it is fresh. Non-finite values are ignored. */
 void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags, int time, int weather);
 
+/* Session changes from the scripts (T60), done by the network thread: net_join leaves the current session (LEAVE when
+ * joined) and joins code (no-op for the session it is already in or joining; code 0 is ignored); net_leave sends LEAVE
+ * and turns off; net_new_session joins a fresh random code and returns 1, or 0 without a random source or a relay.
+ * Nothing happens without a relay in the config. net_code_quarter(i): 16-bit quarter i (0 = highest) of the current code
+ * (the configured one, then the last asked for; 0 for none). */
+void net_join(uint64_t code);
+void net_leave(void);
+int net_new_session(void);
+int net_code_quarter(int i);
+
 /* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full), -3 relay unreachable (still trying). */
 int net_status(void);
 

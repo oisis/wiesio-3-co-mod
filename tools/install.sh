@@ -133,6 +133,8 @@ done <tools/third_party.txt
 
 [[ -f out/witcher3-coop.asi ]] || die "out/witcher3-coop.asi missing, run tools/build.sh first"
 REL+=(bin/x64_dx12/witcher3-coop.asi); SRC+=(out/witcher3-coop.asi); MEM+=('')
+[[ -f out/config/w3coop.xml ]] || die "out/config/w3coop.xml missing, run tools/build.sh first"
+REL+=(bin/config/r4game/user_config_matrix/pc/w3coop.xml); SRC+=(out/config/w3coop.xml); MEM+=('')  # options page
 [[ -n $(find out/scripts -name '*.ws' -print -quit 2>/dev/null) ]] || die "out/scripts missing, run tools/build.sh first"
 while IFS= read -r -d '' f; do
     REL+=("mods/modWitcher3Coop/content/scripts/${f#out/scripts/}"); SRC+=("$f"); MEM+=('')

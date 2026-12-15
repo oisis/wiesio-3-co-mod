@@ -129,6 +129,9 @@ foreach ($line in [IO.File]::ReadAllLines((Join-Path $PSScriptRoot 'third_party.
 $out = Join-Path $Root 'out'
 if (-not (Exists (Join-Path $out 'witcher3-coop.asi'))) { Die 'out/witcher3-coop.asi missing, run tools/build.sh first' }
 $items.Add(@{ Rel = 'bin/x64_dx12/witcher3-coop.asi'; Src = (Join-Path $out 'witcher3-coop.asi'); Member = '' })
+$xml = Join-Path (Join-Path $out 'config') 'w3coop.xml'
+if (-not (Exists $xml)) { Die 'out/config/w3coop.xml missing, run tools/build.sh first' }
+$items.Add(@{ Rel = 'bin/config/r4game/user_config_matrix/pc/w3coop.xml'; Src = $xml; Member = '' }) # options page
 $scripts = Join-Path $out 'scripts'
 $wsFiles = @(if (Exists $scripts) { Get-ChildItem -LiteralPath $scripts -Recurse -File | Sort-Object FullName })
 if (-not ($wsFiles | Where-Object { $_.Extension -eq '.ws' })) { Die 'out/scripts missing, run tools/build.sh first' }

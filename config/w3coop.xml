@@ -1,0 +1,331 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<!-- witcher3-coop options page (T60): scripts/w3c_menu.ws reads and writes these values. Installed into
+     bin/config/r4game/user_config_matrix/pc/ (docs/re/witcherscript-api.md, section 9). -->
+<UserConfig>
+	<Group id="W3Coop" displayName="Co-op">
+		<VisibleVars>
+			<Var id="Online" displayName="Online" displayType="TOGGLE"/>
+			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
+			<Var id="C0" displayName="Code digit 1" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C0" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C0" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C0" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C0" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C0" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C0" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C0" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C0" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C0" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C0" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C0" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C0" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C0" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C0" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C0" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C0" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C1" displayName="Code digit 2" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C1" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C1" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C1" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C1" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C1" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C1" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C1" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C1" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C1" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C1" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C1" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C1" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C1" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C1" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C1" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C1" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C2" displayName="Code digit 3" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C2" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C2" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C2" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C2" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C2" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C2" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C2" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C2" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C2" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C2" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C2" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C2" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C2" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C2" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C2" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C2" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C3" displayName="Code digit 4" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C3" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C3" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C3" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C3" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C3" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C3" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C3" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C3" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C3" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C3" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C3" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C3" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C3" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C3" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C3" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C3" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C4" displayName="Code digit 5" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C4" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C4" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C4" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C4" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C4" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C4" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C4" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C4" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C4" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C4" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C4" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C4" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C4" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C4" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C4" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C4" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C5" displayName="Code digit 6" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C5" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C5" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C5" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C5" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C5" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C5" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C5" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C5" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C5" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C5" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C5" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C5" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C5" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C5" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C5" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C5" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C6" displayName="Code digit 7" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C6" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C6" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C6" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C6" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C6" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C6" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C6" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C6" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C6" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C6" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C6" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C6" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C6" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C6" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C6" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C6" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C7" displayName="Code digit 8" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C7" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C7" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C7" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C7" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C7" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C7" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C7" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C7" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C7" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C7" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C7" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C7" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C7" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C7" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C7" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C7" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C8" displayName="Code digit 9" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C8" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C8" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C8" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C8" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C8" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C8" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C8" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C8" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C8" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C8" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C8" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C8" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C8" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C8" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C8" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C8" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C9" displayName="Code digit 10" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C9" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C9" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C9" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C9" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C9" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C9" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C9" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C9" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C9" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C9" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C9" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C9" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C9" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C9" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C9" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C9" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C10" displayName="Code digit 11" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C10" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C10" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C10" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C10" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C10" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C10" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C10" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C10" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C10" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C10" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C10" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C10" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C10" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C10" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C10" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C10" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C11" displayName="Code digit 12" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C11" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C11" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C11" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C11" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C11" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C11" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C11" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C11" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C11" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C11" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C11" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C11" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C11" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C11" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C11" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C11" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C12" displayName="Code digit 13" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C12" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C12" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C12" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C12" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C12" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C12" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C12" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C12" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C12" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C12" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C12" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C12" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C12" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C12" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C12" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C12" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C13" displayName="Code digit 14" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C13" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C13" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C13" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C13" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C13" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C13" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C13" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C13" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C13" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C13" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C13" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C13" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C13" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C13" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C13" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C13" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C14" displayName="Code digit 15" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C14" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C14" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C14" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C14" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C14" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C14" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C14" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C14" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C14" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C14" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C14" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C14" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C14" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C14" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C14" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C14" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="C15" displayName="Code digit 16" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="0"><Entry varId="C15" value="0"/></Option>
+					<Option id="1" displayName="1"><Entry varId="C15" value="1"/></Option>
+					<Option id="2" displayName="2"><Entry varId="C15" value="2"/></Option>
+					<Option id="3" displayName="3"><Entry varId="C15" value="3"/></Option>
+					<Option id="4" displayName="4"><Entry varId="C15" value="4"/></Option>
+					<Option id="5" displayName="5"><Entry varId="C15" value="5"/></Option>
+					<Option id="6" displayName="6"><Entry varId="C15" value="6"/></Option>
+					<Option id="7" displayName="7"><Entry varId="C15" value="7"/></Option>
+					<Option id="8" displayName="8"><Entry varId="C15" value="8"/></Option>
+					<Option id="9" displayName="9"><Entry varId="C15" value="9"/></Option>
+					<Option id="10" displayName="A"><Entry varId="C15" value="10"/></Option>
+					<Option id="11" displayName="B"><Entry varId="C15" value="11"/></Option>
+					<Option id="12" displayName="C"><Entry varId="C15" value="12"/></Option>
+					<Option id="13" displayName="D"><Entry varId="C15" value="13"/></Option>
+					<Option id="14" displayName="E"><Entry varId="C15" value="14"/></Option>
+					<Option id="15" displayName="F"><Entry varId="C15" value="15"/></Option>
+				</OptionsArray>
+			</Var>
+		</VisibleVars>
+	</Group>
+</UserConfig>

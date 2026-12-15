@@ -2,7 +2,8 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
+#                                        join_ingame. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -22,6 +23,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 EARLY=""     # the orbiter starts with the relay instead, before the game joins: it is player 1
+KEEP_USER=""  # the scenario writes the user settings (options page): back them up and restore them afterwards
 RELAY_ARGS=()  # extra relay arguments
 NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothing listens, or a name that never resolves
 RESTART=""   # the relay container restarts when the script asks for it
@@ -59,6 +61,8 @@ case $SCENARIO in
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
     # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws); it runs
     # through the game's start until cleanup ends it
+    # the options page leaves, re-joins (the orbiter's puppet comes) and starts a new session (it goes)
+    join_ingame) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 86400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
@@ -71,6 +75,7 @@ DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
 BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
 SETTINGS=$DOCS/mods.settings
+USER_SETTINGS=$DOCS/dx12user.settings
 
 pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
 
@@ -86,6 +91,7 @@ placed=""
 relay_up=""
 recorder_pid=""
 orbiter_pid=""
+user_saved=""  # set once the player's dx12user.settings is backed up
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
 
@@ -135,6 +141,11 @@ cleanup() {
     for f in "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" "$BIN/WitcherNativeBridge.log" "$SETTINGS"; do
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
+    if [[ $user_saved == 1 ]]; then  # the game is gone: put the player's settings back
+        cp -p "$RESULTS/dx12user.settings.before" "$USER_SETTINGS"
+    elif [[ $user_saved == none ]]; then
+        rm -f "$USER_SETTINGS"
+    fi
     if [[ -n $placed ]]; then
         rm -f "$FIXTURE_SAV" "$FIXTURE_PNG"
         if [[ $(save_hashes) != "$(cat "$SAVES_BEFORE")" ]]; then
@@ -153,6 +164,16 @@ if [[ -f $SETTINGS ]]; then
     cp "$SETTINGS" "$RESULTS/mods.settings.before"
     awk '/^\[/ {skip = (tolower($0) ~ /^\[modwitcher3coop\]/)} !skip' "$SETTINGS" >"$SETTINGS.w3c-tmp"
     mv "$SETTINGS.w3c-tmp" "$SETTINGS"
+fi
+# the player's own options page values (maybe a real code with Online on) must not take part: drop our section
+if [[ -n $KEEP_USER ]]; then
+    user_saved=none  # no settings file yet: cleanup removes the one the game writes
+    if [[ -f $USER_SETTINGS ]]; then
+        cp -p "$USER_SETTINGS" "$RESULTS/dx12user.settings.before"
+        user_saved=1
+        awk '/^\[/ {skip = (tolower($0) ~ /^\[w3coop\]/)} !skip' "$USER_SETTINGS" >"$USER_SETTINGS.w3c-tmp"
+        mv "$USER_SETTINGS.w3c-tmp" "$USER_SETTINGS"
+    fi
 fi
 
 if [[ -n $FIXTURE ]]; then
@@ -292,6 +313,19 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     # its name is not in the table yet: 0, unknown)
     if [[ $SCENARIO == world_sync ]] && ! awk '$1 == "STATE" { n++; if ($12 < 1 || $12 > 86400) bad++; if ($13 >= 1) known++ } END { exit !(n >= 100 && !bad && known >= 100) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: world_sync passed in the script but the game's STATEs lack a time of day or weather code (fakeclient.log)"
+    fi
+    # the options page: joined, left (the relay drops the member at once), joined again, then a new session; the code is
+    # never written out beyond its first 4 hex digits
+    if [[ $SCENARIO == join_ingame ]] && ! { fresh "$BIN/witcher3-coop.log" &&
+        awk '/joined p=/ {j++} / left\r?$/ && j == 1 {l = 1} /join session=/ && l {n++} END {exit !(l && n == 2 && j == 3)}' "$BIN/witcher3-coop.log" &&
+        docker logs "$RELAY_NAME" 2>&1 | grep -q '^leave s='; }; then
+        finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, two joins and three joined, or the relay no leave"
+    fi
+    if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}' "$BIN/witcher3-coop.log"; then
+        finish 1 "ingame: join_ingame wrote a whole session code into the plugin log"
+    fi
+    if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}|([0-9a-f]{4} ){3}[0-9a-f]{4}' "$SLOG"; then
+        finish 1 "ingame: join_ingame wrote a session code into scriptslog.txt"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"

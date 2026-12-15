@@ -51,3 +51,6 @@ if [[ -d scripts ]]; then
     find out/scripts -name '*.ws' -exec sed -i "s/@W3C_VERSION@/$VERSION/g" {} +
     echo "built out/scripts"
 fi
+mkdir -p out/config
+cp config/w3coop.xml out/config/w3coop.xml  # the options page (T60)
+echo "built out/config"

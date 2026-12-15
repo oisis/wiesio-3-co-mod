@@ -79,6 +79,8 @@ function W3CNetStatusText(status : int) : string
 	{
 		case 2:
 			return "Co-op: joined as Player " + IntToString(W3C_PlayerId());
+		case 0:
+			return "Co-op: offline";
 		case 1:
 			return "Co-op: connection lost, reconnecting";
 		case -1:
@@ -291,6 +293,8 @@ timer function W3CNetTick(dt : float, id : int) : void
 	var flags : int;
 
 	theGame.W3CNetNotify(W3C_Status());
+	if (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame')  // tests set their session in the control file
+		W3CMenuTick();
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
 	flags = 0;
 	horse = (CNewNPC)GetUsedVehicle();
@@ -340,7 +344,8 @@ timer function W3CNetTick(dt : float, id : int) : void
 function OnSpawned(spawnData : SEntitySpawnData) : void
 {
 	wrappedMethod(spawnData);
-	if (W3C_Status() != 0)  // also when rejected or unreachable: the tick tells the player
+	// also when rejected or unreachable (the tick tells the player), and with the options page (it can go online)
+	if (W3C_Status() != 0 || theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") >= 0)
 		AddTimer('W3CNetTick', 0.f, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);

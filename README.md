@@ -87,8 +87,8 @@ itself needs community fixes to run there.
 
 ## Joining a session
 
-Everyone who wants to play together writes the same relay address and session code into
-`bin/x64_dx12/witcher3-coop.ini` in the game folder:
+Everyone who wants to play together writes the same relay address into `bin/x64_dx12/witcher3-coop.ini` in the
+game folder. The session code can go there too, or be set in the game:
 
 ```ini
 relay=203.0.113.10
@@ -97,9 +97,22 @@ session=<16 hex digits, see below>
 ```
 
 `relay` is the relay's full host name (such as `relay.example.org`, with at least one dot) or IPv4 address. IPv6
-does not work yet. `port` is optional and defaults to 40100. `session` is
-exactly 16 hex digits. Anyone who knows the code can join, so generate it with one of the commands below and share it
-only with your group. One player makes the code and sends it to the others.
+does not work yet. `port` is optional and defaults to 40100. `session` is optional and is
+exactly 16 hex digits. Anyone who knows the code can join, so share it only with your group. One player makes the
+code and sends it to the others.
+
+In the game, the options menu has a Co-op page:
+
+- New session draws a random code, shows it in a notification and on the page, and joins it.
+- Code digit 1 to 16 hold the code. A player who got a code picks its 16 digits here.
+- Online joins the code on the page when turned on and leaves the session when turned off. Changing a digit while
+  online joins the new code.
+
+The page keeps its values for the next start, in `Documents/The Witcher 3/dx12user.settings`; that file holds the
+code too, so do not share it. When it was never used, the plugin joins the code from the ini file, and
+the page shows that code. The page does nothing without a `relay` line in the ini file.
+
+To make a code outside the game:
 
 On Linux or macOS:
 

@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync';
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame';
 }
 
 @addField(CR4Game)
@@ -690,6 +690,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestSendState())
 			return;
 	}
+	else if (scenario == 'join_ingame')
+	{
+		if (!W3CTestJoinIngame())
+			return;
+	}
 	else if (scenario == 'world_sync')
 	{
 		if (!W3CTestWorldSync())
@@ -743,6 +748,77 @@ timer function W3CTestTick(dt : float, id : int) : void
 	}
 	w3cTestDone = true;
 	theGame.RequestExit();
+}
+
+// join_ingame: the options page drives the session (T60). Joined from the control file, the page gets its code and
+// Online off: the plugin leaves (status 0); Online on: it joins again and the orbiter's puppet comes; New session: a
+// fresh code, joined, and the orbiter (still in the old session) is gone. Each step within 20 s (the puppet: 60 s).
+@addField(CR4Player)
+var w3cJoinPhase : int;
+
+@addField(CR4Player)
+var w3cJoinSince : float;
+
+@addField(CR4Player)
+var w3cJoinOld : string;
+
+@addMethod(CR4Player)
+function W3CTestJoinStep(phase : int, info : string) : void
+{
+	w3cJoinPhase = phase;
+	w3cJoinSince = w3cTestTime;
+	LogChannel('W3C', "W3C-TEST-INFO " + info);
+}
+
+@addMethod(CR4Player)
+function W3CTestJoinIngame() : bool
+{
+	var w : CInGameConfigWrapper;
+	var status : int;
+	var limit : float;
+
+	w = theGame.GetInGameConfigWrapper();
+	status = W3C_Status();
+	limit = 20.0;
+	if (w3cJoinPhase == 3)
+		limit = 60.0;
+	if (w3cJoinPhase > 0 && w3cTestTime - w3cJoinSince > limit)
+		return W3CTestGhostFail("phase " + IntToString(w3cJoinPhase) + " not done in " + FloatToStringPrec(limit, 0)
+			+ " s: status " + IntToString(status) + ", puppet " + IntToString(W3CTestAnyPuppet()));
+	if (w3cJoinPhase == 0)
+	{
+		if (w.GetGroupIdx("W3Coop") < 0)
+			return W3CTestGhostFail("the options page is not installed");
+		if (status == 2)
+		{
+			if (W3CMenuCode() == "")
+				return W3CTestGhostFail("the page did not get the ini's code");
+			w3cJoinOld = W3CMenuCode();
+			w.SetVarValue('W3Coop', 'Online', "false");
+			W3CTestJoinStep(1, "join leaving");
+		}
+		else if (w3cTestTime > 30.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(status));
+	}
+	else if (w3cJoinPhase == 1 && status == 0)
+	{
+		w.SetVarValue('W3Coop', 'Online', "true");
+		W3CTestJoinStep(2, "join rejoining");
+	}
+	else if (w3cJoinPhase == 2 && status == 2)
+		W3CTestJoinStep(3, "waiting for peer");
+	else if (w3cJoinPhase == 3 && W3CTestAnyPuppet() != 0)
+	{
+		w.SetVarValue('W3Coop', 'NewSession', "true");
+		W3CTestJoinStep(4, "join new session");
+	}
+	else if (w3cJoinPhase == 4 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != w3cJoinOld
+		&& w.GetVarValue('W3Coop', 'Online') == "true" && w.GetVarValue('W3Coop', 'NewSession') == "false")
+	{
+		LogChannel('W3C', "W3C-TEST PASS join_ingame");
+		return true;
+	}
+	return false;
 }
 
 // world_sync: the fakeclient joined before us (player 1) and advertises a time of day and a storm. Once its state is

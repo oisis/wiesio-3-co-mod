@@ -144,6 +144,39 @@ static void native_peer_item(void *ctx, void *frame, void *result)
     return_name_from_string(frame, result, wide);
 }
 
+/* W3C_Join(q0, q1, q2, q3): the session code as four 16-bit quarters, q0 the highest (scripts have no shifts). */
+static void native_join(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    uint64_t c = 0;
+    for (int i = 0; i < 4; i++) {
+        c = c << 16 | ((unsigned)read_int_parameter(frame) & 0xFFFFu);
+    }
+    net_join(c);
+    return_void(frame);
+}
+
+static void native_leave(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    net_leave();
+    return_void(frame);
+}
+
+static void native_new_session(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_new_session());
+}
+
+static void native_code_quarter(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_code_quarter(read_int_parameter(frame)));
+}
+
 static int fail(const char *reason, const char *detail)
 {
     log_line("bridge failed: %s%s", reason, detail);
@@ -185,6 +218,10 @@ int bridge_init(const char *test_scenario)
         {"W3C_SetLook", native_set_look},
         {"W3C_PeerLook", native_peer_look},
         {"W3C_PeerItem", native_peer_item},
+        {"W3C_Join", native_join},
+        {"W3C_Leave", native_leave},
+        {"W3C_NewSession", native_new_session},
+        {"W3C_CodeQuarter", native_code_quarter},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {
         if (!register_native(natives[i].name, natives[i].impl)) {

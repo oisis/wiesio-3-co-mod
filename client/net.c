@@ -37,7 +37,13 @@ static SOCKET sock = INVALID_SOCKET;
 static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
 static uint16_t relay_port;
 static struct sockaddr_in relay_addr; /* the resolved relay_name; the socket is connected to it */
-static uint64_t session_id; /* the code: header session = low half, JOIN_COOKIE carries the high half */
+static uint64_t session_id; /* the code: header session = low half, JOIN_COOKIE carries the high half; 0 = none */
+/* Requests from the scripts (W3C_Join, W3C_Leave, W3C_NewSession), guarded by lock: the network thread acts on them.
+ * code is the session the scripts see (W3C_CodeQuarter): the configured one, then the last one asked for. */
+enum { REQ_NONE, REQ_JOIN, REQ_LEAVE };
+static int request;
+static uint64_t code;
+static int net_running; /* guarded by lock: the network thread was started (the relay is configured) */
 static uint32_t seq; /* JOIN: join request id; later packets: send counter */
 
 static void send_packet(struct w3c_packet *p)
@@ -108,6 +114,7 @@ static void set_status_off(void)
 {
     AcquireSRWLockExclusive(&lock);
     session.status = W3C_OFF;
+    net_running = 0; /* the thread is gone: join requests can no longer be served */
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -200,7 +207,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
         return 0;
     }
     AcquireSRWLockExclusive(&lock);
-    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
+    if (session_id != 0) {
+        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* a slow lookup must not eat the join deadline */
+    } else {
+        session.status = W3C_OFF; /* the lookup loop may have left UNRESOLVED */
+    }
     ReleaseSRWLockExclusive(&lock);
 
     uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_resolve = 0;
@@ -210,10 +221,37 @@ static DWORD WINAPI net_thread(LPVOID arg)
         log_line("net: no random join id, using the tick count");
         seq = GetTickCount();
     }
-    enum w3c_status last = W3C_JOINING;
+    enum w3c_status last = session_id != 0 ? W3C_JOINING : W3C_OFF;
     uint8_t own_id = 0;
     uint64_t token = 0; /* the member token from JOIN_ACK */
     for (;;) {
+        AcquireSRWLockExclusive(&lock);
+        int req = request;
+        uint64_t want = code;
+        request = REQ_NONE;
+        ReleaseSRWLockExclusive(&lock);
+        if (req != REQ_NONE && !(req == REQ_JOIN && want == session_id && last != W3C_OFF)) {
+            if (last == W3C_JOINED) { /* the relay frees our slot at once instead of after its timeout */
+                struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
+                send_packet(&leave);
+            }
+            AcquireSRWLockExclusive(&lock);
+            if (req == REQ_JOIN) {
+                session_id = want;
+                session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
+            } else {
+                session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* peers cleared */
+                session.status = W3C_OFF;
+            }
+            last = session.status;
+            ReleaseSRWLockExclusive(&lock);
+            next_join = 0;
+            if (req == REQ_JOIN) {
+                log_line("join session=%04x...", (unsigned)(session_id >> 48)); /* the code admits anyone: a hint only */
+            } else {
+                log_line("left");
+            }
+        }
         uint64_t now = GetTickCount64();
         if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL) && now >= next_join) {
             struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
@@ -266,7 +304,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
         own_id = session.own_id;
         token = session.token;
         ReleaseSRWLockExclusive(&lock);
-        if (status == last) {
+        if (status == last || status == W3C_OFF) {
+            last = status;
+            if (status == W3C_OFF) {
+                Sleep(RECV_TIMEOUT_MS); /* receive_one returns at once with nothing to receive on some stacks */
+            }
             continue;
         }
         last = status;
@@ -283,6 +325,9 @@ static DWORD WINAPI net_thread(LPVOID arg)
             next_join = now + FULL_JOIN_INTERVAL_MS;
         } else {
             log_line("rejected version");
+            AcquireSRWLockExclusive(&lock);
+            net_running = 0;
+            ReleaseSRWLockExclusive(&lock);
             closesocket(sock);
             return 0; /* terminal */
         }
@@ -303,18 +348,26 @@ void net_start(const struct w3c_config *c)
         log_line("net off: bad session");
         return;
     }
-    if (c->relay_state != W3C_CFG_OK || c->session_state != W3C_CFG_OK) {
+    if (c->relay_state != W3C_CFG_OK) {
         log_line("net off: no config");
         return;
     }
-    log_line("config relay=%s:%u session=%04x...", c->relay, (unsigned)c->port,
-             (unsigned)(c->session >> 48)); /* the code admits anyone: log only a hint */
+    session_id = c->session_state == W3C_CFG_OK ? c->session : 0;
+    if (session_id != 0) {
+        log_line("config relay=%s:%u session=%04x...", c->relay, (unsigned)c->port,
+                 (unsigned)(session_id >> 48)); /* the code admits anyone: log only a hint */
+    } else {
+        log_line("config relay=%s:%u, no session: off until one is joined", c->relay, (unsigned)c->port);
+    }
 
     strcpy(relay_name, c->relay);
     relay_port = c->port;
-    session_id = c->session;
     AcquireSRWLockExclusive(&lock);
-    session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
+    code = session_id;
+    net_running = 1;
+    if (session_id != 0) {
+        session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
+    }
     ReleaseSRWLockExclusive(&lock);
     HANDLE h = CreateThread(NULL, 0, net_thread, NULL, 0, NULL);
     if (h == NULL) {
@@ -323,6 +376,58 @@ void net_start(const struct w3c_config *c)
         return;
     }
     CloseHandle(h);
+}
+
+void net_join(uint64_t want)
+{
+    if (want == 0) {
+        return; /* 0 means no session */
+    }
+    AcquireSRWLockExclusive(&lock);
+    if (net_running) {
+        code = want;
+        request = REQ_JOIN;
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+void net_leave(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    if (net_running) {
+        request = REQ_LEAVE;
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+int net_new_session(void)
+{
+    uint64_t fresh = 0;
+    while (fresh == 0) {
+        if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&fresh, sizeof fresh, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
+            log_line("net: no random session code");
+            return 0; /* never a guessable code */
+        }
+    }
+    AcquireSRWLockShared(&lock);
+    int running = net_running;
+    ReleaseSRWLockShared(&lock);
+    if (!running) {
+        return 0;
+    }
+    net_join(fresh);
+    return 1;
+}
+
+int net_code_quarter(int i)
+{
+    if (i < 0 || i > 3) {
+        return 0;
+    }
+    AcquireSRWLockShared(&lock);
+    uint64_t c = code;
+    ReleaseSRWLockShared(&lock);
+    return (int)((c >> (48 - 16 * i)) & 0xFFFFu);
 }
 
 void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags, int time, int weather)

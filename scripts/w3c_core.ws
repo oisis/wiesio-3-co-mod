@@ -21,6 +21,13 @@ import function W3C_SetLook(slot, a, b, c, d, e, f, g, h, i, j, k, l : int);
 import function W3C_PeerLook(id : int) : int;
 // A peer's item in a look slot, '' for nothing.
 import function W3C_PeerItem(id : int, slot : int) : name;
+// Session changes (T60, scripts/w3c_menu.ws): join the code given as four 16-bit quarters (q0 highest; leaves the
+// current session first), leave, join a fresh random code (1, or 0 without a relay or a random source), and quarter i of
+// the current code (0 for none). Without a relay in the ini they do nothing.
+import function W3C_Join(q0 : int, q1 : int, q2 : int, q3 : int);
+import function W3C_Leave();
+import function W3C_NewSession() : int;
+import function W3C_CodeQuarter(i : int) : int;
 
 // Test mode (docs/test-automation.md): run the scenario named in witcher3-coop.test, report, quit the game.
 function W3CRunTestScenario(scenario : name) : void

@@ -23,6 +23,8 @@ pins() {  # $1: sha256 of the loader archive
 }
 pins "$(sha256sum "$repo/vendor/loader-1.0.zip" | cut -d' ' -f1)" >"$repo/tools/third_party.txt"
 echo asi >"$repo/out/witcher3-coop.asi"
+mkdir -p "$repo/out/config"
+echo xml >"$repo/out/config/w3coop.xml"
 echo a >"$repo/out/scripts/a.ws"
 echo b >"$repo/out/scripts/sub/b.ws"
 echo exe >"$game/bin/x64_dx12/witcher3.exe"
@@ -46,6 +48,7 @@ install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
 [[ $(cat "$game/bin/x64_dx12/dinput8.dll.w3c-backup") == "the player's own dinput8" ]] || fail "no backup of the old dinput8.dll"
 [[ $(cat "$game/bin/x64_dx12/Bridge.asi") == "fake bridge" ]] || fail "bridge not installed"
 [[ -f $game/bin/x64_dx12/witcher3-coop.asi && -f $game/mods/modWitcher3Coop/content/scripts/sub/b.ws ]] || fail "plugin or scripts missing"
+[[ $(cat "$game/bin/config/r4game/user_config_matrix/pc/w3coop.xml") == xml ]] || fail "options page missing"
 grep -qxF 'mods/modWitcher3Coop/' "$game/witcher3-coop.install" || fail "created dir not in the manifest"
 ! find "$game" -name '*.w3c-tmp' | grep -q . || fail "temporary file left"
 
