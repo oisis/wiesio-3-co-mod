@@ -188,6 +188,10 @@ var w3cGhostId : int;
 @addField(CR4Player)
 var w3cGhostUpTime : float;
 
+// Wall clock (ms) when the ghost scenario started its 2 s wait: the engine/wall ratio the orbiter runs at (T70).
+@addField(CR4Player)
+var w3cClockMs : int;
+
 // Id of a live puppet, 0 if none. The tag lookup also catches a puppet the field lost track of.
 @addMethod(CR4Player)
 function W3CTestAnyPuppet() : int
@@ -530,6 +534,18 @@ function W3CTestGhostSample() : bool
 	return true;
 }
 
+// Engine seconds per wall second over the last wait, for the orbiter's --time-scale (ingame.sh reads it before it
+// starts the orbiter). Below 15 fps the engine clamps a frame to 1/15 s and runs slower than the wall clock.
+function W3CTestClock(engine : float, wallMs : int)
+{
+	var ratio : float;
+
+	ratio = 1.0;
+	if (wallMs > 500)  // a midnight wrap of the local clock or a bogus span: assume real time
+		ratio = ClampF(engine * 1000.0 / wallMs, 0.1, 1.0);
+	LogChannel('W3C', "W3C-TEST-INFO clock " + FloatToStringPrec(ratio, 3));
+}
+
 @addMethod(CR4Player)
 function W3CTestGhost() : bool
 {
@@ -539,6 +555,7 @@ function W3CTestGhost() : bool
 	{
 		W3CTestGhostMove();
 		w3cGhostUpTime = w3cTestTime;
+		w3cClockMs = theGame.GetLocalTimeAsMilliseconds();
 		w3cGhostPhase = 1;
 	}
 	else if (w3cGhostPhase == 1 && w3cTestTime - w3cGhostUpTime >= 2.0)
@@ -548,6 +565,7 @@ function W3CTestGhost() : bool
 			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
 		if ((theGame.W3CTestWorldScenario() == 'ghost_swim' || theGame.W3CTestWorldScenario() == 'ghost_boat') && !IsSwimming())
 			return W3CTestGhostFail("the player does not swim at the river spot");
+		W3CTestClock(w3cTestTime - w3cGhostUpTime, theGame.GetLocalTimeAsMilliseconds() - w3cClockMs);
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cBumpStart = GetWorldPosition();
 		w3cGhostUpTime = w3cTestTime;

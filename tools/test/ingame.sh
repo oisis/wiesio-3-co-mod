@@ -22,6 +22,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 # pgrep -x cannot find it, and a bare "witcher3.exe" also matches other commands that mention it (a reviewer's prompt).
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
+CLOCK=""     # the orbiter runs on the game's engine time (--time-scale from the script's clock line)
 EARLY=""     # the orbiter starts with the relay instead, before the game joins: it is player 1
 KEEP_USER=""  # the scenario writes the user settings (options page): back them up and restore them afterwards
 RELAY_ARGS=()  # extra relay arguments
@@ -36,9 +37,10 @@ case $SCENARIO in
     # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
     # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
     # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
-    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
+    ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
     # 2.4 m/s of wall time is ~4 m/s in the game below 15 fps: the run gait (T28)
-    ghost_run) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 6 --orbit-speed 2.4 --seconds 90) ;;
+    # 4 m/s of engine time: what the wall-time orbit at 2.4 m/s ran at below 15 fps before T70; 2-2.5 m/s stalls (docs/re)
+    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed 4.0 --seconds 90) ;;
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
     # turns in arcs, T30)
     ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;
@@ -245,6 +247,13 @@ find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:s
 start_orbiter() {
     [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0
+    if [[ -n $CLOCK ]]; then
+        local scale
+        scale=$(grep -aoE 'W3C-TEST-INFO clock [0-9.]+' "$SLOG" | tail -1 | awk '{print $3}')
+        [[ -n $scale ]] || finish 1 "ingame: no clock line before waiting for peer"
+        ORBIT+=(--time-scale "$scale")
+        echo "ingame: orbiter on engine time, scale $scale"
+    fi
     out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
     orbiter_pid=$!
 }

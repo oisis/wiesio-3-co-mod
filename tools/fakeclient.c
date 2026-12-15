@@ -117,7 +117,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--time-scale F] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -125,6 +125,8 @@ int main(int argc, char **argv)
 {
     long port = W3C_DEFAULT_PORT, local_port = 0, seconds = 0;
     double toggle = 0; /* --flag-toggle S: MOUNTED on for S seconds, off for S seconds, ... */
+    double time_scale = 1; /* --time-scale F: its clock (orbit, toggle, world) runs F seconds a wall second, the game's
+                            * engine time: the orbit speed then is the speed it advertises, in the game's seconds */
     long rate = 20; /* STATEs a second, as the game; --rate N (1..1000) */
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
@@ -245,6 +247,11 @@ int main(int argc, char **argv)
             toggle = strtod(argv[++i], &end);
             if (*argv[i] == '\0' || *end != '\0' || !(toggle > 0) || !isfinite(toggle))
                 return usage();
+        } else if (!strcmp(argv[i], "--time-scale") && has_arg) {
+            char *end;
+            time_scale = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(time_scale > 0 && time_scale <= 10))
+                return usage();
         } else if (!strcmp(argv[i], "--rate") && has_arg) {
             char *end;
             rate = strtol(argv[++i], &end, 10);
@@ -291,7 +298,7 @@ int main(int argc, char **argv)
             next_ping += 1000;
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
-            double t = (double)sent / rate;
+            double t = (double)sent / rate * time_scale;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
                 double r = orbit_radius, from = 0, angle = 0; /* the angle sums each radius's stretch: no jump round */
