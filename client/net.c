@@ -367,6 +367,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         } else if (status == W3C_UNREACHABLE) {
             log_line("relay unreachable, still trying");
             next_resolve = 0; /* at once, then every UNREACHABLE_RESOLVE_MS */
+            next_join = 0;    /* rejected for the version, the next JOIN was up to 30 s away */
         } else if (status == W3C_JOINING) {
             log_line("rejoin: no pong for %d ms", W3C_PONG_TIMEOUT_MS);
             next_join = 0;

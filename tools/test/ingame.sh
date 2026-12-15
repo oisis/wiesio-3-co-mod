@@ -278,6 +278,7 @@ update_relay() {
     [[ -n $UPDATE && -z $updated ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for relay update' "$SLOG" || return 0
     updated=1
+    docker logs "$RELAY_NAME" >"$RESULTS/relay-before-update.log" 2>&1 || true
     relay_stop
     relay_start 40198
     echo "ingame: relay updated"

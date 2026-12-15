@@ -294,7 +294,8 @@ int main(void)
     rej.reason = W3C_REJECT_FULL;
     feed(&s, rej, 1);
     assert(s.status == W3C_REJECTED_FULL);
-    session_join_sent(&s, 1); /* a JOIN whose CHALLENGE is still open when REJECT version arrives */
+    session_join_sent(&s, 1); /* a JOIN whose CHALLENGE is still open when its REJECT version arrives */
+    rej.seq = 1;
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, 2);
     assert(s.status == W3C_REJECTED_VERSION);
@@ -304,6 +305,8 @@ int main(void)
     feed(&s, pkt(W3C_JOIN_ACK, 2, 2), 3); /* seq 2: no JOIN of ours had it */
     assert(s.status == W3C_REJECTED_VERSION);
     session_join_sent(&s, 2); /* the next JOIN (the relay was updated): its handshake runs and its ACK joins */
+    rej.seq = 1;
+    feed(&s, rej, 30002); /* a late REJECT version of the older JOIN leaves the new handshake open */
     feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C5u), 30003);
     assert(session_take_cookie(&s, &ck2) && ck2 == 0xC0C5u);
     session_cookie_sent(&s, 3);
