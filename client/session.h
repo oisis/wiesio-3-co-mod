@@ -35,6 +35,13 @@ struct w3c_chan {
     uint32_t heard_ms;   /* when a packet of it was last accepted */
 };
 
+/* The newest authenticated STATE of a slot, bound or not: its instance prefix (the first 4 bytes as a u32, 0 = none) goes
+ * into our STATE echo, and since_ms is when that prefix was first seen. */
+struct w3c_candidate {
+    uint32_t prefix;
+    uint32_t since_ms;
+};
+
 /* Instances of members that left, remembered per session: their packets are dropped. */
 #define W3C_RETIRED_INSTANCES 16
 
@@ -73,9 +80,20 @@ struct w3c_session {
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
     uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE]; /* a ring: the last ones retired */
     unsigned retired_count;
+    uint32_t own_echo;                        /* prefix of our own sender instance, set by net.c; 0 = none yet */
+    struct w3c_candidate cand[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
+    uint32_t echo_logged;                     /* bit per player id: a missing echo was reported for it */
+    int echo_report;                          /* player id of a missing echo to log, 0 = none */
     uint32_t auth_logged;                     /* bit per player id: a failed authentication was reported for it */
     uint32_t auth_report_ms;                  /* when the last one was reported */
 };
+
+/* Fills echo[i] with the candidate prefix of player i + 1 (0 = none; our own slot is always 0), for our STATE. */
+void session_echo(const struct w3c_session *s, uint32_t echo[W3C_MAX_PLAYERS]);
+
+/* The player id whose STATEs authenticate but never carried our echo for W3C_PEER_TIMEOUT_MS, once per player (0 = none):
+ * it does not hear us, or what we see is a replay. Call after session_on_packet. */
+int session_take_echo_report(struct w3c_session *s);
 
 /* A peer not heard from for this long counts as gone: the relay's single LEAVE may have been lost.
  * Matches the relay's member timeout. */
@@ -116,8 +134,10 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_FULL; a PONG for our id keeps a JOINED session alive.
  * A STATE or LOOK is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
  * retired and not bound to another player, its counter higher than the last of its type, its MAC good, and a new
- * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation; only then does any
- * state change, and p->seq becomes the low 32 bits of the counter. A new instance retires the slot's old one and ends
+ * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation, and a LOOK of an
+ * instance that is not the slot's bound one is dropped; only then does any state change, except that an authenticated
+ * STATE records its instance as the slot's candidate (the echo of our next STATEs). A STATE of an instance that is not
+ * the slot's bound one binds it only if its echo for our slot is own_echo (it heard our instance: not a replay); and p->seq becomes the low 32 bits of the counter. A new instance retires the slot's old one and ends
  * its presence and look. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one; it keeps the

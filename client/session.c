@@ -22,9 +22,12 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE];
         memcpy(retired, s->retired, sizeof retired);
         unsigned retired_count = s->retired_count;
+        struct w3c_candidate cand[W3C_MAX_PLAYERS + 1];
+        memcpy(cand, s->cand, sizeof cand);
         session_start(s, s->keys, now_ms);
         memcpy(s->retired, retired, sizeof retired); /* what was retired or counted stays so across the re-join */
         s->retired_count = retired_count;
+        memcpy(s->cand, cand, sizeof cand); /* the echo of the next STATEs, as the kept channels */
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
             s->peers[id].chan = kept[id].chan;
             s->peers[id].left = kept[id].left;
@@ -164,9 +167,44 @@ static void retire(struct w3c_session *s, const uint8_t *instance)
     memcpy(s->retired[s->retired_count++ % W3C_RETIRED_INSTANCES], instance, W3C_INSTANCE_SIZE);
 }
 
+static void record_candidate(struct w3c_session *s, uint8_t player, uint32_t prefix, uint32_t now_ms)
+{
+    struct w3c_candidate *c = &s->cand[player];
+    if (c->prefix != prefix) {
+        c->prefix = prefix;
+        c->since_ms = now_ms;
+    }
+}
+
+/* 1 if the STATE p carries the echo of our own instance. If not for W3C_PEER_TIMEOUT_MS since its instance was first
+ * seen, a report for the log is queued (once per player). */
+static int echoes_us(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
+{
+    if (s->own_echo != 0 && s->own_id >= 1 && s->own_id <= W3C_MAX_PLAYERS && p->state.echo[s->own_id - 1] == s->own_echo)
+        return 1;
+    if (now_ms - s->cand[p->player].since_ms > W3C_PEER_TIMEOUT_MS && !(s->echo_logged & (1u << p->player))) {
+        s->echo_logged |= 1u << p->player;
+        s->echo_report = p->player;
+    }
+    return 0;
+}
+
+void session_echo(const struct w3c_session *s, uint32_t echo[W3C_MAX_PLAYERS])
+{
+    for (int id = 1; id <= W3C_MAX_PLAYERS; id++)
+        echo[id - 1] = id == s->own_id ? 0 : s->cand[id].prefix;
+}
+
+int session_take_echo_report(struct w3c_session *s)
+{
+    int player = s->echo_report;
+    s->echo_report = 0;
+    return player;
+}
+
 /* 1 if the STATE or LOOK p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
  * and p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC and a valid body;
- * *auth_failed is set for a bad MAC. */
+ * *auth_failed is set for a bad MAC. A new instance (a STATE only) binds only with our echo. */
 static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
 {
     struct w3c_chan *chan = &s->peers[p->player].chan;
@@ -180,6 +218,8 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
         if (id != p->player && s->peers[id].chan.bound &&
             memcmp(s->peers[id].chan.instance, instance, W3C_INSTANCE_SIZE) == 0)
             return 0;
+    if (type && !mine)
+        return 0; /* a LOOK never binds: only a STATE that echoes us does */
     if (counter <= (mine ? chan->counter[type] : 0))
         return 0;
     if (!mine && chan->bound && now_ms - chan->heard_ms <= W3C_PEER_TIMEOUT_MS && (int32_t)(p->gen - chan->gen) <= 0)
@@ -191,6 +231,10 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
     }
     if (w3c_body_get(p, body) != 0)
         return 0; /* authentic but invalid: it changes nothing either */
+    if (!type) /* the only state a STATE that is not (yet) fresh may change */
+        record_candidate(s, p->player, w3c_get_u32(instance), now_ms);
+    if (!mine && !echoes_us(s, p, now_ms))
+        return 0; /* it would bind: only an instance that heard ours does, a replay never has */
     if (!mine) { /* a new member in the slot: the old instance (its LEAVE lost) must not come back */
         if (chan->bound) {
             struct w3c_peer *peer = &s->peers[p->player];

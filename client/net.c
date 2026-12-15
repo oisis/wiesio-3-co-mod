@@ -82,6 +82,7 @@ static void send_state(uint64_t token, uint8_t own_id)
     p.state.flags = local_state.flags;
     p.state.time = local_state.time;
     p.state.weather = local_state.weather;
+    session_echo(&session, p.state.echo);
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
@@ -117,9 +118,14 @@ static void receive_one(void)
     }
     AcquireSRWLockExclusive(&lock);
     int failed = session_on_packet(&session, &p, (uint32_t)GetTickCount64());
+    int silent = session_take_echo_report(&session);
     ReleaseSRWLockExclusive(&lock);
     if (failed != 0) {
         log_line("net: p=%d fails authentication (another code, or not a member)", failed);
+    }
+    if (silent != 0) {
+        log_line("net: p=%d sends without our echo for %d s (it does not hear us, or a replay)", silent,
+                 W3C_PEER_TIMEOUT_MS / 1000);
     }
 }
 
@@ -338,6 +344,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
             closesocket(sock);
             set_status_off();
             return 0;
+        }
+        if (status == W3C_JOINED) { /* session_start clears it: set again after every re-join */
+            AcquireSRWLockExclusive(&lock);
+            session.own_echo = w3c_get_u32(tx.instance);
+            ReleaseSRWLockExclusive(&lock);
         }
         if (status == last || status == W3C_OFF) {
             last = status;

@@ -28,6 +28,7 @@ static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
 static uint64_t token;    /* from JOIN_ACK: every STATE, LEAVE and PONG from the relay must carry it */
 static uint8_t wire_reason; /* reason byte of the last JOIN_REJECT as sent */
+static uint32_t heard[W3C_MAX_PLAYERS]; /* slot i + 1: instance prefix of its last STATE that opened; sent as the echo */
 
 #define PI 3.14159265358979323846
 
@@ -87,6 +88,8 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
             printf("UNOPENED %u %u\n", (unsigned)p->type, (unsigned)p->player); /* tests: forwarded across sessions? */
             return 0;
         }
+        if (p->type == W3C_STATE && p->player >= 1 && p->player <= W3C_MAX_PLAYERS)
+            heard[p->player - 1] = w3c_get_u32(p->sealed);
     }
     if (p->type == W3C_JOIN_REJECT)
         wire_reason = buf[20]; /* decode reads any foreign reason as version; tests check the byte sent */
@@ -394,6 +397,8 @@ int main(int argc, char **argv)
                 s.state.yaw = (float)((t + PI / 2) * 180 / PI);
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
+            memcpy(s.state.echo, heard, sizeof heard);
+            s.state.echo[own_id - 1] = 0;
             s.state.flags = flags; /* the orbit centre is the peer's STATE, flags included */
             for (int k = 0; k < flags_ats && t >= flags_at[k]; k++)
                 s.state.flags = flags_to[k];
