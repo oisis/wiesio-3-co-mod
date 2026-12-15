@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -46,6 +46,8 @@ case $SCENARIO in
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
+    # a sailing peer orbiting the player on land: no boat, the puppet stays on foot
+    ghost_boat_land) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --sailing --seconds 90) ;;
     # the orbiter circles 3 m out, from 8 s of its orbit 0.5 m around the player (its puppet would walk into the player),
     # from 50 s 3 m out again
     ghost_bump) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-to 0.5 8 --orbit-to 3 50 --orbit-speed 0.8 --seconds 120) ;;

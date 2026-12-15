@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle';
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land';
 }
 
 @addField(CR4Game)
@@ -254,6 +254,46 @@ function W3CTestGhostLeave() : bool
 		return W3CTestGhostGone(now);
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail("no result within 180 s");
+	return false;
+}
+
+// ghost_boat_land: the peer sails while orbiting the player on land. Its puppet comes up, the boat is refused, and for
+// 20 s no puppet boat exists. (w3cGhostPhase, w3cGhostId, w3cGhostUpTime as in ghost_leave)
+@addMethod(CR4Player)
+function W3CTestBoatLand() : bool
+{
+	var id : int;
+	var boats : array<CEntity>;
+
+	id = W3CTestAnyPuppet();
+	theGame.GetEntitiesByTag('w3c_boat', boats);
+	if (boats.Size() > 0)
+		return W3CTestGhostFail("a puppet boat on land");
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+	}
+	else if (w3cGhostPhase == 1 && id != 0)
+	{
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cGhostUpTime = w3cTestTime;
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+	}
+	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)
+		return W3CTestGhostFail("no puppet within 120 s");
+	else if (w3cGhostPhase == 2 && w3cTestTime - w3cGhostUpTime > 20.0)
+	{
+		if (!W3CPuppetBoatRefused(w3cGhostId))
+			return W3CTestGhostFail("the sailing peer's boat was never refused");
+		LogChannel('W3C', "W3C-TEST PASS ghost_boat_land");
+		return true;
+	}
+	else if (w3cGhostPhase == 2 && id == 0)
+		return W3CTestGhostFail("the puppet went away");
 	return false;
 }
 
@@ -748,6 +788,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'world_sync')
 	{
 		if (!W3CTestWorldSync())
+			return;
+	}
+	else if (scenario == 'ghost_boat_land')
+	{
+		if (!W3CTestBoatLand())
 			return;
 	}
 	else if (scenario == 'ghost_toggle')

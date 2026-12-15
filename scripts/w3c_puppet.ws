@@ -366,6 +366,15 @@ function W3CPuppetUp(id : int) : bool
 	return false;
 }
 
+// The last boat spawn for peer id was refused for want of water (ghost_boat_land).
+@addMethod(CR4Player)
+function W3CPuppetBoatRefused(id : int) : bool
+{
+	if (w3cPuppetBoatRefused.Size() != 6)
+		return false;
+	return w3cPuppetBoatRefused[id];
+}
+
 // Horses spawned for peer id's puppets so far (ghost_toggle).
 @addMethod(CR4Player)
 function W3CPuppetHorseSpawns(id : int) : int
@@ -647,6 +656,29 @@ function W3CPuppetDropHorse(id : int) : void
 	w3cPuppetHorse[id] = NULL;
 }
 
+// Open water at pos: the static ground under it lies at least 1 m below the water level (a boat floats at the level
+// - 0.2), or no ground within 50 m (docs/re/witcherscript-api.md, T38: water level minus a StaticTrace down).
+function W3CPuppetOnWater(pos : Vector) : bool
+{
+	var level : float;
+	var top : Vector;
+	var bottom : Vector;
+	var hit : Vector;
+	var normal : Vector;
+
+	level = theGame.GetWorld().GetWaterLevel(pos, true);
+	top = pos;
+	top.Z = MaxF(level, pos.Z) + 50.0;
+	bottom = pos;
+	bottom.Z = level - 50.0;
+	if (!theGame.GetWorld().StaticTrace(top, bottom, hit, normal))
+		return true;
+	return hit.Z < level - 1.0;
+}
+
+@addField(CR4Player)
+var w3cPuppetBoatRefused : array<bool>;
+
 // A boat under the puppet when the peer sails, gone when it disembarks (T54: PM_DontPersist boat at water level,
 // VehicleBoat graph, puppet attached at the helm). Not while the puppet rides.
 @addMethod(CR4Player)
@@ -671,6 +703,14 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	{
 		w3cPuppetBoatSpawned[id] = now;
 		pos = w3cPuppetTarget[id];
+		if (!W3CPuppetOnWater(pos))  // a sailing flag over land: the puppet stays on foot
+		{
+			if (!w3cPuppetBoatRefused[id])
+				LogChannel('W3C', "W3C puppet boat refused " + IntToString(id) + ": no water");
+			w3cPuppetBoatRefused[id] = true;
+			return;
+		}
+		w3cPuppetBoatRefused[id] = false;
 		pos.Z = theGame.GetWorld().GetWaterLevel(pos, true);
 		tags.PushBack(W3CPuppetBoatTag(id));
 		tags.PushBack('w3c_boat');
@@ -1311,6 +1351,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetBoatSpawned.Resize(6);
 		w3cPuppetHorseSpawned.Resize(6);
 		w3cPuppetHorseSpawns.Resize(6);
+		w3cPuppetBoatRefused.Resize(6);
 		w3cPuppetBoatTime.Resize(6);
 		w3cPuppetInBoat.Resize(6);
 		w3cPuppetCollide.Resize(6);
