@@ -597,7 +597,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 	else if (!w3cPuppetMounted[id] && horse)
 	{
 		W3CPuppetDropHorse(id);
-		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		npc.TeleportWithRotation(W3CPuppetClear(w3cPuppetTarget[id], false), EulerAngles(0, w3cPuppetYaw[id], 0));
 		LogChannel('W3C', "W3C puppet dismounted " + IntToString(id));
 	}
 }
@@ -684,7 +684,7 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	else if ((!w3cPuppetSailing[id] || w3cPuppetMounted[id]) && w3cPuppetBoat[id])
 	{
 		W3CPuppetDropBoat(id);
-		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		npc.TeleportWithRotation(W3CPuppetClear(w3cPuppetTarget[id], false), EulerAngles(0, w3cPuppetYaw[id], 0));
 		LogChannel('W3C', "W3C puppet disembarked " + IntToString(id));
 	}
 }
@@ -782,7 +782,7 @@ function W3CPuppetClear(p : Vector, horse : bool) : Vector
 
 	me = GetWorldPosition();
 	away = p - me;
-	r = W3CPuppetSeparation(horse);
+	r = W3CPuppetSeparation(horse || IsUsingHorse(true));  // the local player's horse is as long as a puppet's
 	if (VecLength2D(away) >= r || VecLength2D(away) < 0.01)  // on the player's centre: no side to prefer, left as is
 		return p;
 	away = VecNormalize2D(away) * r;
@@ -817,7 +817,8 @@ function W3CPuppetCollideOn(id : int) : void
 		body = w3cPuppetHorse[id];
 		horse = true;
 	}
-	if (VecDistance2D(body.GetWorldPosition(), GetWorldPosition()) < W3CPuppetSeparation(horse))
+	// W3CPuppetClear leaves the body right at the separation distance: 0.1 m of slack, still clear of the 0.98 m contact
+	if (VecDistance2D(body.GetWorldPosition(), GetWorldPosition()) < W3CPuppetSeparation(horse) - 0.1)
 		return;
 	body.EnableCharacterCollisions(true);
 	w3cPuppetCollide[id] = true;
