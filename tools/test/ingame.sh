@@ -31,7 +31,8 @@ case $SCENARIO in
     ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
     # 0.8 m/s of wall time: below 15 fps engine time runs ~0.6x wall time, so this is ~1.3 m/s (a normal walk) in the
     # game; the walking puppet tops out at 1.9 m/s of engine time (docs/re/witcherscript-api.md, T19a).
-    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 90) ;;
+    # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
+    ghost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
     # 2.4 m/s of wall time is ~4 m/s in the game below 15 fps: the run gait (T28)
     ghost_run) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 6 --orbit-speed 2.4 --seconds 90) ;;
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
@@ -56,8 +57,9 @@ case $SCENARIO in
         --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
     # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
-    # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws)
-    world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 400) ;;
+    # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws); it runs
+    # through the game's start until cleanup ends it
+    world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 86400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -277,7 +279,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         awk '/joined p=/ {j++} /rejoin:/ && j {r++} /joined p=/ && r && j > 1 {ok = 1} END {exit !(ok && r == 1)}' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, one rejoin, join sequence"
     fi
-    # in ghost the game joins first: as player 1 it follows nobody's clock or weather
+    # in ghost the game joins first: as player 1 it follows nobody's clock or weather (the orbiter advertises both)
     if [[ $SCENARIO == ghost ]] && grep -q 'W3C world:' "$SLOG"; then
         finish 1 "ingame: ghost passed in the script but the game, player 1, followed another player's time or weather (scriptslog.txt)"
     fi

@@ -706,8 +706,9 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
       (`callEvents = false` skips the time events); whether `RequestWeatherChangeTo(..., false)` from T57 fights a
       quest's own weather (T57 asks again every 10 s while the weather differs). A following player's fast travel is
       overridden by the authority's clock; while it meditates (states `Meditation`, `MeditationWaiting`) T57 leaves its
-      clock alone, and corrects it afterwards. Setting back across midnight would run the day counter back: T57 moves
-      forward to that time of day on the same day instead. T57 sets the clock only when it is more than 300 game seconds
+      clock alone, and corrects it afterwards. Setting back across midnight would run the day counter back: T57 waits
+      for the authority to pass midnight when it is at most an hour behind, and otherwise moves forward to its time of
+      day on the same day. T57 sets the clock only when it is more than 300 game seconds
       (20 s at the default rate) off.
 15. ~~Does `EnableDynamicMappin` work for a dynamically spawned tagged entity?~~ Yes, with `useAgents = false`
     (VERIFIED in game 2026-12-14, spike T56, screenshots of scenario `ghost`):

@@ -780,7 +780,7 @@ function W3CTestWorldSync() : bool
 	w3cGhostSamples += 1;
 	diff = W3CWorldTimeDiff((int)W3C_Peer(a, 7));
 	weather = W3CWeatherName((int)W3C_Peer(a, 8));
-	synced = diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack() && weather == GetWeatherConditionName();
+	synced = diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack() && weather != '' && weather == GetWeatherConditionName();
 	LogChannel('W3C', "W3C-TEST-INFO world player " + IntToString(W3C_PlayerId()) + " authority " + IntToString(a) + " diff "
 		+ IntToString(diff) + " weather " + NameToString(GetWeatherConditionName()) + " want " + NameToString(weather) + " sets "
 		+ IntToString(w3cWorldSets));

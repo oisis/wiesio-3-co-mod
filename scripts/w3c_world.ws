@@ -35,7 +35,9 @@ function W3CWeatherCode(weather : name) : int
 {
 	var code : int;
 
-	for (code = 1; code <= 19; code += 1)
+	if (weather == '')
+		return 0;
+	for (code = 1; W3CWeatherName(code) != ''; code += 1)
 		if (W3CWeatherName(code) == weather)
 			return code;
 	return 0;
@@ -111,13 +113,20 @@ function W3CWorldTick(area : int) : void
 	// Not while we meditate (the clock runs fast to the chosen hour: set back, it would never get there), and at most
 	// every 10 s (while the authority meditates its clock runs past the slack every frame; a hostile authority cannot
 	// jump our sky every frame). The day never runs back: a peer cannot rewind the save's game time.
+	// Back across midnight would run the day counter back: up to an hour (4 min) we wait for the authority to pass
+	// midnight too; farther, we go forward to its time of day on our day.
+	if (diff < 0 && W3CTimeOfDay() - 1 + diff < 0)
+	{
+		if (diff >= -3600)
+			diff = 0;
+		else
+			diff += 86400;
+	}
 	if ((diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack()) && playerState != 'Meditation' && playerState != 'MeditationWaiting'
 		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
 	{
 		w3cWorldSetAt = now;
 		t = GameTimeToSeconds(theGame.GetGameTime());
-		if (diff < 0 && GameTimeDays(GameTimeCreateFromGameSeconds(t + diff)) < GameTimeDays(theGame.GetGameTime()))
-			diff += 86400;  // back across midnight: the same time of day later on our day, the day never runs back
 		// callEvents false: the quest system's time events stay as they were (Open question 14)
 		theGame.SetGameTime(GameTimeCreateFromGameSeconds(t + diff), false);
 		w3cWorldSets += 1;
