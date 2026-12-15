@@ -690,7 +690,21 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 12. ~~`SetRawPlacement` every frame?~~ No: it jumps (§1.7). `TeleportWithRotation` every frame is smooth.
 13. ~~Oneliner timeout and range?~~ No timeout, stays until `OnRemoveOneliner` (VERIFIED in game). Hidden beyond 45 m
     (`VISIBILITY_DISTANCE_SQUARED = 2025`, `hudModuleOneliners.ws:21`, VERIFIED in source).
-14. Is `SetGameTime(t, false)` safe to call often on clients (quest time conditions, NPC schedules)?
+14. ~~Game time and weather for T57?~~ Partly answered (VERIFIED in game 2026-12-15, spike T63, White Orchard,
+    scripts log):
+    - `theGame.GetGameTime()` runs 15 game seconds per engine second (`GetHoursPerMinute()` = 0.25); hours, minutes
+      and seconds of the day from `GameTimeHours/Minutes/Seconds`.
+    - `theGame.SetGameTime(t, false)` takes effect in the same frame, forwards (+2 h) and backwards (-1 h, and to 00:30
+      of the same day), and the clock runs on from there. Five +30 s sets in a row: no error in the log.
+    - `GetWeatherConditionName()` (global) names the current weather (`WT_Mid_Clouds` in the fixture).
+      `RequestWeatherChangeTo(name, blend, false)` (global) returns true for a known name and false for an unknown
+      one; with a 5 s blend the name changed 5 s later, with 0 s within 1 s. `GetWeatherBlendTime` returned true, 0.
+    - Weather names: the 19 `WT_*` names in the vanilla scripts (table in `scripts/w3c_world.ws`); which of them each
+      area accepts is UNKNOWN (an area may refuse another area's weather: T57 asks only while both are in one area).
+    - UNKNOWN: whether a visible sky jump, quest time conditions or NPC schedules suffer from `SetGameTime`
+      (`callEvents = false` skips the time events); meditation and fast travel by the following player are overridden
+      by the authority's clock within 300 game seconds. T57 sets the clock only when it is more than 300 game seconds
+      (20 s at the default rate) off.
 15. ~~Does `EnableDynamicMappin` work for a dynamically spawned tagged entity?~~ Yes, with `useAgents = false`
     (VERIFIED in game 2026-12-14, spike T56, screenshots of scenario `ghost`):
     `GetCommonMapManager().EnableDynamicMappin(tag, true, 'QuestAvailable', false, true)` right after `CreateEntity`

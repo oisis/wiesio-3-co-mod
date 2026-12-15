@@ -10,7 +10,7 @@ void net_start(const struct w3c_config *c);
 /* Thread-safe access for the script natives (bridge.c). */
 
 /* Stores the local player state; the net thread sends it while it is fresh. Non-finite values are ignored. */
-void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags);
+void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags, int time, int weather);
 
 /* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full), -3 relay unreachable (still trying). */
 int net_status(void);
@@ -22,7 +22,8 @@ int net_player_id(void);
  * Also captures the peer's state for net_peer_field. Script thread only. */
 int net_peer_seq(int id);
 
-/* Field of the state captured by the last net_peer_seq(id): 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (known bits).
+/* Field of the state captured by the last net_peer_seq(id): 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (known bits),
+ * 7 time of day (game seconds since midnight + 1, 0 = unknown), 8 weather code (0 = unknown).
  * 0.0 for no peer, no net_peer_seq(id) call yet, or bad field. */
 float net_peer_field(int id, int field);
 

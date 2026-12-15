@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump';
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync';
 }
 
 @addField(CR4Game)
@@ -690,6 +690,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestSendState())
 			return;
 	}
+	else if (scenario == 'world_sync')
+	{
+		if (!W3CTestWorldSync())
+			return;
+	}
 	else if (scenario == 'ghost_leave')
 	{
 		if (!W3CTestGhostLeave())
@@ -738,6 +743,55 @@ timer function W3CTestTick(dt : float, id : int) : void
 	}
 	w3cTestDone = true;
 	theGame.RequestExit();
+}
+
+// world_sync: the fakeclient joined before us (player 1) and advertises a time of day and a storm. Once its state is
+// here, one sample a second: within 10 samples our time of day is within the slack of its and our weather is its, with
+// the clock set once; then 10 more samples without another set.
+@addField(CR4Player)
+var w3cWorldSyncAt : int;
+
+@addMethod(CR4Player)
+function W3CTestWorldSync() : bool
+{
+	var a : int;
+	var diff : int;
+	var weather : name;
+	var synced : bool;
+
+	if (w3cTestTime < w3cGhostNext)
+		return false;
+	a = W3CWorldAuthority();
+	if (a == 0)
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("no authority: player " + IntToString(W3C_PlayerId()) + ", status " + IntToString(W3C_Status()));
+		return false;
+	}
+	w3cGhostNext = w3cTestTime + 1.0;
+	w3cGhostSamples += 1;
+	diff = W3CWorldTimeDiff((int)W3C_Peer(a, 7));
+	weather = W3CWeatherName((int)W3C_Peer(a, 8));
+	synced = diff <= W3CWorldTimeSlack() && diff >= -W3CWorldTimeSlack() && weather == GetWeatherConditionName();
+	LogChannel('W3C', "W3C-TEST-INFO world player " + IntToString(W3C_PlayerId()) + " authority " + IntToString(a) + " diff "
+		+ IntToString(diff) + " weather " + NameToString(GetWeatherConditionName()) + " want " + NameToString(weather) + " sets "
+		+ IntToString(w3cWorldSets));
+	if (w3cWorldSets > 1)
+		return W3CTestGhostFail("the clock was set " + IntToString(w3cWorldSets) + " times");
+	if (w3cWorldSyncAt == 0)
+	{
+		if (synced && w3cWorldSets == 1)
+			w3cWorldSyncAt = w3cGhostSamples;
+		else if (w3cGhostSamples >= 10)
+			return W3CTestGhostFail("not in step after 10 s");
+		return false;
+	}
+	if (!synced)
+		return W3CTestGhostFail("out of step again in sample " + IntToString(w3cGhostSamples));
+	if (w3cGhostSamples - w3cWorldSyncAt < 10)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS world_sync");
+	return true;
 }
 
 // fast_travel: the world change replaces the player object, so the phases live on the game object and time is engine

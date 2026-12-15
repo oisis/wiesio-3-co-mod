@@ -23,7 +23,7 @@
 /* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
     float x, y, z, yaw, speed;
-    uint32_t area, flags;
+    uint32_t area, flags, time, weather;
     uint64_t updated_ms;
 };
 
@@ -63,6 +63,8 @@ static void send_state(uint64_t token)
     p.state.speed = local_state.speed;
     p.state.area = local_state.area;
     p.state.flags = local_state.flags;
+    p.state.time = local_state.time;
+    p.state.weather = local_state.weather;
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
@@ -323,16 +325,23 @@ void net_start(const struct w3c_config *c)
     CloseHandle(h);
 }
 
-void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags)
+void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags, int time, int weather)
 {
     if (!isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
         return;
+    }
+    if (time < 0 || (uint32_t)time > W3C_DAY_SECONDS) {
+        time = 0; /* unknown: the relay drops a STATE with a time of day past midnight */
+    }
+    if (weather < 0) {
+        weather = 0;
     }
     if (speed < 0.0f) {
         speed = 0.0f; /* the relay drops a STATE with a negative speed */
     }
     AcquireSRWLockExclusive(&lock);
-    local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, (uint32_t)flags, GetTickCount64()};
+    local_state = (struct local_state){x, y, z, yaw, speed, (uint32_t)area, (uint32_t)flags, (uint32_t)time, (uint32_t)weather,
+                                       GetTickCount64()};
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -415,6 +424,10 @@ float net_peer_field(int id, int field)
         return (float)st->state.area;
     case 6:
         return (float)(st->state.flags & (W3C_STATE_MOUNTED | W3C_STATE_SWIMMING | W3C_STATE_SAILING)); /* known bits: a float keeps 24 */
+    case 7:
+        return (float)st->state.time; /* at most W3C_DAY_SECONDS: exact in a float */
+    case 8:
+        return st->state.weather < 256 ? (float)st->state.weather : 0.0f; /* a code past any table: unknown */
     default:
         return 0.0f;
     }

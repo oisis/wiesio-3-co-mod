@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look. Default timeout 420 s (intro movies,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -21,6 +21,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 # pgrep -x cannot find it, and a bare "witcher3.exe" also matches other commands that mention it (a reviewer's prompt).
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
+EARLY=""     # the orbiter starts with the relay instead, before the game joins: it is player 1
 RELAY_ARGS=()  # extra relay arguments
 NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothing listens, or a name that never resolves
 RESTART=""   # the relay container restarts when the script asks for it
@@ -55,6 +56,8 @@ case $SCENARIO in
         --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
     # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
+    # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws)
+    world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -168,6 +171,10 @@ if [[ -n $RELAY ]]; then
         out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
+    if [[ -n $EARLY ]]; then
+        out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
+        orbiter_pid=$!
+    fi
 elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
@@ -269,6 +276,15 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == relay_restart ]] && ! { [[ -n $restarted ]] && fresh "$BIN/witcher3-coop.log" &&
         awk '/joined p=/ {j++} /rejoin:/ && j {r++} /joined p=/ && r && j > 1 {ok = 1} END {exit !(ok && r == 1)}' "$BIN/witcher3-coop.log"; }; then
         finish 1 "ingame: relay_restart passed in the script but the plugin log has no join, one rejoin, join sequence"
+    fi
+    # in ghost the game joins first: as player 1 it follows nobody's clock or weather
+    if [[ $SCENARIO == ghost ]] && grep -q 'W3C world:' "$SLOG"; then
+        finish 1 "ingame: ghost passed in the script but the game, player 1, followed another player's time or weather (scriptslog.txt)"
+    fi
+    # the game's own STATEs carry its time of day, and a known weather code once the weather is up (right after the load
+    # its name is not in the table yet: 0, unknown)
+    if [[ $SCENARIO == world_sync ]] && ! awk '$1 == "STATE" { n++; if ($12 < 1 || $12 > 86400) bad++; if ($13 >= 1) known++ } END { exit !(n >= 100 && !bad && known >= 100) }' "$RESULTS/fakeclient.log"; then
+        finish 1 "ingame: world_sync passed in the script but the game's STATEs lack a time of day or weather code (fakeclient.log)"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"

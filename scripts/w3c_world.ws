@@ -1,0 +1,121 @@
+// Time of day and weather follow one player (T57): the authority is the lowest player id among us and the peers whose
+// latest state carries a time of day. Everybody else moves its clock to the authority's when the two differ by more
+// than W3CWorldTimeSlack, the shorter way round the clock, and asks for the authority's weather while both are in one
+// area. Facts: docs/re/witcherscript-api.md, Open question 14.
+
+// Weather codes on the wire (shared/protocol.h, STATE): 1 + the index into this table; 0 = unknown. Append only.
+function W3CWeatherName(code : int) : name
+{
+	switch (code)
+	{
+		case 1: return 'WT_Clear';
+		case 2: return 'WT_Rain_Storm';
+		case 3: return 'WT_Heavy_Clouds_Dark';
+		case 4: return 'WT_Mid_Clouds_Dark';
+		case 5: return 'WT_Heavy_Clouds';
+		case 6: return 'WT_Snow';
+		case 7: return 'WT_Mid_Clouds';
+		case 8: return 'WT_Light_Clouds';
+		case 9: return 'WT_Wild_Hunt';
+		case 10: return 'WT_Sun_Shower';
+		case 11: return 'WT_Mid_Clouds_Fog';
+		case 12: return 'WT_Light_Rain';
+		case 13: return 'WT_lessun_forest';
+		case 14: return 'WT_Heavy_Distant';
+		case 15: return 'WT_Grey_Sky';
+		case 16: return 'WT_Fog';
+		case 17: return 'WT_Blizzard';
+		case 18: return 'WT_Battle_Forest';
+		case 19: return 'WT_Battle';
+	}
+	return '';
+}
+
+function W3CWeatherCode(weather : name) : int
+{
+	var code : int;
+
+	for (code = 1; code <= 19; code += 1)
+		if (W3CWeatherName(code) == weather)
+			return code;
+	return 0;
+}
+
+// Game seconds since midnight + 1, as on the wire.
+function W3CTimeOfDay() : int
+{
+	var t : GameTime;
+
+	t = theGame.GetGameTime();
+	return GameTimeHours(t) * 3600 + GameTimeMinutes(t) * 60 + GameTimeSeconds(t) + 1;
+}
+
+// 300 game seconds, 20 s at the default 15 game seconds a second: two clocks drift apart only while one game pauses
+// (menus, loading), and a set clock jumps the sky.
+function W3CWorldTimeSlack() : int
+{
+	return 300;
+}
+
+// The authority's time of day minus ours in game seconds, the shorter way round the clock.
+function W3CWorldTimeDiff(time : int) : int
+{
+	var diff : int;
+
+	diff = time - W3CTimeOfDay();
+	if (diff > 43200)
+		diff -= 86400;
+	else if (diff <= -43200)
+		diff += 86400;
+	return diff;
+}
+
+// The lowest peer id below ours whose state carries a time of day; 0 when we are the authority.
+function W3CWorldAuthority() : int
+{
+	var own : int;
+	var id : int;
+
+	own = W3C_PlayerId();
+	for (id = 1; id < own; id += 1)
+		if (W3C_PeerSeq(id) != 0 && (int)W3C_Peer(id, 7) > 0)
+			return id;
+	return 0;
+}
+
+@addField(CR4Player)
+var w3cWorldSets : int;
+
+@addField(CR4Player)
+var w3cWorldWeatherAt : float;
+
+@addMethod(CR4Player)
+function W3CWorldTick(area : int) : void
+{
+	var a : int;
+	var diff : int;
+	var weather : name;
+	var now : float;
+
+	a = W3CWorldAuthority();
+	if (a == 0)
+		return;
+	diff = W3CWorldTimeDiff((int)W3C_Peer(a, 7));
+	if (diff > W3CWorldTimeSlack() || diff < -W3CWorldTimeSlack())
+	{
+		// callEvents false: the quest system's time events stay as they were (Open question 14)
+		theGame.SetGameTime(GameTimeCreateFromGameSeconds(GameTimeToSeconds(theGame.GetGameTime()) + diff), false);
+		w3cWorldSets += 1;
+		LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s");
+	}
+	weather = W3CWeatherName((int)W3C_Peer(a, 8));
+	now = theGame.GetEngineTimeAsSeconds();
+	// The game changes its weather on its own as well: ask again, at most every 10 s (a blend takes 5 s).
+	if (weather != '' && weather != GetWeatherConditionName() && (int)W3C_Peer(a, 5) == area
+		&& (w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
+	{
+		w3cWorldWeatherAt = now;
+		if (RequestWeatherChangeTo(weather, 5.0, false))
+			LogChannel('W3C', "W3C world: weather " + NameToString(weather) + " from player " + IntToString(a));
+	}
+}

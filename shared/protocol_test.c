@@ -37,7 +37,8 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
         assert(out.state.x == in.state.x && out.state.y == in.state.y);
         assert(out.state.z == in.state.z && out.state.yaw == in.state.yaw);
         assert(out.state.speed == in.state.speed && out.state.area == in.state.area);
-        assert(out.state.flags == in.state.flags);
+        assert(out.state.flags == in.state.flags && out.state.time == in.state.time);
+        assert(out.state.weather == in.state.weather);
     }
 }
 
@@ -103,11 +104,16 @@ int main(void)
     p.state.speed = 5.5f;
     p.state.area = 0xDEADBEEFu;
     p.state.flags = W3C_STATE_MOUNTED;
+    p.state.time = W3C_DAY_SECONDS;
+    p.state.weather = 0xA1B2C3D4u;
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
-    assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* flags then generation */
-    assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x0D && buf[51] == 0xFE && buf[52] == 0x88 && buf[59] == 0x11);
+    assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* flags, time, weather, generation */
+    assert(buf[44] == W3C_STATE_MOUNTED && buf[48] == 0x80 && buf[50] == 0x01 && buf[52] == 0xD4 && buf[55] == 0xA1);
+    assert(buf[56] == 0x0D && buf[59] == 0xFE && buf[60] == 0x88 && buf[67] == 0x11);
+    p.state.time = 0; /* unknown */
+    roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
 
     /* layout: little-endian, magic bytes "W3CO" */
     p = make(W3C_CHALLENGE);
@@ -165,7 +171,7 @@ int main(void)
     w3c_put_u16(buf + 4, 0);
     assert(w3c_decode(buf, len, &out) == W3C_ERR_PROTOCOL); /* 0 is encode's default, never on the wire */
 
-    /* v4 32-byte STATE payload; LEAVE, JOIN_ACK, PING, PONG and LOOK without their token */
+    /* STATE (a protocol 7 size), LEAVE, JOIN_ACK, PING, PONG and LOOK without their token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
     for (int t = W3C_JOIN_ACK; t <= W3C_LOOK; t++) {
@@ -201,6 +207,9 @@ int main(void)
     len = encode_state(buf);
     w3c_put_f32(buf + 36, -0.0f); /* -0 compares equal to 0: allowed */
     assert(w3c_decode(buf, len, &out) == 0);
+    len = encode_state(buf);
+    w3c_put_u32(buf + 48, W3C_DAY_SECONDS + 1); /* time of day past midnight */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
     p = make(W3C_JOIN_REJECT);
     p.reason = 3;
     len = w3c_encode(&p, buf, sizeof buf);

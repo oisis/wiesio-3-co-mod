@@ -66,7 +66,9 @@ static void native_set_state(void *ctx, void *frame, void *result)
     float speed = read_float_parameter(frame);
     int area = read_int_parameter(frame);
     int flags = read_int_parameter(frame);
-    net_set_state(x, y, z, yaw, speed, area, flags);
+    int time = read_int_parameter(frame);
+    int weather = read_int_parameter(frame);
+    net_set_state(x, y, z, yaw, speed, area, flags, time, weather);
     return_void(frame);
 }
 

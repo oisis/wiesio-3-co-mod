@@ -87,7 +87,7 @@ case_relay-state() {
     # B joins first and stays longer, so B is in the session for every STATE A sends.
     fc --session 201 --seconds 6 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 201 --seconds 5 >"$a" & pa=$!
+    fc --session 201 --seconds 5 --world 86399 19 >"$a" & pa=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     local ida idb sent got  # A sends 20/s for 5 s: ~100 states
     ida=$(player_of "$a") idb=$(player_of "$b")
@@ -96,6 +96,10 @@ case_relay-state() {
     ((sent >= 80 && got * 100 >= sent * 95)) || { echo "B got $got of $sent from A"; return 1; }
     [[ $(count "^STATE $ida " "$a") == 0 && $(count "^STATE $idb " "$b") == 0 ]] || { echo "STATE echoed to sender"; return 1; }
     [[ $(count "^STATE $idb " "$a") -gt 0 ]] || { echo "A got nothing from B"; return 1; }
+    # A's clock starts at 23:59:59 and wraps past midnight (time of day + 1: 86400, then from 1); B sends none (0)
+    awk -v id="$ida" '$1 == "STATE" && $2 == id {n++; if ($13 != 19 || $12 < 1 || $12 > 86400) bad++; if ($12 == 86400) top++; if ($12 < 100) low++}
+        END {exit !(n && !bad && top && low)}' "$b" || { echo "A's time of day or weather did not reach B intact"; return 1; }
+    awk -v id="$idb" '$1 == "STATE" && $2 == id && ($12 != 0 || $13 != 0) {bad++} END {exit bad}' "$a" || { echo "B's unknown time or weather arrived set"; return 1; }
 }
 
 case_look() {
