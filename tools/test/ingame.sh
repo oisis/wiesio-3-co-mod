@@ -120,13 +120,14 @@ fi
 space_pid=""
 launched=0
 start_space() {
-    if [[ -w /dev/uinput ]]; then
-        python3 -I tools/test/press_space.py >"$RESULTS/press_space.log" 2>&1 &
-        space_pid=$!
-    else
-        echo "ingame: /dev/uinput not writable, intro movies play in full"
-    fi
+    python3 -I tools/test/press_space.py >"$RESULTS/press_space.log" 2>&1 &
+    space_pid=$!
 }
+# Without the skip every scenario sits through the intro movies (minutes): refuse before the launch instead.
+if ! err=$(python3 -I tools/test/press_space.py --check 2>&1); then
+    echo "ingame: the intro skip cannot use /dev/uinput (${err##*$'\n'}); load it with: sudo modprobe uinput" >&2
+    exit 2
+fi
 stop_space() { [[ -z $space_pid ]] || { kill "$space_pid" 2>/dev/null || true; wait "$space_pid" 2>/dev/null || true; space_pid=""; }; }
 watch_menu() {
     [[ -n $space_pid ]] || return 0

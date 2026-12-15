@@ -2,7 +2,8 @@
 """Press Space once a second through a virtual uinput keyboard until killed.
 
 ingame.sh runs it from the game launch until the main menu, so the intro movies are skipped. The key goes to the
-focused window of the seat (works on Wayland and X11); /dev/uinput must be writable (group `users` on the dev machine).
+focused window of the seat (works on Wayland and X11); /dev/uinput must be writable (group `users` on the dev machine)
+and the uinput module loaded. `--check` only opens /dev/uinput: ingame.sh runs it before the launch.
 Standard library only.
 """
 import fcntl
@@ -25,6 +26,9 @@ def emit(fd, etype, code, value):
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:  # ingame.sh, before the launch: fails if the module is not loaded or not writable
+        os.close(os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK))
+        return
     interval = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
     fd = os.open("/dev/uinput", os.O_WRONLY | os.O_NONBLOCK)
     fcntl.ioctl(fd, UI_SET_EVBIT, EV_KEY)
