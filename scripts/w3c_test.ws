@@ -532,7 +532,7 @@ function W3CTestOrbitClear(centre : Vector, radius : float) : bool
 }
 
 // An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
-// ghost_run (6 m orbit) and ghost_sprint (8 m) take the first spot from there and on rings 10-40 m round the player
+// ghost_run (6 m orbit), ghost_sprint and ghost_horse (8 m) take the first spot from there and on rings 10-40 m round the player
 // whose orbit is clear.
 @addMethod(CR4Player)
 function W3CTestGhostMove() : void
@@ -551,7 +551,7 @@ function W3CTestGhostMove() : void
 	spot.Z = p.Z;
 	if (theGame.W3CTestWorldScenario() == 'ghost_run')
 		radius = 6.0;
-	if (theGame.W3CTestWorldScenario() == 'ghost_sprint')
+	if (theGame.W3CTestWorldScenario() == 'ghost_sprint' || theGame.W3CTestWorldScenario() == 'ghost_horse')
 		radius = 8.0;
 	for (k = 0; radius > 0.0 && k <= 48; k += 1)
 	{
@@ -594,9 +594,9 @@ function W3CTestGhostMove() : void
 // 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
 // ghost_boat: in its boat in every sample, the player can never board it, the boat within 3 m in 90 % (it glides
 // toward the lead point, T54), at most 3 teleports; then the orbiter leaves and no puppet boat may remain.
-// ghost_horse: on its horse in every sample, every sample within 8 m, at most 8 teleports while sampling and a mean
-// horse speed above 0.8 m/s: the horse walks and the teleport fallback catches it up (T31 measured a teleport every
-// 5-8 s at a walk on an 8 m circle; smooth following is backlog).
+// ghost_horse: on its horse in every sample, every sample within 3 m, at most 1 teleport while sampling and a mean
+// horse speed above 0.8 m/s: the horse turns toward its move direction and walks the clear 8 m orbit (T74 measured a
+// maximum error of 1.64 m without a teleport; before the turn, 7.17 m and a teleport every 4-5 s).
 @addMethod(CR4Player)
 function W3CTestGhostSample() : bool
 {
@@ -628,7 +628,7 @@ function W3CTestGhostSample() : bool
 	if (sprint)
 		limit = 6.0;
 	if (horse)
-		limit = 8.0;
+		limit = 3.0;
 	if (swim)
 		limit = 1.5;
 	swims = W3CPuppetSwims(w3cGhostId);
@@ -665,7 +665,7 @@ function W3CTestGhostSample() : bool
 	{
 		if (riding != 1)
 			return W3CTestGhostFail("the puppet is not on its horse in sample " + IntToString(w3cGhostSamples + 1));
-		if (tp > 8)
+		if (tp > 1)
 			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
 	}
 	else if (riding != 0)

@@ -213,10 +213,13 @@ Puppet on a horse (T30 spikes 1–4, 2026-12-14, build 5.0.17; White Orchard roa
 | Locomotion C on that riderless horse (spike 4, back and forth along a road) | **VERIFIED** follows: error 1.5–6 m at a peak target speed of 2 m/s, up to 19 m when reversing from 6 m/s (the horse turns in a wide arc). Target speed `GetSpeed()`: rel 1 → 1.77 m/s, rel 3 → 6.12 m/s; `GetMaxSpeed()` 3.19 (not a clamp). Measured `GetVelocity()` on the horse reads 0 most of the time: useless as a check. |
 | The same with `CAIHorseDoNothingAction` forced (`ForceAIBehavior(ai, BTAP_AboveEmergency2, ...)`) | **REFUTED**: the horse runs off in one direction (error grows to 106 m). |
 | `horse.ActionMoveToAsync(pos, MT_Walk/MT_Run, ...)` re-issued every 0.5 s | **REFUTED**: false 65 of 65 times, the horse never moves. |
+| Does locomotion C turn the riderless horse? (T74 spike, 2026-12-15, `ghost_horse`, 8 m circle at 0.9 m/s, heading logged every drive call) | **REFUTED**: `GetHeading()` stays at the rotation of its last teleport for seconds while `SetGameplayMoveDirection` asks for 80–120° off; the horse walks straight on in its heading (the heading of its position change equals `GetHeading()`), leaves the circle and is teleported every 4–5 s. At times it also stands still with the right heading: the orbit crossed obstacles (as T72). `mac.SetMaxMoveRotationPerSec(180.0)` every call changes nothing (**REFUTED**). |
+| `mac.AddCustomDelta(Vector(0, 0, 0, 0), EulerAngles(0, d, 0))` on the riderless horse every drive call, d = `AngleDistance(move direction, GetHeading())` clamped to ±3° (~14 calls/s) | **VERIFIED** turns it: heading within ~1° of the move direction. On a clear 8 m orbit: mean error 1.47 m, max 1.64, 0 teleports in 30 samples; the same orbit without it: mean 4.03, max 7.17, 7 teleports. T74 turns at 45°/s from the time between calls. |
 | Rider's own state while mounted: `CActor.IsUsingHorse(true)` (mount status mounted), `(CNewNPC)GetUsedVehicle()` is the horse (`actor.ws:6408/6432`) | From the code; the player's values while riding are UNKNOWN in game (owner check). |
 
 Driving approach (T31): a mounted peer's puppet sits attached to a riderless horse; the horse is driven like a puppet on
-foot (locomotion C toward the lead point, the teleport fallback) with speeds mapped through the horse's table above.
+foot (locomotion C toward the lead point, the teleport fallback) with speeds mapped through the horse's table above,
+and turned toward the move direction with `AddCustomDelta` (T74).
 
 Jump and swim (T38 spike runs 1–2, 2026-12-14, build 5.0.17; White Orchard fixture, river at x 4.8, y 48.9: water
 level 0.0, ground −3.2, found by `GetWorld().GetWaterLevel(p, true)` minus a `StaticTrace` down to the ground):
