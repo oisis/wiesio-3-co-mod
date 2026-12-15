@@ -41,15 +41,16 @@ int main(void)
     assert_key(0x0123456789ABCDEFull, "74b4882d12bc567d708c608b1639f6d958a1132a894ab55382f5f5a87dbf5ffa", 0x1561f545cd0f961full);
     assert_key(1, "6c24d2089b63c4bf8f248de5ec752ffc6f703461ef6b08607c141fa23b8ca5f5", 0x3f09ab93aedbf771ull);
 
-    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 9. Computed with an
+    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 10. Computed with an
      * independent pure-Python XChaCha20-Poly1305 (RFC draft-irtf-cfrg-xchacha) over
-     *   body = struct.pack("<5f4I", 1.5, -2.25, 100.0, 90.0, 3.5, 5, 1, 43201, 3)
-     *   ad = struct.pack("<HBBQ", 9, 5, 3, routing)
+     *   body = struct.pack("<5f4I5I", 1.5, -2.25, 100.0, 90.0, 3.5, 5, 1, 43201, 3,
+     *           0, 0x11223344, 0, 0xAABBCCDD, 0)
+     *   ad = struct.pack("<HBBQ", 10, 5, 3, routing)
      * and the result is nonce || ciphertext || mac. */
     static const char sealed_hex[] =
         "101112131415161718191a1b1c1d1e1f0700000000000000eb3aef7e883cedb957af3c044dd4a043301909a970cab85871c72d9a48659d89"
-        "7c14040a60cb4034a893f2ea2b9f4b2e05d7ae5d";
-    assert(W3C_PROTOCOL_VERSION == 9);
+        "7c14040a10e154af3cc5b7556f0b45447f29ef40ddd1d12dd9a0c2706c66b35b867f78edaba5d820";
+    assert(W3C_PROTOCOL_VERSION == 10);
     struct w3c_keys k, other;
     w3c_derive_keys(&k, 0x0123456789ABCDEFull);
     w3c_derive_keys(&other, 1);
@@ -70,6 +71,8 @@ int main(void)
     p.state.flags = 1;
     p.state.time = 43201;
     p.state.weather = 3;
+    p.state.echo[1] = 0x11223344u;
+    p.state.echo[3] = 0xAABBCCDDu;
     w3c_seal(&p, &k, instance, 7);
     assert(w3c_sealed_size(W3C_STATE) == sizeof sealed_hex / 2 && memcmp(p.sealed, want, w3c_sealed_size(W3C_STATE)) == 0);
     assert(w3c_unseal(&p, &k, body) == 0);
@@ -77,6 +80,7 @@ int main(void)
     memset(&got, 0, sizeof got);
     got.type = W3C_STATE;
     assert(w3c_body_get(&got, body) == 0 && got.state.x == 1.5f && got.state.y == -2.25f && got.state.time == 43201);
+    assert(got.state.echo[0] == 0 && got.state.echo[1] == 0x11223344u && got.state.echo[3] == 0xAABBCCDDu);
 
     /* anything changed fails: a bit anywhere in the sealed part, the sender's id, the type's size, the key */
     for (size_t i = 0; i < w3c_sealed_size(W3C_STATE); i++) {

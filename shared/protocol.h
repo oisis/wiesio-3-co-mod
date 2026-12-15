@@ -27,12 +27,15 @@
  *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE, LOOK: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
- *     STATE 88 bytes, LOOK 104 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *     STATE 108 bytes, LOOK 104 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
- *     STATE body, 36 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
+ *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
  *       (W3C_STATE_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
  *       weather code (1 + the index into the weather table of scripts/w3c_world.ws; 0 = unknown). Floats are IEEE-754
  *       bits, little-endian. A mounted player sends the horse's position, heading and speed, a sailing one its boat's.
+ *       Then u32 echo[5], little-endian: for player id 1..5, the first 4 bytes (as a u32) of the instance the sender last
+ *       heard in an authenticated STATE from that slot; 0 = nothing heard, and 0 in the sender's own slot. A receiver binds a
+ *       new instance only if the echo for its own slot is the prefix of its own instance (docs/protocol-security.md).
  *     LOOK body, 52 bytes: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero =
  *       nothing in that slot), 3 zero bytes. A member sends its slots in turn, so a lost LOOK is repeated within one round.
  *     w3c_decode checks only the length of STATE and LOOK; w3c_body_get validates a body after decryption.
@@ -59,7 +62,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 9
+#define W3C_PROTOCOL_VERSION 10
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -72,14 +75,14 @@
 #define W3C_INSTANCE_SIZE 16 /* random per membership; with the u64 counter it is the 24-byte nonce */
 #define W3C_NONCE_SIZE 24
 #define W3C_MAC_SIZE 16
-#define W3C_STATE_BODY 36
+#define W3C_STATE_BODY (36 + 4 * W3C_MAX_PLAYERS) /* nine 4-byte fields, then the echo */
 #define W3C_LOOK_BODY (1 + W3C_LOOK_NAME + 3)
-#define W3C_BODY_MAX W3C_LOOK_BODY
+#define W3C_BODY_MAX (W3C_STATE_BODY > W3C_LOOK_BODY ? W3C_STATE_BODY : W3C_LOOK_BODY)
 #define W3C_SEALED_MAX (W3C_NONCE_SIZE + W3C_BODY_MAX + W3C_MAC_SIZE)
 #define W3C_TRAILER_SIZE (4 + W3C_TOKEN_SIZE) /* generation and token behind the sealed part */
 #define W3C_STATE_SIZE (W3C_NONCE_SIZE + W3C_STATE_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_LOOK_SIZE (W3C_NONCE_SIZE + W3C_LOOK_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
-#define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_LOOK_SIZE)
+#define W3C_MAX_PACKET (W3C_HEADER_SIZE + (W3C_STATE_SIZE > W3C_LOOK_SIZE ? W3C_STATE_SIZE : W3C_LOOK_SIZE))
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
@@ -135,6 +138,7 @@ struct w3c_packet {
         struct {
             float x, y, z, yaw, speed;
             uint32_t area, flags, time, weather;
+            uint32_t echo[W3C_MAX_PLAYERS]; /* slot i + 1: the instance prefix heard from it */
         } state; /* STATE, LOOK: the body, filled by w3c_body_get (after decryption) */
         struct {
             uint8_t slot;
@@ -238,6 +242,8 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
         w3c_put_u32(b + 24, p->state.flags);
         w3c_put_u32(b + 28, p->state.time);
         w3c_put_u32(b + 32, p->state.weather);
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            w3c_put_u32(b + 36 + 4 * i, p->state.echo[i]);
     } else {
         memset(b, 0, W3C_LOOK_BODY);
         b[0] = p->look.slot;
@@ -265,6 +271,8 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
         p->state.flags = w3c_get_u32(b + 24);
         p->state.time = time;
         p->state.weather = w3c_get_u32(b + 32);
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            p->state.echo[i] = w3c_get_u32(b + 36 + 4 * i);
         return 0;
     }
     if (b[0] >= W3C_LOOK_SLOTS || b[1 + W3C_LOOK_NAME] || b[2 + W3C_LOOK_NAME] || b[3 + W3C_LOOK_NAME])

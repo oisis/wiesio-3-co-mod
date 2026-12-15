@@ -52,6 +52,7 @@ static void body_roundtrip(const struct w3c_packet *in)
         assert(out.state.speed == in->state.speed && out.state.area == in->state.area);
         assert(out.state.flags == in->state.flags && out.state.time == in->state.time);
         assert(out.state.weather == in->state.weather);
+        assert(memcmp(out.state.echo, in->state.echo, sizeof out.state.echo) == 0);
     } else {
         assert(out.look.slot == in->look.slot && strcmp(out.look.name, in->look.name) == 0);
     }
@@ -130,19 +131,22 @@ int main(void)
     p.state.flags = W3C_STATE_MOUNTED;
     p.state.time = W3C_DAY_SECONDS;
     p.state.weather = 0xA1B2C3D4u;
+    for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+        p.state.echo[i] = 0x01020304u * (uint32_t)(i + 1);
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
-    assert(W3C_STATE_SIZE == 88 && W3C_LOOK_SIZE == 104 && W3C_MAX_PACKET == 124);
+    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MAX_PACKET == 128);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* sealed part, generation, token */
-    assert(memcmp(buf + 20, p.sealed, 76) == 0); /* nonce 24, body 36, mac 16 */
-    assert(buf[96] == 0x0D && buf[99] == 0xFE && buf[100] == 0x88 && buf[107] == 0x11);
+    assert(memcmp(buf + 20, p.sealed, 96) == 0); /* nonce 24, body 56, mac 16 */
+    assert(buf[116] == 0x0D && buf[119] == 0xFE && buf[120] == 0x88 && buf[127] == 0x11);
     body_roundtrip(&p); /* the body: x ... weather, little-endian */
     {
         uint8_t body[W3C_BODY_MAX];
         w3c_body_put(&p, body);
         assert(body[20] == 0xEF && body[23] == 0xDE && body[24] == W3C_STATE_MOUNTED && body[28] == 0x80 && body[30] == 0x01);
         assert(body[32] == 0xD4 && body[35] == 0xA1);
+        assert(body[36] == 0x04 && body[39] == 0x01 && body[52] == 0x14 && body[55] == 0x05); /* echo[0], echo[4] */
     }
     p.state.time = 0; /* unknown */
     body_roundtrip(&p);
@@ -275,7 +279,7 @@ int main(void)
     memset(p.look.name, 'x', W3C_LOOK_NAME);
     p.look.name[W3C_LOOK_NAME] = '\0';
     body_roundtrip(&p);
-    assert(W3C_HEADER_SIZE + W3C_LOOK_SIZE == W3C_MAX_PACKET && W3C_LOOK_BODY == 1 + W3C_LOOK_NAME + 3);
+    assert(W3C_BODY_MAX == W3C_STATE_BODY && W3C_LOOK_BODY == 1 + W3C_LOOK_NAME + 3);
     strcpy(p.look.name, "Starting Armor");
     w3c_body_put(&p, body);
     w3c_encode(&p, buf, sizeof buf);
@@ -301,7 +305,7 @@ int main(void)
     p = make(W3C_STATE);
     assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_STATE_SIZE - 1) == 0);
     p = make(W3C_LOOK);
-    assert(w3c_encode(&p, buf, W3C_MAX_PACKET - 1) == 0);
+    assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_LOOK_SIZE - 1) == 0);
     p = make(0);
     assert(w3c_encode(&p, buf, sizeof buf) == 0);
 

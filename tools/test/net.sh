@@ -174,7 +174,7 @@ case_capture() {
     local hex
     hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
     ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
-    [[ $hex == *5733434f090009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 9, type 9
+    [[ $hex == *5733434f0a0009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 10, type 9
     [[ $hex != *"$code_lo"* && $hex != *"$code_hi"* ]] || { echo "a half of the code is in the traffic"; return 1; }
     [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
     [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }
