@@ -602,6 +602,19 @@ script becomes a console command, e.g. `spawn` (`temp.ws:6820`), `god` (`temp.ws
 (`temp.ws:6010`), `xy` (`playerCheats.ws:325`), `killall` (`playerCheats.ws:9`). Use `exec function coop_*`
 for manual tests. How the console is enabled on this build is exe/config-level (Open questions).
 
+**Text and settings input from scripts (spike T59, VERIFIED in game 2026-12-15, build 5.0.17, Proton, keyboard and
+mouse):**
+
+| Path | Result |
+|---|---|
+| `theInput.OpenVirtualKeyboard(config, 15.0)` (latent, `inputManager.ws:152`) from an entry function of a plain `statemachine class`, `config.defaultStr` set | **REFUTED on PC**: returns `''` at once, `IsVirtualKeyboardActive()` stays false; no keyboard appears (`GetPlatform()` 0). The mod menu's search box (`modMenuStates.ws:630`) uses the same call: a gamepad / Steam Deck path. |
+| Our own options group: an XML file in `<game>/bin/config/r4game/user_config_matrix/pc/` (no file list needed), `<Group id="W3Coop">` with a `TOGGLE` and an `OPTIONS` var of 16 options | **VERIFIED**: `GetInGameConfigWrapper().GetGroupIdx("W3Coop")` 14, `IsGroupVisible` true, `GetVarOptionsNum` 16, type `OPTIONS`. `GetVarValue` before any value: `'-1'` for OPTIONS, `''` for TOGGLE; `SetVarValue('W3Coop', 'D0', "11")` reads back `'11'`, a TOGGLE `"true"` reads back `'true'`; `SaveUserSettings()` writes `[W3Coop]` with both into `Documents/The Witcher 3/dx12user.settings`. A var the XML does not declare is neither stored nor read (`''`). |
+| What the group looks like in Options (menu entry, raw `displayName` keys without a `.w3strings` file) | UNKNOWN: owner check from a screenshot. |
+| `BUTTON` display type (one vanilla use, `gameplay.xml:115`) | UNKNOWN: how a script learns that it was pressed. |
+
+So T60 enters the session code as 16 hex digits in an options page (keyboard, mouse and gamepad alike), with toggles
+for "online" and "new code"; the script watches the values and calls the join natives.
+
 ---
 
 ## 10. Logging, debugging, automation
