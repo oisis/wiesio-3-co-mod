@@ -692,6 +692,8 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	var template : CEntityTemplate;
 
 	npc = w3cPuppets[id];
+	if (!w3cPuppetSailing[id])
+		w3cPuppetBoatRefused[id] = false;  // the next sailing over land is a new refusal streak, logged again
 	if (w3cPuppetInBoat[id] && !w3cPuppetBoat[id])  // the engine removed the boat
 	{
 		W3CPuppetDropBoat(id);
