@@ -129,8 +129,8 @@ $b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().G
 
 Positions and looks are encrypted with a key derived from the session code, so neither someone on the same network
 path nor whoever runs the relay can read them or learn the code. They can still see who plays together, when, from
-which IP address, and how much traffic flows, and they can disconnect a player. A relay cannot replay an old
-recording to make a past player appear. Anyone who knows the code can read
+which IP address, and how much traffic flows, and they can disconnect a player. A relay cannot replay a recording
+made before you joined to make a past player appear. Anyone who knows the code can read
 the session, including traffic they recorded earlier, so start a New session when someone leaves the group. A code
 from New session or the commands above is strong; a code typed by hand, such as `1111111111111111`, can be guessed.
 Codes used before version 9 of the protocol went over the network unencrypted: draw a new code after updating. The

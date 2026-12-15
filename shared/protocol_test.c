@@ -257,7 +257,7 @@ int main(void)
     }
     /* w3c_decode checks only the length of a STATE or LOOK, so the relay needs no key */
     len = encode_state(buf);
-    memset(buf + 20, 0xFF, 76);
+    memset(buf + 20, 0xFF, w3c_sealed_size(W3C_STATE));
     assert(w3c_decode(buf, len, &out) == 0);
     p = make(W3C_JOIN_REJECT);
     p.reason = 3;

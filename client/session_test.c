@@ -30,6 +30,7 @@ static struct w3c_packet gen_pkt(uint8_t type, uint8_t player, uint32_t seq, uin
 /* Our own instance prefix as the session knows it, and the echo every sealed STATE carries unless a test changes it. */
 #define OWN_ECHO 0x0BADF00Du
 static uint32_t own_echo = OWN_ECHO, sent_echo = OWN_ECHO;
+static int echo_only; /* 1..5: sent_echo goes into that player's slot only, 0 elsewhere; 0 = every slot */
 
 /* The members of these tests: one instance per (player, generation, salt). A new salt is a new member in the slot. */
 static uint8_t salt;
@@ -39,7 +40,7 @@ static void seal_as(struct w3c_packet *p, const struct w3c_keys *k, uint64_t cou
     uint8_t instance[W3C_INSTANCE_SIZE] = {p->player, 0, 0, 0, 0, salt};
     w3c_put_u32(instance + 1, p->gen);
     for (int i = 0; i < W3C_MAX_PLAYERS && p->type == W3C_STATE; i++)
-        p->state.echo[i] = sent_echo;
+        p->state.echo[i] = !echo_only || echo_only == i + 1 ? sent_echo : 0;
     w3c_seal(p, k, instance, counter);
 }
 
@@ -644,7 +645,7 @@ int main(void)
         uint8_t first[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt}, second[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt};
         w3c_put_u32(first + 1, 101);
         w3c_put_u32(second + 1, 102);
-        assert(!is_retired(&s, first) && is_retired(&s, second)); /* 17 retired, the oldest forgotten */
+        assert(!is_retired(&s, first) && is_retired(&s, second)); /* W3C_RETIRED_INSTANCES + 1 retired, the oldest forgotten */
     }
 
     /* a new instance binds only with our echo; the candidate is recorded either way and goes into our echo */
@@ -661,6 +662,14 @@ int main(void)
         sent_echo = 0x0BADF00Eu; /* an echo of someone else's instance */
         feed(&s, st, 101);
         assert(!s.peers[3].present);
+        sent_echo = OWN_ECHO;
+        echo_only = 4; /* our prefix in another player's slot (we are 2) */
+        feed(&s, st, 101);
+        assert(!s.peers[3].present);
+        echo_only = 0;
+        s.cand[2].prefix = 0x12345678u; /* our own slot is never echoed, whatever was recorded for it */
+        session_echo(&s, echo);
+        assert(echo[1] == 0);
         sent_echo = OWN_ECHO;
         st.seq = 6;
         feed(&s, st, 102);

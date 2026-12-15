@@ -28,6 +28,8 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         memcpy(s->retired, retired, sizeof retired); /* what was retired or counted stays so across the re-join */
         s->retired_count = retired_count;
         memcpy(s->cand, cand, sizeof cand); /* the echo of the next STATEs, as the kept channels */
+        for (int id = 1; id <= W3C_MAX_PLAYERS; id++)
+            s->cand[id].since_ms = now_ms; /* a new token means a new instance of ours: peers need time to echo it */
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a STATE delayed past the re-join must not revive a peer */
             s->peers[id].chan = kept[id].chan;
             s->peers[id].left = kept[id].left;
