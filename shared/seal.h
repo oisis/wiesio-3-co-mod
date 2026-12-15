@@ -57,8 +57,10 @@ static inline int w3c_sender_member(struct w3c_sender *tx, uint64_t token, int (
     if (tx->started && tx->token == token)
         return 1;
     uint8_t instance[W3C_INSTANCE_SIZE];
-    if (!random(instance, sizeof instance))
-        return 0;
+    do { /* a prefix of 0 means "none" in the echo */
+        if (!random(instance, sizeof instance))
+            return 0;
+    } while (w3c_get_u32(instance) == 0);
     memset(tx, 0, sizeof *tx);
     tx->started = 1;
     tx->token = token;

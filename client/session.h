@@ -43,7 +43,7 @@ struct w3c_candidate {
 };
 
 /* Instances of members that left, remembered per session: their packets are dropped. */
-#define W3C_RETIRED_INSTANCES 16
+#define W3C_RETIRED_INSTANCES 256 /* 4 KB: forced re-joins must not push out an instance a recording could bring back */
 
 struct w3c_peer {
     struct w3c_chan chan;

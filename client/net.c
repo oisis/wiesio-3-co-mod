@@ -265,6 +265,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
                 send_packet(&leave);
             }
+            memset(&tx, 0, sizeof tx); /* a new instance even if the relay hands back our token: old recordings echo the old one */
             if (req == REQ_JOIN) {
                 session_id = code;
                 w3c_derive_keys(&keys, session_id); /* overwrites the old key */

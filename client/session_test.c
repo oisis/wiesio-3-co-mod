@@ -638,7 +638,7 @@ int main(void)
         feed(&s, gen_pkt(W3C_STATE, 5, 2, 32), 21003);
         assert(s.peers[5].present && s.peers[5].gen == 32);
 
-        /* a member who replaces another in a slot (its LEAVE lost) retires it; the list keeps the last 16 */
+        /* a member who replaces another in a slot (its LEAVE lost) retires it; the list keeps the last W3C_RETIRED_INSTANCES */
         for (uint32_t g = 1; g <= W3C_RETIRED_INSTANCES + 2; g++)
             feed(&s, gen_pkt(W3C_STATE, 4, 1, 100 + g), 500);
         uint8_t first[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt}, second[W3C_INSTANCE_SIZE] = {4, 0, 0, 0, 0, salt};

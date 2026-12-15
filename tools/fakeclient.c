@@ -127,7 +127,7 @@ static int join(void)
                 printf("REJECT %s\n", r.reason == W3C_REJECT_VERSION ? "version" : "full");
                 exit(3);
             }
-            if (r.type == W3C_JOIN_ACK) {
+            if (r.type == W3C_JOIN_ACK && r.player >= 1 && r.player <= W3C_MAX_PLAYERS) {
                 token = r.token;
                 return r.player;
             }

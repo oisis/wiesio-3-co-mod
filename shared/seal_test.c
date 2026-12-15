@@ -137,6 +137,9 @@ int main(void)
     assert(!w3c_sender_member(&tx, 0x3333, fake_random) && tx.token == 0x2222); /* nothing changed */
     memset(&tx, 0, sizeof tx);
     assert(!w3c_sender_member(&tx, 0, fake_random) && !tx.started); /* a first token of 0 is a token too */
+    fake_fails = 0;
+    fake_calls = 255; /* the next draw is all zeros (a prefix of 0 is "none" in the echo): drawn again */
+    assert(w3c_sender_member(&tx, 0x4444, fake_random) && fake_calls == 257 && tx.instance[0] == 1);
 
     puts("seal_test: ok");
     return 0;
