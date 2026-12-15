@@ -113,6 +113,13 @@ function W3CPuppetHorseRelativeSpeed(mps : float) : float
 	return MinF(1.0 + 2.0 * (mps - 1.77) / 4.35, 3.0);
 }
 
+// Degrees a second the puppet's horse turns toward its move direction (T74 spike: 3 degrees per drive call at ~14 calls
+// a second kept it within ~1 degree of the commanded heading on an 8 m circle at a walk).
+function W3CPuppetHorseTurnRate() : float
+{
+	return 45.0;
+}
+
 function W3CPuppetHorseRetry() : float
 {
 	return 5.0;
@@ -1059,6 +1066,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var afloat : bool;
 	var target : Vector;
 	var me : Vector;
+	var dt : float;
+	var heading : float;
 
 	if (w3cPuppetBoat[id])
 	{
@@ -1107,9 +1116,13 @@ function W3CPuppetDrive(id : int, now : float) : void
 		speed = 0.0;
 		lead = 0.0;
 	}
+	dt = 0.0;  // since the previous drive call
 	if (w3cPuppetGaitTime[id] > 0.0)
+	{
+		dt = ClampF(now - w3cPuppetGaitTime[id], 0.0, 0.2);
 		w3cPuppetGaitSpeed[id] += (MinF(speed, W3CPuppetMaxFootSpeed()) - w3cPuppetGaitSpeed[id])
 			* ClampF((now - w3cPuppetGaitTime[id]) / 0.3, 0.0, 1.0);
+	}
 	else
 		w3cPuppetGaitSpeed[id] = MinF(speed, W3CPuppetMaxFootSpeed());
 	w3cPuppetGaitTime[id] = now;
@@ -1156,12 +1169,15 @@ function W3CPuppetDrive(id : int, now : float) : void
 	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
 	delta = W3CPuppetClear(pos, w3cPuppetTarget[id] + w3cPuppetVel[id] * lead, horse) - npc.GetWorldPosition();
 	mps = MaxF(speed, VecLength2D(delta));
-	if (VecLength2D(delta) < 0.05)  // on the lead point: VecHeading of a zero vector is north
-		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
-	else
-		mac.SetGameplayMoveDirection(VecHeading(delta));
+	heading = w3cPuppetYaw[id];  // on the lead point: VecHeading of a zero vector is north
+	if (VecLength2D(delta) >= 0.05)
+		heading = VecHeading(delta);
+	mac.SetGameplayMoveDirection(heading);
 	if (horse)  // the horse's own gaits follow its relative speed (T30)
 	{
+		// Locomotion C never turns a riderless horse: it walks on in the heading of its last teleport (T74 spike).
+		mac.AddCustomDelta(Vector(0, 0, 0, 0), EulerAngles(0, ClampF(AngleDistance(heading, npc.GetHeading()),
+			-W3CPuppetHorseTurnRate() * dt, W3CPuppetHorseTurnRate() * dt), 0));
 		// Catch up gently: a galloping horse overshoots a curve and stops to turn round (T31), the teleport fallback
 		// covers larger gaps.
 		mac.SetGameplayRelativeMoveSpeed(W3CPuppetHorseRelativeSpeed(MinF(mps, speed * 1.5 + 1.0)));
