@@ -28,7 +28,8 @@ function W3CPuppetTeleportHeight() : float
 	return 2.0;
 }
 
-// Blocked: farther than StuckDistance (m) from the target, slower than StuckSpeed (m/s) for StuckTime (s): teleport.
+// Blocked: farther than StuckDistance (m) from the target (or nearer while a peer on foot moves at 1 m/s or more), slower
+// than StuckSpeed (m/s) for StuckTime (s): teleport.
 function W3CPuppetStuckDistance() : float
 {
 	return 1.0;
@@ -265,9 +266,13 @@ var w3cPuppetYaw : array<float>;
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
 
-// The peer's speed smoothed over ~0.3 s for the sprint switch: the sender's GetVelocity swings 3-7 m/s while running.
+// The peer's speed smoothed over ~0.3 s of engine time for the sprint switch (the sender's GetVelocity swings 3-7 m/s
+// while running), and when it was last updated (0: start again).
 @addField(CR4Player)
 var w3cPuppetGaitSpeed : array<float>;
+
+@addField(CR4Player)
+var w3cPuppetGaitTime : array<float>;
 
 // Move type last set on the puppet: 0 none yet, else W3CPuppetGaitFor.
 @addField(CR4Player)
@@ -433,7 +438,6 @@ function W3CPuppetStoreTarget(id : int) : void
 	w3cPuppetTarget[id] = next;
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
 	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
-	w3cPuppetGaitSpeed[id] += (w3cPuppetSpeed[id] - w3cPuppetGaitSpeed[id]) * 0.15;  // 20 states a second
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
@@ -666,6 +670,7 @@ function W3CPuppetDropHorse(id : int) : void
 		w3cPuppets[id].EnableCharacterCollisions(false);  // on again once clear of the player (W3CPuppetSyncCollide)
 		w3cPuppetCollide[id] = false;
 		w3cPuppetGait[id] = 0;
+		w3cPuppetGaitTime[id] = 0.0;
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
 	}
@@ -800,6 +805,7 @@ function W3CPuppetDropBoat(id : int) : void
 		W3CPuppetOnFoot(w3cPuppets[id]);
 		w3cPuppetCollide[id] = false;
 		w3cPuppetGait[id] = 0;
+		w3cPuppetGaitTime[id] = 0.0;
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
 	}
@@ -1048,6 +1054,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var lead : float;
 	var rel : float;
 	var gait : int;
+	var sprint : bool;
 	var horse : bool;
 	var afloat : bool;
 	var target : Vector;
@@ -1100,9 +1107,15 @@ function W3CPuppetDrive(id : int, now : float) : void
 		speed = 0.0;
 		lead = 0.0;
 	}
+	if (w3cPuppetGaitTime[id] > 0.0)
+		w3cPuppetGaitSpeed[id] += (MinF(speed, W3CPuppetMaxFootSpeed()) - w3cPuppetGaitSpeed[id])
+			* ClampF((now - w3cPuppetGaitTime[id]) / 0.3, 0.0, 1.0);
+	else
+		w3cPuppetGaitSpeed[id] = MinF(speed, W3CPuppetMaxFootSpeed());
+	w3cPuppetGaitTime[id] = now;
 	// Blocked (walls stop locomotion C, T19a): no ground speed while still away from the target, or on foot while the peer
-	// moves (a sprinting peer ran past a puppet stopped on a slope and restarted the count, T72).
-	if ((dist < W3CPuppetStuckDistance() && (horse || speed < W3CPuppetIdleSpeed())) || moving > W3CPuppetStuckSpeed())
+	// moves at a walk or faster (a sprinting peer ran past a puppet stopped on a slope and restarted the count, T72).
+	if ((dist < W3CPuppetStuckDistance() && (horse || speed < 1.0)) || moving > W3CPuppetStuckSpeed())
 		w3cPuppetStuckSince[id] = 0.0;
 	else if (w3cPuppetStuckSince[id] == 0.0)
 		w3cPuppetStuckSince[id] = now;
@@ -1154,10 +1167,13 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac.SetGameplayRelativeMoveSpeed(W3CPuppetHorseRelativeSpeed(MinF(mps, speed * 1.5 + 1.0)));
 		return;
 	}
+	sprint = w3cPuppetGaitSpeed[id] > W3CPuppetSprintFrom()
+		|| (w3cPuppetGait[id] == 3 && w3cPuppetGaitSpeed[id] > W3CPuppetSprintUntil());
+	if (sprint)  // above the run's 5.38 m/s: MT_Sprint, also through a noisy sample
+		mps = MaxF(mps, w3cPuppetGaitSpeed[id]);
 	rel = W3CPuppetRelativeSpeed(mps);
 	gait = W3CPuppetGaitFor(rel);
-	if (gait == 3 && w3cPuppetGaitSpeed[id] <= W3CPuppetSprintFrom()
-		&& !(w3cPuppetGait[id] == 3 && w3cPuppetGaitSpeed[id] > W3CPuppetSprintUntil()))
+	if (gait == 3 && !sprint)
 	{
 		gait = 2;  // the peer does not sprint: catch up at the top of the run (rel 3, 5.38 m/s)
 		rel = MinF(rel, 3.0);
@@ -1218,6 +1234,7 @@ function W3CPuppetSpawn(id : int) : void
 	W3CPuppetDress(id);
 	W3CPuppetStoreTarget(id);
 	w3cPuppetGait[id] = 0;
+	w3cPuppetGaitTime[id] = 0.0;
 	w3cPuppetStuckSince[id] = 0.0;
 	W3CPuppetResetSpeed(id);
 	w3cPuppetTeleports[id] = 0;
@@ -1366,6 +1383,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
 		w3cPuppetGaitSpeed.Resize(6);
+		w3cPuppetGaitTime.Resize(6);
 		w3cPuppetStuckSince.Resize(6);
 		w3cPuppetGait.Resize(6);
 		w3cPuppetMounted.Resize(6);

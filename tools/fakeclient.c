@@ -219,7 +219,7 @@ int main(int argc, char **argv)
             alt_speed = strtod(argv[++i], &end1);
             alt_period = strtod(argv[++i], &end2);
             if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || !(alt_speed > 0) || !isfinite(alt_speed)
-                || !(alt_period > 0) || !isfinite(alt_period))
+                || !(alt_period >= 0.1) || !isfinite(alt_period))
                 return usage();
         } else if (!strcmp(argv[i], "--flags-at") && i + 2 < argc && flags_ats < 4) {
             char *end1, *end2;
