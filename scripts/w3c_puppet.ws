@@ -61,6 +61,14 @@ function W3CPuppetMaxFootSpeed() : float
 	return 7.0;
 }
 
+// Cap on a sailing peer's speed for the lead point and the teleport distance: a huge reported speed (a fast travel
+// while seated, a hostile peer) would throw the boat far ahead. ponytail: a boat's top speed is UNKNOWN, 20 m/s is
+// a guess well above it; measure one if a fast boat ever teleports.
+function W3CPuppetMaxBoatSpeed() : float
+{
+	return 20.0;
+}
+
 // Ground speed (m/s) to SetGameplayRelativeMoveSpeed in move-type units (walk 1, run 2.5, sprint 4), piecewise linear:
 // up to 1.9 through the T19a walk measurements, above through the T28 target speeds (2.5 at rel 2, 5.38 at 3,
 // 6.66 at 4; section 1.7).
@@ -269,6 +277,11 @@ var w3cPuppetBoatSpawned : array<float>;
 
 @addField(CR4Player)
 var w3cPuppetBoatTime : array<float>;
+
+// The puppet was put in a boat (VehicleBoat graph, no collisions); stays true if the engine removes the boat, so the
+// puppet still goes back on foot.
+@addField(CR4Player)
+var w3cPuppetInBoat : array<bool>;
 
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
@@ -590,8 +603,15 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	var pos : Vector;
 	var tags : array<name>;
 	var graphs : array<name>;
+	var template : CEntityTemplate;
 
 	npc = w3cPuppets[id];
+	if (w3cPuppetInBoat[id] && !w3cPuppetBoat[id])  // the engine removed the boat
+	{
+		W3CPuppetDropBoat(id);
+		LogChannel('W3C', "W3C puppet disembarked " + IntToString(id));
+		return;
+	}
 	if (w3cPuppetSailing[id] && !w3cPuppetMounted[id] && !w3cPuppetBoat[id] && !w3cPuppetHorse[id]
 		&& (w3cPuppetBoatSpawned[id] == 0.0 || now - w3cPuppetBoatSpawned[id] > 1.0))
 	{
@@ -600,8 +620,10 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 		pos.Z = theGame.GetWorld().GetWaterLevel(pos, true);
 		tags.PushBack(W3CPuppetBoatTag(id));
 		tags.PushBack('w3c_boat');
-		boat = (W3Boat)theGame.CreateEntity((CEntityTemplate)LoadResource('boat'), pos, EulerAngles(0, w3cPuppetYaw[id], 0),
-			true, false, false, PM_DontPersist, tags);
+		template = (CEntityTemplate)LoadResource('boat');
+		if (template)
+			boat = (W3Boat)theGame.CreateEntity(template, pos, EulerAngles(0, w3cPuppetYaw[id], 0), true, false, false,
+				PM_DontPersist, tags);
 		if (!boat)
 		{
 			LogChannel('W3C', "W3C puppet boat failed " + IntToString(id));
@@ -623,6 +645,7 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 			return;
 		}
 		w3cPuppetBoat[id] = boat;
+		w3cPuppetInBoat[id] = true;
 		w3cPuppetBoatTime[id] = now;
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
@@ -651,8 +674,9 @@ function W3CPuppetOnFoot(npc : CNewNPC) : void
 @addMethod(CR4Player)
 function W3CPuppetDropBoat(id : int) : void
 {
-	if (!w3cPuppetBoat[id])
+	if (!w3cPuppetInBoat[id] && !w3cPuppetBoat[id])
 		return;
+	w3cPuppetInBoat[id] = false;
 	if (w3cPuppets[id])
 	{
 		w3cPuppets[id].BreakAttachment();
@@ -661,7 +685,8 @@ function W3CPuppetDropBoat(id : int) : void
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
 	}
-	w3cPuppetBoat[id].Destroy();
+	if (w3cPuppetBoat[id])
+		w3cPuppetBoat[id].Destroy();
 	w3cPuppetBoat[id] = NULL;
 }
 
@@ -681,14 +706,16 @@ function W3CPuppetDriveBoat(id : int, now : float) : void
 	W3CPuppetBoatInteractions(boat);
 	pos = boat.GetWorldPosition();
 	W3CPuppetMeasure(id, pos, now);
-	speed = w3cPuppetSpeed[id];
+	speed = MinF(w3cPuppetSpeed[id], W3CPuppetMaxBoatSpeed());
 	lead = W3CPuppetLead();
 	if (now - w3cPuppetSeqTime[id] > lead)  // no new state for longer than the lead: the last known position
 	{
 		speed = 0.0;
 		lead = 0.0;
 	}
-	goal = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead;
+	goal = w3cPuppetTarget[id];
+	if (VecLength2D(w3cPuppetVel[id]) > 0.0)  // the velocity's direction at the capped speed
+		goal = goal + VecNormalize2D(w3cPuppetVel[id]) * speed * lead;
 	goal.Z = theGame.GetWorld().GetWaterLevel(goal, true) - 0.2;  // where a boat floats (T54)
 	k = MinF(1.0, (now - w3cPuppetBoatTime[id]) * 2.5);
 	w3cPuppetBoatTime[id] = now;
@@ -1116,6 +1143,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetBoat.Resize(6);
 		w3cPuppetBoatSpawned.Resize(6);
 		w3cPuppetBoatTime.Resize(6);
+		w3cPuppetInBoat.Resize(6);
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);

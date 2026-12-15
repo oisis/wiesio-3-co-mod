@@ -38,7 +38,7 @@ case $SCENARIO in
     ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
-    # a sailing peer circling the player in the same river; it leaves after 55 s, which must take its boat away
+    # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
     version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
     relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
