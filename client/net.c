@@ -115,6 +115,7 @@ static void set_status_off(void)
     AcquireSRWLockExclusive(&lock);
     session.status = W3C_OFF;
     net_running = 0; /* the thread is gone: join requests can no longer be served */
+    request = REQ_NONE;
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -225,21 +226,19 @@ static DWORD WINAPI net_thread(LPVOID arg)
     uint8_t own_id = 0;
     uint64_t token = 0; /* the member token from JOIN_ACK */
     for (;;) {
+        /* one lock for taking the request and switching the session: the scripts never see the old status in between */
         AcquireSRWLockExclusive(&lock);
         int req = request;
-        uint64_t want = code;
         request = REQ_NONE;
-        ReleaseSRWLockExclusive(&lock);
         /* no-ops: joining the session we are in or joining, leaving while off */
-        if (req != REQ_NONE && !(req == REQ_JOIN && want == session_id && last != W3C_OFF) &&
+        if (req != REQ_NONE && !(req == REQ_JOIN && code == session_id && last != W3C_OFF) &&
             !(req == REQ_LEAVE && last == W3C_OFF)) {
-            if (last == W3C_JOINED) { /* the relay frees our slot at once instead of after its timeout */
+            if (last == W3C_JOINED) { /* the relay frees our slot at once instead of after its timeout; old session id */
                 struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
                 send_packet(&leave);
             }
-            AcquireSRWLockExclusive(&lock);
             if (req == REQ_JOIN) {
-                session_id = want;
+                session_id = code;
                 session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64());
             } else {
                 session_start(&session, (uint32_t)session_id, (uint32_t)GetTickCount64()); /* peers cleared */
@@ -253,6 +252,8 @@ static DWORD WINAPI net_thread(LPVOID arg)
             } else {
                 log_line("left");
             }
+        } else {
+            ReleaseSRWLockExclusive(&lock);
         }
         uint64_t now = GetTickCount64();
         if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL) && now >= next_join) {
@@ -329,6 +330,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             log_line("rejected version");
             AcquireSRWLockExclusive(&lock);
             net_running = 0;
+            request = REQ_NONE; /* the status must show the rejection, not a request nobody serves */
             ReleaseSRWLockExclusive(&lock);
             closesocket(sock);
             return 0; /* terminal */
@@ -465,7 +467,9 @@ int net_status(void)
 {
     AcquireSRWLockShared(&lock);
     enum w3c_status status = session.status;
-    if (request != REQ_NONE) { /* the thread has not taken it yet: the scripts see the outcome at once */
+    /* a request the thread has not taken yet: the scripts see the outcome at once (not while the relay name is unresolved:
+     * the thread takes requests only once it resolves) */
+    if (request != REQ_NONE && status != W3C_UNRESOLVED) {
         status = request == REQ_JOIN ? W3C_JOINING : W3C_OFF;
     }
     ReleaseSRWLockShared(&lock);

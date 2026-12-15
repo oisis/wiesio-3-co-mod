@@ -98,7 +98,7 @@ session=<16 hex digits, see below>
 
 `relay` is the relay's full host name (such as `relay.example.org`, with at least one dot) or IPv4 address. IPv6
 does not work yet. `port` is optional and defaults to 40100. `session` is optional and is
-exactly 16 hex digits. Anyone who knows the code can join, so share it only with your group. One player makes the
+exactly 16 hex digits, not all 0. Anyone who knows the code can join, so share it only with your group. One player makes the
 code and sends it to the others.
 
 In the game, the options menu has a Co-op page:
@@ -110,7 +110,8 @@ In the game, the options menu has a Co-op page:
 
 Changes on the page take effect within a second once you are back in the game. The page keeps its values for the next start, in `Documents/The Witcher 3/dx12user.settings`; that file holds the
 code too, so do not share it. Until Online is used, the plugin joins the code from the ini file, and the
-page shows that code at the start of the game. The page does nothing without a `relay` line in the ini file.
+page shows that code at the start of the game. The plugin joins the ini's code at every start, before the page takes
+over in the game, so once you use the page, remove the `session` line from the ini file. The page does nothing without a `relay` line in the ini file.
 
 To make a code outside the game:
 

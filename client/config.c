@@ -25,7 +25,7 @@ static int parse_number(const char *s, uint32_t max, uint32_t *out)
     return 1;
 }
 
-/* Exactly 16 hex digits, either case. */
+/* Exactly 16 hex digits, either case, not all 0. */
 static int parse_session(const char *s, uint64_t *out)
 {
     uint64_t v = 0;
@@ -39,7 +39,7 @@ static int parse_session(const char *s, uint64_t *out)
         else
             break;
     }
-    if (n != 16 || s[n] != '\0')
+    if (n != 16 || s[n] != '\0' || v == 0) /* 0 means no session in the plugin */
         return 0;
     *out = v;
     return 1;

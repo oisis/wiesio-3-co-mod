@@ -323,9 +323,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     # the options page: joined, left (the relay drops the member at once), joined again, then a new session; the code is
     # never written out beyond its first 4 hex digits
     if [[ $SCENARIO == join_ingame ]] && ! { fresh "$BIN/witcher3-coop.log" &&
-        awk '/joined p=/ {j++} / left\r?$/ && j == 1 {l = 1} /join session=/ && l {n++} END {exit !(l && n == 2 && j == 3)}' "$BIN/witcher3-coop.log" &&
+        awk '/joined p=/ {j++} / left\r?$/ && j == 1 {l = 1} /join session=/ && l {n++} END {exit !(l && n == 3 && j == 4)}' "$BIN/witcher3-coop.log" &&
         docker logs "$RELAY_NAME" 2>&1 | grep -q '^leave s='; }; then
-        finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, two joins and three joined, or the relay no leave"
+        finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, three joins and four joined, or the relay no leave"
     fi
     if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}' "$BIN/witcher3-coop.log"; then
         finish 1 "ingame: join_ingame wrote a whole session code into the plugin log"

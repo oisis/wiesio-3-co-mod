@@ -752,7 +752,8 @@ timer function W3CTestTick(dt : float, id : int) : void
 
 // join_ingame: the options page drives the session (T60). Joined from the control file, the page gets its code and
 // Online off: the plugin leaves (status 0); Online on: it joins again and the orbiter's puppet comes; New session: a
-// fresh code, joined, and the orbiter (still in the old session) is gone. Each step within 20 s (the puppet: 60 s).
+// fresh code, joined, and the orbiter (still in the old session) is gone; one digit changed while online: that code is
+// joined. Each step within 20 s (the puppet: 60 s).
 @addField(CR4Player)
 var w3cJoinPhase : int;
 
@@ -789,16 +790,15 @@ function W3CTestJoinIngame() : bool
 	{
 		if (w.GetGroupIdx("W3Coop") < 0)
 			return W3CTestGhostFail("the options page is not installed");
-		if (status == 2)
+		if (status == 2 && W3CMenuCode() != "")  // the page gets the ini's code on its first tick, up to 1 s after the join
 		{
-			if (W3CMenuCode() == "")
-				return W3CTestGhostFail("the page did not get the ini's code");
 			w3cJoinOld = W3CMenuCode();
 			w.SetVarValue('W3Coop', 'Online', "false");
 			W3CTestJoinStep(1, "join leaving");
 		}
 		else if (w3cTestTime > 30.0)
-			return W3CTestGhostFail("not joined: status " + IntToString(status));
+			return W3CTestGhostFail("not joined with the ini's code on the page: status " + IntToString(status) + ", page '"
+				+ W3CMenuCode() + "'");
 	}
 	else if (w3cJoinPhase == 1 && status == 0)
 	{
@@ -813,7 +813,14 @@ function W3CTestJoinIngame() : bool
 		W3CTestJoinStep(4, "join new session");
 	}
 	else if (w3cJoinPhase == 4 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != "" && W3CMenuCode() != w3cJoinOld
-		&& w.GetVarValue('W3Coop', 'Online') == "true" && w.GetVarValue('W3Coop', 'NewSession') == "false")
+		&& W3CMenuCode() == W3CMenuPluginCode() && w.GetVarValue('W3Coop', 'Online') == "true"
+		&& w.GetVarValue('W3Coop', 'NewSession') == "false")
+	{
+		w3cJoinOld = W3CMenuCode();  // now the new session's: a digit edit while online moves to another code
+		w.SetVarValue('W3Coop', 'C15', IntToString((StringToInt(w.GetVarValue('W3Coop', 'C15'), 0) + 1) % 16));
+		W3CTestJoinStep(5, "join digit changed");
+	}
+	else if (w3cJoinPhase == 5 && status == 2 && W3CMenuCode() != w3cJoinOld && W3CMenuCode() == W3CMenuPluginCode())
 	{
 		LogChannel('W3C', "W3C-TEST PASS join_ingame");
 		return true;

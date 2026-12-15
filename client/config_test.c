@@ -68,7 +68,7 @@ int main(void)
     config_init(&c);
     const char *bad_session[] = {"session=123", "session=0123456789abcde", "session=0123456789abcdef0",
                                  "session=0123456789abcdeg", "session=0x23456789abcdef", "session=", "session=-123456789abcdef",
-                                 "session=0123456789abcde f"};
+                                 "session=0123456789abcde f", "session=0000000000000000"};
     for (size_t i = 0; i < sizeof bad_session / sizeof *bad_session; i++) {
         config_init(&c);
         config_parse(&c, bad_session[i]);

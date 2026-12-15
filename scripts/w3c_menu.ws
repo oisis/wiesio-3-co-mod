@@ -127,7 +127,7 @@ function W3CMenuNoRelay() : void
 		theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
 }
 
-// Every second while playing (whether it runs while the options menu is open is UNKNOWN). New session
+// Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
 // draws a code, puts it on the page and goes online; Online true joins the page's code (again when a digit changes),
 // false leaves. While Online was never set the plugin keeps the ini's session, and the page gets that code once per
 // launch.
@@ -138,7 +138,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	var online : string;
 	var code : string;
 
-	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud())  // notifications need the HUD
+	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud() || theGame.IsPaused())  // the HUD, out of menus
 		return;
 	w = theGame.GetInGameConfigWrapper();
 	online = w.GetVarValue('W3Coop', 'Online');
@@ -163,7 +163,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		return;
 	}
 	code = W3CMenuCode();
-	if (online == "true" && online != w3cMenuOnline && (W3C_NetReady() == 0 || code == ""))
+	// turned on without a relay or a full code, or the code cleared or set to all 0 while online (the old session stays)
+	if (online == "true" && (online != w3cMenuOnline || (code == "" && w3cMenuSeenCode != "")) && (W3C_NetReady() == 0 || code == ""))
 	{
 		if (W3C_NetReady() == 0)
 			W3CMenuNoRelay();
