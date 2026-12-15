@@ -235,6 +235,8 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
         record_candidate(s, p->player, w3c_get_u32(instance), now_ms);
     if (!mine && !echoes_us(s, p, now_ms))
         return 0; /* it would bind: only an instance that heard ours does, a replay never has */
+    if (!mine)
+        s->echo_logged &= ~(1u << p->player); /* the next member of the slot that does not hear us is reported again */
     if (!mine) { /* a new member in the slot: the old instance (its LEAVE lost) must not come back */
         if (chan->bound) {
             struct w3c_peer *peer = &s->peers[p->player];
