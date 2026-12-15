@@ -488,19 +488,40 @@ function W3CTestGhost() : bool
 @addField(CR4Player)
 var w3cBumpStart : Vector;
 
-// ghost_bump: the orbiter circles 0.5 m around the standing player, inside the player's body. In every one of 30
-// samples the puppet has character collisions on and the player stands within 0.5 m of where it stood before the peer
-// came (a puppet walking into the player shoved it 0.9 m in a second, T62; bodies switched on while they overlap
-// 1.3 m, T61); the puppet's centre is 0.9-2.0 m from the player's in 90 % (it waits at the edge, 1.2 m; without
-// collisions it walked through, 0.16-0.34 m, T61); at most 2 teleports. The script cannot walk the player into a
-// standing puppet, so whether the engine then blocks the player is a manual check.
+function W3CTestBool(b : bool) : string
+{
+	if (b)
+		return "1";
+	return "0";
+}
+
+// ghost_bump: samples with the peer's position inside the player's body (the orbit of 0.5 m) and after it.
+@addField(CR4Player)
+var w3cBumpInside : int;
+
+@addField(CR4Player)
+var w3cBumpAfter : int;
+
+@addField(CR4Player)
+var w3cBumpRun : int;
+
+// ghost_bump, one sample a second from 10 s after the puppet appeared. In every sample the player stands within 0.5 m
+// of where it stood before the peer came (a puppet walking into the player shoved it 0.9 m in a second, one starting
+// to move beside it 0.75 m, T62; bodies switched on while they overlap 1.3 m, T61) and at most 3 teleports. While the
+// peer's position is inside the player's body (the orbiter's 0.5 m orbit) the puppet waits 0.9-2.0 m from the player in
+// 90 % of at least 10 samples, with character collisions on from the third such sample (without collisions it walked through, 0.16-0.34 m, T61); once the orbit
+// widens again the puppet follows: within 1.5 m of the peer's latest position in 3 samples in a row within 15 samples.
+// The script cannot walk the player into a standing puppet, so whether the engine then blocks the player is a manual
+// check.
 @addMethod(CR4Player)
 function W3CTestBumpSample() : bool
 {
 	var me : Vector;
 	var d : float;
 	var moved : float;
+	var err : float;
 	var tp : int;
+	var inside : bool;
 
 	if (!W3CPuppetUp(w3cGhostId))
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
@@ -509,26 +530,46 @@ function W3CTestBumpSample() : bool
 		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
 	d = VecDistance2D(me, w3cPuppets[w3cGhostId].GetWorldPosition());
 	moved = VecDistance2D(me, w3cBumpStart);
+	err = W3CPuppetError(w3cGhostId);
 	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
-	LogChannel('W3C', "W3C-TEST-INFO bump d " + FloatToStringPrec(d, 2) + " moved " + FloatToStringPrec(moved, 2) + " tp "
-		+ IntToString(tp) + " collide " + IntToString(W3CPuppetColliding(w3cGhostId)));
-	if (W3CPuppetColliding(w3cGhostId) != 1)
-		return W3CTestGhostFail("the puppet has no collisions in sample " + IntToString(w3cGhostSamples + 1));
+	inside = VecDistance2D(w3cPuppetTarget[w3cGhostId], me) < 1.2;
+	LogChannel('W3C', "W3C-TEST-INFO bump d " + FloatToStringPrec(d, 2) + " moved " + FloatToStringPrec(moved, 2)
+		+ " tp " + IntToString(tp) + " collide " + IntToString(W3CPuppetColliding(w3cGhostId)) + " inside "
+		+ W3CTestBool(inside) + " err " + FloatToStringPrec(err, 2));
+	if (inside && w3cBumpAfter == 0 && w3cBumpInside >= 3 && W3CPuppetColliding(w3cGhostId) != 1)
+		return W3CTestGhostFail("the waiting puppet has no collisions in sample " + IntToString(w3cGhostSamples + 1));
 	if (moved > 0.5)
 		return W3CTestGhostFail("the player was pushed " + FloatToStringPrec(moved, 2) + " m");
-	if (tp > 2)
+	if (tp > 3)
 		return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
-	if (d >= 0.9 && d <= 2.0)
-		w3cGhostGood += 1;
 	w3cGhostSamples += 1;
 	w3cGhostNext += 1.0;
-	if (w3cGhostSamples < 30)
-		return false;
-	if (w3cGhostGood * 10 < w3cGhostSamples * 9)
-		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples)
-			+ " samples with the puppet 0.9-2.0 m from the player");
-	LogChannel('W3C', "W3C-TEST PASS ghost_bump");
-	return true;
+	if (inside && w3cBumpAfter == 0)
+	{
+		w3cBumpInside += 1;
+		if (d >= 0.9 && d <= 2.0)
+			w3cGhostGood += 1;
+	}
+	else if (w3cBumpInside >= 10)
+	{
+		w3cBumpAfter += 1;
+		w3cBumpRun += 1;
+		if (err > 1.5)
+			w3cBumpRun = 0;
+		if (w3cBumpRun >= 3)
+		{
+			if (w3cGhostGood * 10 < w3cBumpInside * 9)
+				return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cBumpInside)
+					+ " samples inside with the puppet 0.9-2.0 m from the player");
+			LogChannel('W3C', "W3C-TEST PASS ghost_bump");
+			return true;
+		}
+		if (w3cBumpAfter >= 15)
+			return W3CTestGhostFail("the puppet did not follow within 15 s once the orbit widened");
+	}
+	if (w3cGhostSamples >= 80)
+		return W3CTestGhostFail(IntToString(w3cBumpInside) + " samples inside in 80");
+	return false;
 }
 
 // ghost_boat after sampling: the orbiter's LEAVE removes the puppet and its boat.

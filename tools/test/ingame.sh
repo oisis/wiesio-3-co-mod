@@ -40,8 +40,9 @@ case $SCENARIO in
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
-    # the orbiter circles 3 m out, then from 8 s of its orbit 0.5 m around the player: its puppet walks into the player
-    ghost_bump) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-to 0.5 8 --orbit-speed 0.8 --seconds 90) ;;
+    # the orbiter circles 3 m out, from 8 s of its orbit 0.5 m around the player (its puppet would walk into the player),
+    # from 50 s 3 m out again
+    ghost_bump) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-to 0.5 8 --orbit-to 3 50 --orbit-speed 0.8 --seconds 120) ;;
     version_mismatch) FIXTURE=white-orchard RELAY=1 RELAY_ARGS=(--mod-version 99.0.0) ;;
     relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
     relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)

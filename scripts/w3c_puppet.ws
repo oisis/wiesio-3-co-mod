@@ -293,9 +293,13 @@ var w3cPuppetBoatTime : array<float>;
 @addField(CR4Player)
 var w3cPuppetInBoat : array<bool>;
 
-// The puppet's driven body (the puppet, or its horse while it rides) has character collisions on (T62).
+// The puppet's driven body (the puppet, or its horse while it rides) has character collisions on (T62); it was told to
+// stand still this frame.
 @addField(CR4Player)
 var w3cPuppetCollide : array<bool>;
+
+@addField(CR4Player)
+var w3cPuppetStill : array<bool>;
 
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
@@ -564,8 +568,9 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 			return;
 		}
 		tags.PushBack(W3CPuppetHorseTag(id));
-		horse = (CNewNPC)theGame.CreateEntity(template, W3CPuppetClear(npc.GetWorldPosition(), w3cPuppetTarget[id], true),
-			EulerAngles(0, w3cPuppetYaw[id], 0), true, false, false, PM_DontPersist, tags);
+		horse = (CNewNPC)theGame.CreateEntity(template,
+			W3CPuppetClear(npc.GetWorldPosition(), w3cPuppetTarget[id], true), EulerAngles(0, w3cPuppetYaw[id], 0),
+			true, false, false, PM_DontPersist, tags);
 		if (!horse)
 		{
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
@@ -583,7 +588,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		{
 			horse.Destroy();
 			npc.EnableCollisions(true);
-			npc.EnableCharacterCollisions(false);  // off until W3CPuppetCollideOn
+			npc.EnableCharacterCollisions(false);  // off until W3CPuppetSyncCollide
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
 		}
@@ -612,7 +617,7 @@ function W3CPuppetDropHorse(id : int) : void
 	{
 		w3cPuppets[id].BreakAttachment();
 		w3cPuppets[id].EnableCollisions(true);
-		w3cPuppets[id].EnableCharacterCollisions(false);  // on again once clear of the player (W3CPuppetCollideOn)
+		w3cPuppets[id].EnableCharacterCollisions(false);  // on again once clear of the player (W3CPuppetSyncCollide)
 		w3cPuppetCollide[id] = false;
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
@@ -691,7 +696,7 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	}
 }
 
-// Back on foot after a boat: walking graph, character collisions off until W3CPuppetCollideOn.
+// Back on foot after a boat: walking graph, character collisions off until W3CPuppetSyncCollide.
 function W3CPuppetOnFoot(npc : CNewNPC) : void
 {
 	var graphs : array<name>;
@@ -780,40 +785,28 @@ function W3CPuppetRoom(horse : bool) : float
 	return W3CPuppetSeparation(horse || IsUsingHorse(true));
 }
 
-// The puppet's next point kept out of the local player's body (T62): a body walking into the player shoves it (0.9 m
-// in a second seen), so a point inside the body moves to its edge on the side the puppet comes from, and a walker's
-// straight path from `from` through the body bends round its edge. Players walking side by side stay that far apart. A peer
-// more than the teleport height above or below (another floor, a bridge) is left alone.
+// A point inside the local player's body moved out to its edge, on the side `from` is on (T62): the puppet stops
+// beside the player instead of walking into it (a body walking into the player shoved it 0.9 m in a second). Players
+// walking side by side stay that far apart. A point more than the teleport height above or below (another floor, a
+// bridge) is left alone.
 @addMethod(CR4Player)
 function W3CPuppetClear(from : Vector, p : Vector, horse : bool) : Vector
 {
 	var me : Vector;
-	var path : Vector;
 	var side : Vector;
 	var r : float;
-	var t : float;
 
 	me = GetWorldPosition();
 	if (AbsF(p.Z - me.Z) > W3CPuppetTeleportHeight())
 		return p;
 	r = W3CPuppetRoom(horse);
-	path = p - from;
-	path.Z = 0.0;
-	t = 1.0;  // the point on the path closest to the player's centre, as a fraction of the path
-	// A horse's path is not bent: it cuts inside its curves (T31), and bending its path round the player held it back
-	// (ghost_horse: mean error 5 m instead of 3.5 m); only its end point is kept clear.
-	if (VecLength2D(path) > 0.01 && !horse)
-		t = ClampF(VecDot2D(me - from, path) / VecDot2D(path, path), 0.0, 1.0);
-	side = from + path * t - me;
+	side = p - me;
 	side.Z = 0.0;
 	if (VecLength2D(side) >= r)
 		return p;
-	if (VecLength2D(side) < 0.01)
+	if (VecLength2D(side) < 0.01)  // on the centre: stay on the puppet's side
 	{
-		if (t < 1.0)  // straight through the centre: pass on the left
-			side = Vector(-path.Y, path.X, 0.0, 0.0);
-		else  // ends on the centre: stay on the puppet's side
-			side = from - me;
+		side = from - me;
 		side.Z = 0.0;
 		if (VecLength2D(side) < 0.01)  // all on one spot: behind the player
 			side = VecFromHeading(GetHeading() + 180.0);
@@ -833,15 +826,19 @@ function W3CPuppetCollideOff(id : int) : void
 	w3cPuppetCollide[id] = false;
 }
 
-// The driven body blocks the local player once it is clear of the player (T61, T62). Not in a boat: the seated puppet
-// has no collisions at all. Local and visual only: no hit is decided from it (CLAUDE.md, rule 6).
+// The driven body blocks the local player (T61, T62) while it stands, or moves more than 1 m clear of the player's body:
+// one that starts moving beside the player swings into it on its first steps and shoved it 0.75 m, so it loses its
+// collisions until it is clear again. Never switched on inside the player's body. Not in a boat: the seated puppet has
+// no collisions at all. Local and visual only: no hit is decided from it (CLAUDE.md, rule 6).
 @addMethod(CR4Player)
-function W3CPuppetCollideOn(id : int) : void
+function W3CPuppetSyncCollide(id : int) : void
 {
 	var body : CNewNPC;
 	var horse : bool;
+	var d : float;
+	var room : float;
 
-	if (w3cPuppetCollide[id] || w3cPuppetBoat[id] || !w3cPuppets[id])
+	if (w3cPuppetBoat[id] || !w3cPuppets[id])
 		return;
 	body = w3cPuppets[id];
 	horse = false;
@@ -850,8 +847,16 @@ function W3CPuppetCollideOn(id : int) : void
 		body = w3cPuppetHorse[id];
 		horse = true;
 	}
+	d = VecDistance2D(body.GetWorldPosition(), GetWorldPosition());
+	room = W3CPuppetRoom(horse);
+	if (w3cPuppetCollide[id])
+	{
+		if (!w3cPuppetStill[id] && d < room + 1.0)
+			W3CPuppetCollideOff(id);
+		return;
+	}
 	// W3CPuppetClear leaves the body right at the separation distance: 0.1 m of slack, still clear of the 0.98 m contact
-	if (VecDistance2D(body.GetWorldPosition(), GetWorldPosition()) < W3CPuppetRoom(horse) - 0.1)
+	if (d < room - 0.1 || (!w3cPuppetStill[id] && d < room + 1.0))
 		return;
 	body.EnableCharacterCollisions(true);
 	w3cPuppetCollide[id] = true;
@@ -980,17 +985,20 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	pos = npc.GetWorldPosition();
 	W3CPuppetMeasure(id, pos, now);
+	w3cPuppetStill[id] = false;
 	target = W3CPuppetClear(pos, w3cPuppetTarget[id], horse);
 	delta = target - pos;
 	dist = VecLength2D(delta);
-	// The peer stands where the local player is (its own game blocks it at our puppet, or it lags): the puppet waits
-	// beside the player. Chasing the edge point round the player's body cuts chords into it (0.75 m push, T62).
+	// The peer stands where the local player is (its own game blocks it at our puppet, or it lags): a puppet already
+	// clear of the player's body and close to it waits beside it (one inside first walks out to the edge). Chasing the
+	// edge point round the player's body cuts chords into it (0.75 m push, T62).
 	me = GetWorldPosition();
-	if (AbsF(w3cPuppetTarget[id].Z - me.Z) <= W3CPuppetTeleportHeight()
+	if (AbsF(w3cPuppetTarget[id].Z - me.Z) <= W3CPuppetTeleportHeight() && AbsF(pos.Z - me.Z) <= W3CPuppetTeleportHeight()
 		&& VecDistance2D(w3cPuppetTarget[id], me) < W3CPuppetRoom(horse)
-		&& VecDistance2D(pos, me) < W3CPuppetRoom(horse) + 0.6)
+		&& VecDistance2D(pos, me) >= W3CPuppetRoom(horse) - 0.1 && VecDistance2D(pos, me) < W3CPuppetRoom(horse) + 0.6)
 	{
 		w3cPuppetStuckSince[id] = 0.0;
+		w3cPuppetStill[id] = true;
 		mac = npc.GetMovingAgentComponent();
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
@@ -1032,6 +1040,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	if (dist < W3CPuppetIdleDistance() && speed < W3CPuppetIdleSpeed())
 	{
+		w3cPuppetStill[id] = true;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
 		return;
@@ -1108,7 +1117,9 @@ function W3CPuppetSpawn(id : int) : void
 		return;
 	tags.PushBack(W3CPuppetTag(id));
 	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
-	w3cPuppets[id] = (CNewNPC)theGame.CreateEntity(template, pos, EulerAngles(0, W3C_Peer(id, 3), 0), true, false, false, PM_DontPersist, tags);
+	// spawned clear of the local player's body (a peer arriving on the same signpost): its collisions come on there
+	w3cPuppets[id] = (CNewNPC)theGame.CreateEntity(template, W3CPuppetClear(pos, pos, false),
+		EulerAngles(0, W3C_Peer(id, 3), 0), true, false, false, PM_DontPersist, tags);
 	if (!w3cPuppets[id])
 		return;
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
@@ -1212,7 +1223,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetSyncSwim(id);
 		W3CPuppetLook(id, now);
 		W3CPuppetDrive(id, now);
-		W3CPuppetCollideOn(id);
+		W3CPuppetSyncCollide(id);
 	}
 }
 
@@ -1281,6 +1292,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetBoatTime.Resize(6);
 		w3cPuppetInBoat.Resize(6);
 		w3cPuppetCollide.Resize(6);
+		w3cPuppetStill.Resize(6);
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);

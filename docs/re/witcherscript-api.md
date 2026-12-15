@@ -706,15 +706,18 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
       comes closer than ~1.0 m (0.98-2.4 m over 80 samples), keeps walking (no stuck teleport, error ~1 m). A puppet
       that keeps walking into the standing player pushes it: 0.4 m over 25 s, then 0.91 m within one second (T62,
       `ghost_bump`, puppet at 0.72-1.6 m). So T62 also keeps the puppet's goal out of the player's body (moved to
-      1.2 m from the player's centre): the puppet waits beside the player instead of pushing. The one push seen (1.28 m) came at the switch itself, when the puppet
+      1.2 m from the player's centre): the puppet waits beside the player instead of pushing. A waiting puppet that
+      starts to move swings into the player on its first steps (0.75 m push, also with its path bent round the body
+      along a tangent), so a body that moves within 1 m of the player's body has no collisions until it stands again
+      or is clear (`ghost_bump`: it then passes the player at 0.13 m without moving it). The one push seen (1.28 m) came at the switch itself, when the puppet
       stood inside the player: overlapping bodies are separated by moving the player.
     - The puppet's horse (`LoadResource('horse')`) already collides with the player without any call:
       `EnableCharacterCollisions(true)` on it returns false and changes nothing seen; a horse teleported next to the
       player (the stuck fallback on a 1.5 m orbit) pushed the player 0.62 m. The seated puppet has
       `EnableCollisions(false)`.
-    So T62 turns character collisions on, but never while the puppet or its horse may overlap the player: off at spawn
-    and at each teleport, back on once the puppet is farther than the separation distance from the player; and the
-    puppet never walks into the player (its goal is kept out of the player's body). Blocking is
+    So T62 turns character collisions on for a body that stands still, or moves more than 1 m clear of the player's
+    body, and never while it may overlap the player (off at spawn and at each teleport); the puppet's goal is kept out
+    of the player's body. A standing puppet blocks the player; a moving one near the player does not. Blocking is
     local and visual only (CLAUDE.md, rule 6).
 
 ---
