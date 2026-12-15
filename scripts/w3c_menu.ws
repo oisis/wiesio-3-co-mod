@@ -120,11 +120,10 @@ function W3CMenuSynced() : bool
 	return was;
 }
 
-// Why the page cannot go online: no relay in the ini, or nothing when the version notice already told the player.
+// Why the page cannot go online: no relay in the ini.
 function W3CMenuNoRelay() : void
 {
-	if (W3C_Status() != -1)
-		theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
+	theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
 }
 
 // Every second while playing, not while a menu pauses the game: changes apply once it closes. New session

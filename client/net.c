@@ -12,6 +12,7 @@
 #define JOIN_INTERVAL_MS 500
 #define UNREACHABLE_JOIN_INTERVAL_MS 2000
 #define FULL_JOIN_INTERVAL_MS 5000 /* rejected full: a slot frees when someone leaves or times out */
+#define VERSION_JOIN_INTERVAL_MS 30000 /* rejected version: the relay (or our mod) may be updated; a forged REJECT is not final */
 #define PING_INTERVAL_MS 1000
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
@@ -287,15 +288,17 @@ static DWORD WINAPI net_thread(LPVOID arg)
             ReleaseSRWLockExclusive(&lock);
         }
         uint64_t now = GetTickCount64();
-        if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL) && now >= next_join) {
+        if ((last == W3C_JOINING || last == W3C_UNREACHABLE || last == W3C_REJECTED_FULL || last == W3C_REJECTED_VERSION) &&
+            now >= next_join) {
             struct w3c_packet join = {.type = W3C_JOIN}; /* seq grows per packet: every JOIN has a new id */
             send_packet(&join);
             AcquireSRWLockExclusive(&lock);
             session_join_sent(&session, join.seq);
             ReleaseSRWLockExclusive(&lock);
-            next_join = now + (last == W3C_JOINING       ? JOIN_INTERVAL_MS
-                               : last == W3C_UNREACHABLE ? UNREACHABLE_JOIN_INTERVAL_MS
-                                                         : FULL_JOIN_INTERVAL_MS);
+            next_join = now + (last == W3C_JOINING         ? JOIN_INTERVAL_MS
+                               : last == W3C_UNREACHABLE   ? UNREACHABLE_JOIN_INTERVAL_MS
+                               : last == W3C_REJECTED_FULL ? FULL_JOIN_INTERVAL_MS
+                                                           : VERSION_JOIN_INTERVAL_MS);
         } else if (last == W3C_JOINED) {
             if (now >= next_ping) {
                 struct w3c_packet ping = {.type = W3C_PING, .player = own_id, .token = token};
@@ -371,14 +374,8 @@ static DWORD WINAPI net_thread(LPVOID arg)
             log_line("rejected full, still trying");
             next_join = now + FULL_JOIN_INTERVAL_MS;
         } else {
-            log_line("rejected version");
-            AcquireSRWLockExclusive(&lock);
-            net_running = 0;
-            request = REQ_NONE; /* the status must show the rejection, not a request nobody serves */
-            ReleaseSRWLockExclusive(&lock);
-            closesocket(sock);
-            w3c_wipe_keys(&keys);
-            return 0; /* terminal */
+            log_line("rejected version, trying again every %d s", VERSION_JOIN_INTERVAL_MS / 1000);
+            next_join = now + VERSION_JOIN_INTERVAL_MS;
         }
     }
 }

@@ -24,7 +24,7 @@ its remedy where there is one:
 | Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
 | Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
 | A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
-| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s. Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already breaks joins through the frozen JOIN frame (a forged REJECT version, a forged CHALLENGE). An off-path attacker does not see the token. |
+| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s. Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already delays joins through the frozen JOIN frame (a forged REJECT version holds a join for up to 30 s per packet, a forged CHALLENGE). An off-path attacker does not see the token. |
 | Members are not authenticated to each other | The key is shared by the session. Someone who knows the code and sees a receiver's token (tokens are plaintext) can inject a STATE under any member's id. We trust that whoever has the code is a player. Remedy: NewSession. |
 | Former members | Anyone who once knew the code reads the session until NewSession. |
 | No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
@@ -236,6 +236,6 @@ Decided by the owner on 2026-12-15.
    with the RTC in local time, a flat CMOS battery, a hand-set clock) and would still let a replay through inside the
    window. The relay generation in the AD says when a membership began, not when a packet was sent. The kick by a
    forged LEAVE or PING stays an accepted risk: an on-path attacker can drop packets anyway, the same passive injector
-   already breaks joins through the frozen JOIN frame, and authenticating signalling after the join (an X25519 key
+   already delays joins through the frozen JOIN frame, and authenticating signalling after the join (an X25519 key
    per member, or a hash chain the relay checks) would put crypto or per-member chains into the relay and only move
    the attack to the join. Revisit with X25519 if a public relay serves many players on shared networks.

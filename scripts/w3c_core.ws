@@ -28,7 +28,7 @@ import function W3C_Join(q0 : int, q1 : int, q2 : int, q3 : int);
 import function W3C_Leave();
 import function W3C_NewSession() : int;
 import function W3C_CodeQuarter(i : int) : int;
-// 1 while the network thread runs (a relay is configured and it was not rejected for its version), else 0.
+// 1 while the network thread runs (a relay is configured), else 0.
 import function W3C_NetReady() : int;
 
 // Test mode (docs/test-automation.md): run the scenario named in witcher3-coop.test, report, quit the game.

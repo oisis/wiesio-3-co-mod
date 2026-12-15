@@ -14,7 +14,8 @@ void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t 
 void session_tick(struct w3c_session *s, uint32_t now_ms)
 {
     if ((s->status == W3C_JOINING && now_ms - s->since_ms > W3C_JOIN_DEADLINE_MS) ||
-        (s->status == W3C_REJECTED_FULL && now_ms - s->since_ms > W3C_FULL_DEADLINE_MS)) {
+        (s->status == W3C_REJECTED_FULL && now_ms - s->since_ms > W3C_FULL_DEADLINE_MS) ||
+        (s->status == W3C_REJECTED_VERSION && now_ms - s->since_ms > W3C_VERSION_DEADLINE_MS)) {
         s->status = W3C_UNREACHABLE;
     } else if (s->status == W3C_JOINED && now_ms - s->since_ms > W3C_PONG_TIMEOUT_MS) {
         struct w3c_peer kept[W3C_MAX_PLAYERS + 1];
@@ -273,7 +274,8 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
     int auth_failed = 0;
     if (s->status == W3C_OFF || p->session != s->session)
         return 0;
-    int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE || s->status == W3C_REJECTED_FULL;
+    int joining = s->status == W3C_JOINING || s->status == W3C_UNREACHABLE || s->status == W3C_REJECTED_FULL ||
+                  s->status == W3C_REJECTED_VERSION; /* JOINs go on after a rejection: the relay may be updated */
     if (p->type == W3C_CHALLENGE) {
         if (joining && s->challenge_open) { /* one JOIN_COOKIE per JOIN: duplicates and strays are dropped */
             s->challenge_open = 0;
@@ -286,7 +288,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         return 0; /* a reply to an earlier attempt, or after we joined */
     if (p->type == W3C_JOIN_REJECT) {
         s->status = p->reason == W3C_REJECT_FULL ? W3C_REJECTED_FULL : W3C_REJECTED_VERSION;
-        if (s->status == W3C_REJECTED_VERSION) /* final: no JOIN_COOKIE after it; full keeps the newest handshake */
+        if (s->status == W3C_REJECTED_VERSION) /* no JOIN_COOKIE for the rejected JOIN; full keeps the newest handshake */
             s->challenge_open = s->cookie_ready = 0;
         s->since_ms = now_ms; /* full: the relay answers; no answer for the deadline makes it UNREACHABLE */
         return 0;

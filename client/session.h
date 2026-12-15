@@ -7,8 +7,8 @@
 #include "seal.h"
 
 /* UNREACHABLE: no reply to JOINs within W3C_JOIN_DEADLINE_MS. REJECTED_FULL: the party or the address quota was full
- * (another player may leave, our old membership may expire). In both, JOINs continue and an ACK still joins; only
- * REJECTED_VERSION is final. */
+ * (another player may leave, our old membership may expire). REJECTED_VERSION: the relay runs another version (it may
+ * be updated). In all three, JOINs continue and an ACK still joins. */
 /* UNRESOLVED: net.c cannot resolve the relay name yet; session.c never sets it. */
 enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_REJECTED_FULL, W3C_UNREACHABLE, W3C_UNRESOLVED };
 
@@ -18,6 +18,10 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 /* REJECTED_FULL this long after the last REJECT full: UNREACHABLE. JOINs go out every 5 s while full (net.c), so three
  * attempts can be lost before the status says the relay is gone. */
 #define W3C_FULL_DEADLINE_MS 20000
+
+/* REJECTED_VERSION this long after the last REJECT version: UNREACHABLE (the relay is gone, or moved: net.c looks its
+ * name up again). JOINs go out every 30 s while rejected, so two attempts can be lost. */
+#define W3C_VERSION_DEADLINE_MS 70000
 
 /* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */
 #define W3C_PONG_TIMEOUT_MS 5000

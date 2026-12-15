@@ -225,8 +225,13 @@ int main(void)
     rej.reason = W3C_REJECT_VERSION;
     feed(&s, rej, W3C_JOIN_DEADLINE_MS + 1);
     assert(s.status == W3C_REJECTED_VERSION);
-    session_tick(&s, 10 * W3C_JOIN_DEADLINE_MS); /* rejected is terminal */
+    session_tick(&s, W3C_JOIN_DEADLINE_MS + 1 + W3C_VERSION_DEADLINE_MS); /* JOINs go on every 30 s; each REJECT */
+    assert(s.status == W3C_REJECTED_VERSION);                                /* restarts the deadline */
+    feed(&s, rej, W3C_JOIN_DEADLINE_MS + 1 + W3C_VERSION_DEADLINE_MS);
+    session_tick(&s, W3C_JOIN_DEADLINE_MS + 1 + 2 * W3C_VERSION_DEADLINE_MS);
     assert(s.status == W3C_REJECTED_VERSION);
+    session_tick(&s, W3C_JOIN_DEADLINE_MS + 2 + 2 * W3C_VERSION_DEADLINE_MS); /* then silence: the relay is gone */
+    assert(s.status == W3C_UNREACHABLE);
 
     /* JOINED: PONGs for our id keep it; without them for longer than the timeout it re-joins with peers cleared */
     joined(&s);
@@ -249,7 +254,7 @@ int main(void)
     assert(s.status == W3C_JOINED);
 
     /* REJECT full is not final: JOINs go on and a later ACK joins (also on a re-join, where our old address may hold
-     * a slot until it times out); REJECT version is final, an ACK after it is ignored */
+     * a slot until it times out); after REJECT version the JOINs go on too (every 30 s) and a later JOIN's ACK joins */
     joined(&s);
     session_tick(&s, W3C_PONG_TIMEOUT_MS + 1);
     session_join_sent(&s, 0);
@@ -295,9 +300,15 @@ int main(void)
     assert(s.status == W3C_REJECTED_VERSION);
     feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C3u), 3);
     uint32_t ck2;
-    assert(!session_take_cookie(&s, &ck2)); /* final: no JOIN_COOKIE */
-    feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 3);
+    assert(!session_take_cookie(&s, &ck2)); /* no JOIN_COOKIE for the rejected JOIN */
+    feed(&s, pkt(W3C_JOIN_ACK, 2, 2), 3); /* seq 2: no JOIN of ours had it */
     assert(s.status == W3C_REJECTED_VERSION);
+    session_join_sent(&s, 2); /* the next JOIN (the relay was updated): its handshake runs and its ACK joins */
+    feed(&s, pkt(W3C_CHALLENGE, 0, 0xC0C5u), 30003);
+    assert(session_take_cookie(&s, &ck2) && ck2 == 0xC0C5u);
+    session_cookie_sent(&s, 3);
+    feed(&s, pkt(W3C_JOIN_ACK, 2, 3), 30004);
+    assert(s.status == W3C_JOINED && s.own_id == 2);
     /* an ACK with a player id out of range is dropped and leaves the handshake open */
     start(&s, 0);
     feed(&s, pkt(W3C_JOIN_ACK, 9, 0), 1);
