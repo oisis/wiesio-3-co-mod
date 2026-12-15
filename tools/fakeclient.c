@@ -117,7 +117,7 @@ static void print_packet(const struct w3c_packet *p)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--bad-cookie] [--bad-token] [--record]\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S] [--orbit-speed V] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--bad-cookie] [--bad-token] [--record]\n");
     return 2;
 }
 
@@ -128,6 +128,8 @@ int main(int argc, char **argv)
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
+    double orbit_to = 0;
+    long orbit_to_at = -1; /* --orbit-to: from that second of the orbit on, the radius is orbit_to */
     long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
     char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1] = {{0}}; /* --look: sent one slot per 200 ms while sending STATEs */
     int have_look = 0;
@@ -151,6 +153,12 @@ int main(int argc, char **argv)
             char *end;
             orbit_radius = strtod(argv[++i], &end);
             if (*argv[i] == '\0' || *end != '\0' || !(orbit_radius > 0) || !isfinite(orbit_radius))
+                return usage();
+        } else if (!strcmp(argv[i], "--orbit-to") && i + 2 < argc) {
+            char *end1, *end2;
+            orbit_to = strtod(argv[++i], &end1);
+            orbit_to_at = strtol(argv[++i], &end2, 10);
+            if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || !(orbit_to > 0) || !isfinite(orbit_to) || orbit_to_at < 0)
                 return usage();
         } else if (!strcmp(argv[i], "--area-away") && i + 3 < argc) {
             char *end1, *end2, *end3;
@@ -229,7 +237,8 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius))
+    if ((record && (silent || orbit_radius)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+        || (orbit_to_at >= 0 && !orbit_radius))
         return usage();
     if (!orbit_speed)
         orbit_speed = 1.6;
@@ -261,10 +270,11 @@ int main(int argc, char **argv)
             double t = sent * 0.05;
             struct w3c_packet s = {.type = W3C_STATE, .seq = ++sent, .token = sent_token};
             if (orbit_radius) {
-                double angle = t * orbit_speed / orbit_radius;
+                double r = orbit_to_at >= 0 && t >= orbit_to_at ? orbit_to : orbit_radius;
+                double angle = t * orbit_speed / r;
                 s.state = centre.state;
-                s.state.x += (float)(orbit_radius * cos(angle));
-                s.state.y += (float)(orbit_radius * sin(angle));
+                s.state.x += (float)(r * cos(angle));
+                s.state.y += (float)(r * sin(angle));
                 s.state.yaw = (float)((angle + PI / 2) * 180 / PI);
                 s.state.speed = (float)orbit_speed;
             } else {

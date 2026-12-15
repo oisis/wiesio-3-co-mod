@@ -61,6 +61,16 @@ function W3CPuppetMaxFootSpeed() : float
 	return 7.0;
 }
 
+// A puppet's body (or its horse's) blocks the local player once it is this far from the player's centre: switched on
+// any closer it could overlap the player and push the player away (T61: 1.3 m seen; the closest a blocked puppet came
+// was 0.98 m). The horse is longer than a walker; its separation is a guess with margin.
+function W3CPuppetSeparation(horse : bool) : float
+{
+	if (horse)
+		return 2.5;
+	return 1.2;
+}
+
 // Cap on a sailing peer's speed for the lead point and the teleport distance: a huge reported speed (a fast travel
 // while seated, a hostile peer) would throw the boat far ahead. ponytail: a boat's top speed is UNKNOWN, 20 m/s is
 // a guess well above it; measure one if a fast boat ever teleports.
@@ -283,6 +293,10 @@ var w3cPuppetBoatTime : array<float>;
 @addField(CR4Player)
 var w3cPuppetInBoat : array<bool>;
 
+// The puppet's driven body (the puppet, or its horse while it rides) has character collisions on (T62).
+@addField(CR4Player)
+var w3cPuppetCollide : array<bool>;
+
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
 var w3cPuppetHorse : array<CNewNPC>;
@@ -418,6 +432,17 @@ function W3CPuppetTeleports(id : int) : int
 	return w3cPuppetTeleports[id];
 }
 
+// 1 when the puppet's driven body has character collisions on, 0 when not, -1 without a puppet (read by ghost_bump).
+@addMethod(CR4Player)
+function W3CPuppetColliding(id : int) : int
+{
+	if (!W3CPuppetUp(id))
+		return -1;
+	if (w3cPuppetCollide[id])
+		return 1;
+	return 0;
+}
+
 // 1 when the puppet stands in its boat, 0 when not, -1 without a puppet (read by ghost_boat).
 @addMethod(CR4Player)
 function W3CPuppetSails(id : int) : int
@@ -550,13 +575,15 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		horse.SetAttackableByPlayerPersistent(false);
 		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
 		horse.GetHorseComponent().SetMountableByPlayer(false);  // horseComponent.ws: disables the horseMount interaction
+		horse.EnableCharacterCollisions(false);  // spawned where the puppet stands, maybe on the player (T61)
+		W3CPuppetCollideOff(id);
 		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
 		npc.EnableCollisions(false);
 		if (!npc.CreateAttachment(horse, '', W3CPuppetSeat(), EulerAngles(0, 0, 0)))
 		{
 			horse.Destroy();
 			npc.EnableCollisions(true);
-			npc.EnableCharacterCollisions(false);  // as W3CPuppetNeutralise left it
+			npc.EnableCharacterCollisions(false);  // off until W3CPuppetCollideOn
 			LogChannel('W3C', "W3C puppet horse attach failed " + IntToString(id));
 			return;
 		}
@@ -584,7 +611,8 @@ function W3CPuppetDropHorse(id : int) : void
 	{
 		w3cPuppets[id].BreakAttachment();
 		w3cPuppets[id].EnableCollisions(true);
-		w3cPuppets[id].EnableCharacterCollisions(false);  // as W3CPuppetNeutralise left it
+		w3cPuppets[id].EnableCharacterCollisions(false);  // on again once clear of the player (W3CPuppetCollideOn)
+		w3cPuppetCollide[id] = false;
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
@@ -632,6 +660,7 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 		// Its trigger would make a local player close by "on board" (boat.ws OnAreaEnter: walk only, no horse call, mount
 		// interactions on), and nothing undoes that if the boat goes while the player is inside.
 		W3CPuppetBoatTrigger(boat);
+		W3CPuppetCollideOff(id);
 		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
 		graphs.PushBack('VehicleBoat');
 		npc.ActivateBehaviorsSync(graphs);
@@ -660,7 +689,7 @@ function W3CPuppetSyncBoat(id : int, now : float) : void
 	}
 }
 
-// Back on foot after a boat: walking graph, collisions as W3CPuppetNeutralise left them.
+// Back on foot after a boat: walking graph, character collisions off until W3CPuppetCollideOn.
 function W3CPuppetOnFoot(npc : CNewNPC) : void
 {
 	var graphs : array<name>;
@@ -681,6 +710,7 @@ function W3CPuppetDropBoat(id : int) : void
 	{
 		w3cPuppets[id].BreakAttachment();
 		W3CPuppetOnFoot(w3cPuppets[id]);
+		w3cPuppetCollide[id] = false;
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
@@ -739,6 +769,58 @@ function W3CPuppetMeasure(id : int, pos : Vector, now : float) : void
 		w3cPuppetPrevPos[id] = pos;
 		w3cPuppetPrevTime[id] = now;
 	}
+}
+
+// A point inside the local player's body moved out to its edge: a body walking into the player shoves it (0.9 m in a
+// second seen, T62), so the puppet stops beside the player instead. Players walking side by side stay that far apart.
+@addMethod(CR4Player)
+function W3CPuppetClear(p : Vector, horse : bool) : Vector
+{
+	var me : Vector;
+	var away : Vector;
+	var r : float;
+
+	me = GetWorldPosition();
+	away = p - me;
+	r = W3CPuppetSeparation(horse);
+	if (VecLength2D(away) >= r || VecLength2D(away) < 0.01)  // on the player's centre: no side to prefer, left as is
+		return p;
+	away = VecNormalize2D(away) * r;
+	return Vector(me.X + away.X, me.Y + away.Y, p.Z, 1.0);
+}
+
+// Character collisions off on the puppet and its horse, before a teleport or a change of the driven body.
+@addMethod(CR4Player)
+function W3CPuppetCollideOff(id : int) : void
+{
+	if (w3cPuppets[id])
+		w3cPuppets[id].EnableCharacterCollisions(false);
+	if (w3cPuppetHorse[id])
+		w3cPuppetHorse[id].EnableCharacterCollisions(false);
+	w3cPuppetCollide[id] = false;
+}
+
+// The driven body blocks the local player once it is clear of the player (T61, T62). Not in a boat: the seated puppet
+// has no collisions at all. Local and visual only: no hit is decided from it (CLAUDE.md, rule 6).
+@addMethod(CR4Player)
+function W3CPuppetCollideOn(id : int) : void
+{
+	var body : CNewNPC;
+	var horse : bool;
+
+	if (w3cPuppetCollide[id] || w3cPuppetBoat[id] || !w3cPuppets[id])
+		return;
+	body = w3cPuppets[id];
+	horse = false;
+	if (w3cPuppetHorse[id])
+	{
+		body = w3cPuppetHorse[id];
+		horse = true;
+	}
+	if (VecDistance2D(body.GetWorldPosition(), GetWorldPosition()) < W3CPuppetSeparation(horse))
+		return;
+	body.EnableCharacterCollisions(true);
+	w3cPuppetCollide[id] = true;
 }
 
 // Starts a new speed window: after a teleport or a change of the driven entity the old position says nothing.
@@ -847,6 +929,7 @@ function W3CPuppetDrive(id : int, now : float) : void
 	var rel : float;
 	var horse : bool;
 	var afloat : bool;
+	var target : Vector;
 
 	if (w3cPuppetBoat[id])
 	{
@@ -862,7 +945,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 	}
 	pos = npc.GetWorldPosition();
 	W3CPuppetMeasure(id, pos, now);
-	delta = w3cPuppetTarget[id] - pos;
+	target = W3CPuppetClear(w3cPuppetTarget[id], horse);
+	delta = target - pos;
 	dist = VecLength2D(delta);
 	// Water holds a swimming puppet's height (a diving peer is deeper); one still on a ledge above the water is not afloat.
 	afloat = w3cPuppetSwimSet[id] && pos.Z < theGame.GetWorld().GetWaterLevel(pos, true);
@@ -891,8 +975,9 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetGait[id] = 0;  // set the move type again after a teleport
 		w3cPuppetTeleports[id] += 1;
 		W3CPuppetResetSpeed(id);
+		W3CPuppetCollideOff(id);
 		mac.SetGameplayRelativeMoveSpeed(0.0);
-		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		npc.TeleportWithRotation(target, EulerAngles(0, w3cPuppetYaw[id], 0));
 		if (w3cPuppetSwimSet[id])  // whether a teleport keeps the swimming state is UNKNOWN: apply it again
 			((CMovingPhysicalAgentComponent)mac).SetSwimming(true);
 		return;
@@ -908,14 +993,15 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetGait[id] = 0;
 		w3cPuppetStuckSince[id] = 0.0;
 		w3cPuppetTeleports[id] += 1;
+		W3CPuppetCollideOff(id);
 		mac.SetGameplayRelativeMoveSpeed(0.0);
-		npc.TeleportWithRotation(w3cPuppetTarget[id], EulerAngles(0, w3cPuppetYaw[id], 0));
+		npc.TeleportWithRotation(target, EulerAngles(0, w3cPuppetYaw[id], 0));
 		if (w3cPuppetSwimSet[id])  // whether a teleport keeps the swimming state is UNKNOWN: apply it again
 			((CMovingPhysicalAgentComponent)mac).SetSwimming(true);
 		return;
 	}
 	// Steer at where the peer will be shortly (pure pursuit cuts corners and lags on curves).
-	delta = w3cPuppetTarget[id] + w3cPuppetVel[id] * lead - npc.GetWorldPosition();
+	delta = W3CPuppetClear(w3cPuppetTarget[id] + w3cPuppetVel[id] * lead, horse) - npc.GetWorldPosition();
 	mps = MaxF(speed, VecLength2D(delta));
 	if (VecLength2D(delta) < 0.05)  // on the lead point: VecHeading of a zero vector is north
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
@@ -979,6 +1065,7 @@ function W3CPuppetSpawn(id : int) : void
 		return;
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
 	W3CPuppetNeutralise(w3cPuppets[id]);
+	w3cPuppetCollide[id] = false;  // W3CPuppetNeutralise switched them off: it may stand on the player
 	W3CPuppetDress(id);
 	W3CPuppetStoreTarget(id);
 	w3cPuppetGait[id] = 0;
@@ -1077,6 +1164,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetSyncSwim(id);
 		W3CPuppetLook(id, now);
 		W3CPuppetDrive(id, now);
+		W3CPuppetCollideOn(id);
 	}
 }
 
@@ -1144,6 +1232,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetBoatSpawned.Resize(6);
 		w3cPuppetBoatTime.Resize(6);
 		w3cPuppetInBoat.Resize(6);
+		w3cPuppetCollide.Resize(6);
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);
