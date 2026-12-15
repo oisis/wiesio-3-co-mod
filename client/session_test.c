@@ -608,10 +608,18 @@ int main(void)
 
         /* the newest occupant's LOOK came first: a delayed STATE of the one between does not displace it */
         feed(&s, gen_pkt(W3C_STATE, 5, 1, 30), 21000);
+        struct w3c_packet old_look = gen_pkt(W3C_LOOK, 5, 2, 30);
+        strcpy(old_look.look.name, "old");
+        feed(&s, old_look, 21000);
+        assert(s.peers[5].look_seen == 1 && strcmp(s.peers[5].look[0], "old") == 0);
+        struct w3c_packet bad_body = gen_pkt(W3C_STATE, 5, 0, 32); /* authentic, but its body is invalid */
+        bad_body.state.speed = -1.0f;
+        seal_as(&bad_body, &keys, 1);
+        assert(feed_dropped(&s, bad_body, 21001) == 0);
         struct w3c_packet newest_look = gen_pkt(W3C_LOOK, 5, 1, 32);
         strcpy(newest_look.look.name, "z");
         feed(&s, newest_look, 21001);
-        assert(!s.peers[5].present); /* the old member is replaced */
+        assert(!s.peers[5].present && s.peers[5].look_seen == 0 && s.peers[5].look[0][0] == '\0'); /* the old member is replaced */
         struct w3c_packet between = gen_pkt(W3C_STATE, 5, 0, 31);
         seal_as(&between, &keys, 1);
         assert(feed_dropped(&s, between, 21002) == 0);

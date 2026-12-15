@@ -132,7 +132,8 @@ Check order, cheapest first, and state changes only after a good MAC:
 1. length, routing id, the recipient's own token, player id in range;
 2. instance retired or bound to another slot, counter not higher than the last of its type;
 3. `crypto_aead_unlock`;
-4. only now: bind the instance, store the counter, refresh last-heard, validate the body fields.
+4. validate the body fields;
+5. only now: bind the instance, store the counter, refresh last-heard.
 
 A forged packet therefore cannot change any state. A forged counter of 2^64 − 1 that failed the MAC cannot lock a
 sender out.

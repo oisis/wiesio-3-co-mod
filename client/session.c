@@ -164,9 +164,9 @@ static void retire(struct w3c_session *s, const uint8_t *instance)
     memcpy(s->retired[s->retired_count++ % W3C_RETIRED_INSTANCES], instance, W3C_INSTANCE_SIZE);
 }
 
-/* 1 if the STATE or LOOK p is authentic and fresh: then its body is in p, its instance and counter are recorded and
- * p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC; *auth_failed is set
- * for a bad MAC. */
+/* 1 if the STATE or LOOK p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
+ * and p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC and a valid body;
+ * *auth_failed is set for a bad MAC. */
 static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
 {
     struct w3c_chan *chan = &s->peers[p->player].chan;
@@ -189,6 +189,8 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
         *auth_failed = 1;
         return 0;
     }
+    if (w3c_body_get(p, body) != 0)
+        return 0; /* authentic but invalid: it changes nothing either */
     if (!mine) { /* a new member in the slot: the old instance (its LEAVE lost) must not come back */
         if (chan->bound) {
             struct w3c_peer *peer = &s->peers[p->player];
@@ -205,7 +207,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
     chan->counter[type] = counter;
     chan->heard_ms = now_ms;
     p->seq = (uint32_t)counter;
-    return w3c_body_get(p, body) == 0;
+    return 1;
 }
 
 /* The player id to log for a failed MAC: once per player, and not twice within a second. */

@@ -174,6 +174,7 @@ case_capture() {
     local hex
     hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
     ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
+    [[ $hex == *5733434f090009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 9, type 9
     [[ $hex != *"$code_lo"* && $hex != *"$code_hi"* ]] || { echo "a half of the code is in the traffic"; return 1; }
     [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
     [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }
@@ -197,7 +198,7 @@ case_session-code() {
     fc --session 0x5e5500000001957e --seconds 3 >"$TMP/sc-b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     if ! grep -Eq '^ACK 1$' "$TMP/sc-a" || ! grep -Eq '^ACK 1$' "$TMP/sc-b"; then echo "want player 1 in both"; return 1; fi
-    [[ $(count '^STATE\|^UNOPENED' "$TMP/sc-a") == 0 && $(count '^STATE\|^UNOPENED' "$TMP/sc-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
+    [[ $(count '^STATE' "$TMP/sc-a") == 0 && $(count '^STATE' "$TMP/sc-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }  # UNOPENED: checked for all cases
 }
 
 case_timeout() {
@@ -352,6 +353,9 @@ for c in "${cases[@]}"; do
 done
 if grep -l '^TOKEN-MISMATCH' "$TMP"/* >/dev/null 2>&1; then  # the relay stamps each recipient's own token
     echo "FAIL token-mismatch: $(grep -l '^TOKEN-MISMATCH' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
+fi
+if grep -l '^UNOPENED' "$TMP"/* >/dev/null 2>&1; then  # a STATE or LOOK of another session's key: forwarded across sessions
+    echo "FAIL unopened: $(grep -l '^UNOPENED' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
 fi
 if ((failed)); then
     docker logs "$NAME" 2>&1 | tail -n 60
