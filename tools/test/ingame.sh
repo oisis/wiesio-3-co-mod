@@ -39,8 +39,8 @@ case $SCENARIO in
     # 0.8 m/s of engine time (CLOCK, T70): a slow walk; the walking puppet tops out at 1.9 m/s (docs/re, T19a).
     # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
     ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
-    # 4 m/s of engine time: what the wall-time orbit at 2.4 m/s ran at below 15 fps before T70; 2-2.5 m/s stalls (docs/re)
-    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed 4.0 --seconds 90) ;;
+    # 3.2 m/s of engine time: the run gait throughout; 2-2.5 m/s and run/sprint flips stall the puppet (docs/re, T72)
+    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed 3.2 --seconds 90) ;;
     # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
     # turns in arcs, T30)
     ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;

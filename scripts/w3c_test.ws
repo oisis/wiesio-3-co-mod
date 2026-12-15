@@ -383,6 +383,8 @@ function W3CTestTransitions() : bool
 	var flags : int;
 	var mode : int;
 	var since : float;
+	var swimSet : bool;
+	var swimNpc : bool;
 
 	id = W3CTestAnyPuppet();
 	if (w3cGhostPhase == 0)
@@ -408,13 +410,15 @@ function W3CTestTransitions() : bool
 		w3cTransSince = w3cTestTime;
 		w3cTransFollowed = false;
 	}
-	if (id != w3cGhostId)
+	if (id != w3cGhostId || !W3CPuppetUp(id))  // a leftover tagged entity is no puppet
 		return W3CTestGhostFail("the puppet went away in step " + IntToString(w3cTransStep));
 	flags = 0;
 	if (w3cPuppetMounted[id])
 		flags += 1;
 	if (w3cPuppetSwimming[id])
 		flags += 2;
+	if (w3cPuppetSailing[id])
+		flags += 4;
 	if (flags != W3CTestTransitionFlags(w3cTransStep))
 	{
 		if (w3cTransStep == 4 || flags != W3CTestTransitionFlags(w3cTransStep + 1))
@@ -429,28 +433,34 @@ function W3CTestTransitions() : bool
 	mode = 0;  // the same bits as the flags: two modes at once never match one flag
 	if (W3CPuppetRiding(id) == 1)
 		mode += 1;
-	if (W3CPuppetSwims(id) == 1)
+	swimSet = w3cPuppetSwimSet[id];
+	swimNpc = w3cPuppets[id].IsSwimming();
+	if (swimSet && swimNpc)
 		mode += 2;
+	else if (swimSet || swimNpc)  // the cached state and the NPC disagree: matches no flags
+		mode += 8;
 	if (W3CPuppetSails(id) == 1)
 		mode += 4;
 	since = w3cTestTime - w3cTransSince;
-	if (!w3cTransFollowed && since > 3.0)
-		return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " 3 s after flags "
-			+ IntToString(flags));
 	if (mode != flags)
 	{
 		if (w3cTransFollowed)
 			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " after it followed");
+		if (since > 3.0)
+			return W3CTestGhostFail("step " + IntToString(w3cTransStep) + ": mode " + IntToString(mode) + " 3 s after flags "
+				+ IntToString(flags));
 		return false;
 	}
+	if (!w3cTransFollowed && since > 3.0)
+		return W3CTestGhostFail("step " + IntToString(w3cTransStep) + " followed late, after " + FloatToStringPrec(since, 1) + " s");
 	if (!w3cTransFollowed)
 	{
 		w3cTransFollowed = true;
 		LogChannel('W3C', "W3C-TEST-INFO transition " + IntToString(w3cTransStep) + " followed in " + FloatToStringPrec(since, 1) + " s");
 	}
 	if ((w3cTransStep > 2 || (w3cTransStep == 2 && since > 3.0)) && theGame.GetEntityByTag(W3CPuppetHorseTag(id)))
-		return W3CTestGhostFail("a horse of player " + IntToString(id) + " is left " + IntToString(w3cTransStep - 1)
-			+ " steps after the dismount");
+		return W3CTestGhostFail("a horse of player " + IntToString(id) + " is left in step " + IntToString(w3cTransStep)
+			+ " (the dismount is step 2)");
 	if (w3cTransStep == 4 && since > 5.0)
 	{
 		LogChannel('W3C', "W3C-TEST PASS ghost_transitions");
@@ -648,7 +658,9 @@ function W3CTestClock(engine : float, wallMs : int)
 	var ratio : float;
 
 	ratio = 1.0;
-	if (wallMs > 500)  // a midnight wrap of the local clock or a bogus span: assume real time
+	if (wallMs < 0)  // the local clock passed midnight, if it counts the time of day (UNKNOWN)
+		wallMs += 86400000;
+	if (wallMs > 500)  // a bogus span: assume real time
 		ratio = ClampF(engine * 1000.0 / wallMs, 0.1, 1.0);
 	LogChannel('W3C', "W3C-TEST-INFO clock " + FloatToStringPrec(ratio, 3));
 }
