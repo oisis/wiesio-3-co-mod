@@ -320,7 +320,7 @@ function W3CTestToggle() : bool
 		w3cGhostPhase = 2;
 		w3cGhostId = id;
 		w3cGhostUpTime = w3cTestTime;
-		w3cGhostSamples = W3CPuppetHorseSpawns(id);
+		w3cGhostSamples = 0;  // the puppet's first horse may come in the same tick as the puppet: count it
 		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
 	}
 	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)

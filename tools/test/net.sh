@@ -114,10 +114,27 @@ case_flood() {
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     ida=$(player_of "$a")
     got=$(awk -v id="$ida" '($1 == "STATE" || $1 == "LOOK") && $2 == id {n++} END {print n + 0}' "$b")
-    ((got >= 150 && got <= 80 + 40 * 4)) || { echo "B got $got STATE+LOOK from A, want 150..240 (40/s after 80)"; return 1; }
+    ((got >= 150 && got <= 215)) || { echo "B got $got STATE+LOOK from A in 3 s, want 150..215 (40/s after 80: 200; 50/s would be 230)"; return 1; }
     [[ $(count "^LOOK $ida " "$b") -gt 0 ]] || { echo "B got no LOOK from A"; return 1; }
     docker logs "$NAME" 2>&1 | grep -Eq "^limit s=00d2\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
     (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=00d2\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
+}
+
+case_log-limit() {
+    # a native relay: 80 clients join at once (one session each); at most 50 member lines a second, the rest counted
+    local port=$((PORT + 4)) pr i burst=()
+    out/relay --max-per-ip 256 "$port" >"$TMP/ll-relay" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/ll-relay" 2>/dev/null && break; sleep 0.1; done
+    grep -q '^listening' "$TMP/ll-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
+    for i in $(seq 80); do out/fakeclient --port "$port" --session $((1400 + i)) --silent >"$TMP/ll$i" & burst+=($!); done
+    for i in "${burst[@]}"; do wait "$i" || true; done
+    for _ in $(seq 30); do grep -q '^suppressed' "$TMP/ll-relay" && break; sleep 0.1; done
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    local acks  # a JOIN lost in the burst (UDP) is no member: count the members the relay admitted
+    acks=$(cat "$TMP"/ll[0-9]* | grep -c '^ACK [1-5]$' || true)
+    ((acks >= 60)) || { echo "only $acks of 80 joined"; return 1; }
+    awk -v n="$acks" '/^join s=/ {j++} /^suppressed/ {s += $2} END {exit !(s >= 1 && j + s == n)}' "$TMP/ll-relay" ||
+        { echo "want $acks joins as lines plus suppressed counts, some suppressed: $(grep -c '^join' "$TMP/ll-relay") lines, $(grep '^suppressed' "$TMP/ll-relay" | tr '\n' ' ')"; return 1; }
 }
 
 case_look() {
@@ -299,7 +316,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood look isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood log-limit look isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

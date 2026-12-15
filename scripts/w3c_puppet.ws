@@ -658,7 +658,7 @@ function W3CPuppetDropHorse(id : int) : void
 
 // Open water at pos: the static ground under it lies at least 1 m below the water level (a boat floats at the level
 // - 0.2; docs/re/witcherscript-api.md, T38 and T69: water level minus a StaticTrace down). No ground within 200 m below
-// the level (collision not loaded, a forged position) is not water. Under a bridge the first hit is the bridge: refused
+// the level (collision not loaded, a forged position) is not water; the trace starts 1000 m above the level. Under a bridge the first hit is the bridge: refused
 // (UNKNOWN in game).
 function W3CPuppetOnWater(pos : Vector) : bool
 {
@@ -670,7 +670,7 @@ function W3CPuppetOnWater(pos : Vector) : bool
 
 	level = theGame.GetWorld().GetWaterLevel(pos, true);
 	top = pos;
-	top.Z = MaxF(level, pos.Z) + 50.0;
+	top.Z = level + 1000.0;  // from far above, whatever height the peer reports
 	bottom = pos;
 	bottom.Z = level - 200.0;
 	if (!theGame.GetWorld().StaticTrace(top, bottom, hit, normal))
