@@ -1,7 +1,8 @@
 # Protocol security: traffic encryption (T50 decision record)
 
 Status: ACCEPTED by the owner on 2026-12-15. T51 implements it as protocol version 9. Reviewed by the
-`security-auditor` on 2026-12-15; its findings are folded in.
+`security-auditor` on 2026-12-15; its findings are folded in. Protocol 10 (T73, 2026-12-15) adds the instance echo of
+section 4, which closes the replay rows of section 1; decision 4 of section 8 records the rest of T73.
 
 ## 1. Threat model
 
@@ -23,12 +24,12 @@ its remedy where there is one:
 | Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
 | Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
 | A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
-| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), as today. A later ticket can authenticate them with a relay key. |
+| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s. Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already breaks joins through the frozen JOIN frame (a forged REJECT version, a forged CHALLENGE). An off-path attacker does not see the token. |
 | Members are not authenticated to each other | The key is shared by the session. Someone who knows the code and sees a receiver's token (tokens are plaintext) can inject a STATE under any member's id. We trust that whoever has the code is a player. Remedy: NewSession. |
 | Former members | Anyone who once knew the code reads the session until NewSession. |
 | No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
-| Replay of an old recording to a receiver that never saw it | The key lives as long as the code. A malicious relay can replay a recorded stream of an earlier day to a player who joined later or restarted the game: a phantom player. True freshness would need challenges between peers, not worth it here. Remedy: NewSession. |
-| A replayed membership displacing a present member | The membership generation is plaintext and not in the AD (the relay stamps it). A relay or an on-path observer that recorded an earlier membership of a slot, which the receiver never saw, can replay it with a newer generation, or with any generation while the current member has been silent for more than 10 s (a loading screen): the receiver takes it as the slot's new member and drops the real one until it joins again. The same remedy as the row above: NewSession; authenticated signalling is backlog T73. |
+| Replay of a recording made before the receiver's membership | Closed in protocol 10 (T73): a new instance binds only when its STATE echoes the receiver's own instance (section 4), which is random per membership, so a recording of an earlier day, or of an earlier membership of the receiver, never binds and never displaces a present or silent member. Left: an injected old stream can take the slot's candidate and so delay the binding of a real new member (denial of service), and a 4-byte prefix matches by chance with probability 2^-32 per try, which an attacker cannot choose. |
+| Replay during the receiver's current membership | A stream recorded after it began echoes the receiver's current instance. Its counters are already accepted while the real member is there; once it has left (its instance stays bound, LEAVE retires nothing) or been replaced (retired; the receiver remembers the last 256 replaced instances), the replay is dropped. Left: a relay that held back the newest packets of a member can deliver them after its LEAVE with a newer generation, which shows the member's real recent moves once more; a relay that held back a whole membership the receiver never saw and plays it later is the denial of service of the row above. A re-join through the options page always draws a new instance, even when the relay hands back the same token. |
 | Offline guessing of a code by someone who captured traffic or a routing id | See 2. |
 
 ## 2. Key source
@@ -112,7 +113,7 @@ Receiver state, per instance (not per player id and generation):
 
 - An instance is bound to the slot (player id) of its first authenticated packet. A packet whose instance is bound to
   another slot, or is on the retired list, is dropped. A slot's instance is retired when another instance takes the
-  slot; the list keeps the last 16 per session. While the slot's instance has a packet accepted within the peer
+  slot; the list keeps the last 256 per session (16 before T73: forced re-joins could push an instance out and let its recording back). While the slot's instance has a packet accepted within the peer
   timeout (10 s), another instance takes the slot only with a newer membership generation than the one it was bound
   with, so a delayed packet of an earlier occupant cannot displace it, also after a LEAVE. Taking the slot ends the
   old member's presence and look.
@@ -127,25 +128,41 @@ Receiver state, per instance (not per player id and generation):
 - Ordering uses the counter, not the unauthenticated header seq: `on_state` orders by it, and the scripts get its low
   32 bits where they get `net_peer_seq` today.
 
+Freshness: the instance echo (protocol 10, T73). Each STATE body carries `echo[5]`: for player ids 1..5, the
+first 4 bytes (a u32) of the instance of the latest authenticated STATE the sender received from that slot (its
+candidate), 0 for none and for its own slot. A receiver binds a new instance to a slot only from a STATE whose echo for
+the receiver's slot equals the first 4 bytes of the receiver's own current instance (`own_echo`). That instance is
+random and new for every member token, so only a peer that heard this membership can echo it: a recording made before
+it never binds. No clock is needed, and a player's wrong clock cannot hide anyone. Both sides record each other's
+candidate before either binds, so a mutual start costs one STATE. A LOOK never binds; it is dropped until its
+instance is bound. A candidate that authenticates but does not echo us for 10 s is logged once (it does not hear us,
+or it is a replay).
+
 Check order, cheapest first, and state changes only after a good MAC:
 
 1. length, routing id, the recipient's own token, player id in range;
-2. instance retired or bound to another slot, counter not higher than the last of its type;
+2. instance retired or bound to another slot, a LOOK of an instance that is not the slot's bound one, counter not
+   higher than the last of its type, a new instance while the bound one was heard within 10 s without a newer
+   generation;
 3. `crypto_aead_unlock`;
 4. validate the body fields;
-5. only now: bind the instance, store the counter, refresh last-heard.
+5. a STATE records its instance as the slot's candidate (the only change before the next step);
+6. a new instance needs our echo, or the packet is dropped;
+7. only now: bind the instance, store the counter, refresh last-heard.
 
-A forged packet therefore cannot change any state. A forged counter of 2^64 − 1 that failed the MAC cannot lock a
-sender out.
+A forged packet therefore cannot change any state, and an authentic but stale one changes only the candidate. A forged
+counter of 2^64 − 1 that failed the MAC cannot lock a sender out.
 
-Packet sizes in v9 (payload after the 20-byte header):
+Packet sizes (payload after the 20-byte header):
 
-| Type | v8 | v9 | Layout v9 |
-|---|---|---|---|
-| STATE | 48 | 88 | sealed: nonce 24, body 36 (x, y, z, yaw, speed, area, flags, time, weather), mac 16; then u32 generation, u64 token |
-| LOOK | 64 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
+| Type | v8 | v9 | v10 | Layout v10 |
+|---|---|---|---|---|
+| STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
+| LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 
-At 20 STATE and 5 LOOK a second per member, that adds about 1 KB/s per member per peer. W3C_MAX_PACKET grows to 124.
+At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
+W3C_MAX_PACKET is 128. The KDF labels keep their "v9" text: they are labels, not a version check (the AD carries the
+protocol version).
 Decryption costs little: the client's socket is connected to the relay only, the token is checked before the unlock,
 and the relay forwards at most 40 packets a second per member (T67), so a client decrypts at most about 200 small
 packets a second.
@@ -214,3 +231,11 @@ Decided by the owner on 2026-12-15.
    replay an old recording to a player who never saw it. Authenticating signalling is a separate backlog ticket.
 3. DECIDED: Monocypher 4.0.3 is accepted as a dependency, committed as source under `third_party/`. Its license is
    compatible with MIT, it is one C file with its header, and it needs no system libraries.
+4. DECIDED (T73, 2026-12-15, the owner delegated the choice): a replayed recording is stopped by the instance echo of
+   section 4, not by a timestamp. A wall clock with a window would hide a real player whose clock is off (dual boot
+   with the RTC in local time, a flat CMOS battery, a hand-set clock) and would still let a replay through inside the
+   window. The relay generation in the AD says when a membership began, not when a packet was sent. The kick by a
+   forged LEAVE or PING stays an accepted risk: an on-path attacker can drop packets anyway, the same passive injector
+   already breaks joins through the frozen JOIN frame, and authenticating signalling after the join (an X25519 key
+   per member, or a hash chain the relay checks) would put crypto or per-member chains into the relay and only move
+   the attack to the join. Revisit with X25519 if a public relay serves many players on shared networks.
