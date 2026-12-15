@@ -125,8 +125,8 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `log-limit` | a native relay; 80 clients join at once, one session each | the join lines and the `suppressed <n>` counts add up to 80, and some were suppressed (50 member lines a second) |
 | `look` | A and B join, A sends a look (`--look`, one slot per 200 ms) and changes its armour at 3 s (`--look-at`) | B gets every slot, A's steel sword, the armour and then the empty armour slot, all with B's token; A never receives its own |
 | `isolation` | A in session 1, B in session 2 | no packets cross sessions |
-| `session-code` | clients with session codes `0x100000065` and `0x200000065` (they differ only in the high half) | both get player id 1, no STATE crosses |
-| `capture` | B joins with `--dump FILE` (every received datagram, raw), A joins the same session (code `0x1122334455667788`) and sends STATEs for 3 s | B prints A's first STATE (x 5.000, y 0.000, z 0.000: it opens and validates it); the dump holds neither the 8 code bytes (little-endian) nor A's first x, y, z as plaintext floats |
+| `session-code` | clients with session codes `0x5e5500000000b125` and `0x5e5500000001957e` (their routing ids share the low half, the header field, and differ in the high half) | both get player id 1; no STATE crosses, not even one the other key cannot open (`UNOPENED`) |
+| `capture` | B joins with `--dump FILE` (every datagram it sends and receives, raw), A joins the same session (code `0x1122334455667788`) and sends STATEs for 3 s | B prints A's first STATE (x 5.000, y 0.000, z 0.000: it opens and validates it); the dump holds neither half of the code (4 bytes each, little-endian) nor A's first x, y, z as plaintext floats |
 | `timeout` | A goes silent | relay drops A after 10 s; B gets `LEAVE` |
 | `leave` | A and B join, A quits after 1 s | B gets `LEAVE` for A; the relay logs a leave, not a timeout |
 | `full-party` | 5 clients join, a 6th tries | 6th gets `JOIN_REJECT`, reason "full" |

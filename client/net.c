@@ -134,7 +134,9 @@ static void set_status_off(void)
 {
     AcquireSRWLockExclusive(&lock);
     session.status = W3C_OFF;
+    session.own_id = 0;
     net_running = 0; /* the thread is gone: join requests can no longer be served */
+    w3c_wipe_keys(&keys);
     request = REQ_NONE;
     ReleaseSRWLockExclusive(&lock);
 }
@@ -334,7 +336,6 @@ static DWORD WINAPI net_thread(LPVOID arg)
             struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
             send_packet(&leave); /* free the slot now */
             closesocket(sock);
-            w3c_wipe_keys(&keys);
             set_status_off();
             return 0;
         }

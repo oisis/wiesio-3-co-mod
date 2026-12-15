@@ -112,8 +112,10 @@ Receiver state, per instance (not per player id and generation):
 
 - An instance is bound to the slot (player id) of its first authenticated packet. A packet whose instance is bound to
   another slot, or is on the retired list, is dropped. A slot's instance is retired when another instance takes the
-  slot; the list keeps the last 16 per session. While the slot's member is present and heard, another instance takes
-  the slot only with a newer membership generation, so a delayed packet of an earlier occupant cannot displace it.
+  slot; the list keeps the last 16 per session. While the slot's instance has a packet accepted within the peer
+  timeout (10 s), another instance takes the slot only with a newer membership generation than the one it was bound
+  with, so a delayed packet of an earlier occupant cannot displace it, also after a LEAVE. Taking the slot ends the
+  old member's presence and look.
 - Neither a LEAVE nor a timeout retires an instance. A LEAVE is not authenticated: if it retired the instance, one
   spoofed LEAVE would lock a member out for its whole membership, where v8 hid it for 10 s (the LEAVE mark). A late
   LEAVE of the previous occupant would do the same to its successor. A timeout would lock out a member back from a

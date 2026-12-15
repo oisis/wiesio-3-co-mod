@@ -87,7 +87,16 @@ int main(void)
     struct w3c_packet t = p;
     t.player = 4;
     assert(w3c_unseal(&t, &k, body) != 0);
+    t = p;
+    t.type = W3C_LOOK; /* another type: another size and another AD */
+    assert(w3c_unseal(&t, &k, body) != 0);
+    t.type = W3C_PING; /* no sealed part at all */
+    assert(w3c_unseal(&t, &k, body) != 0);
     assert(w3c_unseal(&p, &other, body) != 0);
+    struct w3c_keys wiped = k, zero;
+    memset(&zero, 0, sizeof zero);
+    w3c_wipe_keys(&wiped);
+    assert(memcmp(&wiped, &zero, sizeof zero) == 0);
 
     /* a LOOK too, and a counter that needs all 8 bytes */
     memset(&p, 0, sizeof p);

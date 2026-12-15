@@ -22,7 +22,7 @@ static uint32_t session;     /* routing id, low half: the header field */
 static uint32_t session_hi;  /* routing id, high half, sent in JOIN_COOKIE */
 static uint8_t own_id;       /* from JOIN_ACK: the sender id in the associated data of STATE and LOOK */
 static struct w3c_sender tx; /* the instance (random per run: one membership) and the counter of STATE and LOOK */
-static FILE *dump;           /* --dump: every datagram received, raw */
+static FILE *dump;           /* --dump: every datagram sent and received, raw */
 static uint32_t bad_cookie;  /* --bad-cookie: answer CHALLENGE with a wrong cookie */
 static uint32_t join_seq;
 static uint16_t protocol; /* --protocol: JOIN as another protocol version (0 = ours) */
@@ -44,8 +44,13 @@ static void send_packet(struct w3c_packet *p)
     p->mod_version = mod_version;
     p->session = session;
     size_t len = w3c_encode(p, buf, sizeof buf);
-    if (len)
+    if (len) {
         send(sock, buf, len, 0);
+        if (dump) {
+            fwrite(buf, 1, len, dump);
+            fflush(dump);
+        }
+    }
 }
 
 static int random_bytes(uint8_t *buf, size_t n)
@@ -78,8 +83,10 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
         return 0;
     if (p->type == W3C_STATE || p->type == W3C_LOOK) {
         uint8_t body[W3C_BODY_MAX];
-        if (w3c_unseal(p, &keys, body) != 0 || w3c_body_get(p, body) != 0)
+        if (w3c_unseal(p, &keys, body) != 0 || w3c_body_get(p, body) != 0) {
+            printf("UNOPENED %u %u\n", (unsigned)p->type, (unsigned)p->player); /* tests: forwarded across sessions? */
             return 0;
+        }
     }
     if (p->type == W3C_JOIN_REJECT)
         wire_reason = buf[20]; /* decode reads any foreign reason as version; tests check the byte sent */

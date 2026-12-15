@@ -182,22 +182,28 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
             return 0;
     if (counter <= (mine ? chan->counter[type] : 0))
         return 0;
-    const struct w3c_peer *peer = &s->peers[p->player];
-    if (!mine && chan->bound && peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) <= 0)
-        return 0; /* the member we hear is not replaced by an older or equal generation: a delayed packet of its predecessor */
+    if (!mine && chan->bound && now_ms - chan->heard_ms <= W3C_PEER_TIMEOUT_MS && (int32_t)(p->gen - chan->gen) <= 0)
+        return 0; /* the slot's instance is heard: only a newer membership replaces it, not a delayed earlier one */
     uint8_t body[W3C_BODY_MAX];
     if (w3c_unseal(p, s->keys, body) != 0) {
         *auth_failed = 1;
         return 0;
     }
     if (!mine) { /* a new member in the slot: the old instance (its LEAVE lost) must not come back */
-        if (chan->bound)
+        if (chan->bound) {
+            struct w3c_peer *peer = &s->peers[p->player];
             retire(s, chan->instance);
+            peer->present = 0; /* the old member is gone: its order, generation and look do not bind the new one */
+            peer->look_seen = 0;
+            memset(peer->look, 0, sizeof peer->look);
+        }
         memset(chan, 0, sizeof *chan);
         chan->bound = 1;
+        chan->gen = p->gen;
         memcpy(chan->instance, instance, W3C_INSTANCE_SIZE);
     }
     chan->counter[type] = counter;
+    chan->heard_ms = now_ms;
     p->seq = (uint32_t)counter;
     return w3c_body_get(p, body) == 0;
 }

@@ -359,7 +359,8 @@ int main(void)
     feed(&s, gen_pkt(W3C_STATE, 3, 3, 5), 301 + W3C_PONG_TIMEOUT_MS);
     assert(s.status == W3C_JOINED && !s.peers[3].present);
     salt++; /* a new member of the slot, whose generation is the old one's again */
-    feed(&s, gen_pkt(W3C_STATE, 3, 4, 5), 201 + W3C_LEAVE_MARK_MS); /* the mark expires: generations may go back */
+    feed(&s, gen_pkt(W3C_STATE, 3, 4, 5), 302 + W3C_PONG_TIMEOUT_MS + W3C_PEER_TIMEOUT_MS); /* the mark expired and
+        * the old instance is silent past the peer timeout (its delayed STATE above counts): generations may go back */
     assert(s.peers[3].present);
 
     /* a peer silent past the peer timeout (its LEAVE lost) does not block a successor with an older-looking gen */
@@ -576,6 +577,11 @@ int main(void)
          * while its mark lasts (as in v8); a replay stays dropped */
         feed(&s, gen_pkt(W3C_LEAVE, 3, 1, 7), 400);
         assert(!s.peers[3].present && s.peers[3].chan.bound && s.peers[3].chan.counter[0] == 30);
+        salt++; /* a delayed packet of an earlier occupant, never bound here: the heard instance keeps the slot */
+        struct w3c_packet stale = gen_pkt(W3C_STATE, 3, 0, 6);
+        seal_as(&stale, &keys, 5);
+        salt--;
+        assert(feed_dropped(&s, stale, 401) == 0);
         struct w3c_packet late = a;
         seal_as(&late, &keys, 30);
         assert(feed_dropped(&s, late, 401) == 0);
@@ -599,6 +605,18 @@ int main(void)
         assert(!s.peers[1].present && !is_retired(&s, next_instance));
         feed(&s, gen_pkt(W3C_STATE, 1, 2, 21), 20003);
         assert(s.peers[1].present && s.peers[1].gen == 21);
+
+        /* the newest occupant's LOOK came first: a delayed STATE of the one between does not displace it */
+        feed(&s, gen_pkt(W3C_STATE, 5, 1, 30), 21000);
+        struct w3c_packet newest_look = gen_pkt(W3C_LOOK, 5, 1, 32);
+        strcpy(newest_look.look.name, "z");
+        feed(&s, newest_look, 21001);
+        assert(!s.peers[5].present); /* the old member is replaced */
+        struct w3c_packet between = gen_pkt(W3C_STATE, 5, 0, 31);
+        seal_as(&between, &keys, 1);
+        assert(feed_dropped(&s, between, 21002) == 0);
+        feed(&s, gen_pkt(W3C_STATE, 5, 2, 32), 21003);
+        assert(s.peers[5].present && s.peers[5].gen == 32);
 
         /* a member who replaces another in a slot (its LEAVE lost) retires it; the list keeps the last 16 */
         for (uint32_t g = 1; g <= W3C_RETIRED_INSTANCES + 2; g++)

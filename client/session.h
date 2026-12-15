@@ -31,6 +31,8 @@ struct w3c_chan {
     int bound;
     uint8_t instance[W3C_INSTANCE_SIZE];
     uint64_t counter[2]; /* [0] STATE, [1] LOOK */
+    uint32_t gen;        /* membership generation of the packet that bound it */
+    uint32_t heard_ms;   /* when a packet of it was last accepted */
 };
 
 /* Instances of members that left, remembered per session: their packets are dropped. */
@@ -113,8 +115,10 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, LEAVE, PONG) without our token are
  * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_FULL; a PONG for our id keeps a JOINED session alive.
  * A STATE or LOOK is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
- * retired and not bound to another player, its counter higher than the last of its type, its MAC good; only then
- * does any state change, and p->seq becomes the low 32 bits of the counter. A STATE of a newer membership
+ * retired and not bound to another player, its counter higher than the last of its type, its MAC good, and a new
+ * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation; only then does any
+ * state change, and p->seq becomes the low 32 bits of the counter. A new instance retires the slot's old one and ends
+ * its presence and look. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one; it keeps the
  * peer's instance and counters (a LEAVE is not authenticated): the next occupant's instance retires it.

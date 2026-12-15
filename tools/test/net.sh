@@ -160,10 +160,11 @@ case_look() {
 }
 
 case_capture() {
-    # B dumps every datagram it receives, A sends STATEs: the dump holds neither the code nor A's first position in the
-    # clear, and B still reads A's STATE (it opens it)
+    # B dumps every datagram it sends and receives (JOIN_COOKIE included), A sends STATEs: the dump holds neither half of
+    # the code (v8 sent the low half in every header, the high half in JOIN_COOKIE) nor A's first position in the clear,
+    # and B still reads A's STATE (it opens it)
     local a=$TMP/cp-a b=$TMP/cp-b dump=$TMP/cp-dump pa pb ida
-    local code_le=8877665544332211 pos_hex=0000a0400000000000000000  # the code 0x1122334455667788 as bytes; x = 5.0, y = z = 0.0 as float bytes
+    local code_lo=88776655 code_hi=44332211 pos_hex=0000a0400000000000000000  # the code 0x1122334455667788 as LE bytes; x = 5.0, y = z = 0.0 as float bytes
     fc --session 0x1122334455667788 --dump "$dump" --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 0x1122334455667788 --seconds 3 >"$a" & pa=$!
@@ -173,7 +174,7 @@ case_capture() {
     local hex
     hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
     ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
-    [[ $hex != *"$code_le"* ]] || { echo "the code is in the traffic"; return 1; }
+    [[ $hex != *"$code_lo"* && $hex != *"$code_hi"* ]] || { echo "a half of the code is in the traffic"; return 1; }
     [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
     [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }
 }
@@ -188,13 +189,15 @@ case_isolation() {
 }
 
 case_session-code() {
-    # two codes that differ only in the high half are two sessions: both get player 1 and no STATE crosses
+    # two codes whose routing ids share the low half (the header field) and differ in the high half (JOIN_COOKIE) are
+    # two sessions: both get player 1 and nothing crosses, not even a STATE the other key cannot open. Found with
+    # hashlib.blake2b(b"w3c-coop v9 routing", key=code8, digest_size=32): both routing ids end in 0x60eb31c0
     local pa pb
-    fc --session 0x100000065 --seconds 3 >"$TMP/sc-a" & pa=$!
-    fc --session 0x200000065 --seconds 3 >"$TMP/sc-b" & pb=$!
+    fc --session 0x5e5500000000b125 --seconds 3 >"$TMP/sc-a" & pa=$!
+    fc --session 0x5e5500000001957e --seconds 3 >"$TMP/sc-b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     if ! grep -Eq '^ACK 1$' "$TMP/sc-a" || ! grep -Eq '^ACK 1$' "$TMP/sc-b"; then echo "want player 1 in both"; return 1; fi
-    [[ $(count '^STATE' "$TMP/sc-a") == 0 && $(count '^STATE' "$TMP/sc-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
+    [[ $(count '^STATE\|^UNOPENED' "$TMP/sc-a") == 0 && $(count '^STATE\|^UNOPENED' "$TMP/sc-b") == 0 ]] || { echo "STATE crossed sessions"; return 1; }
 }
 
 case_timeout() {
