@@ -1178,8 +1178,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 		// Locomotion C never turns a riderless horse: it walks on in the heading of its last teleport (T74 spike).
 		mac.AddCustomDelta(Vector(0, 0, 0, 0), EulerAngles(0, ClampF(AngleDistance(heading, npc.GetHeading()),
 			-W3CPuppetHorseTurnRate() * dt, W3CPuppetHorseTurnRate() * dt), 0));
-		// Catch up gently: a galloping horse overshoots a curve and stops to turn round (T31), the teleport fallback
-		// covers larger gaps.
+		// Catch up gently: T31 saw a galloping horse overshoot curves (before T74 it never turned; turning at a gallop is
+		// unmeasured), the teleport fallback covers larger gaps.
 		mac.SetGameplayRelativeMoveSpeed(W3CPuppetHorseRelativeSpeed(MinF(mps, speed * 1.5 + 1.0)));
 		return;
 	}
