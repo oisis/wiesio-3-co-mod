@@ -21,6 +21,8 @@ void net_join(uint64_t code);
 void net_leave(void);
 int net_new_session(void);
 int net_code_quarter(int i);
+/* 1 while the network thread runs and serves the calls above, else 0. */
+int net_ready(void);
 
 /* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full), -3 relay unreachable (still trying). */
 int net_status(void);

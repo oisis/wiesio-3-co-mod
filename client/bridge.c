@@ -177,6 +177,12 @@ static void native_code_quarter(void *ctx, void *frame, void *result)
     return_int(frame, result, net_code_quarter(read_int_parameter(frame)));
 }
 
+static void native_net_ready(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_ready());
+}
+
 static int fail(const char *reason, const char *detail)
 {
     log_line("bridge failed: %s%s", reason, detail);
@@ -222,6 +228,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_Leave", native_leave},
         {"W3C_NewSession", native_new_session},
         {"W3C_CodeQuarter", native_code_quarter},
+        {"W3C_NetReady", native_net_ready},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {
         if (!register_native(natives[i].name, natives[i].impl)) {

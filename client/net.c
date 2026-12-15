@@ -409,14 +409,19 @@ int net_new_session(void)
             return 0; /* never a guessable code */
         }
     }
-    AcquireSRWLockShared(&lock);
-    int running = net_running;
-    ReleaseSRWLockShared(&lock);
-    if (!running) {
+    if (!net_ready()) {
         return 0;
     }
     net_join(fresh);
     return 1;
+}
+
+int net_ready(void)
+{
+    AcquireSRWLockShared(&lock);
+    int running = net_running;
+    ReleaseSRWLockShared(&lock);
+    return running;
 }
 
 int net_code_quarter(int i)

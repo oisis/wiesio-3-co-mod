@@ -344,8 +344,8 @@ timer function W3CNetTick(dt : float, id : int) : void
 function OnSpawned(spawnData : SEntitySpawnData) : void
 {
 	wrappedMethod(spawnData);
-	// also when rejected or unreachable (the tick tells the player), and with the options page (it can go online)
-	if (W3C_Status() != 0 || theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") >= 0)
+	// also when rejected or unreachable (the tick tells the player), and off with a relay (the options page can join)
+	if (W3C_Status() != 0 || W3C_NetReady() == 1)
 		AddTimer('W3CNetTick', 0.f, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);
