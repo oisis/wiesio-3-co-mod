@@ -334,6 +334,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
             send_packet(&leave); /* free the slot now */
             closesocket(sock);
+            w3c_wipe_keys(&keys);
             set_status_off();
             return 0;
         }
@@ -363,6 +364,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
             request = REQ_NONE; /* the status must show the rejection, not a request nobody serves */
             ReleaseSRWLockExclusive(&lock);
             closesocket(sock);
+            w3c_wipe_keys(&keys);
             return 0; /* terminal */
         }
     }

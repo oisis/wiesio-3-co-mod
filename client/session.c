@@ -264,10 +264,11 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
             return 0; /* older than the newest LEAVE */
         uint32_t look_changes = peer->look_changes;
-        if (peer->chan.bound)
-            retire(s, peer->chan.instance);
+        struct w3c_chan chan = peer->chan; /* a LEAVE is not authenticated: it must not lock the instance out, and it
+                                            * may be a late one of the previous occupant; the next instance retires it */
         memset(peer, 0, sizeof *peer);
         peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
+        peer->chan = chan;
         peer->left = 1;
         peer->left_gen = p->gen;
         peer->left_ms = now_ms;

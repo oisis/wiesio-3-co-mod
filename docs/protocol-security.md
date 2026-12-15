@@ -28,6 +28,7 @@ its remedy where there is one:
 | Former members | Anyone who once knew the code reads the session until NewSession. |
 | No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
 | Replay of an old recording to a receiver that never saw it | The key lives as long as the code. A malicious relay can replay a recorded stream of an earlier day to a player who joined later or restarted the game: a phantom player. True freshness would need challenges between peers, not worth it here. Remedy: NewSession. |
+| A replayed membership displacing a present member | The membership generation is plaintext and not in the AD (the relay stamps it). A relay or an on-path observer that recorded an earlier membership of a slot, which the receiver never saw, can replay it with a newer generation: the receiver takes it as the slot's new member and drops the real one until it joins again. The same remedy as the row above: NewSession; authenticated signalling is backlog T73. |
 | Offline guessing of a code by someone who captured traffic or a routing id | See 2. |
 
 ## 2. Key source
@@ -110,8 +111,14 @@ stamps it). Neither is the token, which the relay replaces for every recipient.
 Receiver state, per instance (not per player id and generation):
 
 - An instance is bound to the slot (player id) of its first authenticated packet. A packet whose instance is bound to
-  another slot, or is on the retired list, is dropped. A slot whose member leaves (LEAVE or timeout) retires its
-  instance; the list keeps the last 16 per session.
+  another slot, or is on the retired list, is dropped. A slot's instance is retired when another instance takes the
+  slot; the list keeps the last 16 per session. While the slot's member is present and heard, another instance takes
+  the slot only with a newer membership generation, so a delayed packet of an earlier occupant cannot displace it.
+- Neither a LEAVE nor a timeout retires an instance. A LEAVE is not authenticated: if it retired the instance, one
+  spoofed LEAVE would lock a member out for its whole membership, where v8 hid it for 10 s (the LEAVE mark). A late
+  LEAVE of the previous occupant would do the same to its successor. A timeout would lock out a member back from a
+  loading screen longer than 10 s, which sends PINGs but no STATE. The instance and its counters stay, so a replay is
+  still dropped.
 - The highest accepted counter is kept per instance and per type: STATE is latest-wins, and LOOK is latest-wins per
   member, so no sliding window is needed and a LOOK overtaken by a later STATE still counts. A packet whose counter is
   not higher than the highest of its type is dropped.

@@ -572,18 +572,33 @@ int main(void)
         seal_as(&lower, &keys, 20);
         feed_dropped(&s, lower, 306);
 
-        /* a LEAVE retires the instance: its packets are dropped, whatever their counter */
-        uint8_t old_instance[W3C_INSTANCE_SIZE];
-        memcpy(old_instance, s.peers[3].chan.instance, sizeof old_instance);
+        /* a LEAVE is not authenticated: it keeps the instance and its counters, so a spoofed one hides the member only
+         * while its mark lasts (as in v8); a replay stays dropped */
         feed(&s, gen_pkt(W3C_LEAVE, 3, 1, 7), 400);
-        assert(!s.peers[3].present && !s.peers[3].chan.bound && is_retired(&s, old_instance));
+        assert(!s.peers[3].present && s.peers[3].chan.bound && s.peers[3].chan.counter[0] == 30);
         struct w3c_packet late = a;
-        seal_as(&late, &keys, 99);
+        seal_as(&late, &keys, 30);
         assert(feed_dropped(&s, late, 401) == 0);
-        late.type = W3C_LOOK;
-        late.look.slot = 0;
         seal_as(&late, &keys, 99);
-        assert(feed_dropped(&s, late, 401) == 0);
+        session_on_packet(&s, &late, 402);
+        assert(!s.peers[3].present); /* the generation seen leaving, within the mark */
+        seal_as(&late, &keys, 100);
+        session_on_packet(&s, &late, 402 + W3C_LEAVE_MARK_MS + 1);
+        assert(s.peers[3].present && s.peers[3].last_seq == 100);
+
+        /* a late LEAVE of the previous occupant, after the next one's LOOK took the slot, keeps the new instance */
+        feed(&s, gen_pkt(W3C_STATE, 1, 1, 20), 20000);
+        assert(s.peers[1].present && s.peers[1].gen == 20);
+        struct w3c_packet next_look = gen_pkt(W3C_LOOK, 1, 1, 21);
+        strcpy(next_look.look.name, "y");
+        feed(&s, next_look, 20001);
+        uint8_t next_instance[W3C_INSTANCE_SIZE] = {1, 0, 0, 0, 0, salt};
+        w3c_put_u32(next_instance + 1, 21);
+        assert(memcmp(s.peers[1].chan.instance, next_instance, W3C_INSTANCE_SIZE) == 0);
+        feed(&s, gen_pkt(W3C_LEAVE, 1, 2, 20), 20002);
+        assert(!s.peers[1].present && !is_retired(&s, next_instance));
+        feed(&s, gen_pkt(W3C_STATE, 1, 2, 21), 20003);
+        assert(s.peers[1].present && s.peers[1].gen == 21);
 
         /* a member who replaces another in a slot (its LEAVE lost) retires it; the list keeps the last 16 */
         for (uint32_t g = 1; g <= W3C_RETIRED_INSTANCES + 2; g++)

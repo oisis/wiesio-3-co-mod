@@ -71,6 +71,8 @@ static inline int w3c_sender_member(struct w3c_sender *tx, uint64_t token, int (
 static inline void w3c_seal(struct w3c_packet *p, const struct w3c_keys *k, const uint8_t instance[W3C_INSTANCE_SIZE],
                             uint64_t counter)
 {
+    if (p->type != W3C_STATE && p->type != W3C_LOOK)
+        return; /* only these two have a sealed part */
     uint8_t body[W3C_BODY_MAX], ad[W3C_AD_SIZE];
     size_t n = w3c_sealed_size(p->type) - W3C_NONCE_SIZE - W3C_MAC_SIZE;
     w3c_body_put(p, body);
@@ -90,6 +92,8 @@ static inline void w3c_seal_next(struct w3c_packet *p, const struct w3c_keys *k,
  * holds nothing to use. The body still needs w3c_body_get. */
 static inline int w3c_unseal(const struct w3c_packet *p, const struct w3c_keys *k, uint8_t *body)
 {
+    if (p->type != W3C_STATE && p->type != W3C_LOOK)
+        return -1;
     uint8_t ad[W3C_AD_SIZE];
     size_t n = w3c_sealed_size(p->type) - W3C_NONCE_SIZE - W3C_MAC_SIZE;
     w3c_seal_ad(ad, p, k);

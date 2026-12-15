@@ -116,8 +116,8 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * retired and not bound to another player, its counter higher than the last of its type, its MAC good; only then
  * does any state change, and p->seq becomes the low 32 bits of the counter. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
- * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one and retires the
- * peer's instance.
+ * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one; it keeps the
+ * peer's instance and counters (a LEAVE is not authenticated): the next occupant's instance retires it.
  * Returns the player id of a STATE or LOOK that failed its MAC when that is to be logged (once per player,
  * at most once a second), else 0. */
 int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms);
