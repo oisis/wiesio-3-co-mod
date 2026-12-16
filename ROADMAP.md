@@ -128,6 +128,6 @@ Ideas with no milestone yet. Each needs a reason before it moves into the backlo
 |---|---|---|
 | WitcherNativeBridge breaks after a game patch | all | `w3-game-update` skill after every patch; fallback options in `docs/re/native-bridge.md` |
 | Puppet NPCs cannot look and move like a player | M2–M4 | spike in M2 before building on it |
-| NPC identity differs between machines | M4–M5 | confirmed (spike T84, `docs/re/witcherscript-api.md` §1.9): host-assigned ids, the client switches off the matching encounter |
+| NPC identity differs between machines | M4–M5 | confirmed (spike T84, `docs/re/witcherscript-api.md` §1.9): host-assigned ids, the client switches off the matching encounter; the encounter hash still needs a check on two machines |
 | Quest state cannot be captured for join-in-progress | M6 | facts spike before M6 planning |
 | One dev machine, one Steam account | M2+ | Steam Deck or GOG copy as second client; fakeclients for automation |

@@ -311,32 +311,35 @@ Also verified with this spike: an `@addMethod(CR4Game)` method can be called fro
 
 Setup: white-orchard fixture; spot S = (-110.9, 16.7, 5.4), where a wild wolf pack roams (T79). Temporary probes (not
 committed) dumped every `CNewNPC` within 150 m (`FindGameplayEntitiesInRange`): template (`GetReadableName()`),
-position, `GetGuidHash()`, and the `GetGuidHash()` of `GetParentEncounter()`. Runs: two identical loads (A, straight to S,
-dump 30 s and 60 s); A again; B (first 70 m east of S for 20 s, then S, dump after 45 s); C (A with the encounter switched
-off). Each also: d1, then one wolf killed (A, B) or the encounter switched off (C), d2 10 s later, 300 m away on the
-navmesh for 60 s, back at S, d3 30 s later. One machine, so "across machines" is approximated by launches.
+position, `GetGuidHash()`, and the `GetGuidHash()` of `GetParentEncounter()`. Five launches: L1 and L2, identical loads
+straight to S, dumps at 30 s and 60 s; then A (straight to S), B (first 70 m east of S for 20 s, then S) and C (as A), each
+with d1 (30 s at S, 45 s in B), then one wolf killed (A, B) or the encounter switched off (C), d2 10 s later, 300 m away
+on the navmesh for 60 s, back at S, d3 30 s later. One machine: "across machines" is only approximated by launches.
+Wolf counts below include the alpha.
 
 | Question | Result |
 |---|---|
 | Same wolf, same `GetGuidHash`, between launches? | **REFUTED**, even for identical loads: 7 vs 8 wolves, different hashes, two numbers that recur sit at other positions (spawn-order ids as in §1.8). Wolves roam, so position is no key either. |
 | Within one session, while the pack stays spawned? | **VERIFIED**: d1 → d2, every wolf kept its hash (positions drifted up to 35 m); a killed one stays listed with `IsAlive()` false. |
 | After leaving 300 m for 60 s and coming back? | **REFUTED**: the pack respawns with all new hashes and another count (8 → 6 in A, 8 → 7 in B). |
-| Group key | **VERIFIED** stable: the wolves' parent encounter hash was 2091581588 in all 6 runs, both arrivals, before and after the respawn (the village community's -1908789730 likewise). One wolf in some runs has no parent encounter (0; `BTTaskEncounterCheck` sets it, `btTaskEncounterCheck.ws:16`) and survived the trip away. |
-| Composition | 1 `wolf_lvl1__alpha` + 6–8 `wolf_lvl1` in every run. Counts differ, so "encounter + template + n-th" is no key either. |
+| Group key | **VERIFIED** stable across launches on one machine: the wolves' parent encounter hash was 2091581588 in all 5 launches, both arrivals, before and after the respawn (the village community's -1908789730 likewise). Across machines: **UNKNOWN** (INFERRED stable: a `CEncounter` is placed in the world data, like the layer entities of §1.8). One wolf in some launches has no parent encounter (0; `BTTaskEncounterCheck` sets it, `btTaskEncounterCheck.ws:16`) and survived the trip away. |
+| Composition | 6–8 wolves, one of them `wolf_lvl1__alpha`, the rest `wolf_lvl1`: L1 7, L2 8, A 8 then 6 after the respawn, B 8 then 7, C 7. Counts differ, so "encounter + template + n-th" is no key either. |
 | Can a client switch off its own pack? | **VERIFIED** (C): `enc.EnableEncounter(false); enc.ForceDespawnDetached();` (vanilla nests and rifts use the first, `riftEntity.ws:57`) removed all 7 wolves within 10 s, and none came back after the trip away and back. |
 | `CNewNPC.IsMonster()` for a wolf | false (`actor.ws:1692`); filter by template path instead. |
-| Stop a monster's AI | **VERIFIED** (T85, spawned `wolf_lvl1`): `tree = new CAIDoNothingAction in npc; tree.OnCreated(); id = npc.ForceAIBehavior(tree, BTAP_AboveCombat)` (as `DogNPC.ws:192`): it stands still (0 m in 10 s). `npc.CancelAIBehavior(id)` returns true and it walks again. |
+| Stop a monster's AI | **VERIFIED** (T85, spawned `wolf_lvl1`): `tree = new CAIDoNothingAction in npc; tree.OnCreated(); id = npc.ForceAIBehavior(tree, BTAP_AboveCombat)` (as `DogNPC.ws:192`): it stands still (0 m in 10 s). `npc.CancelAIBehavior(id)` returns true and it walks again. Verified only on a wolf that was not fighting; under hits or signs `BTAP_AboveEmergency2` may be needed, as on the horse (T79): UNKNOWN. |
 | Drive it by script | **VERIFIED**: with the AI stopped, `mac.SetMoveType(MT_Run); mac.SetGameplayMoveDirection(h); mac.SetGameplayRelativeMoveSpeed(2.0)` moved it ~6 m/s; `Teleport` works. |
 | Set its health | **VERIFIED**: `SetHealthPerc(0.5)` takes a fraction (`actor.ws:948`); `GetHealthPercents()` then reads 0.500. |
 | Kill by script | **VERIFIED**: `Kill('src', true)` → `IsAlive()` false, health 0. `Kill` builds a damage action and calls `theGame.damageMgr.ProcessAction` (`actor.ws:1785-1796`). |
 | Intercept damage before it applies | **VERIFIED** for scripted actions: `@wrapMethod(W3DamageManager) function ProcessAction(act : W3DamageAction) : void` that returns without `wrappedMethod(act)` for a chosen victim left its health unchanged (a 50-point scripted hit; also a `Kill`, so a host's kill must pass such a block). A real player or monster hit in game: **UNKNOWN** (no keyboard; a `hostile_to_player` wolf 6 m from the invulnerable player did not attack in 12 s). From the vanilla code (**VERIFIED by reading**): melee `OnPreAttackEvent` (`actor.ws:5017`) → `DoAttack` (5073, 5102; `r4Player.ws:9948`) → `Attack` (5520) → `ProcessAction` (5616; `r4Player.ws:12400` → 12416); signs `signProjectiles.ws:125, 219, 227, 240, 520`, Yrden `yrdenEntity.ws:833`, Quen `quenEntity.ws:614`; bolts `playerBoltProjectile.ws:84`, arrows `arrowProjectile.ws:620`; bombs `petard.ws:1225`; damage over time `dotEffect` → `effectManager.CacheDamage` → `PerformUpdate` → `ProcessAction` (`effectManager.ws:186`). Health drops in `CActor.OnTakeDamage` (`actor.ws:2509`), called from that processing. Direct drains outside it: fall damage (`btTaskFalling`), `btTaskDrainStat`, `heartMiniboss`, `hit_based_npc`, `phantomWeaponManager`. |
 | Compile pitfall | A probe with `IntToString((int)(entity != NULL))` and a name literal passed to a `string` parameter (`Initialize(..., 'src', ...)`) failed to compile (the game disables the mod silently, §runtime 15); with an `if` and a string literal it compiled. Which of the two it was: UNKNOWN. |
 
-Consequence for M4: no game key names one monster across machines or respawns. The host assigns ids to the monsters it
-spawns or adopts and sends them; a client switches off the matching encounter (its hash is the shared group key) and
-spawns puppets for the host's ids, AI stopped and driven like the player puppet. Hits are caught in
+Consequence for M4: no game key names one monster across launches or respawns. The host assigns ids to the monsters
+it spawns or adopts and sends them; a client switches off the matching encounter (its hash as the group key) and spawns
+puppets for the host's ids, AI stopped and driven like the player puppet. Hits are caught in
 `W3DamageManager.ProcessAction` and sent to the host; the host's results (health, kill) are applied on the client
-through a path the interception lets through.
+through a path the interception lets through. Open before M4 builds on it: the encounter hash on two machines; a real
+player hit reaching the wrapper; monsters with no parent encounter (0 above); how a client finds a `CEncounter` by hash
+before its pack spawns; the AI priority under combat.
 
 
 ---
@@ -737,8 +740,8 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
    why re-issued `ActionMoveTo*` returns false, `IssueRequiredItems`/`SetAppearance`, quest/scene isolation.
 5. Is `GetGuidHash()` identical across machines for (a) layer-placed NPCs, (b) community-spawned NPCs,
    (c) encounter spawns, (d) containers? Part 1 (same machine, two launches) answered in §1.8; (c) answered in §1.9:
-   not even between launches on one machine, so not across machines; the encounter's own hash is stable. (a), (d)
-   across machines: U.
+   not even between launches on one machine, so not across machines. The encounter's own hash is stable across launches
+   on one machine; across machines U, as (a) and (d).
 6. Can a remote dialog choice be injected reliably with `SendSignal(SSST_Accept, idx)` on a client running the
    same scene? Are scenes deterministic across clients?
 7. Facts DB: is there a native way (exe) to enumerate all facts for a JIP snapshot? Is a `GEC_Fact` listener
