@@ -162,6 +162,7 @@ function W3CMobTick(area : int) : void
 	var k : int;
 	var now : float;
 	var dt : float;
+	var world : int;
 
 	if (w3cMobSeq.Size() == 0)
 	{
@@ -188,7 +189,8 @@ function W3CMobTick(area : int) : void
 		W3CMobDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();
-	auth = W3CWorldAuthority();  // only the authority's packs count (any member can send MOBS)
+	world = W3CWorldAuthority();  // only the authority's packs count (any member can send MOBS)
+	auth = world;
 	if (auth != 0 && (area == 0 || (int)W3C_Peer(auth, 5) != area))
 		auth = 0;  // its coordinates are of another world
 	if (auth != w3cMobAuth)
@@ -231,7 +233,9 @@ function W3CMobTick(area : int) : void
 		w3cMobScan = now;
 		W3CMobSwitchOff();
 	}
-	W3CMobHost(auth == 0 && area != 0, now);  // a member that only listens (the recorder) sends no STATE: no peer check
+	// we are the authority (not merely one where it is not) and in the session; a member that only listens (the recorder)
+	// sends no STATE, so there is no peer check
+	W3CMobHost(world == 0 && area != 0 && W3C_PlayerId() != 0, now);
 	dt = 0.0;
 	if (w3cMobDriveAt > 0.0)
 		dt = ClampF(now - w3cMobDriveAt, 0.0, 0.2);
@@ -271,6 +275,8 @@ function W3CMobUpdate(slot : int, now : float) : void
 		}
 		id = W3C_MobInt(slot, i, 2);
 		p = Vector(W3C_MobF(slot, i, 0), W3C_MobF(slot, i, 1), W3C_MobF(slot, i, 2), 1.0);
+		if (w3cMobId[k] != id)
+			W3CMobFind(slot, k, id);  // the host closed up its list: the puppet of this id moves to this record
 		if (w3cMobs[k] && (w3cMobId[k] != id || VecDistance(p, GetWorldPosition()) > W3CMobRange() + 10.0))
 			W3CMobDrop(k);
 		if (!w3cMobs[k])
@@ -493,6 +499,36 @@ function W3CMobRelease(slot : int) : void
 	w3cMobEnc[slot] = 0;
 }
 
+// Swaps the puppet of this id elsewhere in the slot into record k (and k's into its place), so a host that drops a
+// monster from the middle of its list does not make the client respawn every later one.
+@addMethod(CR4Player)
+function W3CMobFind(slot : int, k : int, id : int) : void
+{
+	var j : int;
+	var npc : CNewNPC;
+	var n : int;
+	var b : bool;
+	var v : Vector;
+	var f : float;
+
+	for (j = slot * W3CMobMax(); j < (slot + 1) * W3CMobMax(); j += 1)
+	{
+		if (j == k || w3cMobId[j] != id || !w3cMobs[j])
+			continue;
+		npc = w3cMobs[j]; w3cMobs[j] = w3cMobs[k]; w3cMobs[k] = npc;
+		n = w3cMobId[j]; w3cMobId[j] = w3cMobId[k]; w3cMobId[k] = n;
+		b = w3cMobKilled[j]; w3cMobKilled[j] = w3cMobKilled[k]; w3cMobKilled[k] = b;
+		v = w3cMobTarget[j]; w3cMobTarget[j] = w3cMobTarget[k]; w3cMobTarget[k] = v;
+		v = w3cMobVel[j]; w3cMobVel[j] = w3cMobVel[k]; w3cMobVel[k] = v;
+		v = w3cMobRef[j]; w3cMobRef[j] = w3cMobRef[k]; w3cMobRef[k] = v;
+		f = w3cMobRefTime[j]; w3cMobRefTime[j] = w3cMobRefTime[k]; w3cMobRefTime[k] = f;
+		f = w3cMobTime[j]; w3cMobTime[j] = w3cMobTime[k]; w3cMobTime[k] = f;
+		f = w3cMobRel[j]; w3cMobRel[j] = w3cMobRel[k]; w3cMobRel[k] = f;
+		f = w3cMobDir[j]; w3cMobDir[j] = w3cMobDir[k]; w3cMobDir[k] = f;
+		return;
+	}
+}
+
 @addMethod(CR4Player)
 function W3CMobDrop(k : int) : void
 {
@@ -598,6 +634,7 @@ function W3CMobHostScan() : void
 	var n : int;
 	var k : int;
 	var found : bool;
+	var whole : array<int>;  // encounters we cannot send whole
 
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
 	{
@@ -617,6 +654,15 @@ function W3CMobHostScan() : void
 			W3CMobHostFree(slot);
 	}
 	FindGameplayEntitiesInRange(ents, this, W3CMobScanRange(), 1000, '', FLAG_ExcludePlayer);
+	for (j = 0; j < ents.Size(); j += 1)  // a pack with a monster no client can show is not sent at all: a client
+	{                                     // switches off the whole encounter and would lose that one
+		npc = (CNewNPC)ents[j];
+		if (!npc || npc.HasTag(W3CMobTag()) || W3CMobCode(npc) != 0)
+			continue;
+		enc = npc.GetParentEncounter();
+		if (enc && enc.GetGuidHash() != 0 && !whole.Contains(enc.GetGuidHash()))
+			whole.PushBack(enc.GetGuidHash());  // here: the encounters we may not send
+	}
 	for (j = 0; j < ents.Size(); j += 1)
 	{
 		npc = (CNewNPC)ents[j];
@@ -627,7 +673,7 @@ function W3CMobHostScan() : void
 		if (code == 0 || !enc)
 			continue;
 		hash = enc.GetGuidHash();
-		if (hash == 0)
+		if (hash == 0 || whole.Contains(hash))
 			continue;
 		slot = W3CMobHostSlot(hash);
 		if (slot < 0)
@@ -638,8 +684,13 @@ function W3CMobHostScan() : void
 			other = w3cMobHostNpc[slot * W3CMobMax() + i];  // an array element is compared through a variable (section 1.7)
 			found = other == npc;
 		}
-		if (found || w3cMobHostCount[slot] >= W3CMobMax())
-			continue;  // a ninth monster of a pack stays ours only
+		if (found)
+			continue;
+		if (w3cMobHostCount[slot] >= W3CMobMax())  // a ninth monster: the pack no longer fits, it is not sent
+		{
+			whole.PushBack(hash);
+			continue;
+		}
 		k = slot * W3CMobMax() + w3cMobHostCount[slot];
 		w3cMobHostNext = w3cMobHostNext % 65535 + 1;
 		w3cMobHostNpc[k] = npc;
@@ -647,6 +698,9 @@ function W3CMobHostScan() : void
 		w3cMobHostCode[k] = code;
 		w3cMobHostCount[slot] += 1;
 	}
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+		if (w3cMobHostEnc[slot] != 0 && whole.Contains(w3cMobHostEnc[slot]))
+			W3CMobHostFree(slot);
 }
 
 // The slot that sends the encounter of this hash, taking a free one for a new pack; -1 when all four are taken.

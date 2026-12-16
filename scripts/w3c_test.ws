@@ -901,7 +901,7 @@ function W3CTestOnEngineTime() : bool
 
 	scenario = theGame.W3CTestWorldScenario();
 	return scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse'
-		|| scenario == 'ghost_gallop';
+		|| scenario == 'ghost_gallop' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
 @addMethod(CR4Player)

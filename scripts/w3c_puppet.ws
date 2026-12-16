@@ -289,7 +289,7 @@ var w3cPuppetYaw : array<float>;
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
 
-// The peer's clock against ours (T97): our engine seconds per its engine second, from distance over sent speed (0: not
+// The peer's clock against ours (T97): its engine seconds per our engine second, from distance over sent speed (0: not
 // measured yet, 1 is used). Another machine's engine runs at another rate (FPS, load): its speeds, in its seconds,
 // would make the puppet lag or overshoot and choose the wrong gait.
 @addField(CR4Player)
@@ -470,18 +470,21 @@ function W3CPuppetStoreTarget(id : int, now : float) : void
 	var step : Vector;
 	var sent : float;
 	var ratio : float;
+	var dt : float;
 
 	next = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	step = next - w3cPuppetTarget[id];
 	sent = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
-	// On foot only (a vehicle's speed is measured another way), moving (a standing peer's position jitters) and along
-	// its heading (pushed, knocked back or sliding along a wall it runs into: the step is not its own walk).
-	if (w3cPuppetStoreTime[id] > 0.0 && (((int)W3C_Peer(id, 6)) & 5) == 0 && sent >= 0.5
+	dt = now - w3cPuppetStoreTime[id];
+	// On foot only (a vehicle's speed is measured another way; a swimmer's too, it is not running), moving (a standing
+	// peer's position jitters), along its heading (pushed, knocked back or sliding along a wall it runs into: the step
+	// is not its own walk), and no long gap (lost packets while it turns or speeds up).
+	if (w3cPuppetStoreTime[id] > 0.0 && dt > 0.0 && dt <= 0.5 && (((int)W3C_Peer(id, 6)) & 7) == 0 && sent >= 0.5
 		&& VecLength2D(step) < W3CPuppetTeleportDistance() && VecLength2D(step) > 0.01
 		&& VecDot2D(VecNormalize2D(step), VecFromHeading(W3C_Peer(id, 3))) > 0.9)
 	{
 		w3cPuppetClockDist[id] += VecLength2D(step);
-		w3cPuppetClockSent[id] += sent * (now - w3cPuppetStoreTime[id]);
+		w3cPuppetClockSent[id] += sent * dt;
 		if (w3cPuppetClockSent[id] >= W3CPuppetClockSpan())
 		{
 			ratio = w3cPuppetClockDist[id] / w3cPuppetClockSent[id];
@@ -495,7 +498,10 @@ function W3CPuppetStoreTarget(id : int, now : float) : void
 			w3cPuppetClockSent[id] = 0.0;
 		}
 	}
-	w3cPuppetStoreTime[id] = now;
+	// The same sample sent again (the sender's frame is longer than a STATE interval): the time runs on to the next
+	// position, so a step and the time it took are measured over the same stretch.
+	if (VecLength2D(step) > 0.01 || sent < 0.5)
+		w3cPuppetStoreTime[id] = now;
 	if (w3cPuppetClock[id] > 0.0)
 		sent *= w3cPuppetClock[id];
 	if (VecLength2D(step) > 0.01 && VecLength2D(step) < W3CPuppetTeleportDistance())
