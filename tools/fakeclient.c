@@ -189,7 +189,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n");
     return 2;
 }
 
@@ -201,6 +201,7 @@ int main(int argc, char **argv)
                             * engine time: the orbit speed then is the speed it advertises, in the game's seconds */
     long rate = 20; /* STATEs a second, as the game; --rate N (1..1000) */
     int silent = 0, record = 0; /* record: only PINGs, prints everything, never leaves */
+    int follow = 0;             /* --follow: recentre when the peer is 50 m from the centre (it was moved) */
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
@@ -226,6 +227,8 @@ int main(int argc, char **argv)
             silent = 1;
         } else if (!strcmp(argv[i], "--record")) {
             record = 1;
+        } else if (!strcmp(argv[i], "--follow")) {
+            follow = 1;
         } else if (!strcmp(argv[i], "--bad-cookie")) {
             bad_cookie = 1;
         } else if (!strcmp(argv[i], "--bad-token")) {
@@ -526,6 +529,10 @@ int main(int argc, char **argv)
             } else if (orbit_radius && r.type == W3C_STATE && r.player == centre.player && r.state.area != 0 && r.state.area != centre.state.area) {
                 centre = r; /* the peer changed area or world: follow it there */
                 printf("RECENTRE %u\n", (unsigned)r.state.area);
+            } else if (follow && orbit_radius && r.type == W3C_STATE && r.player == centre.player &&
+                       hypotf(r.state.x - centre.state.x, r.state.y - centre.state.y) > 50) {
+                centre = r; /* the peer was moved (a test spot): orbit it there */
+                printf("RECENTRE-MOVE\n");
             }
         }
     }
