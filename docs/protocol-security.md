@@ -161,7 +161,7 @@ Packet sizes (payload after the 20-byte header):
 |---|---|---|---|---|
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
-| MOBS | – | – | 252 (v11) | sealed: nonce 24, body 200 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed; records past count all zero), mac 16; then u32 generation, u64 token |
+| MOBS | – | – | 284 (v14; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
 | EVENT | – | – | 80 (v12, v13) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
@@ -222,9 +222,10 @@ except the damage one, refuses a code it cannot map (`effect`, unreachable throu
 default effect of that type on its monster, with the sender's puppet as the creator, NULL without one (the default strength does not
 depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVENT bucket and its refusal log; applied
 EFFECTs have their own rate-limited log line. Known limit, accepted for PvE co-op: a modified client can keep a monster
-knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host-side roll and a host-side cooldown per effect and monster. Known gap: the
-client's puppet does not show the effect (MOBS carries positions only), so the authority's wolf lies down or burns while
-the puppet stands (backlog). Known limit: a sender keeps at most 32 unacknowledged events per peer (`W3C_REL_WINDOW`, a sweep
+knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host-side roll and a host-side cooldown per effect and monster. Since protocol 14
+(T116) the authority's MOBS carries what its monster has on it as state bits, and a client puts the same effect on its
+puppet while the bit is set (the puppet's wrap swallows the burning's damage). A forged bit only changes how a puppet
+looks on the receivers' screens; only members can send MOBS, and receivers use the world authority's. Known limit: a sender keeps at most 32 unacknowledged events per peer (`W3C_REL_WINDOW`, a sweep
 over a pack of 8 with a HIT and 3 EFFECTs each). A burst past that (fast hits with effects while acks are slow or lost)
 is not queued: the script drops the HIT or EFFECT,
 counts it and logs `W3C mob hit refused by the plugin, <n> dropped` (once per 5 s), so lost damage shows in the log.
