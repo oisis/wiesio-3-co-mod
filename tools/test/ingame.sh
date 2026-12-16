@@ -422,4 +422,4 @@ fi
 finish 1 "$result"
 }
 
-main "$@"; exit
+main "$@"
