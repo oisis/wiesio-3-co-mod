@@ -365,6 +365,12 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         docker logs "$RELAY_NAME" 2>&1 | grep -q '^leave s='; }; then
         finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, three joins and four joined, or the relay no leave"
     fi
+    # the re-join is a fresh instance: a second instance of the game reaches the orbiter, and its STATEs echo the orbiter's
+    # instance, the only way a real peer binds it (T73, T80)
+    if [[ $SCENARIO == join_ingame ]] && ! awk '$1 == "INSTANCE" {me = $2} $1 == "STATE" && NF == 15 {if (!($14 in seen)) {seen[$14] = 1; n++; echoed = 0} if ($15 == me) echoed++}
+            END {exit !(me != "" && n >= 2 && echoed >= 20)}' "$RESULTS/fakeclient.log"; then
+        finish 1 "ingame: join_ingame passed in the script but the orbiter saw no second instance of the game echoing it (fakeclient.log)"
+    fi
     if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}' "$BIN/witcher3-coop.log"; then
         finish 1 "ingame: join_ingame wrote a whole session code into the plugin log"
     fi

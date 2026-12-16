@@ -142,8 +142,9 @@ static void print_packet(const struct w3c_packet *p)
     if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != token)
         printf("TOKEN-MISMATCH %u\n", p->type); /* the relay stamps the recipient's token, never the sender's */
     if (p->type == W3C_STATE)
-        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u %u %u\n", p->player, p->seq, p->state.x, p->state.y, p->state.z,
-               p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags, p->state.time, p->state.weather);
+        printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u %u %u %08x %08x\n", p->player, p->seq, p->state.x, p->state.y,
+               p->state.z, p->state.yaw, p->state.speed, p->state.area, p->gen, p->state.flags, p->state.time, p->state.weather,
+               (unsigned)w3c_get_u32(p->sealed), (unsigned)p->state.echo[own_id - 1]); /* its instance, its echo of ours */
     else if (p->type == W3C_LEAVE)
         printf("LEAVE %u %u\n", p->player, p->gen);
     else if (p->type == W3C_LOOK)
@@ -357,6 +358,7 @@ int main(int argc, char **argv)
         perror("fakeclient: getrandom"); /* never a guessable instance */
         return 1;
     }
+    printf("INSTANCE %08x\n", (unsigned)w3c_get_u32(tx.instance)); /* tests: a peer binds a new instance of ours by this echo */
     uint64_t sent_token = bad_token ? token ^ 1 : token;
 
     uint32_t sent = 0;
