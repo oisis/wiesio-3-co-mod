@@ -366,6 +366,7 @@ int main(void)
     MOBS_BAD(body[8 + 7 * W3C_MOB_RECORD + 27] = 1);
     MOBS_BAD(body[8 + 24] = 16); /* an unknown state bit */
     MOBS_BAD(body[8 + 25] = 1);  /* state padding */
+    MOBS_BAD(body[8 + 26] = 1);
     MOBS_BAD(body[8 + 27] = 1);
     for (size_t i = 0; i < sizeof bad_floats / sizeof bad_floats[0]; i++)
         for (size_t o = 4; o <= 20; o += 4) /* x, y, z, yaw, speed of record 0 */

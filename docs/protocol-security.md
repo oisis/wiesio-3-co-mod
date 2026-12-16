@@ -226,8 +226,8 @@ knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host
 (T116) the authority's MOBS carries what its monster has on it as state bits, and a client puts the same effect on its
 puppet while the bit is set (the puppet's wrap swallows the burning's damage). A forged bit only changes how a puppet
 looks on the receivers' screens; only members can send MOBS, and receivers use the world authority's. A modified
-authority toggling the bits with every MOBS (20 a second per slot) costs the receivers effect calls and a log line per
-change, nothing in their game state. The largest packet is a full MOBS, 304 bytes since v14 (`W3C_MAX_PACKET`). Known limit: a sender keeps at most 32 unacknowledged events per peer (`W3C_REL_WINDOW`, a sweep
+authority toggling the bits with every MOBS (up to 60 a second, the relay's shared STATE/LOOK/MOBS bucket, 8 records
+each) costs the receivers effect calls and a log line per change, nothing in their game state. The largest packet is a full MOBS, 304 bytes since v14 (`W3C_MAX_PACKET`). Known limit: a sender keeps at most 32 unacknowledged events per peer (`W3C_REL_WINDOW`, a sweep
 over a pack of 8 with a HIT and 3 EFFECTs each). A burst past that (fast hits with effects while acks are slow or lost)
 is not queued: the script drops the HIT or EFFECT,
 counts it and logs `W3C mob hit refused by the plugin, <n> dropped` (once per 5 s), so lost damage shows in the log.

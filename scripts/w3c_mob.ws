@@ -387,7 +387,10 @@ function W3CMobUpdate(slot : int, now : float) : void
 		}
 		w3cMobTarget[k] = p;
 		w3cMobTime[k] = now;
-		W3CMobPlayState(k, id, W3C_MobInt(slot, i, 5));
+		if (W3C_MobInt(slot, i, 4) == 0)
+			W3CMobPlayState(k, id, 0);  // a corpse: what it had comes off, nothing new goes on
+		else
+			W3CMobPlayState(k, id, W3C_MobInt(slot, i, 5));
 		if (W3C_MobInt(slot, i, 4) == 0 && !w3cMobKilled[k])
 		{
 			w3cMobKilled[k] = true;
