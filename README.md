@@ -76,7 +76,7 @@ docs/      how-to, test plans, research notes
 copy them into the game folder together with the Ultimate ASI Loader and WitcherNativeBridge. Before they change
 anything they check every third-party archive against its pinned sha256. They back up the files they replace and
 record everything in `witcher3-coop.install`, so an uninstall restores the folder. WitcherNativeBridge needs a Nexus
-login, so you download it yourself. Step by step for Linux, Steam Deck and Windows: [docs/howto.md](docs/howto.md).
+login, so you download it yourself. Step by step for Linux, Steam Deck and Windows: [docs/howto.md](docs/howto.md). Prebuilt zips for testers are on the Releases page.
 
 ## Documentation
 

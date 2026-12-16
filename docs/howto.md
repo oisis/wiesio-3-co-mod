@@ -76,9 +76,25 @@ The version comes from the [VERSION](../VERSION) file. To run the tests: [docs/t
 
 ### On Windows
 
-`tools/build.sh` is a bash script, and nobody has tried it on Windows. There are no prebuilt packages. Build on a
-Linux machine, then copy the whole repository folder to the Windows PC, with `out/` and `vendor/` in it. The
-installer reads `out\` and `vendor\` next to `tools\`.
+#### Download a release
+
+Testers need read access to the repository. On the repository's Releases page, download
+`witcher3-coop-<version>.zip` and `witcher3-coop-<version>.zip.sha256`. In PowerShell, in the download folder,
+check that the zip arrived intact. This prints `True` when the hashes match:
+
+```powershell
+(Get-FileHash witcher3-coop-<version>.zip).Hash -eq (Get-Content witcher3-coop-<version>.zip.sha256).Split(' ')[0]
+```
+
+Unpack the zip, put the WitcherNativeBridge zip into its `vendor\` folder (see
+[What you need](#what-you-need)), then continue with [Install on Windows](#install-on-windows). The release has no
+WitcherNativeBridge or ASI loader; the installer fetches the loader itself.
+
+#### Build it yourself
+
+`tools/build.sh` is a bash script, and nobody has tried it on Windows. Build on a Linux machine, then copy the whole
+repository folder to the Windows PC, with `out/` and `vendor/` in it. The installer reads `out\` and `vendor\` next to
+`tools\`. `tools/package.sh` turns a finished build into the release zip.
 
 Building inside WSL with Zig for Linux may work, since the script only needs bash, Zig and standard tools. That is
 not verified on Windows yet.
@@ -192,7 +208,7 @@ missing.
 
 ### Install on Windows
 
-Copy the repository folder with `out\` and `vendor\` to the PC (see [On Windows](#on-windows)). Put the
+Use the unpacked release, or copy the repository folder with `out\` and `vendor\` to the PC (see [On Windows](#on-windows)). Put the
 WitcherNativeBridge zip at `vendor\wnb-2.0.2.zip` (the name from [What you need](#what-you-need)).
 
 Steam copy: double-click `tools\install.cmd`. The window stays open so you can read the result.
@@ -485,7 +501,7 @@ relay with a higher `--max-per-ip`. The plugin keeps retrying and joins when a s
 
 Not verified on Windows yet. The plugin and the ASI loader are unsigned DLLs (`witcher3-coop.asi`, `dinput8.dll`), and
 security software may quarantine them. If `windows.cmd paths` says `loader missing` right after an install, or the
-plugin log never appears, check your antivirus quarantine and allow the files in the game's `bin\x64_dx12` folder.
+plugin log never appears, check your antivirus quarantine and restore those two files. Do not exclude the whole folder.
 SmartScreen may also warn about the `.cmd` files from a downloaded folder.
 
 ## Uninstall

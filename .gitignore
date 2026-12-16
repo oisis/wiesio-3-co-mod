@@ -40,3 +40,6 @@ Thumbs.db
 
 # Local scratch: downloaded archives, extracted packages (never committed)
 tmp/
+
+# Release packages (tools/package.sh)
+dist/
