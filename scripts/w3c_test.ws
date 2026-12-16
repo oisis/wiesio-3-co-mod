@@ -1252,8 +1252,9 @@ function W3CTestJoinIngame() : bool
 	}
 	else if (w3cJoinPhase == 3 && status == 2)
 		W3CTestJoinStep(4, "join waiting for the puppet");
-	else if (w3cJoinPhase == 4 && W3CTestAnyPuppet() != 0)
+	else if (w3cJoinPhase == 4 && W3CTestAnyPuppet() != 0 && w3cTestTime - w3cJoinSince >= 5.0)
 	{
+		// 5 s re-joined before the new session: the orbiter's check needs 20 STATEs of this instance echoing it
 		w.SetVarValue('W3Coop', 'NewSession', "true");
 		W3CTestJoinStep(5, "join new session");
 	}
