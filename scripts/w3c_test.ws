@@ -541,6 +541,60 @@ var w3cGhostSwitches : int;
 @addField(CR4Player)
 var w3cGhostTeleports : int;
 
+// ghost_gallop: the wolves spawned on the orbit and the samples with one within 10 m of the puppet (T83)
+@addField(CR4Player)
+var w3cGhostWolves : array<CEntity>;
+
+@addField(CR4Player)
+var w3cGhostWolfNear : int;
+
+
+// ghost_gallop: four wolves on the puppet's orbit (16 m round the player), 90 degrees apart. A riderless horse bolted
+// from wild wolves 10 m away at ~12 m/s (T79); these make every run meet them.
+@addMethod(CR4Player)
+function W3CTestSpawnWolves() : void
+{
+	var tpl : CEntityTemplate;
+	var p : Vector;
+	var spot : Vector;
+	var z : float;
+	var k : int;
+	var tags : array<name>;
+
+	tpl = (CEntityTemplate)LoadResource("characters\npc_entities\monsters\wolf_lvl1.w2ent", true);
+	tags.PushBack('w3c_test_wolf');
+	p = GetWorldPosition();
+	for (k = 0; k < 4; k += 1)
+	{
+		spot = p + VecFromHeading(90.0 * k) * 16.0;
+		if (theGame.GetWorld().NavigationComputeZ(spot, p.Z - 8.0, p.Z + 8.0, z))
+			spot.Z = z;
+		else
+			spot.Z = p.Z;
+		w3cGhostWolves.PushBack(theGame.CreateEntity(tpl, spot, EulerAngles(0, 0, 0), true, false, false, PM_DontPersist, tags));
+	}
+	LogChannel('W3C', "W3C-TEST-INFO wolves " + IntToString(w3cGhostWolves.Size()));
+}
+
+// Distance (2D) from the puppet to the nearest live spawned wolf, 1000 without one.
+@addMethod(CR4Player)
+function W3CTestNearestWolf() : float
+{
+	var k : int;
+	var d : float;
+	var best : float;
+
+	best = 1000.0;
+	for (k = 0; k < w3cGhostWolves.Size(); k += 1)
+	{
+		if (!w3cGhostWolves[k] || !((CActor)w3cGhostWolves[k]).IsAlive())
+			continue;
+		d = VecDistance2D(w3cGhostWolves[k].GetWorldPosition(), w3cPuppets[w3cGhostId].GetWorldPosition());
+		best = MinF(best, d);
+	}
+	LogChannel('W3C', "W3C-TEST-INFO wolf " + FloatToStringPrec(best, 1));
+	return best;
+}
 
 // Whether a body 0.4 m wide can run the whole orbit of this radius round centre on the navmesh (24 chords) within 1 m
 // of the centre's height. The fakeclient orbits blind and flat: next to the fixture's start the 6 m circle crosses
@@ -637,7 +691,8 @@ function W3CTestGhostMove() : void
 // 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
 // ghost_boat: in its boat in every sample, the player can never board it, the boat within 3 m in 90 % (it glides
 // toward the lead point, T54), at most 3 teleports; then the orbiter leaves and no puppet boat may remain.
-// ghost_gallop: as ghost_horse at a gallop on a 16 m orbit, within 5 m, no teleport and a mean horse speed above 5 m/s (T79).
+// ghost_gallop: as ghost_horse at a gallop on a 16 m orbit, within 5 m, no teleport and a mean horse speed above 5 m/s (T79),
+// with four spawned wolves on the orbit, one within 10 m of the puppet in at least 3 samples (T83).
 // ghost_horse: on its horse in every sample, every sample within 3 m, at most 1 teleport while sampling and a mean
 // horse speed above 0.8 m/s: the horse turns toward its move direction and walks the clear 8 m orbit (T74 measured a
 // maximum error of 1.64 m without a teleport; before the turn, 7.17 m and a teleport every 4-5 s).
@@ -689,6 +744,10 @@ function W3CTestGhostSample() : bool
 	sails = W3CPuppetSails(w3cGhostId);
 	if (w3cGhostSamples == 0)
 		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
+	if (gallop && w3cGhostSamples == 0)
+		W3CTestSpawnWolves();
+	if (gallop && W3CTestNearestWolf() <= 10.0)
+		w3cGhostWolfNear += 1;
 	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
 	if (err < 0.0)
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
@@ -784,6 +843,8 @@ function W3CTestGhostSample() : bool
 			+ FloatToStringPrec(limit, 1) + " m");
 	if (horse && (w3cGhostSpeedSum < 0.8 * w3cGhostSamples || (gallop && w3cGhostSpeedSum < 5.0 * w3cGhostSamples)))
 		return W3CTestGhostFail("mean horse speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
+	if (gallop && w3cGhostWolfNear < 3)  // the wolves never came near: the check above proved nothing about them
+		return W3CTestGhostFail("harness: a wolf within 10 m of the puppet in " + IntToString(w3cGhostWolfNear) + " samples");
 	if (!horse && !swim && !boat && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
 	if (run && w3cGhostSpeedSum < 2.0 * w3cGhostSamples)
