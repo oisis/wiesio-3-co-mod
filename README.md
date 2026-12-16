@@ -28,8 +28,10 @@ In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
 - Monster puppets. The world authority's wolf packs show up on the other players' screens. When another player hits
   one of those wolves, the hit goes to the authority, which applies the damage the hit deals in that player's game
   (their weapon and skills, the wolf's resistances). A wolf a player hit in the last 30 s gives them its kill XP when
-  it dies. Only the common wolf and sword hits are tested; signs, crossbows and bombs are not, and damage over time
-  does not reach the authority yet. Keep this away from saves you care about: release scenario D1 in
+  it dies. Aard, Igni and crossbow bolts count too: a knockdown, stagger, burning, bleeding or poison that the hit puts
+  on the wolf in that player's game is put on the authority's wolf as well, though the other players' screens do not
+  show it yet. Only the common wolf is tested; bombs and damage over time do not reach the authority yet. Every player
+  and the relay need the same release (0.2.0 does not talk to 0.1.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 
