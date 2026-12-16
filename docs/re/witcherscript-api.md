@@ -341,6 +341,20 @@ through a path the interception lets through. Open before M4 builds on it: the e
 player hit reaching the wrapper; monsters with no parent encounter (0 above); how a client finds a `CEncounter` by hash
 before its pack spawns; the AI priority under combat.
 
+Monster puppets on a client (Sprint 33, `scripts/w3c_mob.ws`, scenarios `mob_client`, `mob_fast`, `mob_nonhost`; the
+fakeclient as player 1 and world authority sends the pack of encounter 2091581588 as 6 wolves on wall time):
+
+| Question | Result |
+|---|---|
+| Claim and switch-off from the authority's MOBS | **VERIFIED**: the local encounter (found through a monster with that parent hash within 150 m) is switched off on the first scan after the claim; 20 s after the arrival none of our wolves of that hash is alive; 6 puppets are up. A peer that is not the authority changes nothing in 60 s (`mob_nonhost`). |
+| `EnableEncounter(true)` after the release | **VERIFIED**: 30 s after the release 7 of our wolves of that hash are alive again. The release came within 6 s of the last MOBS (5 s timeout). |
+| Does locomotion C turn a driven wolf with its AI stopped? | **REFUTED**, as the horse (T74): its facing stayed 117–144° off the move direction and it ran away from its target. `mac.AddCustomDelta(Vector(0,0,0,0), EulerAngles(0, d, 0))` with d = `AngleDistance(move direction, GetHeading())` clamped to 180°/s turns it (facing within 5–40°). |
+| Speed of a driven wolf | **VERIFIED limit**: on a nearly straight 20–25 m circle at 5.8 m/s of engine time, with `MT_Sprint` and relative speed 4, the puppet ran 1.8–2.9 m/s and caught up by teleport (8 m threshold, about one jump per wolf every 3.5 s); mean error 2.8 m. At a trot (4–11 m circles, ~2.4 m/s) it keeps the speed and trails by 2.8–3.0 m (the player puppet at a run, T29: 2.9–3.8 m). Why it stops near 2–3 m/s (behaviour graph, move-type speeds of the wolf) is **UNKNOWN**: needed for combat (M4). |
+| `IsAlive()` right after `Kill('w3c', true)` | **VERIFIED**: stays true for a while (≥1 s): kill once, by a flag. |
+| `GetInventory().EnableLoot(false)` at spawn | **INFERRED** no loot: the corpse's `GetItemCount()` 2 s after the death equals the live wolf's (1 and 1; loot comes in the death task, `btTaskDeath.ws:572`). Whether the corpse can be looted in the UI is **UNKNOWN**. |
+| `CEncounter.enabled` is a `saved` var (`encounter.ws:8`) | Open: a save made while a client holds a pack switched off keeps it off in that save. Before players use it: switch claimed encounters back on around a save, or record them and switch them on after a load. |
+| Clocks | The puppet's velocity is the change of the sent positions over the receiver's engine time (window ≥ 0.25 s: the sender's positions step); the drive uses the same clock, so a sender on another engine/wall ratio needs no conversion. |
+
 
 ---
 

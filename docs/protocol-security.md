@@ -84,12 +84,14 @@ it can read nothing.
 
 Cipher: XChaCha20-Poly1305 (`crypto_aead_lock` / `crypto_aead_unlock`), key 32 bytes, nonce 24 bytes, MAC 16 bytes.
 
-Each STATE and LOOK body is sealed by its sender:
+Each STATE, LOOK and MOBS body is sealed by its sender:
 
 ```
 nonce (24)   = instance (16) || counter (8, u64 little-endian)
 instance     = 16 random bytes, new for every member token (see below)
-counter      = 1, 2, 3, ... per instance, one sequence shared by STATE and LOOK, never reused
+counter      = 1, 2, 3, ... per instance, one sequence shared by STATE, LOOK and MOBS, never reused; a receiver keeps
+               the highest counter it accepted per type, so a reordered MOBS of another slot can be dropped until the
+               next round (200 ms with 4 packs, as LOOK)
 ad           = protocol version (u16) || type (u8) || sender's player id (u8) || routing id (u64)
 sealed       = nonce (24) || ciphertext (body) || mac (16)
 ```
@@ -159,13 +161,20 @@ Packet sizes (payload after the 20-byte header):
 |---|---|---|---|---|
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
+| MOBS | – | – | 252 (v11) | sealed: nonce 24, body 200 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed; records past count all zero), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
-W3C_MAX_PACKET is 128. The KDF labels keep their "v9" text: they are labels, not a version check (the AD carries the
+Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
+272. The KDF labels keep their "v9" text: they are labels, not a version check (the AD carries the
 protocol version).
 Decryption costs little: the client's socket is connected to the relay only, the token is checked before the unlock,
-and the relay forwards at most 40 packets a second per member (T67), so a client decrypts at most about 200 small
-packets a second.
+and the relay forwards at most 60 packets a second per member (T67, raised for MOBS), so a client decrypts at most
+about 300 packets a second.
+
+MOBS trust. Any member can send MOBS; only the scripts decide whose they use: the world authority's (the lowest player
+id whose STATE carries a time of day, `scripts/w3c_world.ws`). A member can claim that role as it can claim the clock
+today, so MOBS is display state only: hits and damage are decided by the host in M4. The scripts spawn only known
+template codes and only within 120 m of the player.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 
