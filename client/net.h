@@ -59,14 +59,16 @@ void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
  * MOBS every 50 ms, round robin over the slots set within the last 500 ms. A record with a bad id, template or a
  * non-finite value is cleared (its pack is not published); hp is clamped to 0..255 and a negative speed to 0. */
 void net_set_mobs(int slot, int encounter, int count);
-void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed);
+void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed,
+                 int state);
 
 /* Sequence number of the latest MOBS of a peer's slot (changes with each new one; 0 = none, no such peer or bad slot).
  * Also captures that slot for net_mob_int and net_mob_f. Script thread only. */
 int net_peer_mobs(int id, int slot);
 
 /* Field of the slot captured by the last net_peer_mobs(_, slot): net_mob_int 0 encounter (raw int32), 1 count, 2 id,
- * 3 template, 4 hp; net_mob_f 0 x, 1 y, 2 z, 3 yaw, 4 speed. Fields 2..4 and net_mob_f take record i < count.
+ * 3 template, 4 hp, 5 state (W3C_MOB_* bits); net_mob_f 0 x, 1 y, 2 z, 3 yaw, 4 speed. Fields 2..5 and net_mob_f take
+ * record i < count.
  * 0 for nothing captured or bad arguments. Script thread only. */
 int net_mob_int(int slot, int i, int field);
 float net_mob_f(int slot, int i, int field);

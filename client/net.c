@@ -781,7 +781,8 @@ void net_set_mobs(int slot, int encounter, int count)
     ReleaseSRWLockExclusive(&lock);
 }
 
-void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed)
+void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed,
+                 int state)
 {
     if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= W3C_MOB_MAX)
         return;
@@ -804,6 +805,7 @@ void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y
     lm->staging.rec[i].z = z;
     lm->staging.rec[i].yaw = yaw;
     lm->staging.rec[i].speed = speed;
+    lm->staging.rec[i].state = (uint8_t)((unsigned)state & W3C_MOB_STATES); /* unknown bits dropped, as hp is clamped */
     ReleaseSRWLockExclusive(&lock);
 }
 
@@ -846,6 +848,8 @@ int net_mob_int(int slot, int i, int field)
         return m->rec[i].template;
     case 4:
         return m->rec[i].hp;
+    case 5:
+        return m->rec[i].state;
     default:
         return 0;
     }

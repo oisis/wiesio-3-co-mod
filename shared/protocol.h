@@ -27,7 +27,7 @@
  *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE, LOOK, MOBS, EVENT: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
- *     STATE 108 bytes, LOOK 104 bytes, MOBS 252 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
  *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
  *       (W3C_STATE_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
@@ -38,9 +38,10 @@
  *       new instance only if the echo for its own slot is the prefix of its own instance (docs/protocol-security.md).
  *     LOOK body, 52 bytes: u8 slot (enum w3c_look_slot), 48 bytes item name (printable ASCII, then zero bytes; all zero =
  *       nothing in that slot), 3 zero bytes. A member sends its slots in turn, so a lost LOOK is repeated within one round.
- *     MOBS body, 200 bytes: u32 encounter (not 0), u8 slot (0..W3C_MOB_SLOTS-1), u8 count (1..W3C_MOB_MAX), u16 zero, then
- *       W3C_MOB_MAX records of 24 bytes: u16 id (not 0 within count), u8 template (not 0 within count), u8 hp (0 = dead),
- *       f32 x, y, z, yaw, speed (finite, speed never negative). Records from index count on are all zero. Any member may
+ *     MOBS body, 232 bytes: u32 encounter (not 0), u8 slot (0..W3C_MOB_SLOTS-1), u8 count (1..W3C_MOB_MAX), u16 zero, then
+ *       W3C_MOB_MAX records of 28 bytes: u16 id (not 0 within count), u8 template (not 0 within count), u8 hp (0 = dead),
+ *       f32 x, y, z, yaw, speed (finite, speed never negative), u8 state (W3C_MOB_* bits, T116), 3 zero bytes. Records
+ *       from index count on are all zero. Any member may
  *       send it (scripts only use the world authority's); a sender has up to W3C_MOB_SLOTS encounters (slots) in turn,
  *       and the latest MOBS of a slot replaces the previous one. Like LOOK it never binds an instance.
  *     EVENT body, 28 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
@@ -73,7 +74,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 13
+#define W3C_PROTOCOL_VERSION 14
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -90,7 +91,13 @@
 #define W3C_LOOK_BODY (1 + W3C_LOOK_NAME + 3)
 #define W3C_MOB_MAX 8   /* records in a MOBS */
 #define W3C_MOB_SLOTS 4 /* encounters a member sends in turn */
-#define W3C_MOB_RECORD 24
+/* MOBS record state bits: what the authority's monster has on it (T116) */
+#define W3C_MOB_KNOCKDOWN 1u
+#define W3C_MOB_BURNING 2u
+#define W3C_MOB_BLEEDING 4u
+#define W3C_MOB_POISON 8u
+#define W3C_MOB_STATES 15u
+#define W3C_MOB_RECORD 28
 #define W3C_MOBS_BODY (8 + W3C_MOB_MAX * W3C_MOB_RECORD)
 #define W3C_EVENT_BODY 28
 #define W3C_EVENT_INTERVAL_MS 20 /* the pace of a member's EVENT packets */
@@ -169,6 +176,7 @@ struct w3c_mobs {
         uint16_t id;
         uint8_t template, hp;
         float x, y, z, yaw, speed;
+        uint8_t state; /* W3C_MOB_* bits */
     } rec[W3C_MOB_MAX];
 };
 
@@ -335,6 +343,7 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
             w3c_put_f32(r + 12, p->mobs.rec[i].z);
             w3c_put_f32(r + 16, p->mobs.rec[i].yaw);
             w3c_put_f32(r + 20, p->mobs.rec[i].speed);
+            r[24] = p->mobs.rec[i].state;
         }
     } else if (p->type == W3C_EVENT) {
         memset(b, 0, W3C_EVENT_BODY);
@@ -390,7 +399,8 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
             }
             float speed = w3c_get_f32(r + 20);
             if (w3c_get_u16(r) == 0 || r[2] == 0 || !isfinite(w3c_get_f32(r + 4)) || !isfinite(w3c_get_f32(r + 8)) ||
-                !isfinite(w3c_get_f32(r + 12)) || !isfinite(w3c_get_f32(r + 16)) || !isfinite(speed) || speed < 0.0f)
+                !isfinite(w3c_get_f32(r + 12)) || !isfinite(w3c_get_f32(r + 16)) || !isfinite(speed) || speed < 0.0f || (r[24] & ~W3C_MOB_STATES) || r[25] ||
+                r[26] || r[27])
                 return W3C_ERR_VALUE;
         }
         p->mobs.encounter = w3c_get_u32(b);
@@ -406,6 +416,7 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
             p->mobs.rec[i].z = w3c_get_f32(r + 12);
             p->mobs.rec[i].yaw = w3c_get_f32(r + 16);
             p->mobs.rec[i].speed = w3c_get_f32(r + 20);
+            p->mobs.rec[i].state = r[24];
         }
         return 0;
     }

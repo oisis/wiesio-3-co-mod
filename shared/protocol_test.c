@@ -143,7 +143,7 @@ int main(void)
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
-    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 252 && W3C_EVENT_SIZE == 80 && W3C_MAX_PACKET == 272);
+    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 284 && W3C_EVENT_SIZE == 80 && W3C_MAX_PACKET == 304);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* sealed part, generation, token */
     assert(memcmp(buf + 20, p.sealed, 96) == 0); /* nonce 24, body 56, mac 16 */
     assert(buf[116] == 0x0D && buf[119] == 0xFE && buf[120] == 0x88 && buf[127] == 0x11);
@@ -286,7 +286,7 @@ int main(void)
     memset(p.look.name, 'x', W3C_LOOK_NAME);
     p.look.name[W3C_LOOK_NAME] = '\0';
     body_roundtrip(&p);
-    assert(W3C_BODY_MAX == W3C_MOBS_BODY && W3C_MOBS_BODY == 200 && W3C_LOOK_BODY == 1 + W3C_LOOK_NAME + 3);
+    assert(W3C_BODY_MAX == W3C_MOBS_BODY && W3C_MOBS_BODY == 232 && W3C_LOOK_BODY == 1 + W3C_LOOK_NAME + 3);
     strcpy(p.look.name, "Starting Armor");
     w3c_body_put(&p, body);
     w3c_encode(&p, buf, sizeof buf);
@@ -322,11 +322,12 @@ int main(void)
         p.mobs.rec[i].z = 100.0f;
         p.mobs.rec[i].yaw = 90.0f;
         p.mobs.rec[i].speed = 0.25f * (float)i;
+        p.mobs.rec[i].state = (uint8_t)(i * 2 & W3C_MOB_STATES);
     }
     p.gen = 5;
     p.token = 0x0102030405060708ull;
     roundtrip(p, W3C_MAX_PACKET);
-    assert(w3c_get_u32(buf) == W3C_MAGIC && W3C_HEADER_SIZE + W3C_MOBS_SIZE == 272);
+    assert(w3c_get_u32(buf) == W3C_MAGIC && W3C_HEADER_SIZE + W3C_MOBS_SIZE == 304);
     body_roundtrip(&p);
     p.mobs.count = 1; /* a short pack: the rest of the records is zero */
     memset(p.mobs.rec + 1, 0, sizeof p.mobs.rec - sizeof p.mobs.rec[0]);
@@ -337,7 +338,9 @@ int main(void)
     struct w3c_packet mb = make(W3C_MOBS);
     mb.mobs.encounter = 7;
     w3c_body_put(&p, body);
-    assert(w3c_body_get(&mb, body) == 0 && mb.mobs.encounter == 0xFEDCBA98u);
+    assert(w3c_body_get(&mb, body) == 0 && mb.mobs.encounter == 0xFEDCBA98u && mb.mobs.rec[0].state == 0);
+    p.mobs.rec[0].state = W3C_MOB_STATES; /* every bit */
+    body_roundtrip(&p);
     mb.mobs.encounter = 7;
 #define MOBS_BAD(edit)                                                   \
     do {                                                                 \
@@ -354,7 +357,10 @@ int main(void)
     MOBS_BAD(body[6] = 1);                 /* u16 pad */
     MOBS_BAD(body[7] = 1);
     MOBS_BAD(body[8 + W3C_MOB_RECORD + 3] = 1); /* a record past count */
-    MOBS_BAD(body[8 + 7 * W3C_MOB_RECORD + 23] = 1);
+    MOBS_BAD(body[8 + 7 * W3C_MOB_RECORD + 27] = 1);
+    MOBS_BAD(body[8 + 24] = 16); /* an unknown state bit */
+    MOBS_BAD(body[8 + 25] = 1);  /* state padding */
+    MOBS_BAD(body[8 + 27] = 1);
     for (size_t i = 0; i < sizeof bad_floats / sizeof bad_floats[0]; i++)
         for (size_t o = 4; o <= 20; o += 4) /* x, y, z, yaw, speed of record 0 */
             MOBS_BAD(w3c_put_u32(body + 8 + o, bad_floats[i]));

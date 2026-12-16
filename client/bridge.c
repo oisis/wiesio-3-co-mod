@@ -85,7 +85,8 @@ static void native_set_mobs(void *ctx, void *frame, void *result)
     return_void(frame);
 }
 
-/* W3C_SetMob(slot, i, id, template, hp: int; x, y, z, yaw, speed: float): stages record i, sent only by W3C_SetMobs. */
+/* W3C_SetMob(slot, i, id, template, hp: int; x, y, z, yaw, speed: float; state: int): stages record i, sent only by
+ * W3C_SetMobs. */
 static void native_set_mob(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -100,7 +101,8 @@ static void native_set_mob(void *ctx, void *frame, void *result)
     float z = read_float_parameter(frame);
     float yaw = read_float_parameter(frame);
     float speed = read_float_parameter(frame);
-    net_set_mob(slot, i, id, template, hp, x, y, z, yaw, speed);
+    int state = read_int_parameter(frame);
+    net_set_mob(slot, i, id, template, hp, x, y, z, yaw, speed, state);
     return_void(frame);
 }
 
