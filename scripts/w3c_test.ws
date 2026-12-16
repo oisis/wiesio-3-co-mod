@@ -744,13 +744,13 @@ function W3CTestGhostSample() : bool
 	sails = W3CPuppetSails(w3cGhostId);
 	if (w3cGhostSamples == 0)
 		w3cGhostTeleports = W3CPuppetTeleports(w3cGhostId);
+	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
+	if (err < 0.0)
+		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	if (gallop && w3cGhostSamples == 0)
 		W3CTestSpawnWolves();
 	if (gallop && W3CTestNearestWolf() <= 10.0)
 		w3cGhostWolfNear += 1;
-	tp = W3CPuppetTeleports(w3cGhostId) - w3cGhostTeleports;
-	if (err < 0.0)
-		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
 		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails));
