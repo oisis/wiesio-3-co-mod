@@ -38,15 +38,16 @@ case $SCENARIO in
     # walk, ride, walk, swim (on land: only the mode is checked), walk; 12-15 s each
     ghost_transitions) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 4 --orbit-speed 0.8 --flags-at 12 1 --flags-at 27 0 --flags-at 39 2 --flags-at 51 0 --seconds 80) ;;
     # 0.8 m/s of engine time (CLOCK, T70): a slow walk; the walking puppet tops out at 1.9 m/s (docs/re, T19a).
+    # The CLOCK orbiters live 150 s of wall time: 35 s of engine time from the clock line to the last sample even at 0.25.
     # it advertises 00:30 and a rain storm, which the game (player 1) must ignore
-    ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 90) ;;
+    ghost) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 150) ;;
     # 4.0 m/s of engine time (GHOST_RUN_SPEED): the run gait throughout; ghost_sprint: 4.0 and 6.6 m/s every 3 s. Both on
     # a clear orbit the script picks: round the fixture's start obstacles stop the puppet every lap (docs/re, T72)
-    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed "${GHOST_RUN_SPEED:-4.0}" --seconds 90) ;;
-    ghost_sprint) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed 4.0 --orbit-speed-alt 6.6 3 --seconds 90) ;;
+    ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed "${GHOST_RUN_SPEED:-4.0}" --seconds 150) ;;
+    ghost_sprint) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed 4.0 --orbit-speed-alt 6.6 3 --seconds 150) ;;
     # a mounted peer at a walk, 1.5 m/s of engine time (GHOST_HORSE_SPEED; a horse walks up to ~1.75 m/s, T31), on the
     # clear 8 m orbit the script picks (a horse turns in arcs, T30)
-    ghost_horse) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed "${GHOST_HORSE_SPEED:-1.5}" --mounted --seconds 90) ;;
+    ghost_horse) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed "${GHOST_HORSE_SPEED:-1.5}" --mounted --seconds 150) ;;
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away

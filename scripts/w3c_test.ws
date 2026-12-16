@@ -224,6 +224,16 @@ function W3CTestAnyPuppet() : int
 @addMethod(CR4Player)
 function W3CTestGhostFail(reason : string) : bool
 {
+	var ratio : float;
+
+	// a puppet failure while the engine left the orbiter's pace is the harness's (T78): say so first
+	if (W3CTestOnEngineTime() && w3cGhostSamples >= 3 && w3cClockRatio > 0.0)
+	{
+		ratio = W3CTestClockRatio(w3cTestTime - w3cSampleFrom, theGame.GetLocalTimeAsMilliseconds() - w3cSampleMs);
+		if (AbsF(ratio / w3cClockRatio - 1.0) > 0.1)
+			reason = "harness: the engine ran " + FloatToStringPrec(ratio, 3) + " s a wall second while sampling, the orbiter "
+				+ FloatToStringPrec(w3cClockRatio, 3) + ": its speed is off (" + reason + ")";
+	}
 	LogChannel('W3C', "W3C-TEST FAIL " + NameToString(theGame.W3CTestWorldScenario()) + ": " + reason);
 	return true;
 }
@@ -726,8 +736,7 @@ function W3CTestGhostSample() : bool
 		return false;
 	ratio = W3CTestClockRatio(w3cTestTime - w3cSampleFrom, theGame.GetLocalTimeAsMilliseconds() - w3cSampleMs);
 	if (W3CTestOnEngineTime() && AbsF(ratio / w3cClockRatio - 1.0) > 0.1)
-		return W3CTestGhostFail("harness: the engine ran " + FloatToStringPrec(ratio, 3) + " s a wall second while sampling, the orbiter "
-			+ FloatToStringPrec(w3cClockRatio, 3) + ": its speed is off");
+		return W3CTestGhostFail("the samples passed");  // W3CTestGhostFail names the pace
 	if ((!run && !horse && !swim && !boat && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
