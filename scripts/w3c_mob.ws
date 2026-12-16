@@ -119,6 +119,15 @@ var w3cMobId : array<int>;
 var w3cMobKilled : array<bool>;  // IsAlive stays true for a while after Kill: kill once
 
 @addField(CR4Player)
+var w3cMobHitAt : array<float>;  // engine time of our last HIT on the puppet (0: none): its death is ours too (T111)
+
+// A puppet we hit this recently dies as our kill (the game's own rule for a friendly helper is 30 m)
+function W3CMobCreditTime() : float
+{
+	return 30.0;
+}
+
+@addField(CR4Player)
 var w3cMobTarget : array<Vector>;  // the last sent position
 
 @addField(CR4Player)
@@ -214,6 +223,7 @@ function W3CMobTick(area : int) : void
 		w3cMobs.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobId.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobKilled.Resize(W3CMobSlots() * W3CMobMax());
+		w3cMobHitAt.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobTarget.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobVel.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobTime.Resize(W3CMobSlots() * W3CMobMax());
@@ -304,6 +314,7 @@ function W3CMobUpdate(slot : int, now : float) : void
 	var id : int;
 	var p : Vector;
 	var dt : float;
+	var credited : bool;
 
 	enc = W3C_MobInt(slot, 0, 0);
 	count = W3C_MobInt(slot, 0, 1);
@@ -361,10 +372,19 @@ function W3CMobUpdate(slot : int, now : float) : void
 		if (W3C_MobInt(slot, i, 4) == 0 && !w3cMobKilled[k])
 		{
 			w3cMobKilled[k] = true;
+			// the corpse stays until the pack is released. Our kill when we hit it lately: the game gives our XP for it
+			// (npc.ws ShouldGiveExp); else the puppet itself is the killer, a monster, which gives none (T111)
+			credited = w3cMobHitAt[k] > 0.0 && now - w3cMobHitAt[k] <= W3CMobCreditTime();
 			w3cMobKilling = true;
-			w3cMobs[k].Kill('w3c', true);  // the corpse stays until the pack is released
+			if (credited)
+				w3cMobs[k].Kill('w3c', true, this);
+			else
+				w3cMobs[k].Kill('w3c', true, w3cMobs[k]);
 			w3cMobKilling = false;
-			LogChannel('W3C', "W3C mob dead " + IntToString(id));
+			if (credited)
+				LogChannel('W3C', "W3C mob dead " + IntToString(id) + " credited");
+			else
+				LogChannel('W3C', "W3C mob dead " + IntToString(id));
 		}
 	}
 }
@@ -377,6 +397,8 @@ function W3CMobSpawn(k : int, code : int, p : Vector, yaw : float) : void
 	var tags : array<name>;
 	var npc : CNewNPC;
 	var tree : CAIDoNothingAction;
+	var weapons : array<SItemUniqueId>;
+	var i : int;
 
 	path = W3CMobTemplate(code);
 	if (path == "")
@@ -394,6 +416,10 @@ function W3CMobSpawn(k : int, code : int, p : Vector, yaw : float) : void
 	npc.SetAttackableByPlayerPersistent(true);
 	npc.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
 	npc.GetInventory().EnableLoot(false);  // loot is the authority's (shared loot: open, M5)
+	// as the authority's monster in combat: its weapon in hand, whose stats the kill XP counts (T111; 0 XP without)
+	weapons = npc.GetInventory().GetItemsByCategory('monster_weapon');
+	for (i = 0; i < weapons.Size(); i += 1)
+		npc.GetInventory().MountItem(weapons[i], true);
 	tree = new CAIDoNothingAction in npc;  // AI stopped (section 1.9, T85)
 	tree.OnCreated();
 	npc.ForceAIBehavior(tree, BTAP_AboveCombat);
@@ -650,6 +676,7 @@ function W3CMobDrop(k : int) : void
 	w3cMobs[k] = NULL;
 	w3cMobId[k] = 0;
 	w3cMobKilled[k] = false;
+	w3cMobHitAt[k] = 0.0;
 }
 
 // A new player object starts with empty arrays: puppets an earlier one spawned would stay frozen in the world.
@@ -842,14 +869,20 @@ function W3CMobHostSlot(hash : int) : int
 function ProcessAction(act : W3DamageAction)
 {
 	var npc : CNewNPC;
+	var src : CActor;
 	var pass : bool;
 	var ours : bool;
 	var raw : float;
 
 	if (act)
+	{
 		npc = (CNewNPC)act.victim;
-	// a field added to CR4Player cannot be read from another class: a method
-	pass = !act || !thePlayer || !npc || !npc.HasTag(W3CMobTag()) || thePlayer.W3CMobIsKilling();
+		src = (CActor)act.attacker;
+	}
+	// a field added to CR4Player cannot be read from another class: a method. A puppet's own action (its weapon is in
+	// hand, T111) is swallowed too: the authority's monster deals its damage.
+	pass = !act || !thePlayer || thePlayer.W3CMobIsKilling()
+		|| ((!npc || !npc.HasTag(W3CMobTag())) && (!src || !src.HasTag(W3CMobTag())));
 	ours = !pass && act.attacker == thePlayer;
 	if (ours)
 	{
@@ -892,6 +925,7 @@ function W3CMobHitSend(npc : CNewNPC, damage : int, raw : float) : void
 		return;
 	if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
 	{
+		w3cMobHitAt[k] = theGame.GetEngineTimeAsSeconds();
 		w3cMobHitSent += 1;
 		LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage) + " raw "
 			+ FloatToStringPrec(raw, 1));

@@ -105,9 +105,10 @@ case $SCENARIO in
     # the pack of mob_client, claimed here; the script raises the save events during the claim (T99)
     mob_save) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --seconds 86400) ;;
-    # the pack of mob_client: the player hits the puppets, the authority (the orbiter) must receive the HITs (T105)
+    # the pack of mob_client: the player hits record 0, the authority (the orbiter) must receive the HITs (T105) and kills
+    # it after 2 of them (T111)
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
-        --mobs 2091581588 6 --seconds 86400) ;;
+        --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
     # the game is the authority; the orbiter (player 2) sends two refused HITs, then valid ones (T106)
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here

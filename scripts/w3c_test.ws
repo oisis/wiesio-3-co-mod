@@ -1653,7 +1653,7 @@ function W3CTestGhostLook() : bool
 // mob_client (T93): the orbiter, player 1 and the world authority, sends the White Orchard wolf pack (encounter
 // 2091581588, docs/re/witcherscript-api.md section 1.9) as 6 wolves around itself; record 0 dies at 100 s of its clock,
 // the pack stops at 130 s. At the pack's spot: our pack goes (encounter switched off), 6 puppets follow the sent positions,
-// the dead one is a corpse with no more items than before it died, and within 6 s of the last MOBS the puppets go and the
+// the dead one is a corpse with no more items than before it died and no XP for us (T111), and within 6 s of the last MOBS the puppets go and the
 // encounter is on again. Whether our pack comes back is logged (W3C-TEST-INFO), not judged (UNKNOWN).
 // mob_nonhost (T94): the orbiter is player 2, not the authority: its pack changes nothing here.
 @addField(CR4Player)
@@ -1860,6 +1860,7 @@ function W3CTestMobClient() : bool
 		if (!w3cMobs[0] || !w3cMobs[0].IsAlive())
 			return W3CTestGhostFail("harness: record 0 is not alive before its death time");
 		w3cMobTestItems = w3cMobs[0].GetInventory().GetItemCount();
+		w3cMobTestXp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
 		w3cMobTestPhase = 3;
 		return false;
 	}
@@ -1878,6 +1879,9 @@ function W3CTestMobClient() : bool
 		if (k > w3cMobTestItems)
 			return W3CTestGhostFail("the corpse got loot: " + IntToString(k) + " items, " + IntToString(w3cMobTestItems)
 				+ " alive");
+		if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) != w3cMobTestXp)  // not ours: we never hit it (T111)
+			return W3CTestGhostFail("XP for a puppet we never hit: " + IntToString(w3cMobTestXp) + " -> "
+				+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
 		w3cMobTestPhase = 4;
 		return false;
 	}
@@ -1961,16 +1965,18 @@ function W3CTestHeal() : void
 @addField(CR4Player)
 var w3cMobTestHp : array<float>;  // mob_hit_client: each puppet's health at its spawn
 
-// mob_hit_client (T105): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the player stands
-// 1.6 m from the nearest live puppet facing it and swings. At least 2 HITs must go out and no puppet may lose health
-// (the authority alone decides). That the authority got them is checked by tools/test/ingame.sh (the fakeclient log).
+@addField(CR4Player)
+var w3cMobTestXp : int;  // mob_hit_client, mob_client: our XP before a puppet's death
+
+// mob_hit_client (T105, T109, T111): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the
+// player stands 1.6 m from the puppet of record 0 (id 1) facing it and swings; no live puppet may lose health (the
+// authority alone decides). The orbiter kills record 0 after 2 HITs on it (--mob-dead-after): our kill, so our XP must
+// rise. That the authority got the HITs, with what the hits deal, is checked by tools/test/ingame.sh (fakeclient log).
 @addMethod(CR4Player)
 function W3CTestMobHitClient() : bool
 {
 	var k : int;
 	var best : int;
-	var dist : float;
-	var bestDist : float;
 	var dir : Vector;
 	var pos : Vector;
 
@@ -1997,43 +2003,41 @@ function W3CTestMobHitClient() : bool
 		w3cMobTestPhase = 2;
 		w3cTestTime = 0.0;
 		w3cMobTestNext = 0.0;
+		w3cMobTestXp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
 		return false;
 	}
 	for (k = 0; k < w3cMobs.Size(); k += 1)
-		if (w3cMobs[k] && w3cMobs[k].GetHealth() != w3cMobTestHp[k])
+		if (w3cMobs[k] && !w3cMobKilled[k] && w3cMobs[k].GetHealth() != w3cMobTestHp[k])
 			return W3CTestGhostFail("puppet " + IntToString(k) + " lost health: " + FloatToStringPrec(w3cMobTestHp[k], 1)
 				+ " -> " + FloatToStringPrec(w3cMobs[k].GetHealth(), 1));
-	if (w3cMobHitSent >= 2 && w3cMobTestPhase == 2)
+	best = -1;
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+		if (w3cMobs[k] && w3cMobId[k] == 1)
+			best = k;
+	if (best >= 0 && w3cMobKilled[best] && w3cMobTestPhase == 2)
 	{
-		w3cMobTestPhase = 3;  // the plugin has queued the HIT: 3 s more to send it, the puppets watched meanwhile
+		w3cMobTestPhase = 3;  // 3 s for the death's XP and the last HIT's delivery, the puppets watched meanwhile
 		w3cMobTestNext = w3cTestTime + 3.0;
 	}
 	if (w3cMobTestPhase == 3)
 	{
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
+		if (w3cMobHitSent < 2)
+			return W3CTestGhostFail("only " + IntToString(w3cMobHitSent) + " hits sent before the puppet died");
+		if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) <= w3cMobTestXp)
+			return W3CTestGhostFail("no XP for the puppet we hit: " + IntToString(w3cMobTestXp) + " before and after its death");
+		LogChannel('W3C', "W3C-TEST-INFO mob hit xp " + IntToString(w3cMobTestXp) + " -> "
+			+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
 		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
 		return true;
 	}
 	if (w3cTestTime > 90.0)
-		return W3CTestGhostFail("only " + IntToString(w3cMobHitSent) + " hits sent in 90 s: " + W3CTestMobState());
-	if (w3cTestTime < w3cMobTestNext)
+		return W3CTestGhostFail("the puppet of record 0 did not die in 90 s, " + IntToString(w3cMobHitSent) + " hits sent: "
+			+ W3CTestMobState());
+	if (w3cTestTime < w3cMobTestNext || best < 0 || w3cMobKilled[best])
 		return false;
 	w3cMobTestNext = w3cTestTime + 1.5;
-	best = -1;
-	for (k = 0; k < w3cMobs.Size(); k += 1)
-	{
-		if (!w3cMobs[k] || !w3cMobs[k].IsAlive() || w3cMobKilled[k])
-			continue;
-		dist = VecDistance2D(w3cMobs[k].GetWorldPosition(), GetWorldPosition());
-		if (best < 0 || dist < bestDist)
-		{
-			best = k;
-			bestDist = dist;
-		}
-	}
-	if (best < 0)
-		return false;
 	pos = w3cMobs[best].GetWorldPosition();
 	dir = VecNormalize2D(GetWorldPosition() - pos);
 	TeleportWithRotation(pos + dir * 1.6, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));

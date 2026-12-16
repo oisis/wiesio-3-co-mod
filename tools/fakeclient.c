@@ -71,6 +71,8 @@ static void send_sealed(struct w3c_packet *p)
     send_packet(p);
 }
 
+static long hits_on_first; /* HITs received for mob id 1 (record 0 of the first pack): --mob-dead-after */
+
 /* An EVENT for us (our id, our instance as the sender bound it) from a peer: feeds its stream, keyed by both instances,
  * and prints the events it releases in order. */
 static void handle_event(const struct w3c_packet *p)
@@ -85,9 +87,12 @@ static void handle_event(const struct w3c_packet *p)
     w3c_rel_key(&rel.peer[p->player], w3c_get_u32(tx.instance), w3c_get_u32(p->sealed));
     w3c_rel_on_event(&rel, p->player, &p->event);
     struct w3c_rel_item it;
-    while (w3c_rel_next(&rel, &it))
+    while (w3c_rel_next(&rel, &it)) {
         printf("EVENT %u %u %u %u %u\n", it.from, it.ev.kind, (unsigned)it.ev.arg[0], (unsigned)it.ev.arg[1],
                (unsigned)it.ev.arg[2]);
+        if (it.ev.kind == W3C_EVENT_HIT && it.ev.arg[0] == 1)
+            hits_on_first++;
+    }
 }
 
 /* At most one EVENT packet due to some peer, round robin after *last; it may be lost on the way (--event-loss). */
@@ -235,7 +240,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-radius R] [--mob-turn W] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -267,6 +272,7 @@ int main(int argc, char **argv)
     long mob_enc[W3C_MOB_SLOTS]; /* --mobs: encounter and wolves of each pack, up to W3C_MOB_SLOTS */
     int mob_n[W3C_MOB_SLOTS], mob_packs = 0;
     double mobs_until = -1, mob_dead_at = -1; /* seconds of its clock; -1 = never */
+    long mob_dead_after = 0;                  /* --mob-dead-after: HITs on record 0 before it dies; 0 = never */
     long event_n = 0, event_to = 0; /* --event-send: HITs to send, and to whom */
     long hit_dmg = 0;               /* --hit: damage of the HITs sent to the sender of the last MOBS */
     for (int i = 1; i < argc; i++) {
@@ -323,6 +329,11 @@ int main(int argc, char **argv)
             else
                 mob_turn = v;
             i++;
+        } else if (!strcmp(argv[i], "--mob-dead-after") && has_arg) {
+            char *end;
+            mob_dead_after = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || mob_dead_after < 1 || mob_dead_after > 1000)
+                return usage();
         } else if ((!strcmp(argv[i], "--mobs-until") || !strcmp(argv[i], "--mob-dead-at")) && has_arg) {
             char *end;
             double sec = strtod(argv[i + 1], &end);
@@ -468,7 +479,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after)) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)))
         return usage();
     if (!orbit_speed)
@@ -579,6 +590,8 @@ int main(int argc, char **argv)
             }
             next_tick = start + (int64_t)sent * 1000 / rate; /* from the start: no rounding drift at any rate */
         }
+        if (mob_dead_after && mob_dead_at < 0 && hits_on_first >= mob_dead_after)
+            mob_dead_at = state_t; /* dead from now on */
         int mobs_on = mob_packs && sent > 0 && (mobs_until < 0 || state_t < mobs_until);
         if (mobs_on && now_ms() >= next_mobs) {
             mob_next = (mob_next + 1) % mob_packs;
