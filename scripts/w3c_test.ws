@@ -7,7 +7,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast';
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast'
+		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
 @addField(CR4Game)
@@ -639,9 +640,9 @@ function W3CTestGhostMove() : void
 	h = GetHeading();
 	spot = p + VecFromHeading(h - 90.0) * 6.0 + VecFromHeading(h) * 2.0;
 	spot.Z = p.Z;
-	if (theGame.W3CTestWorldScenario() == 'ghost_run')
+	if (W3CTestGhostKind() == 'ghost_run')
 		radius = 6.0;
-	if (theGame.W3CTestWorldScenario() == 'ghost_sprint' || theGame.W3CTestWorldScenario() == 'ghost_horse')
+	if (W3CTestGhostKind() == 'ghost_sprint' || theGame.W3CTestWorldScenario() == 'ghost_horse')
 		radius = 8.0;
 	ring = 10.0;
 	last = 48;
@@ -720,8 +721,8 @@ function W3CTestGhostSample() : bool
 	var sails : int;
 	var sprint : bool;
 
-	sprint = theGame.W3CTestWorldScenario() == 'ghost_sprint';
-	run = theGame.W3CTestWorldScenario() == 'ghost_run' || sprint;
+	sprint = W3CTestGhostKind() == 'ghost_sprint';
+	run = W3CTestGhostKind() == 'ghost_run' || sprint;
 	gallop = theGame.W3CTestWorldScenario() == 'ghost_gallop';
 	horse = theGame.W3CTestWorldScenario() == 'ghost_horse' || gallop;
 	swim = theGame.W3CTestWorldScenario() == 'ghost_swim';
@@ -761,7 +762,8 @@ function W3CTestGhostSample() : bool
 		w3cGhostWolfNear += 1;
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
-		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails));
+		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails) + " peer "
+		+ FloatToStringPrec(w3cPuppetSpeed[w3cGhostId], 2));
 	if (boat)
 	{
 		if (sails != 1)
@@ -875,6 +877,20 @@ function W3CTestClockRatio(engine : float, wallMs : int) : float
 	if (wallMs <= 500)  // a bogus span: assume real time
 		return 1.0;
 	return ClampF(engine * 1000.0 / wallMs, 0.1, 1.0);
+}
+
+// The ghost scenario whose checks a scenario uses (a peer on another clock, T98): ghost_wall and ghost_skew_slow are
+// judged as ghost_run, ghost_skew_fast as ghost_sprint.
+function W3CTestGhostKind() : name
+{
+	var scenario : name;
+
+	scenario = theGame.W3CTestWorldScenario();
+	if (scenario == 'ghost_wall' || scenario == 'ghost_skew_slow')
+		return 'ghost_run';
+	if (scenario == 'ghost_skew_fast')
+		return 'ghost_sprint';
+	return scenario;
 }
 
 // The scenarios whose orbiter runs on engine time (CLOCK in tools/test/ingame.sh): the clock line sets its scale, and the
@@ -1240,7 +1256,8 @@ timer function W3CTestTick(dt : float, id : int) : void
 			return;
 	}
 	else if (scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse'
-		|| scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'ghost_bump')
+		|| scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'ghost_bump'
+		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast')
 	{
 		if (!W3CTestGhost())
 			return;

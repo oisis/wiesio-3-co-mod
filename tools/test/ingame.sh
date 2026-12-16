@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -28,6 +28,7 @@ RECORDER=""  # a recording fakeclient joins the relay session
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 CLOCK=""     # the orbiter runs on the game's engine time (--time-scale from the script's clock line)
+SKEW=1       # with CLOCK: its clock runs SKEW times ours (a peer whose engine runs slower, its speeds overstated)
 EARLY=""     # the orbiter starts with the relay instead, before the game joins: it is player 1
 KEEP_USER=""  # the scenario writes the user settings (options page): back them up and restore them afterwards
 RELAY_ARGS=()  # extra relay arguments
@@ -49,6 +50,14 @@ case $SCENARIO in
     # 4.0 m/s of engine time (GHOST_RUN_SPEED): the run gait throughout; ghost_sprint: 4.0 and 6.6 m/s every 3 s. Both on
     # a clear orbit the script picks: round the fixture's start obstacles stop the puppet every lap (docs/re, T72)
     ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed "${GHOST_RUN_SPEED:-4.0}" --seconds 150) ;;
+    # Another machine's clock (T98): the peer's speeds are in its engine seconds. ghost_wall: the orbiter on wall time
+    # (engine/wall ratio 1 against ours 0.58-0.67), it says 2.4 m/s and runs 3.6-4.1 of our engine time; judged as
+    # ghost_run. ghost_skew_slow: its clock 0.6 of ours, it says 6.6 (a sprint) and runs 4.0; judged as ghost_run (no
+    # sprint sample). ghost_skew_fast: its clock 1.6 of ours, it says 2.5 and 4.0 and runs 4.0 and 6.4 (a sprint), the
+    # speed switching every 5 s of its clock; judged as ghost_sprint (scripts/w3c_test.ws).
+    ghost_wall) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 6 --orbit-speed 2.4 --seconds 150) ;;
+    ghost_skew_slow) FIXTURE=white-orchard RELAY=1 CLOCK=1 SKEW=0.6 ORBIT=(--orbit 6 --orbit-speed 6.6 --seconds 150) ;;
+    ghost_skew_fast) FIXTURE=white-orchard RELAY=1 CLOCK=1 SKEW=1.6 ORBIT=(--orbit 8 --orbit-speed 2.5 --orbit-speed-alt 4.0 5 --seconds 150) ;;
     ghost_sprint) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed 4.0 --orbit-speed-alt 6.6 3 --seconds 150) ;;
     # a mounted peer at a walk, 1.5 m/s of engine time (GHOST_HORSE_SPEED; a horse walks up to ~1.75 m/s, T31), on the
     # clear 8 m orbit the script picks (a horse turns in arcs, T30)
@@ -275,8 +284,9 @@ start_orbiter() {
         local scale
         scale=$(grep -aoE 'W3C-TEST-INFO clock [0-9.]+' "$SLOG" | tail -1 | awk '{print $3}' || true)
         [[ -n $scale ]] || finish 1 "ingame: no clock line before waiting for peer"
+        scale=$(awk -v s="$scale" -v k="$SKEW" 'BEGIN { printf "%.4f", s * k }')
         ORBIT+=(--time-scale "$scale")
-        echo "ingame: orbiter on engine time, scale $scale"
+        echo "ingame: orbiter on engine time x $SKEW, scale $scale"
     fi
     out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
     orbiter_pid=$!
