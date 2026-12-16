@@ -575,7 +575,10 @@ int main(int argc, char **argv)
         if (!silent && !record && now_ms() >= next_event) {
             if (event_n && events_queued < event_n && heard[event_to - 1]) { /* TO's instance is known: bind and queue */
                 struct w3c_rel_peer *to = &rel.peer[event_to];
-                w3c_rel_key(to, w3c_get_u32(tx.instance), heard[event_to - 1]);
+                if (w3c_rel_key(to, w3c_get_u32(tx.instance), heard[event_to - 1])) {
+                    fprintf(stderr, "fakeclient: --event-send: the target's instance changed, events in flight dropped\n");
+                    return 1;
+                }
                 for (uint32_t arg[3]; events_queued < event_n;) {
                     long i = events_queued + 1;
                     arg[0] = (uint32_t)((i - 1) % 0xffff + 1);

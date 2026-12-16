@@ -118,25 +118,27 @@ int main(void)
     struct w3c_event e;
     uint32_t arg[3];
 
-    /* a sender id out of range is ignored; forget drops one sender's unread events and keeps the others' order */
+    /* a sender id out of range is ignored */
     pair(1);
     send_hit(1);
     e = poll_a(0);
     w3c_rel_on_event(&rb, 0, &e);
     w3c_rel_on_event(&rb, W3C_MAX_PLAYERS + 1, &e);
     assert(rb.count == 0);
-    w3c_rel_on_event(&rb, 1, &e);
-    rb.ring[rb.head].from = 2; /* as if from player 2 */
-    w3c_rel_key(&rb.peer[3], B_PREFIX, A_PREFIX);
-    {
-        struct w3c_event x = e;
-        w3c_rel_on_event(&rb, 3, &x);
+
+    /* a full ring: nothing is acknowledged; freeing a slot advances expect and makes an ACK due without more input */
+    pair(1);
+    for (uint32_t i = 1; i <= W3C_REL_RING + 1; i++) {
+        struct w3c_event x = {.kind = W3C_EVENT_HIT, .seq = i, .ack = 1, .arg = {i, 1, 2}};
+        w3c_rel_on_event(&rb, 1, &x);
     }
-    assert(rb.count == 2);
-    w3c_rel_forget(&rb, 2);
-    assert(rb.count == 1 && rb.ring[rb.head].from == 3);
-    w3c_rel_forget(&rb, 3);
-    assert(rb.count == 0);
+    assert(rb.count == W3C_REL_RING && rb.peer[1].expect == 1 + W3C_REL_RING);
+    assert(w3c_rel_poll(&rb.peer[1], 0, &e) == 1 && e.ack == 1 + W3C_REL_RING && poll_none(&rb.peer[1], 0)); /* the 33rd waits */
+    {
+        struct w3c_rel_item it;
+        assert(w3c_rel_next(&rb, &it) && rb.peer[1].expect == 2 + W3C_REL_RING);
+    }
+    assert(w3c_rel_poll(&rb.peer[1], 0, &e) == 1 && e.kind == W3C_EVENT_ACK && e.ack == 2 + W3C_REL_RING);
 
     /* in order; the 9th is refused while 8 are in flight */
     pair(1);

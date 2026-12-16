@@ -152,7 +152,10 @@ int main(void)
     assert(w3c_unseal(&dec, &k, body) == 0);
     memset(&got, 0, sizeof got);
     got.type = W3C_EVENT;
-    assert(w3c_body_get(&got, body) == 0 && memcmp(&got.event, &p.event, sizeof got.event) == 0);
+    assert(w3c_body_get(&got, body) == 0);
+    assert(got.event.to == p.event.to && got.event.kind == p.event.kind && got.event.echo == p.event.echo);
+    assert(got.event.seq == p.event.seq && got.event.ack == p.event.ack);
+    assert(memcmp(got.event.arg, p.event.arg, sizeof got.event.arg) == 0);
     for (size_t i = 0; i < w3c_sealed_size(W3C_EVENT); i++) {
         struct w3c_packet f = dec;
         f.sealed[i] ^= 1;

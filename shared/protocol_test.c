@@ -54,7 +54,9 @@ static void body_roundtrip(const struct w3c_packet *in)
         assert(out.state.weather == in->state.weather);
         assert(memcmp(out.state.echo, in->state.echo, sizeof out.state.echo) == 0);
     } else if (in->type == W3C_EVENT) {
-        assert(memcmp(&out.event, &in->event, sizeof out.event) == 0);
+        assert(out.event.to == in->event.to && out.event.kind == in->event.kind && out.event.echo == in->event.echo);
+        assert(out.event.seq == in->event.seq && out.event.ack == in->event.ack);
+        assert(memcmp(out.event.arg, in->event.arg, sizeof out.event.arg) == 0);
     } else if (in->type == W3C_MOBS) {
         assert(out.mobs.encounter == in->mobs.encounter && out.mobs.slot == in->mobs.slot && out.mobs.count == in->mobs.count);
         assert(memcmp(out.mobs.rec, in->mobs.rec, sizeof out.mobs.rec) == 0);

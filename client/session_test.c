@@ -942,18 +942,48 @@ int main(void)
         assert(out.to == 3 && out.echo == peer_prefix);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2); /* one packet per call, oldest unsent first */
 
-        /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c */
+        /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
+         * read and nothing is lost */
         session_tick(&s, 2 + W3C_PONG_TIMEOUT_MS);
-        session_join_sent(&s, 0);
-        feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 3 + W3C_PONG_TIMEOUT_MS);
-        s.own_echo = OWN_ECHO;
+        assert(s.status != W3C_JOINED);
         ep.event.seq = 3;
         ep.seq = 31;
         assert(s.rel.peer[3].next - s.rel.peer[3].base == W3C_REL_WINDOW && s.rel.peer[3].expect == 3);
+        w3c_rel_on_event(&s.rel, 3, &ep.event); /* a ring item waits */
+        assert(!session_event_next(&s, &item) && s.rel.count == 1);
+        session_join_sent(&s, 0);
+        feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 3 + W3C_PONG_TIMEOUT_MS);
+        s.own_echo = OWN_ECHO;
+        feed(&s, gen_pkt(W3C_STATE, 3, 40, 7), 3 + W3C_PONG_TIMEOUT_MS);
         assert(event_peer(&s, 3) != NULL && session_take_event_drops(&s) == 0);
         assert(s.rel.peer[3].next - s.rel.peer[3].base == W3C_REL_WINDOW);
-        w3c_rel_on_event(&s.rel, 3, &ep.event); /* a ring item survives too */
-        assert(session_event_next(&s, &item) && item.ev.seq == 3);
+        assert(session_event_next(&s, &item) && item.ev.seq == 3 && session_take_event_drops(&s) == 0);
+
+        /* a delivered event is stale once its stream key changed: the peer's new instance, or our new echo */
+        w3c_rel_on_event(&s.rel, 3, &(struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = OWN_ECHO, .seq = 4, .ack = 1,
+                                                       .arg = {5, 6, 7}});
+        assert(s.rel.count == 1);
+        s.own_echo = OWN_ECHO + 1;
+        assert(!session_event_next(&s, &item) && session_take_event_drops(&s) == 1);
+        s.own_echo = OWN_ECHO;
+        assert(event_peer(&s, 3) != NULL);
+        session_take_event_drops(&s);
+        w3c_rel_on_event(&s.rel, 3, &(struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = OWN_ECHO, .seq = 5, .ack = 1,
+                                                       .arg = {5, 6, 7}});
+        assert(s.rel.count == 1);
+        s.peers[3].chan.instance[1] ^= 1; /* the id now holds another instance */
+        assert(!session_event_next(&s, &item) && session_take_event_drops(&s) == 1);
+        s.peers[3].chan.instance[1] ^= 1;
+        assert(event_peer(&s, 3) != NULL);
+        session_take_event_drops(&s);
+
+        /* an instance prefix of 0 is no stream */
+        {
+            uint8_t saved = s.peers[3].chan.instance[0];
+            memset(s.peers[3].chan.instance, 0, 4);
+            assert(event_peer(&s, 3) == NULL);
+            s.peers[3].chan.instance[0] = saved;
+        }
 
         /* a new instance of the peer, then a new own echo: the stream restarts, the events in flight are counted */
         s.own_echo = OWN_ECHO + 1;

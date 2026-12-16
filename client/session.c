@@ -156,7 +156,7 @@ static void on_look(struct w3c_session *s, const struct w3c_packet *p)
 static void on_mobs(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
-    if (!peer->present || p->gen != peer->gen || p->mobs.slot >= W3C_MOB_SLOTS)
+    if (!session_peer_alive(s, p->player, now_ms) || p->gen != peer->gen || p->mobs.slot >= W3C_MOB_SLOTS)
         return; /* w3c_body_get rejects a bad slot; it indexes the arrays below */
     peer->mobs[p->mobs.slot] = p->mobs;
     peer->mobs_seq[p->mobs.slot] = p->seq != 0 ? p->seq : 1;
@@ -173,24 +173,24 @@ int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t no
 }
 
 /* The EVENT stream with peer id, keyed to (our echo, its bound instance prefix): NULL while either is unknown. A changed
- * key drops the events in flight (counted) and the old membership's events not read yet. */
+ * key drops the events in flight (counted). */
 static struct w3c_rel_peer *event_peer(struct w3c_session *s, int id)
 {
     if (s->own_echo == 0 || !s->peers[id].chan.bound)
         return NULL;
     struct w3c_rel_peer *r = &s->rel.peer[id];
     uint32_t peer = w3c_get_u32(s->peers[id].chan.instance);
-    if (r->own != s->own_echo || r->peer != peer)
-        w3c_rel_forget(&s->rel, id); /* events of the old membership must not reach the reader as the new one's */
+    if (peer == 0) /* an EVENT with echo 0 is invalid on the wire */
+        return NULL;
     s->event_drops += w3c_rel_key(r, s->own_echo, peer);
     return r;
 }
 
 /* An EVENT counts only for the membership whose STATEs we accepted, and only if it is for us and carries our echo. */
-static void on_event(struct w3c_session *s, const struct w3c_packet *p)
+static void on_event(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     const struct w3c_peer *peer = &s->peers[p->player];
-    if (!peer->present || p->gen != peer->gen || p->event.to != s->own_id || p->event.echo != s->own_echo)
+    if (!session_peer_alive(s, p->player, now_ms) || p->gen != peer->gen || p->event.to != s->own_id || p->event.echo != s->own_echo)
         return;
     if (event_peer(s, p->player))
         w3c_rel_on_event(&s->rel, p->player, &p->event);
@@ -223,7 +223,15 @@ int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct
 
 int session_event_next(struct w3c_session *s, struct w3c_rel_item *out)
 {
-    return w3c_rel_next(&s->rel, out);
+    if (s->status != W3C_JOINED)
+        return 0;
+    while (w3c_rel_next(&s->rel, out)) {
+        const struct w3c_peer *peer = &s->peers[out->from];
+        if (out->own == s->own_echo && peer->present && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
+            return 1;
+        s->event_drops++; /* released under a membership that is gone */
+    }
+    return 0;
 }
 
 int session_take_event_drops(struct w3c_session *s)
@@ -409,7 +417,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         else if (p->type == W3C_LOOK)
             on_look(s, p);
         else if (p->type == W3C_EVENT)
-            on_event(s, p);
+            on_event(s, p, now_ms);
         else
             on_mobs(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {
