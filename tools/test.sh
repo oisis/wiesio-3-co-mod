@@ -14,6 +14,12 @@ esac
 
 echo "== level 0: static"
 tools/build.sh
+# T108: while an in-game test lives, build.sh must leave out/ alone (this shell stands in for the test)
+mkdir -p test-results && echo "$$" >test-results/out-in-use.pid
+if tools/build.sh 2>/dev/null || [[ ! -f out/fakeclient ]]; then
+    rm -f test-results/out-in-use.pid; echo "FAIL build.sh rebuilt out/ during an in-game test" >&2; exit 1
+fi
+rm -f test-results/out-in-use.pid
 mapfile -t sh_files < <(find tools -name '*.sh' | sort)
 docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable "${sh_files[@]}"
 mapfile -t ps_files < <(find tools -name '*.ps1' | sort)

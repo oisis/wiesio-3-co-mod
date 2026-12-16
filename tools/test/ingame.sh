@@ -171,11 +171,16 @@ watch_menu() {
     echo "ingame: main menu after $((SECONDS - launched)) s"
 }
 
+# out/ is in use until the game is gone: tools/build.sh refuses to rebuild it while this pid lives.
+IN_USE=test-results/out-in-use.pid
+echo "$$" >"$IN_USE"
+
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
     local f rc=$?
     set +e  # a failed step must not skip the fixture removal
     rm -f "$CONTROL"
+    [[ $(cat "$IN_USE" 2>/dev/null) != "$$" ]] || rm -f "$IN_USE"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     stop_space

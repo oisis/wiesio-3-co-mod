@@ -49,6 +49,9 @@ A change that only adds a packet type no scenario uses yet (like EVENT before it
 0–2; its first script user brings the scenario.
 
 Rules:
+- `tools/test/ingame.sh` marks `out/` as in use (`test-results/out-in-use.pid`) until the game is gone, and
+  `tools/build.sh` refuses to rebuild it meanwhile: a rebuild mid-run swaps the fakeclient and the sources under a
+  running test.
 - Test mode holds a no-save lock for the whole test session (T82): the game's 10 min autosave would otherwise write
   into the user's saves during a long scenario.
 - A new behaviour ships with the smallest test that fails if it breaks: unit test for logic, a fakeclient

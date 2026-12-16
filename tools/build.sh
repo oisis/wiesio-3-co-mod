@@ -20,6 +20,10 @@ CFLAGS=(-std=c11 -Wall -Wextra -Werror -O2 "-DW3C_VERSION=\"$VERSION\"" -DW3C_VE
 WIN=(-target x86_64-windows-gnu)
 LINUX=(-target x86_64-linux-musl)
 
+# A running tools/test/ingame.sh uses out/ (its fakeclient, the installed copy's sources): never pull it away.
+if pid=$(cat test-results/out-in-use.pid 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+    echo "build: an in-game test (pid $pid) is using out/; wait for it to finish" >&2; exit 1
+fi
 rm -rf out && mkdir -p out/test out/obj  # stale outputs (deleted tests) must not survive
 
 # Monocypher (third_party/monocypher, vendored unmodified) is compiled on its own: its flags, no -Werror. The plugin,
