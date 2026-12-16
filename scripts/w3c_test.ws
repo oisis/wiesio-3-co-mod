@@ -560,18 +560,21 @@ function W3CTestSpawnWolves() : void
 	var z : float;
 	var k : int;
 	var tags : array<name>;
+	var wolf : CEntity;
 
 	tpl = (CEntityTemplate)LoadResource("characters\npc_entities\monsters\wolf_lvl1.w2ent", true);
 	tags.PushBack('w3c_test_wolf');
-	p = GetWorldPosition();
-	for (k = 0; k < 4; k += 1)
+	p = w3cBumpStart;  // the orbit's centre
+	for (k = 0; tpl && k < 4; k += 1)
 	{
 		spot = p + VecFromHeading(90.0 * k) * 16.0;
 		if (theGame.GetWorld().NavigationComputeZ(spot, p.Z - 8.0, p.Z + 8.0, z))
 			spot.Z = z;
 		else
 			spot.Z = p.Z;
-		w3cGhostWolves.PushBack(theGame.CreateEntity(tpl, spot, EulerAngles(0, 0, 0), true, false, false, PM_DontPersist, tags));
+		wolf = theGame.CreateEntity(tpl, spot, EulerAngles(0, 0, 0), true, false, false, PM_DontPersist, tags);
+		if (wolf)
+			w3cGhostWolves.PushBack(wolf);
 	}
 	LogChannel('W3C', "W3C-TEST-INFO wolves " + IntToString(w3cGhostWolves.Size()));
 }
@@ -692,7 +695,8 @@ function W3CTestGhostMove() : void
 // ghost_boat: in its boat in every sample, the player can never board it, the boat within 3 m in 90 % (it glides
 // toward the lead point, T54), at most 3 teleports; then the orbiter leaves and no puppet boat may remain.
 // ghost_gallop: as ghost_horse at a gallop on a 16 m orbit, within 5 m, no teleport and a mean horse speed above 5 m/s (T79),
-// with four spawned wolves on the orbit, one within 10 m of the puppet in at least 3 samples (T83).
+// with four spawned wolves on the orbit, one within 10 m of the puppet in at least 3 samples after the first, and the
+// horse never above 9 m/s (T83).
 // ghost_horse: on its horse in every sample, every sample within 3 m, at most 1 teleport while sampling and a mean
 // horse speed above 0.8 m/s: the horse turns toward its move direction and walks the clear 8 m orbit (T74 measured a
 // maximum error of 1.64 m without a teleport; before the turn, 7.17 m and a teleport every 4-5 s).
@@ -748,9 +752,15 @@ function W3CTestGhostSample() : bool
 	if (err < 0.0)
 		return W3CTestGhostFail("the puppet vanished after " + IntToString(w3cGhostSamples) + " samples");
 	if (gallop && w3cGhostSamples == 0)
+	{
 		W3CTestSpawnWolves();
-	if (gallop && W3CTestNearestWolf() <= 10.0)
+		if (w3cGhostWolves.Size() == 0)
+			return W3CTestGhostFail("harness: no wolf spawned");
+	}
+	if (gallop && w3cGhostSamples > 0 && W3CTestNearestWolf() <= 10.0)  // not on the spawn tick: the ring alone is near
 		w3cGhostWolfNear += 1;
+	if (gallop && v > 9.0)  // gallop 6.1-6.4 m/s; a horse bolting from the wolves runs 11.5-12.1 (T83)
+		return W3CTestGhostFail("the horse ran " + FloatToStringPrec(v, 2) + " m/s in sample " + IntToString(w3cGhostSamples + 1));
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
 		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails));
