@@ -58,3 +58,6 @@ Rules:
 Level 2 runs every case on a clean network, then the state-relay cases again with loss and latency:
 `tc netem` inside the relay container (`delay 80ms 20ms loss 5% reorder 2%`). The unreliable channel must
 tolerate it; the reliable channel must deliver every event exactly once and in order.
+
+A failed level 2 run keeps every case's fakeclient output and the relay log in `test-results/<time>-net/` and prints
+the path.

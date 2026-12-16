@@ -381,6 +381,11 @@ if grep -l '^UNOPENED' "$TMP"/* >/dev/null 2>&1; then  # a STATE or LOOK of anot
     echo "FAIL unopened: $(grep -l '^UNOPENED' "$TMP"/* | xargs -n1 basename | tr '\n' ' ')"; failed=1
 fi
 if ((failed)); then
-    docker logs "$NAME" 2>&1 | tail -n 60
+    keep="test-results/$(date +%Y%m%d_%H%M%S)-net"  # every case's fakeclient output and the relay log, for a flaky case
+    mkdir -p "$keep"
+    cp -r "$TMP"/. "$keep"/
+    docker logs "$NAME" >"$keep/relay.log" 2>&1 || true
+    tail -n 60 "$keep/relay.log"
+    echo "net: logs kept in $keep"
     exit 1
 fi
