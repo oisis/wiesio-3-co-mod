@@ -1639,9 +1639,9 @@ var w3cMobTestItems : int;
 @addField(CR4Player)
 var w3cMobTestDead : float;
 
-// Mean error of the puppets to the authority's monsters over 5 samples, m. Measured next to the player: 2.61-2.73 at a
-// trot (3 runs), 2.21 at a run (catching up by teleport: a puppet wolf sprints at only 3-4 m/s, docs/re section 1.9);
-// the player puppet at a run trails 2.9-3.8 (T29). The worst mean plus ~0.8 m.
+// Mean error of the puppets to the authority's monsters over 5 samples, m. Measured next to the player: 2.49-2.73 at a
+// trot (6 runs, +0.8 m margin), 2.21-3.13 at a run (2 runs; catching up by teleport: a puppet wolf sprints at only
+// 2.7-4 m/s, docs/re section 1.9); the player puppet at a run trails 2.9-3.8 (T29).
 function W3CTestMobLimit() : float
 {
 	return 3.5;
