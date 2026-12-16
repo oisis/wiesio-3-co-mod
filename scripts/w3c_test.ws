@@ -24,9 +24,6 @@ var w3cTestMenuTime : float;
 var w3cTestWorldUp : bool;
 
 @addField(CR4Game)
-var w3cTestSaveLock : int;
-
-@addField(CR4Game)
 var w3cTestTutorialLogged : bool;
 
 @addMethod(CR4Game)
@@ -99,12 +96,14 @@ function OnTick() : void
 @addMethod(CR4Game)
 function W3CTestOnWorldUp() : void
 {
+	var lock : int;
+
 	if (w3cTestPhase != 2)
 		return;
 	w3cTestWorldUp = true;
 	// The game autosaves every 10 min (bin/config/base/gameplay.ini AutosaveTimeInterval) into the user's saves: a
 	// 13 min scenario wrote one (T82). The lock lives as long as the test session; the game exits at its end.
-	CreateNoSaveLock("w3c_test", w3cTestSaveLock, true, false);
+	CreateNoSaveLock("w3c_test", lock, true, false);
 }
 
 @wrapMethod(CR4Game)
@@ -1104,6 +1103,13 @@ timer function W3CTestTick(dt : float, id : int) : void
 	if (w3cTestDone || !theGame.W3CTestWorldReady())
 		return;
 
+	if (!theGame.AreSavesLocked())  // the test session's no-save lock (T82): a scenario must never autosave
+	{
+		LogChannel('W3C', "W3C-TEST FAIL " + NameToString(theGame.W3CTestWorldScenario()) + ": saves are not locked");
+		w3cTestDone = true;
+		theGame.RequestExit();
+		return;
+	}
 	w3cTestTime += dt;
 	scenario = theGame.W3CTestWorldScenario();
 	if (scenario == 'connect')
