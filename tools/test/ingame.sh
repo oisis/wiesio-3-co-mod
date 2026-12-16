@@ -214,6 +214,8 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+trap 'exit 130' INT  # bash skips the EXIT trap on a signal it dies of: exit instead, so cleanup runs
+trap 'exit 143' TERM
 echo "$$" >"$IN_USE"  # after the trap: no exit can leave it behind
 finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
@@ -390,7 +392,7 @@ check_mob_host() {
 # mob_hit_client: the authority (the fakeclient) got at least 2 HITs for a mob of the pack, each with damage >= 1
 check_mob_hit_client() {
     awk '
-        $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $4 >= 1 && $4 <= 65535 { n++ }
+        $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $6 <= 2147483647 && $4 >= 1 && $4 <= 6 { n++ }
         END { if (n < 2) { printf "%d HIT events at the authority, expected at least 2\n", n; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
@@ -398,6 +400,7 @@ check_mob_hit_client() {
 check_mob_hit_host() {
     grep -q 'W3C mob hit refused unknown-pack from' "$SLOG" || { echo "no unknown-pack refusal"; return 1; }
     grep -q 'W3C mob hit refused unknown-mob from' "$SLOG" || { echo "no unknown-mob refusal"; return 1; }
+    grep -qE 'W3C mob hit [0-9]+ [0-9]+ [0-9]+ hp [0-9.]+ -> 0(\.0)?[[:space:]]*$' "$SLOG" || { echo "no HIT took a wolf to 0 health"; return 1; }
 }
 
 check_send_state() {

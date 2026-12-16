@@ -21,7 +21,7 @@ WIN=(-target x86_64-windows-gnu)
 LINUX=(-target x86_64-linux-musl)
 
 # A running tools/test/ingame.sh uses out/ (its fakeclient, the installed copy's sources): never pull it away.
-if pid=$(cat test-results/out-in-use.pid 2>/dev/null) && kill -0 "$pid" 2>/dev/null; then
+if pid=$(cat test-results/out-in-use.pid 2>/dev/null) && [[ $pid =~ ^[1-9][0-9]*$ ]] && kill -0 "$pid" 2>/dev/null; then
     echo "build: an in-game test (pid $pid) is using out/; wait for it to finish" >&2; exit 1
 fi
 rm -rf out && mkdir -p out/test out/obj  # stale outputs (deleted tests) must not survive

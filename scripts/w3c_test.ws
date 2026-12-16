@@ -2071,6 +2071,7 @@ function W3CTestMobHitHost() : bool
 		{
 			Teleport(npc.GetWorldPosition() + Vector(8.0, 0.0, 0.0, 0.0));
 			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;  // the 90 s below are the HITs' own
 			LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the fakeclient here, next to us
 		}
 		return false;

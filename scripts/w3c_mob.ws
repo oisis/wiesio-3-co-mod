@@ -704,7 +704,7 @@ function W3CMobHost(hosting : bool, now : float) : void
 				continue;
 			}
 			hp = 0;
-			if (npc.IsAlive())
+			if (npc.IsAlive() && npc.GetHealth() > 0.0)  // IsAlive lags a death by a second or more
 				hp = Clamp((int)(npc.GetHealthPercents() * 255.0 + 0.5), 1, 255);  // 0 means dead
 			p = npc.GetWorldPosition();
 			W3C_SetMob(slot, i, w3cMobHostId[k], w3cMobHostCode[k], hp, p.X, p.Y, p.Z, npc.GetHeading(),
