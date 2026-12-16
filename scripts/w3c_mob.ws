@@ -231,7 +231,8 @@ function W3CMobTick(area : int) : void
 	}
 	if (w3cMobSaveAt > 0.0 && now - w3cMobSaveAt > W3CMobSaveMax())
 	{
-		LogChannel('W3C', "W3C mob save never completed: off again");
+		if (W3CMobAnyOff())
+			LogChannel('W3C', "W3C mob save never completed: off again");
 		W3CMobSaving(false);
 	}
 	if (now - w3cMobScan >= 1.0)
@@ -483,18 +484,14 @@ function W3CMobSaving(saving : bool) : void
 	var slot : int;
 
 	w3cMobSaveAt = 0.0;
+	if (saving)  // also with nothing off yet: no takeover may switch a pack off during the save
+		w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
 	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
-	{
 		if (w3cMobOff[slot])
-		{
 			w3cMobOff[slot].enabled = saving;
-			if (saving)
-				w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
-		}
-	}
 }
 
-// Engine time of an OnSaveStarted that set a claimed encounter on (0: none). A save that never completes (seen under a
+// Engine time of the last OnSaveStarted not completed yet (0: none). A save that never completes (seen under a
 // no-save lock, T101) must not leave it on: the tick switches it off again after W3CMobSaveMax.
 @addField(CR4Player)
 var w3cMobSaveAt : float;
@@ -502,6 +499,17 @@ var w3cMobSaveAt : float;
 function W3CMobSaveMax() : float
 {
 	return 20.0;  // a PC save takes seconds; long enough not to cut one short, short enough to bound a lost one
+}
+
+@addMethod(CR4Player)
+function W3CMobAnyOff() : bool
+{
+	var slot : int;
+
+	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
+		if (w3cMobOff[slot])
+			return true;
+	return false;
 }
 
 // Whether a slot already holds our encounter of this hash switched off.
