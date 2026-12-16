@@ -44,9 +44,9 @@ case $SCENARIO in
     # a clear orbit the script picks: round the fixture's start obstacles stop the puppet every lap (docs/re, T72)
     ghost_run) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 6 --orbit-speed "${GHOST_RUN_SPEED:-4.0}" --seconds 90) ;;
     ghost_sprint) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed 4.0 --orbit-speed-alt 6.6 3 --seconds 90) ;;
-    # a mounted peer at a walk, ~1.5 m/s in the game (a horse walks up to ~1.75 m/s, T31), on a wide circle (a horse
-    # turns in arcs, T30)
-    ghost_horse) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 0.9 --mounted --seconds 90) ;;
+    # a mounted peer at a walk, 1.5 m/s of engine time (GHOST_HORSE_SPEED; a horse walks up to ~1.75 m/s, T31), on the
+    # clear 8 m orbit the script picks (a horse turns in arcs, T30)
+    ghost_horse) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed "${GHOST_HORSE_SPEED:-1.5}" --mounted --seconds 90) ;;
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away

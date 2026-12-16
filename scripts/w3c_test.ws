@@ -189,9 +189,23 @@ var w3cGhostId : int;
 @addField(CR4Player)
 var w3cGhostUpTime : float;
 
-// Wall clock (ms) when the ghost scenario started its 2 s wait: the engine/wall ratio the orbiter runs at (T70).
+// Engine time and wall clock (ms) when the ghost scenario's 3 s clock window started (2 s after the move): the
+// engine/wall ratio the orbiter runs at (T70, T78).
+@addField(CR4Player)
+var w3cClockFrom : float;
+
 @addField(CR4Player)
 var w3cClockMs : int;
+
+// The clock line's ratio, and engine time and wall clock (ms) at the first sample: the pace check at the last one
+@addField(CR4Player)
+var w3cClockRatio : float;
+
+@addField(CR4Player)
+var w3cSampleFrom : float;
+
+@addField(CR4Player)
+var w3cSampleMs : int;
 
 // Id of a live puppet, 0 if none. The tag lookup also catches a puppet the field lost track of.
 @addMethod(CR4Player)
@@ -600,6 +614,7 @@ function W3CTestGhostMove() : void
 @addMethod(CR4Player)
 function W3CTestGhostSample() : bool
 {
+	var ratio : float;
 	var err : float;
 	var gait : int;
 	var v : float;
@@ -696,6 +711,11 @@ function W3CTestGhostSample() : bool
 		w3cGhostLastGait = gait;
 	}
 	w3cGhostSamples += 1;
+	if (w3cGhostSamples == 1)
+	{
+		w3cSampleFrom = w3cTestTime;
+		w3cSampleMs = theGame.GetLocalTimeAsMilliseconds();
+	}
 	if (err <= limit)
 		w3cGhostGood += 1;
 	if (gait >= 2)
@@ -704,6 +724,10 @@ function W3CTestGhostSample() : bool
 	w3cGhostNext += 1.0;
 	if (w3cGhostSamples < 30)
 		return false;
+	ratio = W3CTestClockRatio(w3cTestTime - w3cSampleFrom, theGame.GetLocalTimeAsMilliseconds() - w3cSampleMs);
+	if (W3CTestOnEngineTime() && AbsF(ratio / w3cClockRatio - 1.0) > 0.1)
+		return W3CTestGhostFail("harness: the engine ran " + FloatToStringPrec(ratio, 3) + " s a wall second while sampling, the orbiter "
+			+ FloatToStringPrec(w3cClockRatio, 3) + ": its speed is off");
 	if ((!run && !horse && !swim && !boat && w3cGhostGood * 10 < w3cGhostSamples * 9) || (run && w3cGhostGood < w3cGhostSamples))
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
@@ -738,18 +762,25 @@ function W3CTestGhostSample() : bool
 	return true;
 }
 
-// Engine seconds per wall second over the last wait, for the orbiter's --time-scale (ingame.sh reads it before it
-// starts the orbiter). Below 15 fps the engine clamps a frame to 1/15 s and runs slower than the wall clock.
-function W3CTestClock(engine : float, wallMs : int)
+// Engine seconds per wall second over a span. Below 15 fps the engine clamps a frame to 1/15 s and runs slower than the
+// wall clock.
+function W3CTestClockRatio(engine : float, wallMs : int) : float
 {
-	var ratio : float;
-
-	ratio = 1.0;
 	if (wallMs < 0)  // the local clock passed midnight, if it counts the time of day (UNKNOWN)
 		wallMs += 86400000;
-	if (wallMs > 500)  // a bogus span: assume real time
-		ratio = ClampF(engine * 1000.0 / wallMs, 0.1, 1.0);
-	LogChannel('W3C', "W3C-TEST-INFO clock " + FloatToStringPrec(ratio, 3));
+	if (wallMs <= 500)  // a bogus span: assume real time
+		return 1.0;
+	return ClampF(engine * 1000.0 / wallMs, 0.1, 1.0);
+}
+
+// The scenarios whose orbiter runs on engine time (CLOCK in tools/test/ingame.sh): the clock line sets its scale, and the
+// sampling checks the engine kept that pace (T78: a scale taken while the world streamed in was 0.24 against 0.64).
+function W3CTestOnEngineTime() : bool
+{
+	var scenario : name;
+
+	scenario = theGame.W3CTestWorldScenario();
+	return scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse';
 }
 
 @addMethod(CR4Player)
@@ -761,10 +792,17 @@ function W3CTestGhost() : bool
 	{
 		W3CTestGhostMove();
 		w3cGhostUpTime = w3cTestTime;
-		w3cClockMs = theGame.GetLocalTimeAsMilliseconds();
+		w3cClockFrom = 0.0;
 		w3cGhostPhase = 1;
 	}
-	else if (w3cGhostPhase == 1 && w3cTestTime - w3cGhostUpTime >= 2.0)
+	else if (w3cGhostPhase == 1 && w3cClockFrom == 0.0 && w3cTestTime - w3cGhostUpTime >= 2.0)
+	{
+		// the clock is measured after the move has settled: the world streams in round the new spot for a while and the
+		// engine runs slower then (T78: 0.24 measured in the first 2 s, 0.64 over the sampling)
+		w3cClockFrom = w3cTestTime;
+		w3cClockMs = theGame.GetLocalTimeAsMilliseconds();
+	}
+	else if (w3cGhostPhase == 1 && w3cClockFrom > 0.0 && w3cTestTime - w3cClockFrom >= 3.0)
 	{
 		id = W3CTestAnyPuppet();
 		if (id != 0)
@@ -773,7 +811,8 @@ function W3CTestGhost() : bool
 			return W3CTestGhostFail("the player does not swim at the river spot");
 		if (w3cGhostNoOrbit)
 			return W3CTestGhostFail("no spot with a clear orbit");
-		W3CTestClock(w3cTestTime - w3cGhostUpTime, theGame.GetLocalTimeAsMilliseconds() - w3cClockMs);
+		w3cClockRatio = W3CTestClockRatio(w3cTestTime - w3cClockFrom, theGame.GetLocalTimeAsMilliseconds() - w3cClockMs);
+		LogChannel('W3C', "W3C-TEST-INFO clock " + FloatToStringPrec(w3cClockRatio, 3));
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cBumpStart = GetWorldPosition();
 		w3cGhostUpTime = w3cTestTime;
