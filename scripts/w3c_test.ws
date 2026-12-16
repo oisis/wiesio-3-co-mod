@@ -1968,10 +1968,13 @@ var w3cMobTestHp : array<float>;  // mob_hit_client: each puppet's health at its
 @addField(CR4Player)
 var w3cMobTestXp : int;  // mob_hit_client, mob_client: our XP before a puppet's death
 
+@addField(CR4Player)
+var w3cMobTestTries : int;  // mob_hit_client: Aard casts (T110)
+
 // mob_hit_client (T105, T109, T111): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the
 // player stands 1.6 m from the puppet of record 0 (id 1) facing it and swings; no live puppet may lose health (the
 // authority alone decides). The orbiter kills record 0 after 2 HITs on it (--mob-dead-after): our kill, so our XP must
-// rise. A puppet's own hit on us is swallowed (T115). That the authority got the HITs, with what the hits deal, is
+// rise. A puppet's own hit on us is swallowed (T115). Then Aard on a live puppet sends its knockdown as an EFFECT (T110). That the authority got the HITs, with what the hits deal, is
 // checked by tools/test/ingame.sh (fakeclient log).
 @addMethod(CR4Player)
 function W3CTestMobHitClient() : bool
@@ -2034,6 +2037,43 @@ function W3CTestMobHitClient() : bool
 			return W3CTestGhostFail(why);
 		LogChannel('W3C', "W3C-TEST-INFO mob hit xp " + IntToString(w3cMobTestXp) + " -> "
 			+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
+		w3cMobTestPhase = 4;
+		w3cMobTestNext = w3cTestTime;
+		SetForceCanAttackWhenNotInCombat(2);  // a sign on a monster not in combat would be the friendly cast
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // T110: Aard on a live puppet, at most 6 casts 4 s apart, until its knockdown went out
+	{
+		if (w3cMobEffectSent >= 1)
+		{
+			w3cMobTestPhase = 5;
+			w3cMobTestNext = w3cTestTime + 3.0;  // the EFFECT's delivery
+			return false;
+		}
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		if (w3cMobTestTries >= 6)
+			return W3CTestGhostFail("no EFFECT sent after 6 Aard casts");
+		for (k = 0; k < w3cMobs.Size(); k += 1)
+			if (w3cMobs[k] && !w3cMobKilled[k])
+				break;
+		if (k >= w3cMobs.Size())
+			return W3CTestGhostFail("harness: no live puppet for Aard");
+		pos = w3cMobs[k].GetWorldPosition();
+		dir = VecNormalize2D(GetWorldPosition() - pos);
+		TeleportWithRotation(pos + dir * 2.5, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
+		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
+		GetWitcherPlayer().SetEquippedSign(ST_Aard);
+		SetupCombatAction(EBAT_CastSign, BS_Pressed);
+		w3cMobTestTries += 1;
+		w3cMobTestNext = w3cTestTime + 4.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 5)
+	{
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO mob effect after " + IntToString(w3cMobTestTries) + " Aard casts");
 		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
 		return true;
 	}

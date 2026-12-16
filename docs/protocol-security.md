@@ -162,7 +162,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 252 (v11) | sealed: nonce 24, body 200 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12, v13) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
@@ -209,6 +209,18 @@ its STATE, so a modified client passes it; it stops an honest client's stale or 
 Known limit, accepted for PvE co-op: because the damage is clamped to the maximum health and not to what the sender's
 weapon can do, a modified client can kill any monster of the pack with one HIT, up to 60 a second through the relay's
 bucket. PvP needs a host-side cap, for example damage the host computes from the attacker's weapon and stats.
+
+EFFECT (kind 2, protocol 13, T110). A member's hit that carries an effect (Aard's knockdown, Igni's burning) sends one
+EFFECT per effect: mob id, encounter, a code from `enum w3c_effect` (knockdown, burning, bleeding, poison, stagger). The
+plugin refuses any other code on both ends (`w3c_event_valid`), so a v12 peer, which would drop the unknown kind and stall
+the stream behind it, cannot join a v13 session (the protocol version is the check). The host runs the HIT checks above
+except the damage one, refuses a code it cannot map (`effect`, unreachable through the plugin), and puts the game's
+default effect of that type on its monster, with the sender's puppet as the creator (the default strength does not
+depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVENT bucket and its refusal log; applied
+EFFECTs have their own rate-limited log line. Known limit, accepted for PvE co-op: a modified client can keep a monster
+knocked down or burning (up to 60 EFFECTs a second); PvP needs a host-side cooldown per effect and monster. Known gap: the
+client's puppet does not show the effect (MOBS carries positions only), so the authority's wolf lies down or burns while
+the puppet stands (backlog).
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

@@ -11,7 +11,8 @@ import function W3C_SetMob(slot : int, i : int, id : int, template : int, hp : i
 	yaw : float, speed : float);
 import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
-// Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage). W3C_NextEvent captures the next one,
+// Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage), kind 2 = EFFECT (mob id, encounter hash,
+// effect code, T110). W3C_NextEvent captures the next one,
 // W3C_EventField reads it right after: 0 sender id, 1..3 the arguments.
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
 import function W3C_NextEvent() : int;
@@ -188,6 +189,15 @@ var w3cMobAppliedLogAt : float;  // the host's applied-HIT log
 
 @addField(CR4Player)
 var w3cMobHitApplied : int;  // read by the mob scenarios
+
+@addField(CR4Player)
+var w3cMobEffectApplied : int;  // T110, the host's
+
+@addField(CR4Player)
+var w3cMobEffectLogAt : float;  // the host's applied-EFFECT log
+
+@addField(CR4Player)
+var w3cMobEffectSent : int;  // read by mob_hit_client (T110)
 
 @addField(CR4Player)
 var w3cMobHitRefused : int;
@@ -902,7 +912,7 @@ function ProcessAction(act : W3DamageAction)
 	if (pass || ours)
 		wrappedMethod(act);
 	if (ours)
-		thePlayer.W3CMobHitSend(npc, act.GetDamageDealt(), raw);
+		thePlayer.W3CMobHitSend(npc, act, raw);
 }
 
 @addMethod(CR4Player)
@@ -911,15 +921,22 @@ function W3CMobIsKilling() : bool
 	return w3cMobKilling;
 }
 
-// A hit of ours on a puppet of the current pack goes to the authority.
+// A hit of ours on a puppet of the current pack goes to the authority: a HIT with what it deals, when at least 1, and an
+// EFFECT for each kind of effect it carries that the wire knows (T110; an Aard deals 0 and knocks down).
 @addMethod(CR4Player)
-function W3CMobHitSend(npc : CNewNPC, dealt : float, raw : float) : void
+function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 {
 	var k : int;
 	var damage : int;
 	var slot : int;
 	var other : CNewNPC;
 	var now : float;
+	var dealt : float;
+	var effects : array<SEffectInfo>;
+	var codes : array<int>;
+	var code : int;
+	var i : int;
+	var refused : bool;
 
 	for (k = 0; k < w3cMobs.Size(); k += 1)
 	{
@@ -928,26 +945,47 @@ function W3CMobHitSend(npc : CNewNPC, dealt : float, raw : float) : void
 			break;
 	}
 	slot = k / W3CMobMax();
-	damage = RoundMath(dealt);  // RoundF truncates (docs/re section 1.9)
-	if (k >= w3cMobs.Size() || w3cMobEnc[slot] == 0 || w3cMobAuth == 0 || w3cMobKilled[k] || damage < 1)
+	if (k >= w3cMobs.Size() || w3cMobEnc[slot] == 0 || w3cMobAuth == 0 || w3cMobKilled[k])
 		return;
-	if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
-	{
-		w3cMobHitAt[k] = theGame.GetEngineTimeAsSeconds();
-		w3cMobHitSent += 1;
-		LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage) + " raw "
-			+ FloatToStringPrec(raw, 2) + " dealt " + FloatToStringPrec(dealt, 2));
-		return;
-	}
 	now = theGame.GetEngineTimeAsSeconds();
-	if (now - w3cMobHitLogAt >= W3CMobHitLogGap())
+	dealt = act.GetDamageDealt();
+	damage = RoundMath(dealt);  // RoundF truncates (docs/re section 1.9)
+	if (damage >= 1)
+	{
+		if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
+		{
+			w3cMobHitAt[k] = now;
+			w3cMobHitSent += 1;
+			LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage) + " raw "
+				+ FloatToStringPrec(raw, 2) + " dealt " + FloatToStringPrec(dealt, 2));
+		}
+		else
+			refused = true;
+	}
+	act.GetEffects(effects);
+	for (i = 0; i < effects.Size(); i += 1)
+	{
+		code = W3CMobEffectCode(effects[i].effectType);
+		if (code == 0 || codes.Contains(code))
+			continue;
+		codes.PushBack(code);
+		if (W3C_SendEvent(w3cMobAuth, 2, w3cMobId[k], w3cMobEnc[slot], code) != 0)
+		{
+			w3cMobHitAt[k] = now;  // a helper's knockdown is a part in the kill too
+			w3cMobEffectSent += 1;
+			LogChannel('W3C', "W3C mob effect sent " + IntToString(w3cMobId[k]) + " " + IntToString(code));
+		}
+		else
+			refused = true;
+	}
+	if (refused && now - w3cMobHitLogAt >= W3CMobHitLogGap())
 	{
 		w3cMobHitLogAt = now;
 		LogChannel('W3C', "W3C mob hit refused by the plugin");
 	}
 }
 
-// T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse). Only HIT is known.
+// T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -955,7 +993,7 @@ function W3CMobEvents(hosting : bool, area : int) : void
 	var from : int;
 	var id : int;
 	var enc : int;
-	var damage : int;
+	var value : int;
 
 	kind = W3C_NextEvent();
 	while (kind != 0)
@@ -963,18 +1001,61 @@ function W3CMobEvents(hosting : bool, area : int) : void
 		from = W3C_EventField(0);
 		id = W3C_EventField(1);
 		enc = W3C_EventField(2);
-		damage = W3C_EventField(3);
-		if (kind == 1)
-			W3CMobHostHit(hosting, area, from, id, enc, damage);
+		value = W3C_EventField(3);
+		if (kind == 1 || kind == 2)
+			W3CMobHostHit(hosting, area, from, kind, id, enc, value);
 		kind = W3C_NextEvent();
 	}
 }
 
-// A client's claim that it hit one of our monsters. The host checks only what it can: the sender is here, the pack and
-// the monster are ours and alive, the sender is within reach. The damage is the client's word, clamped to the monster's
-// health: one HIT at most kills (docs/protocol-security.md).
+// T110: the wire's effect codes (shared/protocol.h, enum w3c_effect) and the game's effects they stand for. A knockdown
+// is a plain knockdown on the authority's monster (the sign's applicator picks one by the caster's power on the sender's
+// side, which the authority does not have).
+function W3CMobEffectCode(type : EEffectType) : int
+{
+	switch (type)
+	{
+		case EET_KnockdownTypeApplicator:
+		case EET_Knockdown:
+		case EET_HeavyKnockdown:
+			return 1;
+		case EET_Burning:
+			return 2;
+		case EET_Bleeding:
+			return 3;
+		case EET_Poison:
+			return 4;
+		case EET_Stagger:
+		case EET_LongStagger:
+			return 5;
+	}
+	return 0;
+}
+
+function W3CMobEffectType(code : int) : EEffectType
+{
+	switch (code)
+	{
+		case 1:
+			return EET_Knockdown;
+		case 2:
+			return EET_Burning;
+		case 3:
+			return EET_Bleeding;
+		case 4:
+			return EET_Poison;
+		case 5:
+			return EET_Stagger;
+	}
+	return EET_Undefined;
+}
+
+// A client's claim that it hit one of our monsters (kind 1, HIT: value the damage) or put an effect on it (kind 2, EFFECT:
+// value the effect code, T110). The host checks only what it can: the sender is here, the pack and the monster are ours
+// and alive, the sender is within reach. The damage is the client's word, clamped to the monster's health: one HIT at
+// most kills (docs/protocol-security.md). An effect is the game's default one.
 @addMethod(CR4Player)
-function W3CMobHostHit(hosting : bool, area : int, from : int, id : int, enc : int, damage : int) : void
+function W3CMobHostHit(hosting : bool, area : int, from : int, kind : int, id : int, enc : int, value : int) : void
 {
 	var slot : int;
 	var i : int;
@@ -986,13 +1067,16 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, id : int, enc : i
 	var maxHp : float;
 	var before : float;
 	var reason : string;
+	var result : EEffectInteract;
 
 	if (!hosting)  // a client of another authority, or not in a world or the session
 		reason = "not-authority";
 	else if (W3C_PeerSeq(from) == 0)
 		reason = "absent";  // a member that left keeps its stream
-	else if (damage < 1)
+	else if (kind == 1 && value < 1)
 		reason = "damage";  // an honest client never sends less than 1
+	else if (kind == 2 && W3CMobEffectType(value) == EET_Undefined)
+		reason = "effect";  // the plugin passes known codes only
 	else
 	{
 		slot = -1;
@@ -1028,12 +1112,25 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, id : int, enc : i
 		}
 		return;
 	}
-	dmg = (float)damage;
+	if (from < w3cPuppets.Size())
+		attacker = w3cPuppets[from];  // NULL: nobody to turn on
+	if (kind == 2)
+	{
+		// the default strength: the same with a NULL creator as with the player (docs/re section 1.9, T110 spike)
+		result = npc.AddEffectDefault(W3CMobEffectType(value), attacker, "w3c_effect");
+		w3cMobEffectApplied += 1;
+		if (theGame.GetEngineTimeAsSeconds() - w3cMobEffectLogAt >= W3CMobHitLogGap() || w3cMobEffectApplied <= 3)
+		{
+			w3cMobEffectLogAt = theGame.GetEngineTimeAsSeconds();
+			LogChannel('W3C', "W3C mob effect " + IntToString(from) + " " + IntToString(id) + " " + IntToString(value) + " "
+				+ IntToString((int)result));
+		}
+		return;
+	}
+	dmg = (float)value;
 	maxHp = MaxF(npc.GetStatMax(BCS_Vitality), npc.GetStatMax(BCS_Essence));  // as GetKillAction (actor.ws)
 	if (maxHp > 0.0)
 		dmg = MinF(dmg, maxHp);
-	if (from < w3cPuppets.Size())
-		attacker = w3cPuppets[from];  // NULL: nobody to turn on
 	before = npc.GetHealth();
 	action = new W3DamageAction in theGame.damageMgr;
 	action.Initialize(attacker, npc, theGame, "w3c_hit", EHRT_Light, CPS_Undefined, true, false, false, false);
@@ -1046,7 +1143,7 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, id : int, enc : i
 		|| npc.GetHealth() <= 0.0)
 	{
 		w3cMobAppliedLogAt = theGame.GetEngineTimeAsSeconds();  // up to 60/s from one member: the first, then one per gap
-		LogChannel('W3C', "W3C mob hit " + IntToString(from) + " " + IntToString(id) + " " + IntToString(damage) + " hp "
+		LogChannel('W3C', "W3C mob hit " + IntToString(from) + " " + IntToString(id) + " " + IntToString(value) + " hp "
 			+ FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(npc.GetHealth(), 1));
 	}
 }

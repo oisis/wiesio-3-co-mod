@@ -109,8 +109,8 @@ case $SCENARIO in
     # it after 2 of them (T111)
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
-    # the game is the authority; the orbiter (player 2) sends two refused HITs, then valid ones (T106)
-    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --seconds 86400) ;;
+    # the game is the authority; the orbiter (player 2) sends two refused HITs, a burning EFFECT (T110), then valid HITs (T106)
+    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --effect 2 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
 esac
@@ -400,6 +400,9 @@ check_mob_hit_client() {
     grep -oE 'W3C mob hit sent [0-9]+ [0-9]+ raw [0-9.]+ dealt [0-9.]+' "$SLOG" | awk '
         { n++; if ($8 != $10) d++; if ($6 != int($10 + 0.5)) { printf "HIT %d sent, the hit dealt %s\n", $6, $10; exit 1 } }
         END { if (!d) { printf "all %d HITs sent the raw damage\n", n; exit 1 } }'
+    # T110: the authority got the knockdown of an Aard as an EFFECT (kind 2, code 1) for a mob of the pack
+    awk '$1 == "EVENT" && $3 == 2 && $5 == 2091581588 && $6 == 1 && $4 >= 1 && $4 <= 6 { n++ }
+        END { if (!n) { print "no EFFECT 1 at the authority"; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
 # mob_hit_host: both deliberate bad HITs of the fakeclient were refused for their own reasons
@@ -407,6 +410,8 @@ check_mob_hit_host() {
     grep -q 'W3C mob hit refused unknown-pack from' "$SLOG" || { echo "no unknown-pack refusal"; return 1; }
     grep -q 'W3C mob hit refused unknown-mob from' "$SLOG" || { echo "no unknown-mob refusal"; return 1; }
     grep -qE 'W3C mob hit [0-9]+ [0-9]+ [0-9]+ hp [0-9.]+ -> 0(\.0)?[[:space:]]*$' "$SLOG" || { echo "no HIT took a wolf to 0 health"; return 1; }
+    # T110: the fakeclient's EFFECT 2 (burning) was put on the wolf: EEffectInteract 2..4 (override, pass, cumulate)
+    grep -qE 'W3C mob effect [0-9]+ [0-9]+ 2 [234][[:space:]]*$' "$SLOG" || { echo "no burning applied from an EFFECT"; return 1; }
 }
 
 check_send_state() {

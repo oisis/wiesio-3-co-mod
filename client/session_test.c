@@ -931,18 +931,22 @@ int main(void)
         assert(session_event_next(&s, &item) && item.ev.seq == 2);
 
         /* send refusals */
-        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT */
-        assert(session_event_send(&s, 3, 2, arg, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT and EFFECT */
+        assert(session_event_send(&s, 3, 3, arg, 1) == 0);
+        const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_COUNT}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
+        assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, bad_effect, 1) == 0);
         const uint32_t zero_mob[3] = {0, 6, 7};
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, zero_mob, 1) == 0); /* invalid */
         assert(session_event_send(&s, 2, W3C_EVENT_HIT, arg, 1) == 0);      /* ourselves */
         assert(session_event_send(&s, 4, W3C_EVENT_HIT, arg, 1) == 0);      /* not present */
         assert(session_event_send(&s, 9, W3C_EVENT_HIT, arg, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* not alive */
-        for (int i = 0; i < W3C_REL_WINDOW; i++)
+        assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, effect, 1) == 1);
+        for (int i = 1; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 1);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
-        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_HIT && out.seq == 1 && out.ack == 3);
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
+        assert(out.arg[2] == W3C_EFFECT_BURNING);
         assert(out.to == 3 && out.echo == peer_prefix);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2); /* one packet per call, oldest unsent first */
 

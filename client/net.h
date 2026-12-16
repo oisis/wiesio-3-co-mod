@@ -72,7 +72,7 @@ int net_mob_int(int slot, int i, int field);
 float net_mob_f(int slot, int i, int field);
 
 /* Reliable events (T103, shared/reliable.h). net_send_event queues a HIT (kind 1; a = mob id, b = encounter, c = damage in
- * whole points) for player `to`: 1 queued, 0 not (not joined, bad arguments, no such peer, not heard yet, window full).
+ * whole points) or an EFFECT (kind 2; c = effect code, enum w3c_effect, T110) for player `to`: 1 queued, 0 not (not joined, bad arguments, no such peer, not heard yet, window full).
  * Delivery is once and in order while both memberships last. net_next_event pops the next received event and captures it:
  * its kind, or 0 for none; net_event_field(field) reads the captured one: 0 sender id, 1..3 the arguments as int32,
  * else 0. Script thread only. */
