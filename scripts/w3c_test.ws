@@ -2045,14 +2045,16 @@ function W3CTestMobKind(phase : int) : string
 		return "Aard EFFECT";
 	if (phase == 5)
 		return "Igni HIT";
-	return "bolt HIT";
+	if (phase == 6)
+		return "bolt HIT";
+	return "bomb HIT";
 }
 
 // mob_hit_client (T105, T109, T111): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the
 // player stands 1.6 m from the puppet of record 0 (id 1) facing it and swings; no live puppet may lose health (the
 // authority alone decides). The orbiter kills record 0 after 2 HITs on it (--mob-dead-after): our kill, so our XP must
 // rise. A puppet's own hit on us is swallowed (T115). Then Aard on a live puppet sends its knockdown as an EFFECT
-// (T110), Igni and a crossbow bolt their damage as HITs (T114). That the authority got the HITs, with what the hits deal, is
+// (T110), Igni, a crossbow bolt and a thrown bomb their damage as HITs (T114, T120). That the authority got the HITs, with what the hits deal, is
 // checked by tools/test/ingame.sh (fakeclient log).
 @addMethod(CR4Player)
 function W3CTestMobHitClient() : bool
@@ -2060,6 +2062,7 @@ function W3CTestMobHitClient() : bool
 	var why : string;
 	var ids : array<SItemUniqueId>;
 	var dist : float;
+	var petard : W3Petard;
 	var k : int;
 	var best : int;
 	var dir : Vector;
@@ -2124,7 +2127,7 @@ function W3CTestMobHitClient() : bool
 	}
 	// T110, T114: then, at most 6 tries 4 s apart each, at a live puppet: Aard until its knockdown went out as an EFFECT,
 	// Igni until its damage went out as a HIT, a crossbow bolt until it did (docs/re section 1.9, T113 spike)
-	if (w3cMobTestPhase >= 4 && w3cMobTestPhase <= 6)
+	if (w3cMobTestPhase >= 4 && w3cMobTestPhase <= 7)
 	{
 		// counted from this kind's first try: a late action of the previous kind (Igni hits twice) does not count
 		if (w3cMobTestTries > 0 && ((w3cMobTestPhase == 4 && w3cMobEffectSent > w3cMobTestBase)
@@ -2159,9 +2162,11 @@ function W3CTestMobHitClient() : bool
 		if (k >= w3cMobs.Size())
 			return W3CTestGhostFail("harness: no live puppet for " + W3CTestMobKind(w3cMobTestPhase));
 		pos = w3cMobs[k].GetWorldPosition();
+		if (w3cMobTestPhase >= 6)  // a bolt leaves 0.5 s after the press, a bomb flies ~1 s: aimed where the puppet will be
+			pos += w3cMobVel[k] * 0.8;
 		dir = VecNormalize2D(GetWorldPosition() - pos);
-		if (w3cMobTestPhase == 6)
-			dist = 6.0;
+		if (w3cMobTestPhase >= 6)
+			dist = 4.0;
 		else
 			dist = 2.5;  // Igni reached a puppet at 2.5 m, not at 4 m (T113)
 		TeleportWithRotation(pos + dir * dist, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
@@ -2180,6 +2185,17 @@ function W3CTestMobHitClient() : bool
 			w3cMobTestNext = w3cTestTime + 0.5;
 			return false;
 		}
+		if (w3cMobTestPhase == 7)  // T119: spawned and thrown as the horseback throw does (useVehicle.ws), no input
+		{
+			ids = GetInventory().AddAnItem('Grapeshot 1', 1);
+			petard = (W3Petard)GetInventory().GetDeploymentItemEntity(ids[0], GetWorldPosition() + Vector(0, 0, 1.8, 0), ,
+				true);
+			if (!petard)
+				return W3CTestGhostFail("harness: no petard entity for Grapeshot 1");
+			petard.Initialize(this, ids[0]);
+			petard.ThrowProjectile(pos);
+			return false;
+		}
 		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
 		if (w3cMobTestPhase == 4)
 			GetWitcherPlayer().SetEquippedSign(ST_Aard);
@@ -2188,7 +2204,7 @@ function W3CTestMobHitClient() : bool
 		SetupCombatAction(EBAT_CastSign, BS_Pressed);
 		return false;
 	}
-	if (w3cMobTestPhase == 7)
+	if (w3cMobTestPhase == 8)
 	{
 		if (w3cTestTime < w3cMobTestNext)
 			return false;

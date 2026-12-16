@@ -109,7 +109,7 @@ case $SCENARIO in
     # it after 2 of them (T111)
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
-    # the game is the authority; the orbiter (player 2) sends two refused HITs, then valid HITs (T106) and knockdown EFFECTs (T110) in turn
+    # the game is the authority; the orbiter (player 2) sends two refused HITs, then two knockdown EFFECTs (T110, T121) and a valid HIT (T106) in turn
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --effect 1 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
@@ -394,7 +394,7 @@ check_mob_host() {
 check_mob_hit_client() {
     awk '
         $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $6 <= 2147483647 && $4 >= 1 && $4 <= 6 { n++ }
-        END { if (n < 4) { printf "%d HIT events at the authority, expected at least 4 (2 melee, Igni, bolt)\n", n; exit 1 } }' "$RESULTS/fakeclient.log" || return 1
+        END { if (n < 5) { printf "%d HIT events at the authority, expected at least 5 (2 melee, Igni, bolt, bomb)\n", n; exit 1 } }' "$RESULTS/fakeclient.log" || return 1
     # every HIT the scripts queued arrived (the fakeclient logs each event once, when released in order)
     local sent got
     sent=$(grep -c 'W3C mob hit sent ' "$SLOG")
@@ -418,6 +418,8 @@ check_mob_hit_host() {
     # T110: the fakeclient's EFFECT 1 (knockdown) was put on the wolf: EEffectInteract 2..4 (override, pass, cumulate);
     # burning by script is verified (docs/re/witcherscript-api.md)
     grep -qE 'W3C mob effect [0-9]+ [0-9]+ 1 [234][[:space:]]*$' "$SLOG" || { echo "no knockdown applied from an EFFECT"; return 1; }
+    # T121: the fakeclient's second knockdown on the same wolf, 500 ms after the first, is within the 3 s cooldown
+    grep -q 'W3C mob hit refused cooldown from' "$SLOG" || { echo "no EFFECT refused by the cooldown"; return 1; }
     # T118: that knockdown went out in the authority's MOBS as state bit 1 (the record's last field)
     local kd
     kd=$(grep -oE 'W3C mob effect [0-9]+ [0-9]+ 1 [234]' "$SLOG" | awk '{ print $5; exit }')
