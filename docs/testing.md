@@ -26,11 +26,27 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 | Before each ticket commit | levels 0, 1, 2 (full suite, all must pass) |
 | A ticket that touches `scripts/` | + level 3 |
 | A ticket that touches the plugin ↔ script boundary (natives, test mode) | + level 4 `smoke` |
-| End of a ticket group, before review | levels 0–2 (`tools/test.sh --net`), then levels 3–4, every scenario that exists: `tools/test/regress.sh` (runs them from a frozen worktree of the commit, so edits made meanwhile cannot reach a running test; `touch test-results/regress.stop` stops it between scenarios) |
+| End of a ticket group, before review | levels 0–2 (`tools/test.sh --net`), level 3 `compile`, then once each (no series) the level 4 scenarios of the areas the group's diff touches (table below) |
+| Full regression (`tools/test/regress.sh`: every scenario from a frozen worktree of the commit; `touch test-results/regress.stop` stops it between scenarios) | only for a release candidate, after a game or Proton update, or a change to the harness core (`tools/test/ingame.sh`, the shared part of `scripts/w3c_test.ws`: start, fixtures, PASS/FAIL); the reason goes into the report |
 | Manual check of a group | the release scenarios that cover the group's features |
 | After a game or Steam update | `w3-game-update` skill (`tools/re/exe_check.py`), then levels 3 and 4 `smoke` |
 | After a Proton update | `tools/launch/linux.sh paths` (is the override still set?), then level 4 `smoke` |
 | Release candidate | levels 0–4 + full [release-testing.md](release-testing.md) on Linux, Windows and Steam Deck |
+
+Areas and their level 4 scenarios (`smoke` always):
+
+| The diff touches | Scenarios |
+|---|---|
+| plugin ↔ script boundary (natives, `client/bridge.c`, test mode) | `smoke` |
+| session, transport, relay (`client/net.c`, `client/session.c`, `shared/`, `server/`) | `connect`, `send_state`, `ghost_leave`, `version_mismatch`, `relay_down`, `relay_unresolved`, `relay_restart` |
+| player puppets on foot (`scripts/w3c_puppet.ws`, `scripts/w3c_net.ws`) | `ghost`, `ghost_run`, `ghost_sprint`, `ghost_wall`, `ghost_skew_slow`, `ghost_skew_fast`, `ghost_toggle`, `ghost_transitions`, `ghost_bump` |
+| horse, swimming, boat | `ghost_horse`, `ghost_gallop`, `ghost_swim`, `ghost_boat`, `ghost_boat_land` |
+| looks (equipment, `scripts/w3c_core.ws` look code) | `ghost_look` |
+| world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
+| monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, `mob_fast`, `mob_save` |
+
+A change that only adds a packet type no scenario uses yet (like EVENT before its first script) is covered by levels
+0–2; its first script user brings the scenario.
 
 Rules:
 - Test mode holds a no-save lock for the whole test session (T82): the game's 10 min autosave would otherwise write
