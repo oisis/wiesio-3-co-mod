@@ -29,9 +29,9 @@ In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
   one of those wolves, the hit goes to the authority, which applies the damage the hit deals in that player's game
   (their weapon and skills, the wolf's resistances). A wolf a player hit in the last 30 s gives them its kill XP when
   it dies. Aard, Igni and crossbow bolts count too: a knockdown, stagger, burning, bleeding or poison that the hit puts
-  on the wolf in that player's game is put on the authority's wolf as well, though the other players' screens do not
-  show it yet. Only the common wolf is tested; bombs and damage over time do not reach the authority yet. Every player
-  and the relay need the same release (0.2.0 does not talk to 0.1.0). Keep this away from saves you care about: release scenario D1 in
+  on the wolf in that player's game is put on the authority's wolf as well, and the other players see a wolf lie down,
+  burn, bleed or suffer poison on their screens too. Only the common wolf is tested; bombs do not reach the authority
+  yet. Every player and the relay need the same release (0.3.0 does not talk to 0.2.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 
