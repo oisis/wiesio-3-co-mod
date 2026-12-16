@@ -9,6 +9,11 @@
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
 # Logs go to test-results/<timestamp>-<scenario>/.
 set -euo pipefail
+
+# The whole run is one function that ends in exit: bash parses it before running it and never reads past its call, so
+# an edit to this file during a run cannot shift it (T86; edits hit running scenarios three times). Not indented, so
+# the scenario lines stay where tools/test/regress.sh reads them.
+main() {
 cd "$(dirname "$0")/../.."
 
 SCENARIO=${1:-}
@@ -415,3 +420,6 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     finish 0 "$result"
 fi
 finish 1 "$result"
+}
+
+main "$@"
