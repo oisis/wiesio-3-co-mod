@@ -1,0 +1,523 @@
+# How to run witcher3-coop
+
+This guide takes you from the source code to two players in one world. Each step has a Linux / Steam Deck part and a
+Windows part. Read [Status](../README.md#status) first: this is a development build, so play on a save you can lose
+and back up your saves before you start.
+
+What you set up:
+
+1. One relay for the group: a small server in Docker that every player can reach over UDP.
+2. On every player's PC: the game with the mod installed, a `witcher3-coop.ini` file that names the relay, and a
+   session code everybody shares.
+
+Everyone, the relay included, must run the same version. Build once and give the same `out/` folder to everybody.
+
+Windows players can follow this path from start to finish: [what you need](#what-you-need) → [get the build](#on-windows) →
+[install](#install-on-windows) → [point the game at the relay](#point-the-game-at-the-relay) →
+[launch](#launch-on-windows) → [check the logs](#check-that-the-mod-loaded) → [play together](#play-together).
+If you also host the relay on Windows, read [Relay on Windows](#relay-on-windows).
+
+## What you need
+
+You need The Witcher 3: Wild Hunt Remastered from Steam, GOG or Epic, on the one build the mod supports. That
+build (version and PE timestamp) is listed in [docs/re/native-bridge.md](re/native-bridge.md#target-build). On any
+other build the plugin switches itself off (see [Troubleshooting](#the-game-build-is-not-supported)). To check your
+copy, if you have Python 3:
+
+```bash
+python3 tools/re/exe_check.py "$HOME/.local/share/Steam/steamapps/common/The Witcher 3/bin/x64_dx12/witcher3.exe"
+```
+
+It prints the exe version and PE timestamp and checks the byte patterns WitcherNativeBridge needs. Exit code 0 means
+the bridge should work.
+
+The VC++ 2015-2022 x64 runtime must be 14.40 or newer, because WitcherNativeBridge crashes the game on an older one
+([details](re/native-bridge.md#wnb-202-needs-vc-runtime--1440-verified-2026-12-13-t4)). Both installers check it and
+stop with the fix:
+
+- Linux: the runtime lives in the game's Proton prefix. Fix: `protontricks 292030 -q vcrun2022`, run from a desktop
+  terminal (the VC++ installer needs a display).
+- Windows: install the latest runtime from <https://aka.ms/vs/17/release/vc_redist.x64.exe>.
+
+The installer cannot fetch WitcherNativeBridge, because Nexus needs a login. Download "Witcher
+Native Bridge API - Remastered" from [Nexus Mods](https://www.nexusmods.com/witcher3/mods/13743) and save the zip as
+`vendor/wnb-<version>.zip` in the repository, with the version from the `wnb` line of
+[tools/third_party.txt](../tools/third_party.txt). For the current pin that is `vendor/wnb-2.0.2.zip`. The installer
+refuses the file if its sha256 differs from the pin. The Ultimate ASI Loader is downloaded and checked automatically.
+
+Tools per task:
+
+| Task | Needs |
+|---|---|
+| Build | Linux with bash and Zig (the version is in [CLAUDE.md](../CLAUDE.md#toolchain-and-commands)) |
+| Install on Linux or Steam Deck | Steam with Proton, `protontricks` (Arch: `pacman -S protontricks`; Steam Deck: from Discover), `unzip`, `sha256sum`, `python3`, `curl` |
+| Install on Windows | Windows PowerShell, which comes with Windows |
+| Relay | a machine with Docker that all players can reach, normally on a public IPv4 address |
+
+## Build
+
+On Linux, in the repository:
+
+```bash
+tools/build.sh
+```
+
+Set `ZIG=/path/to/zig` if `zig` is not on your `PATH`. The build replaces `out/` with:
+
+| File | What it is |
+|---|---|
+| `out/witcher3-coop.asi` | the plugin (Windows DLL, also used under Proton) |
+| `out/scripts/` | the mod's scripts, version stamped in |
+| `out/config/w3coop.xml` | the Co-op page of the options menu |
+| `out/relay` | the relay server (static Linux binary) |
+| `out/fakeclient`, `out/test/` | developer tools and unit tests, not needed to play |
+
+The version comes from the [VERSION](../VERSION) file. To run the tests: [docs/testing.md](testing.md).
+
+### On Windows
+
+`tools/build.sh` is a bash script, and nobody has tried it on Windows. There are no prebuilt packages. Build on a
+Linux machine, then copy the whole repository folder to the Windows PC, with `out/` and `vendor/` in it. The
+installer reads `out\` and `vendor\` next to `tools\`.
+
+Building inside WSL with Zig for Linux may work, since the script only needs bash, Zig and standard tools. That is
+not verified on Windows yet.
+
+## Run the relay
+
+One player, or a server the group shares, runs the relay. It needs the `out/relay` binary from the build.
+
+### Relay on Linux
+
+Build the image, then start it:
+
+```bash
+docker build -f server/Dockerfile -t witcher3-coop-relay out
+docker run -d --name witcher3-coop-relay --restart unless-stopped -p 0.0.0.0:40100:40100/udp \
+    --cap-drop=ALL --read-only --security-opt=no-new-privileges --memory=64m --pids-limit=16 \
+    --log-driver local --log-opt max-size=10m --log-opt max-file=3 --log-opt mode=non-blocking \
+    witcher3-coop-relay
+```
+
+The flags between the port and the image name are the hardening the tests use as well (`RELAY_HARDENING` in
+[tools/test/relay.sh](../tools/test/relay.sh)). If they ever differ, that file is the one that counts.
+
+Check that it runs:
+
+```bash
+docker logs -f witcher3-coop-relay
+```
+
+You should see `listening 40100`. Each player who joins adds a line such as `join s=1a2b... p=1 203.0.113.7:51234`
+(the first 4 hex digits of the session's routing id, never the code; the player id; the player's address). Leaving and
+timeouts show as `leave ...` and `timeout ...`.
+
+Options go after the image name: `--max-per-ip N` (players from one source address, default 8) and a port number
+(default 40100). For example, `witcher3-coop-relay --max-per-ip 16`.
+
+Network rules:
+
+- Every player must reach UDP port 40100. Open it in the host's firewall or the cloud provider's
+  security group. If the relay runs at home, forward UDP 40100 on your router to the relay machine.
+- The relay and the plugin speak IPv4 only.
+- Use rootful Docker on a bridge network, published on `0.0.0.0`. Then Docker passes every player's real source
+  address to the relay, which needs it for the per-address limit. With docker-proxy (loopback, hairpin NAT, IPv6 → IPv4) or
+  rootless Docker with its default port driver, every player arrives from one shared address. Then the ninth player on
+  the whole relay (default limit 8) gets "no free slot"; raise `--max-per-ip` if you cannot avoid that setup.
+
+To update the relay after a new build, remove the old container and start again:
+
+```bash
+docker stop witcher3-coop-relay
+docker rm witcher3-coop-relay
+docker build -f server/Dockerfile -t witcher3-coop-relay out
+# then the docker run command above
+```
+
+### Relay on Windows
+
+This is not verified on Windows yet. The simplest option is to run the relay on a Linux machine or a small Linux VPS as
+above. All players connect to it the same way, whatever system they play on.
+
+Docker Desktop for Windows can build the image from the same `out\` folder (`out\relay` is a Linux binary, which
+Docker Desktop runs in its Linux VM). The `docker build` and `docker run` commands are the same. Docker Desktop forwards
+ports through its own proxy, so all players probably arrive from one address, as with docker-proxy above. Watch for
+"no free slot" and raise `--max-per-ip` if it shows up.
+
+Windows Firewall has to let UDP 40100 in on the relay PC. One way, in an administrator PowerShell (not tested with the
+relay):
+
+```powershell
+New-NetFirewallRule -DisplayName "witcher3-coop relay" -Direction Inbound -Protocol UDP -LocalPort 40100 -Action Allow
+```
+
+## Install the mod
+
+Close the game first. The installer:
+
+- checks the VC++ runtime and the sha256 of every third-party archive before it changes anything;
+- downloads the Ultimate ASI Loader into `vendor/` if it is not there;
+- copies into the game folder:
+  - `bin/x64_dx12/dinput8.dll` (the ASI loader)
+  - `bin/x64_dx12/WitcherNativeBridge.asi`
+  - `bin/x64_dx12/witcher3-coop.asi` (our plugin)
+  - `bin/config/r4game/user_config_matrix/pc/w3coop.xml` (the Co-op options page)
+  - `mods/modWitcher3Coop/content/scripts/` (our scripts)
+- moves any file it would overwrite aside as `<file>.w3c-backup`, for example an existing `dinput8.dll`;
+- records every file, folder and backup in `witcher3-coop.install` in the game folder. Uninstall works from that file
+  alone and puts the backups back.
+
+Running the installer again first uninstalls the old copy, so it never backs up its own files. It also warns when the
+game has disabled the mod in `mods.settings` (see [Troubleshooting](#the-mod-does-nothing)).
+
+### Install on Linux and Steam Deck
+
+```bash
+tools/install.sh --dry-run      # show what would change, change nothing
+tools/install.sh                # install
+```
+
+The installer finds the Steam game folder and Proton prefix the same way `tools/launch/linux.sh paths` does. For a
+copy somewhere else, set `GAME_DIR` (and `PREFIX` for the runtime check):
+
+```bash
+GAME_DIR="$HOME/Games/The Witcher 3" PREFIX="$HOME/Games/prefix/pfx" tools/install.sh --dry-run
+```
+
+With `GAME_DIR` set and no `PREFIX`, the VC++ runtime check is skipped.
+
+On a Steam Deck, do this in Desktop Mode with the repository (including `out/` and `vendor/`) copied to the Deck.
+That the Deck has every tool the installer needs is not verified yet; the installer stops and names any that are
+missing.
+
+### Install on Windows
+
+Copy the repository folder with `out\` and `vendor\` to the PC (see [On Windows](#on-windows)). Put the
+WitcherNativeBridge zip at `vendor\wnb-2.0.2.zip` (the name from [What you need](#what-you-need)).
+
+Steam copy: double-click `tools\install.cmd`. The window stays open so you can read the result.
+
+From a command prompt in the repository folder, dry run first:
+
+```bat
+tools\install.cmd -DryRun
+tools\install.cmd
+```
+
+GOG or Epic copy, or a Steam copy the installer cannot find: give the game folder, the one that holds
+`bin\x64_dx12\witcher3.exe`:
+
+```bat
+tools\install.cmd -DryRun -GameDir "D:\Games\The Witcher 3"
+tools\install.cmd -GameDir "D:\Games\The Witcher 3"
+```
+
+The Steam copy is found from Steam's registry entry and library list. GOG Galaxy's usual folder is under
+`C:\Program Files (x86)\GOG Galaxy\Games\`; Epic installs where you told its launcher to. If you are not sure, find
+`witcher3.exe`: the game folder is the one that contains its `bin` folder.
+
+`install.cmd` runs `tools\install.ps1` with the execution policy bypassed for that one run. You can also call
+`install.ps1` directly in PowerShell with the same switches: `-DryRun`, `-Uninstall`, `-GameDir <folder>`. The
+installer refuses to run while the game is running.
+
+## Point the game at the relay
+
+Every player creates a text file `witcher3-coop.ini` in the game's `bin/x64_dx12` folder (next to `witcher3.exe`).
+The installer does not create it, and uninstall leaves it in place.
+
+```ini
+relay=relay.example.org
+port=40100
+```
+
+| Key | Value |
+|---|---|
+| `relay` | The relay's IPv4 address (such as `203.0.113.10`) or full host name with at least one dot (such as `relay.example.org`). `localhost` also works, for a relay on the same PC. No IPv6. Required: without it the plugin does no networking. |
+| `port` | Optional, 1 to 65535, default 40100. |
+| `session` | Optional, exactly 16 hex digits, not all 0. Joins that session at every game start. Most players leave it out and use the options page instead (see below). |
+
+Lines starting with `#` are comments; unknown keys are ignored. A bad value switches networking off and says which key
+was wrong in the plugin log (`net off: bad relay`, `bad port` or `bad session`).
+
+On Windows, make sure the file is really called `witcher3-coop.ini` and not `witcher3-coop.ini.txt`: in Notepad,
+choose "All files" as the type when you save. A UTF-8 byte order mark and Windows line endings are fine.
+
+Two other names in that folder are for the automated tests: `witcher3-coop.test` and the `test=` key. Do not use them.
+
+## Launch the game
+
+The launch scripts start the game with `--launcher-skip -debugscripts`. The first skips the REDlauncher window. The
+second makes the game write the script log, which you need to check that the mod loaded. The first start after an
+install takes longer while the game compiles the scripts.
+
+### Launch on Linux
+
+Start Steam first. Then, in the repository:
+
+```bash
+tools/launch/linux.sh paths     # what was detected: Steam, game, prefix, Documents, loader, mod
+tools/launch/linux.sh setup     # once: make Proton load the ASI loader (dinput8=native,builtin)
+tools/launch/linux.sh run       # start the game through Steam
+tools/launch/linux.sh logs      # follow the script and plugin logs
+```
+
+`setup` adds a `dinput8` DLL override to the game's Proton prefix with protontricks. Without it Wine uses its own
+`dinput8` and no ASI plugin loads. `run` warns when the override, the loader or the mod is missing. Extra game arguments
+go after `run`. `STEAM_ROOT` overrides where the script looks for Steam. `tools/launch/linux.sh unsetup` removes the
+override again.
+
+The script handles the Steam copy. For GOG or Epic copies under Heroic, Lutris or umu, see
+[runtime-and-platforms.md, section 1.3](re/runtime-and-platforms.md#13-linux-gog-and-epic-copies); none of that is
+scripted or tested.
+
+### Launch on Steam Deck
+
+In Desktop Mode run `tools/launch/linux.sh setup` once, as on Linux. The override stays in the prefix and also
+applies in Game Mode. In Desktop Mode `tools/launch/linux.sh run` works as on Linux.
+
+In Game Mode you start the game from the library. To get the same arguments, set the game's launch options in Steam
+to `--launcher-skip -debugscripts`. That this loads the mod in Game Mode is not verified on a Deck yet. More:
+[runtime-and-platforms.md, section 6](re/runtime-and-platforms.md#6-steam-deck-specifics).
+
+### Launch on Windows
+
+Double-click `tools\launch\windows.cmd`. For a Steam copy it starts the game through `steam.exe -applaunch 292030
+--launcher-skip -debugscripts`. For any other copy it starts `bin\x64_dx12\witcher3.exe -debugscripts` directly. Windows
+loads `dinput8.dll` from the game folder by itself; no override is needed.
+
+From a command prompt:
+
+```bat
+tools\launch\windows.cmd paths
+tools\launch\windows.cmd run
+tools\launch\windows.cmd run -GameDir "D:\Games\The Witcher 3"
+tools\launch\windows.cmd logs
+```
+
+`paths` shows the game folder, the store, the Documents folder and whether the loader and the mod are there. Extra
+game arguments go after `run`. `logs` follows only the first log it finds (the script log if it exists).
+
+Starting from Steam, GOG Galaxy or the Epic launcher with the usual Play button is not verified on Windows yet.
+Without `-debugscripts` there is no script log either way. If you try it, put `--launcher-skip -debugscripts` in the
+store's launch options (Steam: game properties; GOG Galaxy and Epic: the game's manage or settings menu).
+
+### Launch on macOS
+
+`tools/launch/macos.sh paths|setup|unsetup|run|logs` launches the game in a CrossOver bottle (`W3_BOTTLE`, default
+`Witcher3`). It is experimental and untested, and the game itself needs community fixes to run there. macOS is not a
+supported platform: [runtime-and-platforms.md, section 1.5](re/runtime-and-platforms.md#15-macos).
+
+## Check that the mod loaded
+
+Since patch 5.02 the game does not show an error when a mod's scripts fail to compile. It turns the mod off and runs
+the vanilla game. Reaching the main menu does not mean the mod is on, so check the logs.
+
+| Log | Linux / Steam Deck (Proton) | Windows |
+|---|---|---|
+| Script log `scriptslog.txt` | `<prefix>/drive_c/users/steamuser/Documents/The Witcher 3/` (`linux.sh paths` prints it as `docs`) | `Documents\The Witcher 3\` in your user folder (`windows.cmd paths` prints it) |
+| Plugin log `witcher3-coop.log` | `<game>/bin/x64_dx12/` | `<game>\bin\x64_dx12\` |
+| Bridge log `WitcherNativeBridge.log` | `<game>/bin/x64_dx12/` | `<game>\bin\x64_dx12\` |
+| Mod list `mods.settings` | next to `scriptslog.txt` | next to `scriptslog.txt` |
+
+For a Steam copy on Linux, `<prefix>` is `~/.local/share/Steam/steamapps/compatdata/292030/pfx` and `<game>` is
+`~/.local/share/Steam/steamapps/common/The Witcher 3` (or the same paths in another Steam library). If OneDrive moved
+your Documents folder on Windows, the game may write there instead; not verified.
+
+A good start, in the plugin log:
+
+| Line | Meaning |
+|---|---|
+| `witcher3-coop <version> loaded` | the ASI loader loaded the plugin |
+| `exe ok` | the game build is the supported one |
+| `bridge ok api 2` | the plugin registered its functions with WitcherNativeBridge |
+| `config relay=<relay>:<port>, no session: off until one is joined` | the ini was read; waiting for a session from the options page |
+| `config relay=<relay>:<port> session=<4 hex digits>...` | the same, with a `session=` from the ini |
+| `relay <relay> -> <a.b.c.d>` | the relay's name resolved to this address |
+| `joined p=<n>` | the relay accepted you as player `n` |
+
+In the script log, on the main menu:
+
+```
+[W3C] W3C-BUILD <version>
+[W3C] W3C-PING 41 -> 42
+```
+
+`W3C-BUILD` means our scripts compiled and run. `W3C-PING 41 -> 42` means scripts, bridge and plugin talk to each other.
+
+Every log line the mod writes is listed in the
+[log contract in docs/test-automation.md](test-automation.md#log-contract).
+
+## Play together
+
+### Who is the host
+
+The relay gives each player the lowest free player id, 1 to 5. The player with the lowest id is the world
+authority: time of day, weather and (for now) the wolf packs follow that player's game. In practice the first player
+to join is player 1 and the authority. If player 1 leaves, the next lowest id takes over time, weather and monsters.
+Nothing else moves over yet (full host migration is milestone M5). Nothing in the game shows who the authority is
+apart from the "joined as Player n" message.
+
+### Step by step
+
+1. The relay runs (`docker logs witcher3-coop-relay` shows `listening 40100`) and every player can reach its UDP port.
+2. Every player has installed the same build, has `relay=` in `witcher3-coop.ini` and starts the game with the launch
+   script.
+3. Player 1, the host, loads a save, opens the options menu, picks the **Co-op** page and turns on **New session**.
+   Close the menu: changes take effect within a second once you are back in the game. A message shows the new code in
+   four groups of 4 hex digits, then "Co-op: joined as Player 1".
+4. Player 1 sends the 16-digit code to the others over a private channel. Anyone who has the code can join and read
+   the session.
+5. Every other player loads a save, opens Options → Co-op, sets **Code digit 1** to **Code digit 16** to the
+   code, and turns **Online** on. After closing the menu they see "Co-op: joined as Player 2" (3, 4, 5).
+6. Meet in the same world area, such as White Orchard. The other player's character appears once you are both there.
+   You get "Player n is here" when someone arrives and "Player n left for <place>" when they leave. Time of day and
+   weather move to the authority's.
+
+To leave, turn **Online** off. Changing a code digit while online joins the new code. The page keeps its values for
+the next start, in `Documents/The Witcher 3/dx12user.settings`. That file holds the code, so do not share it.
+
+Status messages you may see:
+
+| Message | Meaning |
+|---|---|
+| Co-op: joined as Player n | in the session as player n |
+| Co-op: offline | left the session |
+| Co-op: connection lost, reconnecting | the relay stopped answering; the plugin joins again on its own |
+| Co-op: relay unreachable, still trying | no answer from the relay at all |
+| Co-op: relay address not found, still trying | the `relay=` name does not resolve |
+| Co-op: the relay runs another mod version | the relay (or you) runs another version; see [Troubleshooting](#version-mismatch) |
+| Co-op: no free slot, retrying | the session already has 5 players, or the relay's per-address limit is reached |
+| Co-op: no relay, set relay= in witcher3-coop.ini | the options page cannot go online without a relay |
+| Co-op: set all 16 code digits (not all 0) or turn on New session | Online was turned on without a full code |
+
+### The session code
+
+Use **New session** in the game, or make a code outside it:
+
+```bash
+od -An -N8 -tx8 /dev/urandom | tr -d ' \n'; echo
+```
+
+```powershell
+$b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b); -join ($b | ForEach-Object { $_.ToString("x2") })
+```
+
+A code you type by hand, such as `1111111111111111`, can be guessed. A code from New session or the commands above
+cannot.
+
+A code can also go into the ini as `session=`. The plugin joins it at every start, before the options page takes over,
+and the page shows it once per launch until you use **Online**. Once you use the page, remove the `session` line.
+
+Your positions, looks and hits are encrypted with a key derived from the code. Neither the relay operator nor someone
+on the network path can read them or learn the code. They can still see who plays together, when, from which address
+and how much traffic flows, and they can disconnect a player. Anyone who knows the code can read the session, including
+traffic recorded earlier, so start a **New session** when someone leaves the group. The details are in
+[docs/protocol-security.md](protocol-security.md).
+
+### Monsters (in development)
+
+While the authority is near a pack of common wolves, the other players near it see the authority's wolves in place of
+their own, and their hits on them go to the authority. This is meant for testing only: a save made while the
+authority's wolves stand in for yours may lose your own pack (release scenario D1 in
+[release-testing.md](release-testing.md), not passed yet). Do not save near a wolf pack during a session on a save you
+care about.
+
+## Troubleshooting
+
+### The mod does nothing
+
+Check, in this order:
+
+1. No plugin log: the ASI loader did not load. On Linux, run `tools/launch/linux.sh paths`: `override` must
+   say `set` and `loader` must say `present`; run `setup` if not. On Windows, check that `bin\x64_dx12\dinput8.dll`
+   exists. Another mod that brings its own `dinput8.dll` gets backed up as `dinput8.dll.w3c-backup` by our installer.
+2. The plugin log ends after `exe mismatch`: see [the game build is not supported](#the-game-build-is-not-supported).
+3. `bridge failed: ...` in the plugin log, or the game closes about 2 s after start: WitcherNativeBridge is
+   missing or the VC++ runtime is older than 14.40. Run the installer again: it checks both.
+4. No `W3C-BUILD` in `scriptslog.txt`. No `scriptslog.txt` at all means the game was started without
+   `-debugscripts`; use the launch script. With a log but no `W3C-BUILD`, the game has disabled the mod. Open
+   `mods.settings` (next to `scriptslog.txt`). If it has a `[modWitcher3Coop]` section (any case) with
+   `Enabled=false`, the game turned the mod off after a script compile failure. It stays off even after the cause is
+   fixed: delete that section, or the whole file, and start again. The usual cause is a missing bridge (step 3). Other
+   script mods that change the same game code can also break compilation: test with no other script mods.
+5. `net off: no config` in the plugin log: no `witcher3-coop.ini` in `bin/x64_dx12`, or no `relay=` line in it. On
+   Windows, check for a hidden `.txt` extension.
+
+### The game build is not supported
+
+The plugin log shows `exe mismatch 0x<timestamp>` and `plugin inert`. The game runs, but the plugin does nothing. This
+happens after a game patch, or with a different store build. Run `tools/re/exe_check.py` on your `witcher3.exe` and
+compare with [the target build](re/native-bridge.md#target-build). The mod has to be updated for the new build; there
+is no switch to force it. The mod's scripts call the plugin's functions, so the game will probably also disable the
+scripts in `mods.settings` while the plugin is inert. That is expected but not verified; clear that entry once a
+matching build is installed.
+
+### Cannot reach the relay
+
+The plugin log shows `relay unreachable, still trying`, or the game says "relay unreachable".
+
+- The relay runs: `docker ps` lists `witcher3-coop-relay` and `docker logs witcher3-coop-relay` shows `listening`.
+- The address in `relay=` is the one players can reach: the public IPv4 address for players outside your home, not a
+  LAN address. IPv6 does not work.
+- UDP 40100 is open in the relay host's firewall or cloud security group, and forwarded on the router if the relay
+  runs at home.
+- If the relay log shows no `join` line for a player at all, the packets do not arrive: firewall or port forwarding.
+- On a player's PC, the plugin only sends outbound UDP. Windows Firewall normally allows that, so the client needs no
+  rule. That is not verified on Windows yet; if your firewall blocks outbound traffic, allow UDP to port 40100.
+- `relay <name> not resolved, still trying` in the plugin log: the host name does not resolve. Use a full name with a
+  dot, or the IPv4 address.
+
+### Version mismatch
+
+The game says "Co-op: the relay runs another mod version" and the plugin log shows `rejected version, trying again
+every 30 s`. The relay accepts only clients of its own mod version and protocol version. Build everything from the
+same commit, install the new build on every PC and rebuild and restart the relay (see
+[Run the relay](#relay-on-linux)). The plugin joins by itself once the relay matches.
+
+### "No free slot"
+
+The session has 5 players already, or the relay counts more than `--max-per-ip` players (default 8, across all
+sessions) from one source address. The second case happens when Docker hides the players' real addresses (docker-proxy,
+rootless Docker, probably Docker Desktop). Fix the Docker setup as in [Relay on Linux](#relay-on-linux), or start the
+relay with a higher `--max-per-ip`. The plugin keeps retrying and joins when a slot frees up.
+
+### Windows: antivirus or SmartScreen
+
+Not verified on Windows yet. The plugin and the ASI loader are unsigned DLLs (`witcher3-coop.asi`, `dinput8.dll`), and
+security software may quarantine them. If `windows.cmd paths` says `loader missing` right after an install, or the
+plugin log never appears, check your antivirus quarantine and allow the files in the game's `bin\x64_dx12` folder.
+SmartScreen may also warn about the `.cmd` files from a downloaded folder.
+
+## Uninstall
+
+The uninstall reads `witcher3-coop.install`, removes what the installer added, puts the `.w3c-backup` files back and
+removes the folders it created, if they are empty.
+
+Linux and Steam Deck:
+
+```bash
+tools/install.sh --dry-run --uninstall     # show what would change
+tools/install.sh --uninstall
+tools/launch/linux.sh unsetup              # optional: remove the dinput8 override from the prefix
+```
+
+Windows:
+
+```bat
+tools\install.cmd -DryRun -Uninstall
+tools\install.cmd -Uninstall
+```
+
+Add `-GameDir "<folder>"` for a GOG or Epic copy, as for the install.
+
+Not removed: your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
+entry and the game's compiled script cache (`content/content0/x64.final.redscripts`, which the game rebuilds). Delete
+the ini by hand if you no longer need it. Saves made with the mod should load without it; release scenario A4 in
+[release-testing.md](release-testing.md) checks that.
+
+Stop and remove the relay:
+
+```bash
+docker stop witcher3-coop-relay
+docker rm witcher3-coop-relay
+```
