@@ -1969,17 +1969,35 @@ var w3cMobTestHp : array<float>;  // mob_hit_client: each puppet's health at its
 var w3cMobTestXp : int;  // mob_hit_client, mob_client: our XP before a puppet's death
 
 @addField(CR4Player)
-var w3cMobTestTries : int;  // mob_hit_client: Aard casts (T110)
+var w3cMobTestTries : int;  // mob_hit_client: casts or shots of the current kind (T110, T114)
+
+@addField(CR4Player)
+var w3cMobTestBase : int;  // mob_hit_client: HITs sent before the current kind
+
+@addField(CR4Player)
+var w3cMobTestReleased : bool;  // mob_hit_client: a crossbow press waits for its release
+
+function W3CTestMobKind(phase : int) : string
+{
+	if (phase == 4)
+		return "Aard EFFECT";
+	if (phase == 5)
+		return "Igni HIT";
+	return "bolt HIT";
+}
 
 // mob_hit_client (T105, T109, T111): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the
 // player stands 1.6 m from the puppet of record 0 (id 1) facing it and swings; no live puppet may lose health (the
 // authority alone decides). The orbiter kills record 0 after 2 HITs on it (--mob-dead-after): our kill, so our XP must
-// rise. A puppet's own hit on us is swallowed (T115). Then Aard on a live puppet sends its knockdown as an EFFECT (T110). That the authority got the HITs, with what the hits deal, is
+// rise. A puppet's own hit on us is swallowed (T115). Then Aard on a live puppet sends its knockdown as an EFFECT
+// (T110), Igni and a crossbow bolt their damage as HITs (T114). That the authority got the HITs, with what the hits deal, is
 // checked by tools/test/ingame.sh (fakeclient log).
 @addMethod(CR4Player)
 function W3CTestMobHitClient() : bool
 {
 	var why : string;
+	var ids : array<SItemUniqueId>;
+	var dist : float;
 	var k : int;
 	var best : int;
 	var dir : Vector;
@@ -2042,38 +2060,71 @@ function W3CTestMobHitClient() : bool
 		SetForceCanAttackWhenNotInCombat(2);  // a sign on a monster not in combat would be the friendly cast
 		return false;
 	}
-	if (w3cMobTestPhase == 4)  // T110: Aard on a live puppet, at most 6 casts 4 s apart, until its knockdown went out
+	// T110, T114: then, at most 6 tries 4 s apart each, at a live puppet: Aard until its knockdown went out as an EFFECT,
+	// Igni until its damage went out as a HIT, a crossbow bolt until it did (docs/re section 1.9, T113 spike)
+	if (w3cMobTestPhase >= 4 && w3cMobTestPhase <= 6)
 	{
-		if (w3cMobEffectSent >= 1)
+		if ((w3cMobTestPhase == 4 && w3cMobEffectSent >= 1) || (w3cMobTestPhase > 4 && w3cMobHitSent > w3cMobTestBase))
 		{
-			w3cMobTestPhase = 5;
-			w3cMobTestNext = w3cTestTime + 3.0;  // the EFFECT's delivery
+			LogChannel('W3C', "W3C-TEST-INFO mob " + W3CTestMobKind(w3cMobTestPhase) + " sent after " + IntToString(w3cMobTestTries)
+				+ " tries");
+			w3cMobTestPhase += 1;
+			w3cMobTestTries = 0;
+			w3cMobTestBase = w3cMobHitSent;
+			w3cMobTestNext = w3cTestTime + 3.0;  // the last event's delivery, and the next kind
+			if (w3cMobTestPhase == 6)
+			{
+				ids = GetInventory().AddAnItem('Crossbow 1', 1);
+				GetWitcherPlayer().EquipItem(ids[0]);  // a bolt comes with it (playerWitcher.ws EquipItem)
+			}
 			return false;
 		}
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
+		if (w3cMobTestReleased)
+		{
+			SetupCombatAction(EBAT_ItemUse, BS_Released);
+			w3cMobTestReleased = false;
+			w3cMobTestNext = w3cTestTime + 3.5;
+			return false;
+		}
 		if (w3cMobTestTries >= 6)
-			return W3CTestGhostFail("no EFFECT sent after 6 Aard casts");
+			return W3CTestGhostFail("no " + W3CTestMobKind(w3cMobTestPhase) + " sent after 6 tries");
 		for (k = 0; k < w3cMobs.Size(); k += 1)
 			if (w3cMobs[k] && !w3cMobKilled[k])
 				break;
 		if (k >= w3cMobs.Size())
-			return W3CTestGhostFail("harness: no live puppet for Aard");
+			return W3CTestGhostFail("harness: no live puppet for " + W3CTestMobKind(w3cMobTestPhase));
 		pos = w3cMobs[k].GetWorldPosition();
 		dir = VecNormalize2D(GetWorldPosition() - pos);
-		TeleportWithRotation(pos + dir * 2.5, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
-		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
-		GetWitcherPlayer().SetEquippedSign(ST_Aard);
-		SetupCombatAction(EBAT_CastSign, BS_Pressed);
+		if (w3cMobTestPhase == 6)
+			dist = 6.0;
+		else
+			dist = 2.5;  // Igni reached a puppet at 2.5 m, not at 4 m (T113)
+		TeleportWithRotation(pos + dir * dist, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
 		w3cMobTestTries += 1;
 		w3cMobTestNext = w3cTestTime + 4.0;
+		if (w3cMobTestPhase == 6)
+		{
+			GetWitcherPlayer().SelectQuickslotItem(EES_RangedWeapon);
+			SetIsAimingCrossbow(true);
+			SetupCombatAction(EBAT_ItemUse, BS_Pressed);
+			w3cMobTestReleased = true;  // released 0.5 s later
+			w3cMobTestNext = w3cTestTime + 0.5;
+			return false;
+		}
+		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
+		if (w3cMobTestPhase == 4)
+			GetWitcherPlayer().SetEquippedSign(ST_Aard);
+		else
+			GetWitcherPlayer().SetEquippedSign(ST_Igni);
+		SetupCombatAction(EBAT_CastSign, BS_Pressed);
 		return false;
 	}
-	if (w3cMobTestPhase == 5)
+	if (w3cMobTestPhase == 7)
 	{
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
-		LogChannel('W3C', "W3C-TEST-INFO mob effect after " + IntToString(w3cMobTestTries) + " Aard casts");
 		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
 		return true;
 	}
