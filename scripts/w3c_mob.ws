@@ -928,6 +928,8 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 		reason = "not-authority";
 	else if (W3C_PeerSeq(from) == 0)
 		reason = "absent";  // a member that left keeps its stream
+	else if (damage < 1)
+		reason = "damage";  // an honest client never sends less than 1
 	else
 	{
 		slot = -1;
@@ -944,7 +946,7 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 				if (w3cMobHostId[k] == id)
 					npc = w3cMobHostNpc[k];
 			}
-			if (!npc || !npc.IsAlive())
+			if (!npc || !npc.IsAlive() || !npc.isAttackableByPlayer)  // as vanilla ProcessAction for the player
 				reason = "unknown-mob";
 			// W3C_Peer reads the state of the W3C_PeerSeq call above
 			else if (VecDistance2D(Vector(W3C_Peer(from, 0), W3C_Peer(from, 1), 0.0, 1.0), npc.GetWorldPosition()) > W3CMobHitReach())
@@ -975,6 +977,10 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 	theGame.damageMgr.ProcessAction(action);
 	delete action;
 	w3cMobHitApplied += 1;
-	LogChannel('W3C', "W3C mob hit " + IntToString(from) + " " + IntToString(id) + " " + IntToString(damage) + " hp "
-		+ FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(npc.GetHealth(), 1));
+	if (theGame.GetEngineTimeAsSeconds() - w3cMobHitLogAt >= W3CMobHitLogGap() || w3cMobHitApplied <= 3 || !npc.IsAlive())
+	{
+		w3cMobHitLogAt = theGame.GetEngineTimeAsSeconds();  // up to 60/s from one member: the first, then one per gap
+		LogChannel('W3C', "W3C mob hit " + IntToString(from) + " " + IntToString(id) + " " + IntToString(damage) + " hp "
+			+ FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(npc.GetHealth(), 1));
+	}
 }

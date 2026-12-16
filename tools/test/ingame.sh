@@ -178,7 +178,6 @@ watch_menu() {
 
 # out/ is in use until the game is gone: tools/build.sh refuses to rebuild it while this pid lives.
 IN_USE=test-results/out-in-use.pid
-echo "$$" >"$IN_USE"
 
 # shellcheck disable=SC2329  # runs from the EXIT trap
 cleanup() {
@@ -215,6 +214,7 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+echo "$$" >"$IN_USE"  # after the trap: no exit can leave it behind
 finish() { echo "$2"; echo "exit $1"; exit "$1"; }
 
 # Patch 5.02 writes Enabled=false on a compile error and keeps the mod disabled after a fix: drop our section.
