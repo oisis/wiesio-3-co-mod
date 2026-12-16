@@ -26,9 +26,12 @@ What works in the code today:
 In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
 
 - Monster puppets. The world authority's wolf packs show up on the other players' screens. When another player hits
-  one of those wolves, the hit goes to the authority, which applies the damage. Only the common wolf is supported. Keep
-  this away from saves you care about: release scenario D1 in [docs/release-testing.md](docs/release-testing.md)
-  (saving while the authority's wolves stand in for yours) has to pass before players get monster puppets.
+  one of those wolves, the hit goes to the authority, which applies the damage the hit deals in that player's game
+  (their weapon and skills, the wolf's resistances). A wolf a player hit in the last 30 s gives them its kill XP when
+  it dies. Only the common wolf and sword hits are tested; signs, crossbows and bombs are not, and damage over time
+  does not reach the authority yet. Keep this away from saves you care about: release scenario D1 in
+  [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
+  pass before players get monster puppets.
 
 Not done yet: other NPCs, loot, quests, dialogs, cutscenes, player health and death, attack animations on other
 players, full host migration, PvP. The order is in [ROADMAP.md](ROADMAP.md).
