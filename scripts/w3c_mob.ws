@@ -336,7 +336,8 @@ function W3CMobUpdate(slot : int, now : float) : void
 		p = Vector(W3C_MobF(slot, i, 0), W3C_MobF(slot, i, 1), W3C_MobF(slot, i, 2), 1.0);
 		if (w3cMobId[k] != id)
 			W3CMobFind(slot, k, id);  // the host closed up its list: the puppet of this id moves to this record
-		if (w3cMobs[k] && (w3cMobId[k] != id || VecDistance(p, GetWorldPosition()) > W3CMobRange() + 10.0))
+		// another monster's record (its kill credit included) goes, even when the engine has already removed its puppet
+		if (w3cMobId[k] != id || (w3cMobs[k] && VecDistance(p, GetWorldPosition()) > W3CMobRange() + 10.0))
 			W3CMobDrop(k);
 		if (!w3cMobs[k])
 		{
