@@ -31,6 +31,7 @@ if ((${#scenarios[@]} == 0)); then
     mapfile -t scenarios < <(echo compile; echo smoke
         awk '/^case \$SCENARIO in/ {f = 1; next} f && /^esac/ {exit} f && match($0, /^    [a-z0-9_]+\)/) {print substr($0, 5, RLENGTH - 5)}' \
             "$tree/tools/test/ingame.sh")
+    ((${#scenarios[@]} > 2)) || { echo "regress: no scenarios found in ingame.sh's case block" >&2; exit 2; }
 fi
 
 echo "regress: commit ${sha:0:7}, ${#scenarios[@]} scenarios"
@@ -43,6 +44,8 @@ for sc in "${scenarios[@]}"; do
     out=$(timeout 900 bash "$tree/tools/test/ingame.sh" "$sc" 2>&1) || rc=$?
     case $rc in 0) r=PASS ;; 1) r=FAIL ;; *) r="exit $rc" ;; esac
     ((rc == 0)) || failed=1
-    echo "$sc: $r $((SECONDS - t))s ($(printf '%s\n' "$out" | grep -E 'W3C-TEST|ingame:' | tail -1 | cut -c1-120))"
+    why=$(printf '%s\n' "$out" | grep -E 'W3C-TEST|ingame:' | tail -1) || true
+    ((rc == 0)) || why=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)  # the reason is the last line
+    echo "$sc: $r $((SECONDS - t))s (${why:0:120})"
 done
 exit "$failed"

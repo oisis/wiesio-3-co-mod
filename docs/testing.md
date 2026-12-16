@@ -26,7 +26,7 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 | Before each ticket commit | levels 0, 1, 2 (full suite, all must pass) |
 | A ticket that touches `scripts/` | + level 3 |
 | A ticket that touches the plugin ↔ script boundary (natives, test mode) | + level 4 `smoke` |
-| End of a ticket group, before review | levels 0–4, every scenario that exists: `tools/test/regress.sh` (runs them from a frozen worktree of the commit, so edits made meanwhile cannot reach a running test) |
+| End of a ticket group, before review | levels 0–2 (`tools/test.sh --net`), then levels 3–4, every scenario that exists: `tools/test/regress.sh` (runs them from a frozen worktree of the commit, so edits made meanwhile cannot reach a running test) |
 | Manual check of a group | the release scenarios that cover the group's features |
 | After a game or Steam update | `w3-game-update` skill (`tools/re/exe_check.py`), then levels 3 and 4 `smoke` |
 | After a Proton update | `tools/launch/linux.sh paths` (is the override still set?), then level 4 `smoke` |

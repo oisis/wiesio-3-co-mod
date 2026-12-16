@@ -1252,21 +1252,23 @@ function W3CTestJoinIngame() : bool
 	}
 	else if (w3cJoinPhase == 3 && status == 2)
 		W3CTestJoinStep(4, "join waiting for the puppet");
-	else if (w3cJoinPhase == 4 && W3CTestAnyPuppet() != 0 && w3cTestTime - w3cJoinSince >= 5.0)
+	else if (w3cJoinPhase == 4 && W3CTestAnyPuppet() != 0)
+		W3CTestJoinStep(5, "join puppet back");
+	else if (w3cJoinPhase == 5 && w3cTestTime - w3cJoinSince >= 5.0)
 	{
-		// 5 s re-joined before the new session: the orbiter's check needs 20 STATEs of this instance echoing it
+		// 5 s with the puppet back before the new session: the orbiter's check needs 20 STATEs of this instance echoing it
 		w.SetVarValue('W3Coop', 'NewSession', "true");
-		W3CTestJoinStep(5, "join new session");
+		W3CTestJoinStep(6, "join new session");
 	}
-	else if (w3cJoinPhase == 5 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != "" && W3CMenuCode() != w3cJoinOld
+	else if (w3cJoinPhase == 6 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != "" && W3CMenuCode() != w3cJoinOld
 		&& W3CMenuCode() == W3CMenuPluginCode() && w.GetVarValue('W3Coop', 'Online') == "true"
 		&& w.GetVarValue('W3Coop', 'NewSession') == "false")
 	{
 		w3cJoinOld = W3CMenuCode();  // now the new session's: a digit edit while online moves to another code
 		w.SetVarValue('W3Coop', 'C15', IntToString((StringToInt(w.GetVarValue('W3Coop', 'C15'), 0) + 1) % 16));
-		W3CTestJoinStep(6, "join digit changed");
+		W3CTestJoinStep(7, "join digit changed");
 	}
-	else if (w3cJoinPhase == 6 && status == 2 && W3CMenuCode() != w3cJoinOld && W3CMenuCode() == W3CMenuPluginCode())
+	else if (w3cJoinPhase == 7 && status == 2 && W3CMenuCode() != w3cJoinOld && W3CMenuCode() == W3CMenuPluginCode())
 	{
 		LogChannel('W3C', "W3C-TEST PASS join_ingame");
 		return true;

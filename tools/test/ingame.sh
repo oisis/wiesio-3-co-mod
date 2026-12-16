@@ -367,8 +367,8 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     # the re-join is a fresh instance: a second instance of the game reaches the orbiter, and its STATEs echo the orbiter's
     # instance, the only way a real peer binds it (T73, T80)
-    if [[ $SCENARIO == join_ingame ]] && ! awk '$1 == "INSTANCE" {me = $2} $1 == "STATE" && NF == 15 {if (!($14 in seen)) seen[$14] = ++n; if (seen[$14] == 2 && $15 == me) seq[$3] = 1}
-            END {exit !(me != "" && n >= 2 && length(seq) >= 20)}' "$RESULTS/fakeclient.log"; then
+    if [[ $SCENARIO == join_ingame ]] && ! awk '$1 == "INSTANCE" {me = $2} $1 == "STATE" && NF == 15 {if (!($14 in seen)) seen[$14] = ++n; if (seen[$14] == 2 && $15 == me && !($3 in seq)) {seq[$3] = 1; c++}}
+            END {exit !(me != "" && n >= 2 && c >= 20)}' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: join_ingame passed in the script but the orbiter saw no second instance of the game echoing it (fakeclient.log)"
     fi
     if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}' "$BIN/witcher3-coop.log"; then
