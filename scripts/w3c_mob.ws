@@ -928,7 +928,7 @@ function W3CMobHitSend(npc : CNewNPC, dealt : float, raw : float) : void
 			break;
 	}
 	slot = k / W3CMobMax();
-	damage = RoundF(dealt);
+	damage = RoundMath(dealt);  // RoundF truncates (docs/re section 1.9)
 	if (k >= w3cMobs.Size() || w3cMobEnc[slot] == 0 || w3cMobAuth == 0 || w3cMobKilled[k] || damage < 1)
 		return;
 	if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
