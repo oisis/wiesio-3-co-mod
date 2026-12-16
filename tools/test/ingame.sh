@@ -395,9 +395,10 @@ check_mob_hit_client() {
     awk '
         $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $6 <= 2147483647 && $4 >= 1 && $4 <= 6 { n++ }
         END { if (n < 2) { printf "%d HIT events at the authority, expected at least 2\n", n; exit 1 } }' "$RESULTS/fakeclient.log" || return 1
-    # T109: the damage sent is what the hit deals (power, resistances), not the raw value: they differ in every hit seen
-    grep -oE 'W3C mob hit sent [0-9]+ [0-9]+ raw [0-9.]+' "$SLOG" | awk '
-        { n++; if ($6 != int($8 + 0.5)) d++ }
+    # T109: the damage sent is what the hit deals (power, resistances), not the raw value; unrounded they differed in
+    # every hit seen
+    grep -oE 'W3C mob hit sent [0-9]+ [0-9]+ raw [0-9.]+ dealt [0-9.]+' "$SLOG" | awk '
+        { n++; if ($8 != $10) d++ }
         END { if (!d) { printf "all %d HITs sent the raw damage\n", n; exit 1 } }'
 }
 

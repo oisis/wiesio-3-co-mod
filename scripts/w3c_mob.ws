@@ -375,6 +375,7 @@ function W3CMobUpdate(slot : int, now : float) : void
 			// the corpse stays until the pack is released. Our kill when we hit it lately: the game gives our XP for it
 			// (npc.ws ShouldGiveExp); else the puppet itself is the killer, a monster, which gives none (T111)
 			credited = w3cMobHitAt[k] > 0.0 && now - w3cMobHitAt[k] <= W3CMobCreditTime();
+			w3cMobHitAt[k] = 0.0;  // used up: a corpse the engine removed comes back and is killed again, without XP
 			w3cMobKilling = true;
 			if (credited)
 				w3cMobs[k].Kill('w3c', true, this);
@@ -654,6 +655,7 @@ function W3CMobFind(slot : int, k : int, id : int) : void
 		npc = w3cMobs[j]; w3cMobs[j] = w3cMobs[k]; w3cMobs[k] = npc;
 		n = w3cMobId[j]; w3cMobId[j] = w3cMobId[k]; w3cMobId[k] = n;
 		b = w3cMobKilled[j]; w3cMobKilled[j] = w3cMobKilled[k]; w3cMobKilled[k] = b;
+		f = w3cMobHitAt[j]; w3cMobHitAt[j] = w3cMobHitAt[k]; w3cMobHitAt[k] = f;
 		v = w3cMobTarget[j]; w3cMobTarget[j] = w3cMobTarget[k]; w3cMobTarget[k] = v;
 		v = w3cMobVel[j]; w3cMobVel[j] = w3cMobVel[k]; w3cMobVel[k] = v;
 		v = w3cMobRef[j]; w3cMobRef[j] = w3cMobRef[k]; w3cMobRef[k] = v;
@@ -880,10 +882,13 @@ function ProcessAction(act : W3DamageAction)
 		src = (CActor)act.attacker;
 	}
 	// a field added to CR4Player cannot be read from another class: a method. A puppet's own action (its weapon is in
-	// hand, T111) is swallowed too: the authority's monster deals its damage.
-	pass = !act || !thePlayer || thePlayer.W3CMobIsKilling()
-		|| ((!npc || !npc.HasTag(W3CMobTag())) && (!src || !src.HasTag(W3CMobTag())));
-	ours = !pass && act.attacker == thePlayer;
+	// hand, T111) is swallowed too: the authority's monster deals its damage. Our Kill passes: an action on the puppet,
+	// by us, a non-actor or itself, never one of a puppet on someone else.
+	pass = !act || !thePlayer || ((!npc || !npc.HasTag(W3CMobTag())) && (!src || !src.HasTag(W3CMobTag())))
+		|| (thePlayer.W3CMobIsKilling() && npc && npc.HasTag(W3CMobTag()) && (!src || !src.HasTag(W3CMobTag()) || act.attacker == act.victim));
+	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
+	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
+	ours = !pass && act.attacker == thePlayer && !act.IsDoTDamage();
 	if (ours)
 	{
 		// T109: the vanilla processor works out what the hit deals (our power, the monster's resistances, crits) without
@@ -896,7 +901,7 @@ function ProcessAction(act : W3DamageAction)
 	if (pass || ours)
 		wrappedMethod(act);
 	if (ours)
-		thePlayer.W3CMobHitSend(npc, RoundF(act.GetDamageDealt()), raw);
+		thePlayer.W3CMobHitSend(npc, act.GetDamageDealt(), raw);
 }
 
 @addMethod(CR4Player)
@@ -907,9 +912,10 @@ function W3CMobIsKilling() : bool
 
 // A hit of ours on a puppet of the current pack goes to the authority.
 @addMethod(CR4Player)
-function W3CMobHitSend(npc : CNewNPC, damage : int, raw : float) : void
+function W3CMobHitSend(npc : CNewNPC, dealt : float, raw : float) : void
 {
 	var k : int;
+	var damage : int;
 	var slot : int;
 	var other : CNewNPC;
 	var now : float;
@@ -921,6 +927,7 @@ function W3CMobHitSend(npc : CNewNPC, damage : int, raw : float) : void
 			break;
 	}
 	slot = k / W3CMobMax();
+	damage = RoundF(dealt);
 	if (k >= w3cMobs.Size() || w3cMobEnc[slot] == 0 || w3cMobAuth == 0 || w3cMobKilled[k] || damage < 1)
 		return;
 	if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
@@ -928,7 +935,7 @@ function W3CMobHitSend(npc : CNewNPC, damage : int, raw : float) : void
 		w3cMobHitAt[k] = theGame.GetEngineTimeAsSeconds();
 		w3cMobHitSent += 1;
 		LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage) + " raw "
-			+ FloatToStringPrec(raw, 1));
+			+ FloatToStringPrec(raw, 2) + " dealt " + FloatToStringPrec(dealt, 2));
 		return;
 	}
 	now = theGame.GetEngineTimeAsSeconds();
