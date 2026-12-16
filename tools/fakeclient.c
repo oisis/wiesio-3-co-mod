@@ -78,6 +78,10 @@ static void handle_event(const struct w3c_packet *p)
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS || p->player == own_id || p->event.to != own_id ||
         p->event.echo != w3c_get_u32(tx.instance))
         return;
+    if (rel.peer[p->player].peer && rel.peer[p->player].peer != w3c_get_u32(p->sealed)) {
+        fprintf(stderr, "fakeclient: an EVENT from a replacement of player %d: the stream would restart\n", p->player);
+        exit(1);
+    }
     w3c_rel_key(&rel.peer[p->player], w3c_get_u32(tx.instance), w3c_get_u32(p->sealed));
     w3c_rel_on_event(&rel, p->player, &p->event);
     struct w3c_rel_item it;
@@ -573,7 +577,7 @@ int main(int argc, char **argv)
             next_mobs = next_mobs ? next_mobs + MOBS_INTERVAL_MS : now_ms() + MOBS_INTERVAL_MS;
         }
         if (!silent && !record && now_ms() >= next_event) {
-            if (event_n && events_queued < event_n && heard[event_to - 1]) { /* TO's instance is known: bind and queue */
+            if (event_n && heard[event_to - 1]) { /* TO's instance is known: bind, queue what is left */
                 struct w3c_rel_peer *to = &rel.peer[event_to];
                 if (w3c_rel_key(to, w3c_get_u32(tx.instance), heard[event_to - 1])) {
                     fprintf(stderr, "fakeclient: --event-send: the target's instance changed, events in flight dropped\n");

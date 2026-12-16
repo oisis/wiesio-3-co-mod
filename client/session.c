@@ -223,11 +223,11 @@ int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct
 
 int session_event_next(struct w3c_session *s, struct w3c_rel_item *out)
 {
-    if (s->status != W3C_JOINED)
+    if (s->status != W3C_JOINED || s->own_echo == 0) /* a re-join: the items wait for the echo, they are not lost */
         return 0;
     while (w3c_rel_next(&s->rel, out)) {
         const struct w3c_peer *peer = &s->peers[out->from];
-        if (out->own == s->own_echo && peer->present && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
+        if (out->own == s->own_echo && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
             return 1;
         s->event_drops++; /* released under a membership that is gone */
     }

@@ -157,7 +157,7 @@ static void send_event(uint64_t token, uint8_t own_id, int *last)
         send_sealed(&p, own_id);
     }
     if (drops > 0) {
-        log_line("net: %d unacknowledged events dropped (a membership changed)", drops);
+        log_line("net: %d events dropped (a membership changed)", drops);
     }
 }
 

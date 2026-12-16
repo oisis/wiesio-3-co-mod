@@ -901,12 +901,16 @@ int main(void)
         assert(out.kind == W3C_EVENT_ACK && out.to == 3 && out.echo == peer_prefix && out.ack == 2 && out.seq == 0);
         assert(session_event_poll(&s, &last, 1, &out) == 0);
 
-        ep.event.seq = 2; /* not for us, our echo, the membership, a present peer */
+        ep.event.seq = 2; /* not for us, our echo, the membership, a present peer; each with a fresh counter */
         ep.event.to = 4;
+        ep.seq = 20;
         feed(&s, ep, 1);
+        assert(s.peers[3].chan.counter[3] == 20 && s.rel.count == 0); /* on_event did the rejecting */
         ep.event.to = 2;
         ep.event.echo = OWN_ECHO + 1;
+        ep.seq = 21;
         feed(&s, ep, 1);
+        assert(s.peers[3].chan.counter[3] == 21 && s.rel.count == 0);
         ep.event.echo = OWN_ECHO;
         ep.gen = 6; /* the member of generation 7 saying generation 6 */
         {
@@ -979,10 +983,11 @@ int main(void)
 
         /* an instance prefix of 0 is no stream */
         {
-            uint8_t saved = s.peers[3].chan.instance[0];
+            uint8_t saved[4];
+            memcpy(saved, s.peers[3].chan.instance, 4);
             memset(s.peers[3].chan.instance, 0, 4);
             assert(event_peer(&s, 3) == NULL);
-            s.peers[3].chan.instance[0] = saved;
+            memcpy(s.peers[3].chan.instance, saved, 4);
         }
 
         /* a new instance of the peer, then a new own echo: the stream restarts, the events in flight are counted */
@@ -1000,6 +1005,21 @@ int main(void)
         assert(session_take_event_drops(&s) == 1 && s.rel.peer[3].base == 1 && s.rel.peer[3].next == 2);
         assert(session_event_poll(&s, &last, 5 + W3C_PONG_TIMEOUT_MS, &out) == 3 && out.seq == 1 &&
                out.echo == w3c_get_u32(s.peers[3].chan.instance));
+
+        /* an event already released waits through a same-token re-join: valid by the stream key alone, the peer need not
+         * be present again, and it is read once our own echo is back */
+        w3c_rel_on_event(&s.rel, 3, &(struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = OWN_ECHO, .seq = 1, .ack = 1,
+                                                       .arg = {5, 6, 7}});
+        assert(s.rel.count == 1);
+        session_tick(&s, s.since_ms + W3C_PONG_TIMEOUT_MS + 1);
+        assert(s.status == W3C_JOINING && !s.peers[3].present);
+        session_join_sent(&s, 0);
+        feed(&s, pkt(W3C_JOIN_ACK, 2, 0), s.since_ms + 2);
+        assert(s.status == W3C_JOINED);
+        s.own_echo = 0; /* net.c restores it after JOIN_ACK */
+        assert(!session_event_next(&s, &item) && s.rel.count == 1 && session_take_event_drops(&s) == 0);
+        s.own_echo = OWN_ECHO;
+        assert(!s.peers[3].present && session_event_next(&s, &item) && item.ev.seq == 1 && session_take_event_drops(&s) == 0);
     }
 
     puts("session_test ok");

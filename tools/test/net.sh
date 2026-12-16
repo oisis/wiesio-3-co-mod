@@ -159,6 +159,7 @@ case_events() {
     ida=$(player_of "$a")
     awk -v id="$ida" '$1 == "EVENT" {n++; if ($2 != id || $3 != 1 || $5 != n) bad++} END {exit !(n == 200 && !bad)}' "$b" ||
         { echo "B did not get 200 EVENTs from A exactly once and in order: $(count '^EVENT ' "$b") lines"; return 1; }
+    ! grep -q '^EVENT ' "$a" || { echo "A got EVENT lines: an echo to the sender"; return 1; }
     grep -q '^EVENTS-ACKED 200$' "$a" || { echo "A did not see all 200 acknowledged"; return 1; }
     hint=$(hint_of "$a")
     docker logs "$NAME" >"$TMP/events-relay.log" 2>&1
