@@ -757,10 +757,8 @@ function W3CTestGhostSample() : bool
 		if (w3cGhostWolves.Size() == 0)
 			return W3CTestGhostFail("harness: no wolf spawned");
 	}
-	if (gallop && w3cGhostSamples > 0 && W3CTestNearestWolf() <= 10.0)  // not on the spawn tick: the ring alone is near
+	if (gallop && W3CTestNearestWolf() <= 10.0 && w3cGhostSamples > 0)  // not on the spawn tick: the ring alone is near
 		w3cGhostWolfNear += 1;
-	if (gallop && v > 9.0)  // gallop 6.1-6.4 m/s; a horse bolting from the wolves runs 11.5-12.1 (T83)
-		return W3CTestGhostFail("the horse ran " + FloatToStringPrec(v, 2) + " m/s in sample " + IntToString(w3cGhostSamples + 1));
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
 		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails));
@@ -785,6 +783,8 @@ function W3CTestGhostSample() : bool
 			return W3CTestGhostFail("the puppet is not on its horse in sample " + IntToString(w3cGhostSamples + 1));
 		if (tp > 1 || (gallop && tp > 0))
 			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
+		if (gallop && v > 9.0)  // gallop 6.1-6.8 m/s; a horse bolting from the wolves runs 11.5-12.1 (T83)
+			return W3CTestGhostFail("the horse ran " + FloatToStringPrec(v, 2) + " m/s in sample " + IntToString(w3cGhostSamples + 1));
 	}
 	else if (riding != 0)
 		return W3CTestGhostFail("the puppet of a peer on foot rides");
