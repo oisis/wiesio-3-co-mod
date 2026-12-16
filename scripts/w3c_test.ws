@@ -1673,6 +1673,18 @@ function W3CTestMobLocal(hash : int) : int
 }
 
 @addMethod(CR4Player)
+function W3CTestMobLive() : int
+{
+	var k : int;
+	var n : int;
+
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+		if (w3cMobs[k] && w3cMobs[k].IsAlive())
+			n += 1;
+	return n;
+}
+
+@addMethod(CR4Player)
 function W3CTestMobUp() : int
 {
 	var k : int;
@@ -1790,6 +1802,8 @@ function W3CTestMobClient() : bool
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
 		w3cMobTestNext += 2.0;
+		if (W3CTestMobLive() != 6)
+			return W3CTestGhostFail(IntToString(W3CTestMobLive()) + " live puppets while sampling: " + W3CTestMobState());
 		mean = W3CTestMobError();
 		LogChannel('W3C', "W3C-TEST-INFO mob error " + FloatToStringPrec(mean, 2) + " speed " + W3CTestMobSpeeds()
 			+ " teleports " + IntToString(w3cMobTeleports));

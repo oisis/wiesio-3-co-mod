@@ -719,10 +719,11 @@ void net_set_mobs(int slot, int encounter, int count)
 void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed)
 {
     if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= W3C_MOB_MAX || id < 1 || id > 0xffff || template < 1 ||
-        template > 0xff || hp < 0 || hp > 0xff || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
-        !isfinite(speed) || speed < 0.0f) {
+        template > 0xff || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
         return;
     }
+    hp = hp < 0 ? 0 : hp > 0xff ? 0xff : hp; /* as net_set_state: a bad value is clamped, the record still goes out */
+    speed = speed < 0.0f ? 0.0f : speed;
     AcquireSRWLockExclusive(&lock);
     struct local_mobs *lm = &local_mobs[slot];
     if (lm->updated_ms != 0 && i < lm->body.count) {

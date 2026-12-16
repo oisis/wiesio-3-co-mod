@@ -592,14 +592,18 @@ int main(void)
         w3c_seal(&old, &keys, inst, 6);
         session_on_packet(&s, &old, 5); /* authentic, so its counter is spent; on_mobs must still refuse it */
         assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
-        mb.token = TOKEN + 1; /* another token */
+        mb.token = TOKEN + 1; /* another token on a fresh counter: only the token check can refuse it */
+        mb.seq = 7;
+        mb.mobs.rec[0].x = 4.0f;
         feed(&s, mb, 5);
         assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
+        mb.token = TOKEN; /* the same counter with our token: it was not spent */
+        feed(&s, mb, 5);
+        assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 4.0f);
         assert(session_peer_mobs(&s, 2, 2, 5, &seen) == 0); /* ourselves */
         feed(&s, gen_pkt(W3C_LEAVE, 3, 6, 7), 6);
         assert(session_peer_mobs(&s, 3, 2, 6, &seen) == 0 && session_peer_mobs(&s, 3, 0, 6, &seen) == 0);
-        mb.token = TOKEN;
-        mb.seq = 6; /* after the LEAVE the left generation is dropped */
+        mb.seq = 8; /* a fresh counter: after the LEAVE the left generation is dropped */
         feed(&s, mb, 7);
         assert(session_peer_mobs(&s, 3, 2, 7, &seen) == 0 && session_peer_mobs(&s, 3, 0, 7, &seen) == 0);
         feed(&s, gen_pkt(W3C_STATE, 3, 7, 8), 8); /* a new membership starts without the old mobs */

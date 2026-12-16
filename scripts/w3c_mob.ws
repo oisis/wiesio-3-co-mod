@@ -174,9 +174,11 @@ function W3CMobTick(area : int) : void
 		}
 		if (w3cMobEnc[slot] != 0 && now - w3cMobHeard[slot] > W3CMobReleaseTime())
 			W3CMobRelease(slot);
-		// Far from a switched-off encounter: on again before it streams out, or its handle is gone and its saved flag
-		// stays off. Still claimed: the scan switches it off again when its monsters come near.
-		else if (w3cMobOff[slot] && VecDistance(w3cMobOffAt[slot], GetWorldPosition()) > W3CMobScanRange())
+		// On again while still claimed: no puppet shows the pack any more (out of range), or the player is far from it
+		// (before it streams out: then its handle is gone and its saved flag stays off). The scan switches it off again
+		// when puppets show the pack near the player.
+		else if (w3cMobOff[slot] && (!W3CMobSlotUp(slot)
+			|| VecDistance(w3cMobOffAt[slot], GetWorldPosition()) > W3CMobScanRange() + 20.0))
 		{
 			w3cMobOff[slot].EnableEncounter(true);
 			w3cMobOff[slot] = NULL;
@@ -245,7 +247,13 @@ function W3CMobUpdate(slot : int, now : float) : void
 		{
 			// the sender's positions step (a 50 ms packet can carry a 100 ms step): two in a row give a noisy velocity
 			dt = now - w3cMobRefTime[k];
-			if (dt >= W3CMobVelWindow())
+			if (VecDistance2D(p, w3cMobTarget[k]) > 8.0)  // the monster jumped (teleport): no velocity across it
+			{
+				w3cMobVel[k] = Vector(0, 0, 0, 0);
+				w3cMobRef[k] = p;
+				w3cMobRefTime[k] = now;
+			}
+			else if (dt >= W3CMobVelWindow())
 			{
 				w3cMobVel[k] = (p - w3cMobRef[k]) * (1.0 / dt);
 				w3cMobRef[k] = p;
@@ -336,6 +344,8 @@ function W3CMobDrive(k : int, now : float, dt : float) : void
 		return;
 	}
 	w3cMobDir[k] = VecHeading(delta);
+	if (VecLength2D(delta) < 0.3)  // on the aim point while the monster moves: VecHeading of ~0 is north
+		w3cMobDir[k] = VecHeading(w3cMobVel[k]);
 	mac.SetGameplayMoveDirection(w3cMobDir[k]);
 	mac.AddCustomDelta(Vector(0, 0, 0, 0), EulerAngles(0, ClampF(AngleDistance(w3cMobDir[k], npc.GetHeading()),
 		-W3CMobTurnRate() * dt, W3CMobTurnRate() * dt), 0));
@@ -379,7 +389,7 @@ function W3CMobSwitchOff() : void
 		for (slot = 0; slot < W3CMobSlots(); slot += 1)
 		{
 			// only while its puppets show the pack: an unknown template or a pack out of range keeps ours
-			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot))
+			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot) || W3CMobHeld(hash))
 				continue;
 			// a saved var (encounter.ws:8): a save made now keeps it off, open item (docs/re section 1.9)
 			enc.EnableEncounter(false);
@@ -387,8 +397,21 @@ function W3CMobSwitchOff() : void
 			w3cMobOff[slot] = enc;
 			w3cMobOffAt[slot] = npc.GetWorldPosition();
 			LogChannel('W3C', "W3C mob off " + IntToString(hash));
+			break;  // one slot holds it: two would switch it on while the other still shows the pack
 		}
 	}
+}
+
+// Whether a slot already holds our encounter of this hash switched off.
+@addMethod(CR4Player)
+function W3CMobHeld(hash : int) : bool
+{
+	var slot : int;
+
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+		if (w3cMobOff[slot] && w3cMobEnc[slot] == hash)
+			return true;
+	return false;
 }
 
 @addMethod(CR4Player)
