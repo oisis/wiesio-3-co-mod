@@ -10,7 +10,9 @@ What you set up:
 2. On every player's PC: the game with the mod installed, a `witcher3-coop.ini` file that names the relay, and a
    session code everybody shares.
 
-Everyone, the relay included, must run the same version. Build once and give the same `out/` folder to everybody.
+Everyone, the relay included, must run the same version: the same release zip, or the same `out/` folder built once
+and given to everybody. Different releases do not talk to each other (0.1.0 and 0.2.0 do not), and the relay refuses a
+player of another version.
 
 Windows players can follow this path from start to finish: [what you need](#what-you-need) → [get the build](#on-windows) →
 [install](#install-on-windows) → [point the game at the relay](#point-the-game-at-the-relay) →
