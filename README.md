@@ -8,8 +8,9 @@ How to run it: [docs/howto.md](docs/howto.md).
 
 ## Status
 
-The mod is in development. There are no release packages and no public relay yet. You build it from source, run your
-own relay and install it with the scripts in `tools/`. Play on a save you can afford to lose.
+The mod is in development. Test builds are on the [Releases](https://github.com/oisis/wiesio-3-co-mod/releases) page
+and are marked as pre-releases. There is no public relay yet, so one player or a server has to run it. Play on a save
+you can afford to lose.
 
 What works in the code today:
 
@@ -66,17 +67,44 @@ scripts/   WitcherScript, our own code only (installed as mods/modWitcher3Coop)
 server/    relay server and its Dockerfile
 shared/    network protocol, the one definition used by client, server and tools
 config/    the Co-op page of the game's options menu
-tools/     build, install, launch, test and RE helpers; fakeclient (a simulated player)
+tools/     build, package, install, launch, test and RE helpers; fakeclient (a simulated player)
 docs/      how-to, test plans, research notes
+.github/   the GitHub Actions workflow: build, tests, release zips
 ```
 
-## Installing, in short
+## Download
 
-`tools/build.sh` builds the plugin, the relay and the scripts into `out/` (needs Zig, runs on Linux). The installers
-copy them into the game folder together with the Ultimate ASI Loader and WitcherNativeBridge. Before they change
-anything they check every third-party archive against its pinned sha256. They back up the files they replace and
-record everything in `witcher3-coop.install`, so an uninstall restores the folder. WitcherNativeBridge needs a Nexus
-login, so you download it yourself. Step by step for Linux, Steam Deck and Windows: [docs/howto.md](docs/howto.md). Prebuilt zips for testers are on the Releases page.
+Each release has two files, built by GitHub Actions from a `v*` tag on `main` (the tag must match [VERSION](VERSION)):
+
+- `witcher3-coop-<version>.zip`, the mod for players and relay hosts, Windows and Linux alike;
+- `witcher3-coop-<version>.zip.sha256`, its checksum, to check that the download is complete.
+
+The zip has the same folder layout as this repository, so the scripts work from the unpacked folder:
+
+```
+out/witcher3-coop.asi     the plugin
+out/scripts/              the WitcherScript files
+out/config/w3coop.xml     the Co-op page of the options menu
+out/relay                 the relay server (Linux), for server/Dockerfile
+server/Dockerfile         builds the relay image from out/
+tools/install.cmd         install on Windows (install.ps1 does the work)
+tools/install.sh          install on Linux and Steam Deck
+tools/third_party.txt     pinned versions and checksums of the third-party files
+tools/launch/             launch scripts for Windows and Linux
+vendor/README.txt         where to put WitcherNativeBridge
+docs/howto.md, README.md, LICENSE and the Monocypher licence
+```
+
+Two files are not in the zip because we may not ship them. The installer downloads the Ultimate ASI Loader itself.
+WitcherNativeBridge needs a Nexus Mods login, so you download it and put it into `vendor/` under the name given in
+`vendor/README.txt`. The installers check both against the checksums in `tools/third_party.txt`, back up the game
+files they replace and record everything in `witcher3-coop.install`, so an uninstall restores the folder.
+
+Step by step, from the download to two players in one world: [docs/howto.md](docs/howto.md). Windows players start at
+[Download a release](docs/howto.md#download-a-release).
+
+To build from source instead: `tools/build.sh` puts the same files into `out/` (Linux, needs Zig), and
+`tools/package.sh` turns them into the release zip. Details: [docs/howto.md](docs/howto.md#build).
 
 ## Documentation
 
