@@ -169,7 +169,13 @@ var w3cMobHostScan : float;
 var w3cMobKilling : bool;  // our own Kill of a puppet is running: the ProcessAction wrap lets it through
 
 @addField(CR4Player)
-var w3cMobHitLogAt : float;
+var w3cMobHitLogAt : float;  // the client's refusal log
+
+@addField(CR4Player)
+var w3cMobHostLogAt : float;  // the host's refused-HIT log
+
+@addField(CR4Player)
+var w3cMobAppliedLogAt : float;  // the host's applied-HIT log
 
 @addField(CR4Player)
 var w3cMobHitApplied : int;  // read by the mob scenarios
@@ -276,7 +282,7 @@ function W3CMobTick(area : int) : void
 	}
 	// we are the authority (not merely one where it is not) and in the session; a member that only listens (the recorder)
 	// sends no STATE, so there is no peer check
-	W3CMobEvents(world);
+	W3CMobEvents(world == 0 && area != 0 && W3C_PlayerId() != 0, area);  // hosting: as W3CMobHost below
 	W3CMobHost(world == 0 && area != 0 && W3C_PlayerId() != 0, now);
 	dt = 0.0;
 	if (w3cMobDriveAt > 0.0)
@@ -886,7 +892,7 @@ function W3CMobHitSend(npc : CNewNPC, damage : int) : void
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse). Only HIT is known.
 @addMethod(CR4Player)
-function W3CMobEvents(world : int) : void
+function W3CMobEvents(hosting : bool, area : int) : void
 {
 	var kind : int;
 	var from : int;
@@ -902,7 +908,7 @@ function W3CMobEvents(world : int) : void
 		enc = W3C_EventField(2);
 		damage = W3C_EventField(3);
 		if (kind == 1)
-			W3CMobHostHit(world, from, id, enc, damage);
+			W3CMobHostHit(hosting, area, from, id, enc, damage);
 		kind = W3C_NextEvent();
 	}
 }
@@ -911,7 +917,7 @@ function W3CMobEvents(world : int) : void
 // the monster are ours and alive, the sender is within reach. The damage is the client's word, clamped to the monster's
 // health: one HIT at most kills (docs/protocol-security.md).
 @addMethod(CR4Player)
-function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : int) : void
+function W3CMobHostHit(hosting : bool, area : int, from : int, id : int, enc : int, damage : int) : void
 {
 	var slot : int;
 	var i : int;
@@ -924,7 +930,7 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 	var before : float;
 	var reason : string;
 
-	if (world != 0)
+	if (!hosting)  // a client of another authority, or not in a world or the session
 		reason = "not-authority";
 	else if (W3C_PeerSeq(from) == 0)
 		reason = "absent";  // a member that left keeps its stream
@@ -946,19 +952,21 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 				if (w3cMobHostId[k] == id)
 					npc = w3cMobHostNpc[k];
 			}
-			if (!npc || !npc.IsAlive() || !npc.isAttackableByPlayer)  // as vanilla ProcessAction for the player
+			// IsAlive stays true for a while after a death: the health tells at once
+			if (!npc || !npc.IsAlive() || npc.GetHealth() <= 0.0 || !npc.isAttackableByPlayer)  // as vanilla, for the player
 				reason = "unknown-mob";
 			// W3C_Peer reads the state of the W3C_PeerSeq call above
-			else if (VecDistance2D(Vector(W3C_Peer(from, 0), W3C_Peer(from, 1), 0.0, 1.0), npc.GetWorldPosition()) > W3CMobHitReach())
+			else if ((int)W3C_Peer(from, 5) != area  // its coordinates are of another world
+				|| VecDistance2D(Vector(W3C_Peer(from, 0), W3C_Peer(from, 1), 0.0, 1.0), npc.GetWorldPosition()) > W3CMobHitReach())
 				reason = "reach";
 		}
 	}
 	if (reason != "")
 	{
 		w3cMobHitRefused += 1;
-		if (theGame.GetEngineTimeAsSeconds() - w3cMobHitLogAt >= W3CMobHitLogGap() || w3cMobHitRefused <= 3)
+		if (theGame.GetEngineTimeAsSeconds() - w3cMobHostLogAt >= W3CMobHitLogGap() || w3cMobHitRefused <= 3)
 		{
-			w3cMobHitLogAt = theGame.GetEngineTimeAsSeconds();  // a flood (up to 60/s) is logged once per gap
+			w3cMobHostLogAt = theGame.GetEngineTimeAsSeconds();  // a flood (up to 60/s) is logged once per gap
 			LogChannel('W3C', "W3C mob hit refused " + reason + " from " + IntToString(from));
 		}
 		return;
@@ -977,9 +985,10 @@ function W3CMobHostHit(world : int, from : int, id : int, enc : int, damage : in
 	theGame.damageMgr.ProcessAction(action);
 	delete action;
 	w3cMobHitApplied += 1;
-	if (theGame.GetEngineTimeAsSeconds() - w3cMobHitLogAt >= W3CMobHitLogGap() || w3cMobHitApplied <= 3 || !npc.IsAlive())
+	if (theGame.GetEngineTimeAsSeconds() - w3cMobAppliedLogAt >= W3CMobHitLogGap() || w3cMobHitApplied <= 3
+		|| npc.GetHealth() <= 0.0)
 	{
-		w3cMobHitLogAt = theGame.GetEngineTimeAsSeconds();  // up to 60/s from one member: the first, then one per gap
+		w3cMobAppliedLogAt = theGame.GetEngineTimeAsSeconds();  // up to 60/s from one member: the first, then one per gap
 		LogChannel('W3C', "W3C mob hit " + IntToString(from) + " " + IntToString(id) + " " + IntToString(damage) + " hp "
 			+ FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(npc.GetHealth(), 1));
 	}

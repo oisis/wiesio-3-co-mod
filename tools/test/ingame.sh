@@ -184,7 +184,6 @@ cleanup() {
     local f rc=$?
     set +e  # a failed step must not skip the fixture removal
     rm -f "$CONTROL"
-    [[ $(cat "$IN_USE" 2>/dev/null) != "$$" ]] || rm -f "$IN_USE"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     stop_space
@@ -192,6 +191,7 @@ cleanup() {
     pkill -f "$GAME_RE" || true
     for _ in $(seq 10); do pgrep -f "$GAME_RE" >/dev/null || break; sleep 1; done
     pkill -KILL -f "$GAME_RE" || true
+    [[ $(cat "$IN_USE" 2>/dev/null) != "$$" ]] || rm -f "$IN_USE"  # the game and our fakeclients are gone: out/ is free
     for f in "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" "$BIN/WitcherNativeBridge.log" "$SETTINGS"; do
         if [[ -f $f ]]; then cp "$f" "$RESULTS/"; fi
     done
@@ -394,6 +394,12 @@ check_mob_hit_client() {
         END { if (n < 2) { printf "%d HIT events at the authority, expected at least 2\n", n; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
+# mob_hit_host: both deliberate bad HITs of the fakeclient were refused for their own reasons
+check_mob_hit_host() {
+    grep -q 'W3C mob hit refused unknown-pack from' "$SLOG" || { echo "no unknown-pack refusal"; return 1; }
+    grep -q 'W3C mob hit refused unknown-mob from' "$SLOG" || { echo "no unknown-mob refusal"; return 1; }
+}
+
 check_send_state() {
     local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
@@ -459,6 +465,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == mob_hit_client ]] && ! msg=$(check_mob_hit_client); then
         finish 1 "ingame: mob_hit_client passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == mob_hit_host ]] && ! msg=$(check_mob_hit_host); then
+        finish 1 "ingame: mob_hit_host passed in the script but $msg"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"

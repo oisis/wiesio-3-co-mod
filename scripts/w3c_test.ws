@@ -2003,8 +2003,15 @@ function W3CTestMobHitClient() : bool
 		if (w3cMobs[k] && w3cMobs[k].GetHealth() != w3cMobTestHp[k])
 			return W3CTestGhostFail("puppet " + IntToString(k) + " lost health: " + FloatToStringPrec(w3cMobTestHp[k], 1)
 				+ " -> " + FloatToStringPrec(w3cMobs[k].GetHealth(), 1));
-	if (w3cMobHitSent >= 2)
+	if (w3cMobHitSent >= 2 && w3cMobTestPhase == 2)
 	{
+		w3cMobTestPhase = 3;  // the plugin has queued the HIT: 3 s more to send it, the puppets watched meanwhile
+		w3cMobTestNext = w3cTestTime + 3.0;
+	}
+	if (w3cMobTestPhase == 3)
+	{
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
 		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
 		return true;
 	}
@@ -2051,11 +2058,12 @@ function W3CTestMobHitHost() : bool
 		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
 		w3cTestTime = 0.0;
 		w3cMobTestPhase = 1;
-		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the fakeclient now
 		return false;
 	}
 	if (w3cMobTestPhase == 1)  // the wolves roam up to ~70 m from the spot: stand 8 m from one, the follower 3 m from us
 	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("the pack is not ours to send in 90 s");
 		for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
 			if (w3cMobHostEnc[slot] == W3CTestMobEnc() && w3cMobHostCount[slot] > 0)
 				npc = w3cMobHostNpc[slot * W3CMobMax()];
@@ -2063,6 +2071,7 @@ function W3CTestMobHitHost() : bool
 		{
 			Teleport(npc.GetWorldPosition() + Vector(8.0, 0.0, 0.0, 0.0));
 			w3cMobTestPhase = 2;
+			LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the fakeclient here, next to us
 		}
 		return false;
 	}
