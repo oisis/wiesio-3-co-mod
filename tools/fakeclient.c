@@ -181,7 +181,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
         m.mobs.rec[i].x = x + (float)(radius * cos(angle));
         m.mobs.rec[i].y = y + (float)(radius * sin(angle));
         m.mobs.rec[i].z = z;
-        m.mobs.rec[i].yaw = (float)((angle + PI / 2) * 180 / PI);
+        m.mobs.rec[i].yaw = (float)(angle * 180 / PI);
         m.mobs.rec[i].speed = (float)(radius * mob_turn);
     }
     send_sealed(&m);
@@ -465,12 +465,12 @@ int main(int argc, char **argv)
                 s.state = centre.state;
                 s.state.x += (float)(r * cos(angle));
                 s.state.y += (float)(r * sin(angle));
-                s.state.yaw = (float)((angle + PI / 2) * 180 / PI);
+                s.state.yaw = (float)(angle * 180 / PI); /* the game's heading: degrees counter-clockwise from +Y */
                 s.state.speed = (float)v;
             } else {
                 s.state.x = (float)(5 * cos(t));
                 s.state.y = (float)(5 * sin(t));
-                s.state.yaw = (float)((t + PI / 2) * 180 / PI);
+                s.state.yaw = (float)(t * 180 / PI);
                 s.state.speed = 5; /* radius 5 m, 1 rad/s */
             }
             memcpy(s.state.echo, heard, sizeof heard);

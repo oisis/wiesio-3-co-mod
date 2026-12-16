@@ -2,6 +2,21 @@
 // peer's STATEs. A mounted peer's puppet sits attached to a riderless horse, and the horse is driven instead.
 // Facts: docs/re/witcherscript-api.md, section 1.7 (remote-player puppet, puppet on a horse).
 
+// Metres of the peer's walk on foot per measurement of its clock (T97): the distance its STATEs cover on our engine
+// clock against the speed it sends (m/s of its own engine time) times our time between them. One STATE's speed is
+// noisy (GetVelocity swings 3-7 m/s while running), a few metres' sum is not.
+function W3CPuppetClockSpan() : float
+{
+	return 10.0;
+}
+
+// Lowest clock ratio taken as one (its inverse the highest): our test machine's engine runs 0.58-0.67 of wall time.
+// A window outside (a peer held at a wall while it says it runs) is skipped.
+function W3CPuppetClockMin() : float
+{
+	return 0.4;
+}
+
 // Seconds of peer motion the puppet steers ahead of the latest state.
 function W3CPuppetLead() : float
 {
@@ -270,8 +285,26 @@ var w3cPuppetVel : array<Vector>;
 @addField(CR4Player)
 var w3cPuppetYaw : array<float>;
 
+// The peer's speed on our clock: its sent speed times its clock ratio.
 @addField(CR4Player)
 var w3cPuppetSpeed : array<float>;
+
+// The peer's clock against ours (T97): our engine seconds per its engine second, from distance over sent speed (0: not
+// measured yet, 1 is used). Another machine's engine runs at another rate (FPS, load): its speeds, in its seconds,
+// would make the puppet lag or overshoot and choose the wrong gait.
+@addField(CR4Player)
+var w3cPuppetClock : array<float>;
+
+// The current measurement: distance (m) of the peer's on-foot STATEs and the sum of sent speed times our time.
+@addField(CR4Player)
+var w3cPuppetClockDist : array<float>;
+
+@addField(CR4Player)
+var w3cPuppetClockSent : array<float>;
+
+// Our engine time of the peer's previous STATE (0: none since the puppet spawned).
+@addField(CR4Player)
+var w3cPuppetStoreTime : array<float>;
 
 // The peer's speed smoothed over ~0.3 s of engine time for the sprint switch (the sender's GetVelocity swings 3-7 m/s
 // while running), and when it was last updated (0: start again).
@@ -431,20 +464,47 @@ function W3CPuppetNeutralise(puppet : CNewNPC) : void
 
 // Stores the peer's latest snapshot (read after W3C_PeerSeq(id)).
 @addMethod(CR4Player)
-function W3CPuppetStoreTarget(id : int) : void
+function W3CPuppetStoreTarget(id : int, now : float) : void
 {
 	var next : Vector;
 	var step : Vector;
+	var sent : float;
+	var ratio : float;
 
 	next = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	step = next - w3cPuppetTarget[id];
+	sent = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
+	// On foot only (a vehicle's speed is measured another way), moving (a standing peer's position jitters) and along
+	// its heading (pushed, knocked back or sliding along a wall it runs into: the step is not its own walk).
+	if (w3cPuppetStoreTime[id] > 0.0 && (((int)W3C_Peer(id, 6)) & 5) == 0 && sent >= 0.5
+		&& VecLength2D(step) < W3CPuppetTeleportDistance() && VecLength2D(step) > 0.01
+		&& VecDot2D(VecNormalize2D(step), VecFromHeading(W3C_Peer(id, 3))) > 0.9)
+	{
+		w3cPuppetClockDist[id] += VecLength2D(step);
+		w3cPuppetClockSent[id] += sent * (now - w3cPuppetStoreTime[id]);
+		if (w3cPuppetClockSent[id] >= W3CPuppetClockSpan())
+		{
+			ratio = w3cPuppetClockDist[id] / w3cPuppetClockSent[id];
+			if (ratio >= W3CPuppetClockMin() && ratio <= 1.0 / W3CPuppetClockMin())  // else blocked, not a clock: skipped
+			{
+				if (w3cPuppetClock[id] > 0.0)
+					ratio = w3cPuppetClock[id] + (ratio - w3cPuppetClock[id]) * 0.5;
+				w3cPuppetClock[id] = ratio;
+			}
+			w3cPuppetClockDist[id] = 0.0;
+			w3cPuppetClockSent[id] = 0.0;
+		}
+	}
+	w3cPuppetStoreTime[id] = now;
+	if (w3cPuppetClock[id] > 0.0)
+		sent *= w3cPuppetClock[id];
 	if (VecLength2D(step) > 0.01 && VecLength2D(step) < W3CPuppetTeleportDistance())
-		w3cPuppetVel[id] = VecNormalize2D(step) * MaxF(W3C_Peer(id, 4), 0.0);
+		w3cPuppetVel[id] = VecNormalize2D(step) * sent;
 	else
 		w3cPuppetVel[id] = Vector(0.0, 0.0, 0.0, 0.0);
 	w3cPuppetTarget[id] = next;
 	w3cPuppetYaw[id] = W3C_Peer(id, 3);
-	w3cPuppetSpeed[id] = MaxF(W3C_Peer(id, 4), 0.0);  // the wire only checks finiteness
+	w3cPuppetSpeed[id] = sent;
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
@@ -1229,7 +1289,7 @@ function W3CPuppetGait(id : int) : int
 }
 
 @addMethod(CR4Player)
-function W3CPuppetSpawn(id : int) : void
+function W3CPuppetSpawn(id : int, now : float) : void
 {
 	var template : CEntityTemplate;
 	var tags : array<name>;
@@ -1251,10 +1311,14 @@ function W3CPuppetSpawn(id : int) : void
 	if (!w3cPuppets[id])
 		return;
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
+	w3cPuppetClock[id] = 0.0;  // the id may be another player now
+	w3cPuppetClockDist[id] = 0.0;
+	w3cPuppetClockSent[id] = 0.0;
+	w3cPuppetStoreTime[id] = 0.0;
 	W3CPuppetNeutralise(w3cPuppets[id]);
 	w3cPuppetCollide[id] = false;  // W3CPuppetNeutralise switched them off: it may stand on the player
 	W3CPuppetDress(id);
-	W3CPuppetStoreTarget(id);
+	W3CPuppetStoreTarget(id, now);
 	w3cPuppetGait[id] = 0;
 	w3cPuppetGaitTime[id] = 0.0;
 	w3cPuppetStuckSince[id] = 0.0;
@@ -1335,9 +1399,9 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		if (seq != 0)
 			w3cPuppetSeqTime[id] = now;
 		if (inOurArea && !w3cPuppets[id])
-			W3CPuppetSpawn(id);
+			W3CPuppetSpawn(id, now);
 		else if (inOurArea)
-			W3CPuppetStoreTarget(id);
+			W3CPuppetStoreTarget(id, now);
 	}
 	if (w3cPuppets[id] && (!inOurArea || now - w3cPuppetSeqTime[id] > W3CPuppetTimeout()))
 		W3CPuppetDespawn(id);
@@ -1404,6 +1468,10 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetVel.Resize(6);
 		w3cPuppetYaw.Resize(6);
 		w3cPuppetSpeed.Resize(6);
+		w3cPuppetClock.Resize(6);
+		w3cPuppetClockDist.Resize(6);
+		w3cPuppetClockSent.Resize(6);
+		w3cPuppetStoreTime.Resize(6);
 		w3cPuppetGaitSpeed.Resize(6);
 		w3cPuppetGaitTime.Resize(6);
 		w3cPuppetStuckSince.Resize(6);

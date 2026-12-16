@@ -763,7 +763,7 @@ function W3CTestGhostSample() : bool
 	LogChannel('W3C', "W3C-TEST-INFO ghost err " + FloatToStringPrec(err, 2) + " gait " + IntToString(gait) + " v "
 		+ FloatToStringPrec(v, 2) + " ride " + IntToString(riding) + " tp " + IntToString(tp) + " swim " + IntToString(swims)
 		+ " depth " + FloatToStringPrec(depth, 2) + " boat " + IntToString(sails) + " peer "
-		+ FloatToStringPrec(w3cPuppetSpeed[w3cGhostId], 2));
+		+ FloatToStringPrec(w3cPuppetSpeed[w3cGhostId], 2) + " clock " + FloatToStringPrec(w3cPuppetClock[w3cGhostId], 3));
 	if (boat)
 	{
 		if (sails != 1)
