@@ -8,7 +8,7 @@ import function W3C_MobInt(slot : int, i : int, field : int) : int;
 import function W3C_MobF(slot : int, i : int, field : int) : float;
 // Host side (T95): the records of a slot first, then W3C_SetMobs publishes them as one pack (client/net.h).
 import function W3C_SetMob(slot : int, i : int, id : int, template : int, hp : int, x : float, y : float, z : float,
-	yaw : float, speed : float);
+	yaw : float, speed : float, bits : int);
 import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
 // Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage), kind 2 = EFFECT (mob id, encounter hash,
@@ -118,6 +118,9 @@ var w3cMobId : array<int>;
 
 @addField(CR4Player)
 var w3cMobKilled : array<bool>;  // IsAlive stays true for a while after Kill: kill once
+
+@addField(CR4Player)
+var w3cMobState : array<int>;  // the state bits last played on the puppet (T117)
 
 @addField(CR4Player)
 var w3cMobHitAt : array<float>;  // engine time of our last HIT on the puppet (0: none): its death is ours too (T111)
@@ -237,6 +240,7 @@ function W3CMobTick(area : int) : void
 		w3cMobId.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobKilled.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobHitAt.Resize(W3CMobSlots() * W3CMobMax());
+		w3cMobState.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobTarget.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobVel.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobTime.Resize(W3CMobSlots() * W3CMobMax());
@@ -383,6 +387,7 @@ function W3CMobUpdate(slot : int, now : float) : void
 		}
 		w3cMobTarget[k] = p;
 		w3cMobTime[k] = now;
+		W3CMobPlayState(k, id, W3C_MobInt(slot, i, 5));
 		if (W3C_MobInt(slot, i, 4) == 0 && !w3cMobKilled[k])
 		{
 			w3cMobKilled[k] = true;
@@ -670,6 +675,7 @@ function W3CMobFind(slot : int, k : int, id : int) : void
 		n = w3cMobId[j]; w3cMobId[j] = w3cMobId[k]; w3cMobId[k] = n;
 		b = w3cMobKilled[j]; w3cMobKilled[j] = w3cMobKilled[k]; w3cMobKilled[k] = b;
 		f = w3cMobHitAt[j]; w3cMobHitAt[j] = w3cMobHitAt[k]; w3cMobHitAt[k] = f;
+		n = w3cMobState[j]; w3cMobState[j] = w3cMobState[k]; w3cMobState[k] = n;
 		v = w3cMobTarget[j]; w3cMobTarget[j] = w3cMobTarget[k]; w3cMobTarget[k] = v;
 		v = w3cMobVel[j]; w3cMobVel[j] = w3cMobVel[k]; w3cMobVel[k] = v;
 		v = w3cMobRef[j]; w3cMobRef[j] = w3cMobRef[k]; w3cMobRef[k] = v;
@@ -693,6 +699,7 @@ function W3CMobDrop(k : int) : void
 	w3cMobId[k] = 0;
 	w3cMobKilled[k] = false;
 	w3cMobHitAt[k] = 0.0;
+	w3cMobState[k] = 0;
 }
 
 // A new player object starts with empty arrays: puppets an earlier one spawned would stay frozen in the world.
@@ -751,11 +758,66 @@ function W3CMobHost(hosting : bool, now : float) : void
 				hp = Clamp((int)(npc.GetHealthPercents() * 255.0 + 0.5), 1, 255);  // 0 means dead
 			p = npc.GetWorldPosition();
 			W3C_SetMob(slot, i, w3cMobHostId[k], w3cMobHostCode[k], hp, p.X, p.Y, p.Z, npc.GetHeading(),
-				VecLength2D(npc.GetMovingAgentComponent().GetVelocity()));
+				VecLength2D(npc.GetMovingAgentComponent().GetVelocity()), W3CMobStateOf(npc));
 		}
 		if (whole)
 			W3C_SetMobs(slot, w3cMobHostEnc[slot], w3cMobHostCount[slot]);
 	}
+}
+
+// T116: what the authority's monster has on it, as MOBS state bits (shared/protocol.h, W3C_MOB_*).
+function W3CMobStateOf(npc : CNewNPC) : int
+{
+	var bits : int;
+
+	if (npc.HasBuff(EET_Knockdown) || npc.HasBuff(EET_HeavyKnockdown) || npc.HasBuff(EET_KnockdownTypeApplicator))
+		bits += 1;
+	if (npc.HasBuff(EET_Burning))
+		bits += 2;
+	if (npc.HasBuff(EET_Bleeding))
+		bits += 4;
+	if (npc.HasBuff(EET_Poison))
+		bits += 8;
+	return bits;
+}
+
+// T117: the game's effect a state bit stands for; a puppet plays it.
+function W3CMobStateEffect(bit : int) : EEffectType
+{
+	switch (bit)
+	{
+		case 1:
+			return EET_Knockdown;
+		case 2:
+			return EET_Burning;
+		case 4:
+			return EET_Bleeding;
+		case 8:
+			return EET_Poison;
+	}
+	return EET_Undefined;
+}
+
+// A record's state changed: each bit set now is put on the puppet, each bit cleared is taken off it. Only on a change: a
+// knockdown that ends on the puppet while the authority's monster still lies is not put on again.
+@addMethod(CR4Player)
+function W3CMobPlayState(k : int, id : int, bits : int) : void
+{
+	var bit : int;
+	var type : EEffectType;
+
+	if (bits == w3cMobState[k] || !w3cMobs[k] || w3cMobKilled[k])
+		return;
+	for (bit = 1; bit <= 8; bit *= 2)
+	{
+		type = W3CMobStateEffect(bit);
+		if ((bits & bit) != 0 && (w3cMobState[k] & bit) == 0)
+			w3cMobs[k].AddEffectDefault(type, NULL, "w3c_state");
+		else if ((bits & bit) == 0 && (w3cMobState[k] & bit) != 0)
+			w3cMobs[k].RemoveAllBuffsOfType(type);
+	}
+	w3cMobState[k] = bits;
+	LogChannel('W3C', "W3C mob state " + IntToString(id) + " " + IntToString(bits));
 }
 
 // A slot we no longer send: closed in the plugin at once (else its last pack goes out for another 500 ms).
