@@ -62,7 +62,6 @@ Exit: demo with two real clients; first internal build for testers.
 Goal: playing side by side feels right outside combat.
 - Locomotion animations (walk, run, sprint, jump, swim), Roach, boats.
 - Area changes and fast travel, join and leave flow, session codes, version check with a clear message.
-- Reliable channel (events in order, exactly once).
 - Public test relay (not on a home IP).
 
 Exit: first public alpha on GitHub Releases, release scenarios A–B pass on Linux, Windows and Steam Deck, and C on Steam Deck.
@@ -75,6 +74,8 @@ Goal: two players fight the same monsters.
 - Damage to NPCs decided by the host; health of players synced.
 - Player death without the vanilla reload of the last save.
 - Hit authority model in the protocol that PvP can reuse.
+- Reliable channel (events in order, exactly once), built with its first consumer, a client's hit request to the host:
+  everything before M4 is latest-wins state (moved from M3, 2026-12-16).
 
 Exit: two players clear a monster nest together.
 
