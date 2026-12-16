@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host'
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1240,6 +1240,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobHost())
 			return;
 	}
+	else if (scenario == 'mob_save')
+	{
+		if (!W3CTestMobSave())
+			return;
+	}
 	else if (scenario == 'ghost_boat_land')
 	{
 		if (!W3CTestBoatLand())
@@ -1886,6 +1891,50 @@ function W3CTestMobClient() : bool
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO mob local wolves 30 s after the release " + IntToString(W3CTestMobLocal(W3CTestMobEnc())));
 	LogChannel('W3C', "W3C-TEST PASS mob_client");
+	return true;
+}
+
+// mob_save (T99): while the pack is claimed (switched off), the game's save events are raised here (a scripted SaveGame
+// ends the game in a test session, docs/re): the encounter must be on from OnSaveStarted to OnSaveCompleted and off
+// again after it, and a save that never completes must not leave it on: off again within 6 s, none of our wolves back.
+@addMethod(CR4Player)
+function W3CTestMobSave() : bool
+{
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // claimed and switched off, as in mob_client
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("no takeover in 90 s: " + W3CTestMobState());
+		if (w3cTestTime < 20.0 || w3cMobOff.Size() == 0)
+			return false;
+		if (!w3cMobOff[0] || W3CTestMobUp() != 6 || W3CTestMobLocal(W3CTestMobEnc()) != 0)
+			return false;
+		theGame.OnSaveStarted(SGT_Manual);
+		if (!w3cMobOff[0].IsEnabled())
+			return W3CTestGhostFail("the claimed encounter is off while the game saves");
+		theGame.OnSaveCompleted(SGT_Manual, true);
+		if (w3cMobOff[0].IsEnabled())
+			return W3CTestGhostFail("the claimed encounter is still on after the save");
+		LogChannel('W3C', "W3C-TEST-INFO mob save: on during the save, off after it");
+		theGame.OnSaveStarted(SGT_Manual);  // a save that never completes
+		w3cMobTestPhase = 2;
+		w3cMobTestNext = w3cTestTime + 7.0;
+		return false;
+	}
+	if (w3cTestTime < w3cMobTestNext)
+		return false;
+	if (!w3cMobOff[0] || w3cMobOff[0].IsEnabled())
+		return W3CTestGhostFail("the encounter is still on 7 s after a save that never completed");
+	if (W3CTestMobLocal(W3CTestMobEnc()) != 0)
+		return W3CTestGhostFail(IntToString(W3CTestMobLocal(W3CTestMobEnc())) + " of our wolves came back while it was on");
+	LogChannel('W3C', "W3C-TEST PASS mob_save");
 	return true;
 }
 

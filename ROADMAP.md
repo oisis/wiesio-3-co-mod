@@ -77,7 +77,9 @@ Goal: two players fight the same monsters.
 - Reliable channel (events in order, exactly once), built with its first consumer, a client's hit request to the host:
   everything before M4 is latest-wins state (moved from M3, 2026-12-16).
 
-Exit: two players clear a monster nest together.
+Exit: two players clear a monster nest together. Gate before any player gets monster puppets: release scenario D1 (a
+save made during a takeover keeps the pack; Sprint 35 verified only the script side, the saved state is UNKNOWN because
+a scripted save ends the game in a test session).
 
 ### M5: Shared world
 

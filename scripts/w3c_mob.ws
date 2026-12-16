@@ -228,6 +228,11 @@ function W3CMobTick(area : int) : void
 			LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
 		}
 	}
+	if (w3cMobSaveAt > 0.0 && now - w3cMobSaveAt > W3CMobSaveMax())
+	{
+		LogChannel('W3C', "W3C mob save never completed: off again");
+		W3CMobSaving(false);
+	}
 	if (now - w3cMobScan >= 1.0)
 	{
 		w3cMobScan = now;
@@ -439,8 +444,7 @@ function W3CMobSwitchOff() : void
 			// only while its puppets show the pack: an unknown template or a pack out of range keeps ours
 			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot) || W3CMobHeld(hash))
 				continue;
-			// a saved var (encounter.ws:8): a save made now keeps it off, open item (docs/re section 1.9)
-			enc.EnableEncounter(false);
+			enc.EnableEncounter(false);  // a saved var (encounter.ws:8): on again for a save, W3CMobSaving
 			enc.ForceDespawnDetached();
 			w3cMobOff[slot] = enc;
 			w3cMobOffAt[slot] = npc.GetWorldPosition();
@@ -448,6 +452,53 @@ function W3CMobSwitchOff() : void
 			break;  // one slot holds it: two would switch it on while the other still shows the pack
 		}
 	}
+}
+
+// A claimed encounter is switched off through its saved flag (encounter.ws:8), so a save made during the claim would
+// keep the pack off for good, also offline or without the mod (T99). The flag is on while the game writes the save.
+// Every save type (auto, quick, manual, checkpoint) goes through these two events (r4Game.ws:902, 908).
+@wrapMethod(CR4Game)
+function OnSaveStarted(type : ESaveGameType)
+{
+	if (thePlayer)
+		thePlayer.W3CMobSaving(true);
+	wrappedMethod(type);
+}
+
+@wrapMethod(CR4Game)
+function OnSaveCompleted(type : ESaveGameType, succeeded : bool)
+{
+	wrappedMethod(type, succeeded);
+	if (thePlayer)
+		thePlayer.W3CMobSaving(false);
+}
+
+// The flag alone, not EnableEncounter: switching on would spawn the pack for the moment of the save.
+@addMethod(CR4Player)
+function W3CMobSaving(saving : bool) : void
+{
+	var slot : int;
+
+	w3cMobSaveAt = 0.0;
+	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
+	{
+		if (w3cMobOff[slot])
+		{
+			w3cMobOff[slot].enabled = saving;
+			if (saving)
+				w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
+		}
+	}
+}
+
+// Engine time of an OnSaveStarted that set a claimed encounter on (0: none). A save that never completes (seen under a
+// no-save lock, T101) must not leave it on: the tick switches it off again after W3CMobSaveMax.
+@addField(CR4Player)
+var w3cMobSaveAt : float;
+
+function W3CMobSaveMax() : float
+{
+	return 5.0;
 }
 
 // Whether a slot already holds our encounter of this hash switched off.
