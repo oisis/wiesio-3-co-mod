@@ -584,6 +584,8 @@ function W3CTestGhostMove() : void
 	last = 48;
 	if (theGame.W3CTestWorldScenario() == 'ghost_gallop')
 	{
+		// wolves roam round its spot (T79): a player killed or knocked away would leave the checked orbit
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
 		radius = 16.0;
 		ring = 20.0;
 		last = 120;
