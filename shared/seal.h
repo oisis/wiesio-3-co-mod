@@ -1,4 +1,4 @@
-/* Traffic encryption glue (docs/protocol-security.md): key derivation, sealing and opening of a STATE or LOOK body.
+/* Traffic encryption glue (docs/protocol-security.md): key derivation, sealing and opening of a STATE, LOOK or MOBS body.
  * Header-only; included by the plugin, the fakeclient and the tests, never by the relay (it never decrypts).
  * Needs -I third_party/monocypher. */
 #ifndef W3C_SEAL_H
@@ -68,13 +68,13 @@ static inline int w3c_sender_member(struct w3c_sender *tx, uint64_t token, int (
     return 1;
 }
 
-/* Seals the body of a STATE or LOOK (p->state / p->look, p->player = the sender's id) into p->sealed. The caller never
+/* Seals the body of a STATE, LOOK or MOBS (p->state / p->look / p->mobs, p->player = the sender's id) into p->sealed. The caller never
  * reuses a counter for an instance; w3c_seal_next does that. */
 static inline void w3c_seal(struct w3c_packet *p, const struct w3c_keys *k, const uint8_t instance[W3C_INSTANCE_SIZE],
                             uint64_t counter)
 {
-    if (p->type != W3C_STATE && p->type != W3C_LOOK)
-        return; /* only these two have a sealed part */
+    if (p->type != W3C_STATE && p->type != W3C_LOOK && p->type != W3C_MOBS)
+        return; /* only these three have a sealed part */
     uint8_t body[W3C_BODY_MAX], ad[W3C_AD_SIZE];
     size_t n = w3c_sealed_size(p->type) - W3C_NONCE_SIZE - W3C_MAC_SIZE;
     w3c_body_put(p, body);
@@ -94,7 +94,7 @@ static inline void w3c_seal_next(struct w3c_packet *p, const struct w3c_keys *k,
  * holds nothing to use. The body still needs w3c_body_get. */
 static inline int w3c_unseal(const struct w3c_packet *p, const struct w3c_keys *k, uint8_t *body)
 {
-    if (p->type != W3C_STATE && p->type != W3C_LOOK)
+    if (p->type != W3C_STATE && p->type != W3C_LOOK && p->type != W3C_MOBS)
         return -1;
     uint8_t ad[W3C_AD_SIZE];
     size_t n = w3c_sealed_size(p->type) - W3C_NONCE_SIZE - W3C_MAC_SIZE;

@@ -16,6 +16,7 @@
 #define PING_INTERVAL_MS 1000
 #define STATE_INTERVAL_MS 50  /* 20 Hz */
 #define STATE_MAX_AGE_MS 500  /* older script state is not sent */
+#define MOBS_INTERVAL_MS 50   /* one slot per MOBS, round robin over the active slots */
 #define LOOK_INTERVAL_MS 200  /* one slot per LOOK: every slot once in W3C_LOOK_SLOTS * 200 ms */
 #define RECV_TIMEOUT_MS 10
 #define RESOLVE_RETRY_MS 5000
@@ -28,11 +29,18 @@ struct local_state {
     uint64_t updated_ms;
 };
 
+/* A local mobs slot from the scripts; updated_ms == 0 means inactive. W3C_SetMobs and W3C_SetMob fill it under lock. */
+struct local_mobs {
+    struct w3c_mobs body;
+    uint64_t updated_ms;
+};
+
 static SRWLOCK lock = SRWLOCK_INIT;
 static struct w3c_session session;     /* guarded by lock */
 static struct local_state local_state; /* guarded by lock */
 static char local_look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* guarded by lock; W3C_SetLook fills it */
 static uint32_t local_look_set;                            /* guarded by lock: bit per slot the scripts set */
+static struct local_mobs local_mobs[W3C_MOB_SLOTS];        /* guarded by lock */
 
 static SOCKET sock = INVALID_SOCKET;
 static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
@@ -41,7 +49,7 @@ static struct sockaddr_in relay_addr; /* the resolved relay_name; the socket is 
 static uint64_t session_id; /* the session code, never on the wire; 0 = none */
 static struct w3c_keys keys; /* derived from session_id: the key and the routing id (header session = its low half,
                               * JOIN_COOKIE carries the high half); the network thread only, after net_start */
-static struct w3c_sender tx; /* sealing of STATE and LOOK, network thread only */
+static struct w3c_sender tx; /* sealing of STATE, LOOK and MOBS, network thread only */
 /* Requests from the scripts (W3C_Join, W3C_Leave, W3C_NewSession), guarded by lock: the network thread acts on them.
  * code is the session the scripts see (W3C_CodeQuarter): the configured one, then the last one asked for. */
 enum { REQ_NONE, REQ_JOIN, REQ_LEAVE };
@@ -62,7 +70,7 @@ static void send_packet(struct w3c_packet *p)
     }
 }
 
-/* Seals p (a STATE or LOOK with its body filled in) with the next counter and sends it. */
+/* Seals p (a STATE, LOOK or MOBS with its body filled in) with the next counter and sends it. */
 static void send_sealed(struct w3c_packet *p, uint8_t own_id)
 {
     p->player = own_id; /* part of the associated data: the relay stamps the same id */
@@ -103,6 +111,35 @@ static void send_look(uint64_t token, uint8_t own_id, int slot)
     if (set && updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) { /* in the world, as for STATE */
         send_sealed(&p, own_id);
     }
+}
+
+/* The next active slot after *slot (round robin), sent as a MOBS; nothing if no slot is active. A pack the scripts have
+ * not filled yet (an id or template 0 within count) is not sent: the receiver would drop it. */
+static void send_mobs(uint64_t token, uint8_t own_id, int *slot)
+{
+    struct w3c_packet p = {.type = W3C_MOBS, .token = token};
+    int found = 0;
+    uint64_t now = GetTickCount64();
+    AcquireSRWLockShared(&lock);
+    for (int n = 1; n <= W3C_MOB_SLOTS && !found; n++) {
+        int s = (*slot + n) % W3C_MOB_SLOTS;
+        const struct local_mobs *lm = &local_mobs[s];
+        if (lm->updated_ms == 0 || now - lm->updated_ms >= STATE_MAX_AGE_MS)
+            continue;
+        found = 1;
+        *slot = s;
+        p.mobs = lm->body;
+    }
+    ReleaseSRWLockShared(&lock);
+    if (!found)
+        return;
+    for (int i = 0; i < W3C_MOB_MAX; i++) {
+        if (i >= p.mobs.count)
+            memset(&p.mobs.rec[i], 0, sizeof p.mobs.rec[i]);
+        else if (p.mobs.rec[i].id == 0 || p.mobs.rec[i].template == 0)
+            return;
+    }
+    send_sealed(&p, own_id);
 }
 
 static void receive_one(void)
@@ -247,8 +284,8 @@ static DWORD WINAPI net_thread(LPVOID arg)
     }
     ReleaseSRWLockExclusive(&lock);
 
-    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_resolve = 0;
-    int look_slot = 0;
+    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_mobs = 0, next_resolve = 0;
+    int look_slot = 0, mobs_slot = W3C_MOB_SLOTS - 1;
     /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */
     if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&seq, sizeof seq, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
         log_line("net: no random join id, using the tick count");
@@ -322,6 +359,10 @@ static DWORD WINAPI net_thread(LPVOID arg)
             if (now >= next_state) {
                 send_state(token, own_id);
                 next_state = now + STATE_INTERVAL_MS;
+            }
+            if (now >= next_mobs) {
+                send_mobs(token, own_id, &mobs_slot);
+                next_mobs = now + MOBS_INTERVAL_MS;
             }
             if (now >= next_look) {
                 send_look(token, own_id, look_slot);
@@ -650,4 +691,110 @@ void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1])
         return;
     }
     memcpy(out, look_snapshot[id][slot], W3C_LOOK_NAME + 1);
+}
+
+void net_set_mobs(int slot, int encounter, int count)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || count < 0 || count > W3C_MOB_MAX || (count > 0 && encounter == 0)) {
+        return;
+    }
+    AcquireSRWLockExclusive(&lock);
+    struct local_mobs *lm = &local_mobs[slot];
+    if (count == 0) {
+        memset(lm, 0, sizeof *lm);
+    } else {
+        lm->body.encounter = (uint32_t)encounter;
+        lm->body.slot = (uint8_t)slot;
+        lm->body.count = (uint8_t)count;
+        lm->updated_ms = GetTickCount64();
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= W3C_MOB_MAX || id < 1 || id > 0xffff || template < 1 ||
+        template > 0xff || hp < 0 || hp > 0xff || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) ||
+        !isfinite(speed) || speed < 0.0f) {
+        return;
+    }
+    AcquireSRWLockExclusive(&lock);
+    struct local_mobs *lm = &local_mobs[slot];
+    if (lm->updated_ms != 0 && i < lm->body.count) {
+        lm->body.rec[i].id = (uint16_t)id;
+        lm->body.rec[i].template = (uint8_t)template;
+        lm->body.rec[i].hp = (uint8_t)hp;
+        lm->body.rec[i].x = x;
+        lm->body.rec[i].y = y;
+        lm->body.rec[i].z = z;
+        lm->body.rec[i].yaw = yaw;
+        lm->body.rec[i].speed = speed;
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+/* Script thread only: the slots net_peer_mobs captured, so the fields of one MOBS stay together. */
+static struct w3c_mobs mobs_snapshot[W3C_MOB_SLOTS];
+
+int net_peer_mobs(int id, int slot)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS) {
+        return 0;
+    }
+    AcquireSRWLockShared(&lock);
+    int seq = session_peer_mobs(&session, id, slot, (uint32_t)GetTickCount64(), &mobs_snapshot[slot]);
+    ReleaseSRWLockShared(&lock);
+    if (seq == 0) {
+        memset(&mobs_snapshot[slot], 0, sizeof mobs_snapshot[slot]);
+    }
+    return seq;
+}
+
+int net_mob_int(int slot, int i, int field)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS) {
+        return 0;
+    }
+    const struct w3c_mobs *m = &mobs_snapshot[slot];
+    if (field == 0) {
+        return (int)m->encounter; /* the bits of a hash, negative or not */
+    }
+    if (field == 1) {
+        return m->count;
+    }
+    if (i < 0 || i >= m->count) {
+        return 0;
+    }
+    switch (field) {
+    case 2:
+        return m->rec[i].id;
+    case 3:
+        return m->rec[i].template;
+    case 4:
+        return m->rec[i].hp;
+    default:
+        return 0;
+    }
+}
+
+float net_mob_f(int slot, int i, int field)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= mobs_snapshot[slot].count) {
+        return 0.0f;
+    }
+    const struct w3c_mobs *m = &mobs_snapshot[slot];
+    switch (field) {
+    case 0:
+        return m->rec[i].x;
+    case 1:
+        return m->rec[i].y;
+    case 2:
+        return m->rec[i].z;
+    case 3:
+        return m->rec[i].yaw;
+    case 4:
+        return m->rec[i].speed;
+    default:
+        return 0.0f;
+    }
 }

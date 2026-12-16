@@ -52,4 +52,22 @@ int net_peer_look(int id);
  * such peer or a bad slot. Script thread only. */
 void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
 
+
+/* Local mobs of the world authority (T90), up to W3C_MOB_SLOTS encounters. net_set_mobs(slot, encounter, count) opens
+ * (count 1..W3C_MOB_MAX, encounter != 0) or closes (count 0) a slot; net_set_mob sets record i < count. The net thread sends one
+ * MOBS every 50 ms, round robin over the slots set within the last 500 ms. Bad arguments (ranges, non-finite or
+ * negative speed) are ignored. */
+void net_set_mobs(int slot, int encounter, int count);
+void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed);
+
+/* Sequence number of the latest MOBS of a peer's slot (changes with each new one; 0 = none, no such peer or bad slot).
+ * Also captures that slot for net_mob_int and net_mob_f. Script thread only. */
+int net_peer_mobs(int id, int slot);
+
+/* Field of the slot captured by the last net_peer_mobs(_, slot): net_mob_int 0 encounter (raw int32), 1 count, 2 id,
+ * 3 template, 4 hp; net_mob_f 0 x, 1 y, 2 z, 3 yaw, 4 speed. Fields 2..4 and net_mob_f take record i < count.
+ * 0 for nothing captured or bad arguments. Script thread only. */
+int net_mob_int(int slot, int i, int field);
+float net_mob_f(int slot, int i, int field);
+
 #endif

@@ -104,6 +104,14 @@ static int peer_current(const struct w3c_peer *peer, uint32_t now_ms)
     return now_ms - peer->last_heard_ms <= W3C_PEER_TIMEOUT_MS;
 }
 
+static void clear_extras(struct w3c_peer *peer)
+{
+    memset(peer->look, 0, sizeof peer->look);
+    peer->look_seen = 0;
+    memset(peer->mobs, 0, sizeof peer->mobs);
+    memset(peer->mobs_seq, 0, sizeof peer->mobs_seq);
+}
+
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
@@ -114,10 +122,8 @@ static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t
         if ((newer_gen < 0 && peer_current(peer, now_ms)) || (newer_gen == 0 && (int32_t)(p->seq - peer->last_seq) <= 0))
             return;
     }
-    if (!peer->present || p->gen != peer->gen) { /* another membership: its look is not this one's */
-        memset(peer->look, 0, sizeof peer->look);
-        peer->look_seen = 0;
-    }
+    if (!peer->present || p->gen != peer->gen) /* another membership: its look and mobs are not this one's */
+        clear_extras(peer);
     peer->present = 1;
     peer->gen = p->gen;
     peer->last_seq = p->seq;
@@ -139,6 +145,24 @@ static void on_look(struct w3c_session *s, const struct w3c_packet *p)
         peer->look_seen |= bit;
         peer->look_changes++;
     }
+}
+
+/* A MOBS counts only for the membership whose STATEs we accepted, as a LOOK; the latest of a slot wins. */
+static void on_mobs(struct w3c_session *s, const struct w3c_packet *p)
+{
+    struct w3c_peer *peer = &s->peers[p->player];
+    if (!peer->present || p->gen != peer->gen || p->mobs.slot >= W3C_MOB_SLOTS)
+        return; /* w3c_body_get rejects a bad slot; it indexes the arrays below */
+    peer->mobs[p->mobs.slot] = p->mobs;
+    peer->mobs_seq[p->mobs.slot] = p->seq != 0 ? p->seq : 1;
+}
+
+int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t now_ms, struct w3c_mobs *out)
+{
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || !session_peer_alive(s, id, now_ms) || s->peers[id].mobs_seq[slot] == 0)
+        return 0;
+    *out = s->peers[id].mobs[slot];
+    return (int)s->peers[id].mobs_seq[slot]; /* wraps above INT_MAX; scripts only compare for change */
 }
 
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms)
@@ -205,7 +229,7 @@ int session_take_echo_report(struct w3c_session *s)
     return player;
 }
 
-/* 1 if the STATE or LOOK p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
+/* 1 if the STATE, LOOK or MOBS p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
  * and p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC and a valid body;
  * *auth_failed is set for a bad MAC. A new instance (a STATE only) binds only with our echo. */
 static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
@@ -213,7 +237,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
     struct w3c_chan *chan = &s->peers[p->player].chan;
     const uint8_t *instance = p->sealed;
     uint64_t counter = w3c_get_u64(p->sealed + W3C_INSTANCE_SIZE);
-    int type = p->type == W3C_LOOK;
+    int type = p->type == W3C_LOOK ? 1 : p->type == W3C_MOBS ? 2 : 0; /* the index into chan->counter */
     int mine = chan->bound && memcmp(chan->instance, instance, W3C_INSTANCE_SIZE) == 0;
     if (is_retired(s, instance))
         return 0;
@@ -222,7 +246,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
             memcmp(s->peers[id].chan.instance, instance, W3C_INSTANCE_SIZE) == 0)
             return 0;
     if (type && !mine)
-        return 0; /* a LOOK never binds: only a STATE that echoes us does */
+        return 0; /* a LOOK or MOBS never binds: only a STATE that echoes us does */
     if (counter <= (mine ? chan->counter[type] : 0))
         return 0;
     if (!mine && chan->bound && now_ms - chan->heard_ms <= W3C_PEER_TIMEOUT_MS && (int32_t)(p->gen - chan->gen) <= 0)
@@ -244,9 +268,8 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
         if (chan->bound) {
             struct w3c_peer *peer = &s->peers[p->player];
             retire(s, chan->instance);
-            peer->present = 0; /* the old member is gone: its order, generation and look do not bind the new one */
-            peer->look_seen = 0;
-            memset(peer->look, 0, sizeof peer->look);
+            peer->present = 0; /* the old member is gone: its order, generation, look and mobs do not bind the new one */
+            clear_extras(peer);
         }
         memset(chan, 0, sizeof *chan);
         chan->bound = 1;
@@ -296,7 +319,9 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
         return 0;
-    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != s->token)
+    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS || p->type == W3C_LEAVE ||
+         p->type == W3C_PONG) &&
+        p->token != s->token)
         return 0; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
         s->status = W3C_JOINED;
@@ -309,13 +334,15 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
             s->since_ms = now_ms;
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {
         return 0;
-    } else if (p->type == W3C_STATE || p->type == W3C_LOOK) {
+    } else if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
         if (!accept_sealed(s, p, now_ms, &auth_failed))
             return auth_failed ? report_auth_failure(s, p->player, now_ms) : 0;
         if (p->type == W3C_STATE)
             on_state(s, p, now_ms);
-        else
+        else if (p->type == W3C_LOOK)
             on_look(s, p);
+        else
+            on_mobs(s, p);
     } else if (p->type == W3C_LEAVE) {
         struct w3c_peer *peer = &s->peers[p->player];
         if (peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) < 0)

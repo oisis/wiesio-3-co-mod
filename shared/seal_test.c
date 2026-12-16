@@ -41,16 +41,16 @@ int main(void)
     assert_key(0x0123456789ABCDEFull, "74b4882d12bc567d708c608b1639f6d958a1132a894ab55382f5f5a87dbf5ffa", 0x1561f545cd0f961full);
     assert_key(1, "6c24d2089b63c4bf8f248de5ec752ffc6f703461ef6b08607c141fa23b8ca5f5", 0x3f09ab93aedbf771ull);
 
-    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 10. Computed with an
+    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 11. Computed with an
      * independent pure-Python XChaCha20-Poly1305 (RFC draft-irtf-cfrg-xchacha) over
      *   body = struct.pack("<5f4I5I", 1.5, -2.25, 100.0, 90.0, 3.5, 5, 1, 43201, 3,
      *           0, 0x11223344, 0, 0xAABBCCDD, 0)
-     *   ad = struct.pack("<HBBQ", 10, 5, 3, routing)
+     *   ad = struct.pack("<HBBQ", 11, 5, 3, routing)
      * and the result is nonce || ciphertext || mac. */
     static const char sealed_hex[] =
         "101112131415161718191a1b1c1d1e1f0700000000000000eb3aef7e883cedb957af3c044dd4a043301909a970cab85871c72d9a48659d89"
-        "7c14040a10e154af3cc5b7556f0b45447f29ef40ddd1d12dd9a0c2706c66b35b867f78edaba5d820";
-    assert(W3C_PROTOCOL_VERSION == 10);
+        "7c14040a10e154af3cc5b7556f0b45447f29ef40ddd1d12d7e46c97dfc9cf134feadc418d0aaf71e";
+    assert(W3C_PROTOCOL_VERSION == 11);
     struct w3c_keys k, other;
     w3c_derive_keys(&k, 0x0123456789ABCDEFull);
     w3c_derive_keys(&other, 1);
@@ -115,6 +115,31 @@ int main(void)
     got.type = W3C_LOOK;
     assert(w3c_body_get(&got, body) == 0 && got.look.slot == W3C_LOOK_STEEL_SWORD && strcmp(got.look.name, p.look.name) == 0);
     assert(memcmp(p.sealed + W3C_NONCE_SIZE + 1, "Long Steel", 10) != 0); /* the name is not in the clear */
+
+    /* a full MOBS: encode, decode, open, body_get; 272 bytes */
+    memset(&p, 0, sizeof p);
+    p.type = W3C_MOBS;
+    p.player = 2;
+    p.mobs.encounter = 0x80000001u;
+    p.mobs.slot = 3;
+    p.mobs.count = W3C_MOB_MAX;
+    for (int i = 0; i < W3C_MOB_MAX; i++) {
+        p.mobs.rec[i].id = (uint16_t)(i + 1);
+        p.mobs.rec[i].template = 1;
+        p.mobs.rec[i].hp = 255;
+        p.mobs.rec[i].x = (float)i;
+    }
+    w3c_seal(&p, &k, instance, 9);
+    uint8_t wire[W3C_MAX_PACKET];
+    struct w3c_packet dec;
+    assert(w3c_encode(&p, wire, sizeof wire) == W3C_MAX_PACKET);
+    assert(w3c_decode(wire, W3C_MAX_PACKET, &dec) == 0 && dec.type == W3C_MOBS);
+    assert(w3c_unseal(&dec, &k, body) == 0);
+    memset(&got, 0, sizeof got);
+    got.type = W3C_MOBS;
+    assert(w3c_body_get(&got, body) == 0 && got.mobs.encounter == 0x80000001u && got.mobs.rec[7].id == 8 && got.mobs.rec[7].x == 7.0f);
+    dec.type = W3C_LOOK; /* the type is in the AD */
+    assert(w3c_unseal(&dec, &k, body) != 0);
 
     /* sender: a repeated ACK (the same token) keeps the instance and the counter, a new token draws a new instance and
      * starts at 1, no random source means no sender */

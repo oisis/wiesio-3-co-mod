@@ -1,6 +1,6 @@
 /* UDP relay: sessions, party, forwarding. No game simulation.
  * A sender's identity is its source address plus, after JOIN, its member token; header player/session are never
- * trusted. It routes by the routing id and forwards the sealed part of a STATE or LOOK byte for byte: it never has the
+ * trusted. It routes by the routing id and forwards the sealed part of a STATE, LOOK or MOBS byte for byte: it never has the
  * session code or the key. */
 #define _POSIX_C_SOURCE 200809L
 #include <arpa/inet.h>
@@ -21,10 +21,10 @@
 
 #define MAX_MEMBERS 256
 #define TIMEOUT_MS 10000
-/* STATE and LOOK per member: a client sends 20 STATE and 5 LOOK a second; more is dropped, not forwarded. Credit is in
+/* STATE, LOOK and MOBS per member: a client sends 20 STATE, 5 LOOK and 20 MOBS = 45 a second; more is dropped, not forwarded. Credit is in
  * thousandths of a packet: RATE_PER_S packets a second refill it, up to BURST packets. */
-#define RATE_PER_S 40
-#define BURST 80
+#define RATE_PER_S 60
+#define BURST 120
 
 /* The relay sees a routing id, never the session code. Logs show only its top 16 bits, as the plugin's log does. */
 #define SESSION_HINT(routing) ((unsigned)((routing) >> 48))
@@ -37,9 +37,9 @@ struct member {
     int64_t last_seen;
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
     uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
-    int64_t credit;    /* STATE/LOOK allowance in thousandths of a packet, at most BURST * 1000 */
+    int64_t credit;    /* STATE/LOOK/MOBS allowance in thousandths of a packet, at most BURST * 1000 */
     int64_t credit_ms; /* when credit was last refilled */
-    unsigned dropped;  /* STATE/LOOK over the limit since the last limit line */
+    unsigned dropped;  /* STATE/LOOK/MOBS over the limit since the last limit line */
     int64_t limit_logged; /* when the last limit line of this member was printed (0: never) */
 };
 
@@ -193,7 +193,7 @@ __attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b,
     return 1;
 }
 
-/* 1 if m may send one more STATE or LOOK now; else counts the drop. */
+/* 1 if m may send one more STATE, LOOK or MOBS now; else counts the drop. */
 static int within_rate(struct member *m, int64_t now)
 {
     m->credit += (now - m->credit_ms) * RATE_PER_S; /* ms * packets/s = thousandths of a packet */
@@ -287,7 +287,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         handle_join_cookie(from, p, now);
         return;
     }
-    if (p->type != W3C_STATE && p->type != W3C_LOOK && p->type != W3C_PING && p->type != W3C_LEAVE)
+    if (p->type != W3C_STATE && p->type != W3C_LOOK && p->type != W3C_MOBS && p->type != W3C_PING && p->type != W3C_LEAVE)
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
@@ -296,7 +296,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     m->last_seen = now;
     p->player = m->player;
     p->gen = m->gen;
-    if (p->type == W3C_STATE || p->type == W3C_LOOK) {
+    if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
         if (within_rate(m, now))
             broadcast(m, p);
     } else if (p->type == W3C_PING) {

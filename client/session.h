@@ -34,7 +34,7 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 struct w3c_chan {
     int bound;
     uint8_t instance[W3C_INSTANCE_SIZE];
-    uint64_t counter[2]; /* [0] STATE, [1] LOOK */
+    uint64_t counter[3]; /* [0] STATE, [1] LOOK, [2] MOBS */
     uint32_t gen;        /* membership generation of the packet that bound it */
     uint32_t heard_ms;   /* when a packet of it was last accepted */
 };
@@ -61,6 +61,8 @@ struct w3c_peer {
     char look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* LOOK names of this membership ("" = empty slot) */
     uint32_t look_seen;           /* bit per slot: a LOOK of this membership arrived for it */
     uint32_t look_changes;        /* counts every new or changed slot, across memberships and LEAVEs */
+    struct w3c_mobs mobs[W3C_MOB_SLOTS]; /* the latest MOBS per slot of this membership */
+    uint32_t mobs_seq[W3C_MOB_SLOTS];    /* its counter (low 32 bits, 0 -> 1); 0 = none arrived */
 };
 
 struct w3c_session {
@@ -114,6 +116,10 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
  * 0 while incomplete or for no such peer. */
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);
 
+/* The latest MOBS of a slot of an alive peer into out: its sequence number (the low 32 bits of its counter as an int, never 0),
+ * which changes with every new MOBS of that slot. 0 (out untouched) for no such peer, a bad slot or no MOBS yet. */
+int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t now_ms, struct w3c_mobs *out);
+
 /* Status JOINING for the session of keys (kept by pointer) at now_ms; clears everything else. */
 void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t now_ms);
 
@@ -135,11 +141,11 @@ void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
- * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, LEAVE, PONG) without our token are
+ * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, MOBS, LEAVE, PONG) without our token are
  * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_*; a PONG for our id keeps a JOINED session alive.
- * A STATE or LOOK is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
+ * A STATE, LOOK or MOBS is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
  * retired and not bound to another player, its counter higher than the last of its type, its MAC good, and a new
- * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation, and a LOOK of an
+ * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation, and a LOOK or MOBS of an
  * instance that is not the slot's bound one is dropped; only then does any state change, except that an authenticated
  * STATE records its instance as the slot's candidate (the echo of our next STATEs). A STATE of an instance that is not
  * the slot's bound one binds it only if its echo for our slot is own_echo (it heard our instance: not a replay); and p->seq becomes the low 32 bits of the counter. A new instance retires the slot's old one and ends
@@ -147,7 +153,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one; it keeps the
  * peer's instance and counters (a LEAVE is not authenticated): the next occupant's instance retires it.
- * Returns the player id of a STATE or LOOK that failed its MAC when that is to be logged (once per player,
+ * Returns the player id of a STATE, LOOK or MOBS that failed its MAC when that is to be logged (once per player,
  * at most once a second), else 0. */
 int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms);
 

@@ -44,10 +44,10 @@ static void seal_as(struct w3c_packet *p, const struct w3c_keys *k, uint64_t cou
     w3c_seal(p, k, instance, counter);
 }
 
-/* A STATE or LOOK is sealed as the member of its player and generation, with the given counter. */
+/* A STATE, LOOK or MOBS is sealed as the member of its player and generation, with the given counter. */
 static void feed_counter(struct w3c_session *s, struct w3c_packet p, uint64_t counter, uint32_t now)
 {
-    if (p.type == W3C_STATE || p.type == W3C_LOOK)
+    if (p.type == W3C_STATE || p.type == W3C_LOOK || p.type == W3C_MOBS)
         seal_as(&p, &keys, counter);
     s->own_echo = own_echo;
     session_on_packet(s, &p, now);
@@ -531,6 +531,62 @@ int main(void)
         assert(session_peer_look(&s, 2, 5) == 0 && session_peer_look(&s, 9, 5) == 0); /* ourselves, out of range */
         session_tick(&s, s.since_ms + W3C_PONG_TIMEOUT_MS + 1); /* the re-join after a lost relay keeps the count too */
         assert(s.status == W3C_JOINING && s.peers[3].look_changes == changes);
+    }
+
+    /* MOBS: never binds an instance, latest wins per slot, only for the accepted membership, cleared by a LEAVE */
+    {
+        joined(&s);
+        struct w3c_mobs seen;
+        struct w3c_packet mb = gen_pkt(W3C_MOBS, 3, 1, 7);
+        mb.mobs.encounter = 0xF0000001u;
+        mb.mobs.slot = 2;
+        mb.mobs.count = 1;
+        mb.mobs.rec[0].id = 5;
+        mb.mobs.rec[0].template = 1;
+        mb.mobs.rec[0].hp = 255;
+        mb.mobs.rec[0].x = 1.0f;
+        struct w3c_packet sealed = mb;
+        seal_as(&sealed, &keys, 1);
+        assert(feed_dropped(&s, sealed, 1) == 0); /* no STATE yet, so no bound instance: a MOBS never binds */
+        assert(!s.peers[3].chan.bound && !s.peers[3].present && session_peer_mobs(&s, 3, 2, 1, &seen) == 0);
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1); /* binds (it echoes us) */
+        assert(s.peers[3].present && session_peer_mobs(&s, 3, 2, 1, &seen) == 0);
+        mb.seq = 2;
+        feed(&s, mb, 2);
+        int v = session_peer_mobs(&s, 3, 2, 2, &seen);
+        assert(v != 0 && seen.encounter == 0xF0000001u && seen.count == 1 && seen.rec[0].id == 5 && seen.rec[0].x == 1.0f);
+        assert(session_peer_mobs(&s, 3, 1, 2, &seen) == 0 && session_peer_mobs(&s, 3, W3C_MOB_SLOTS, 2, &seen) == 0);
+        mb.seq = 3; /* latest wins: another position, the same slot */
+        mb.mobs.rec[0].x = 9.0f;
+        feed(&s, mb, 3);
+        int v2 = session_peer_mobs(&s, 3, 2, 3, &seen);
+        assert(v2 != v && seen.rec[0].x == 9.0f);
+        feed(&s, mb, 3); /* a replay of the same counter is dropped */
+        assert(session_peer_mobs(&s, 3, 2, 3, &seen) == v2);
+        mb.seq = 4; /* another slot does not touch it */
+        mb.mobs.slot = 0;
+        mb.mobs.encounter = 0xF0000002u;
+        feed(&s, mb, 4);
+        assert(session_peer_mobs(&s, 3, 0, 4, &seen) != 0 && seen.encounter == 0xF0000002u);
+        assert(session_peer_mobs(&s, 3, 2, 4, &seen) == v2 && seen.encounter == 0xF0000001u);
+        mb.seq = 5; /* a MOBS of an older generation is dropped, as a STATE */
+        mb.gen = 6;
+        mb.mobs.rec[0].x = -5.0f;
+        feed(&s, mb, 5);
+        assert(session_peer_mobs(&s, 3, 2, 5, &seen) == v2 && seen.rec[0].x == 9.0f);
+        mb.gen = 7;
+        mb.token = TOKEN + 1; /* another token */
+        feed(&s, mb, 5);
+        assert(session_peer_mobs(&s, 3, 2, 5, &seen) == v2);
+        assert(session_peer_mobs(&s, 2, 2, 5, &seen) == 0); /* ourselves */
+        feed(&s, gen_pkt(W3C_LEAVE, 3, 6, 7), 6);
+        assert(session_peer_mobs(&s, 3, 2, 6, &seen) == 0 && session_peer_mobs(&s, 3, 0, 6, &seen) == 0);
+        mb.token = TOKEN;
+        mb.seq = 6; /* after the LEAVE the left generation is dropped */
+        feed(&s, mb, 7);
+        assert(session_peer_mobs(&s, 3, 2, 7, &seen) == 0 && session_peer_mobs(&s, 3, 0, 7, &seen) == 0);
+        feed(&s, gen_pkt(W3C_STATE, 3, 7, 8), 8); /* a new membership starts without the old mobs */
+        assert(session_peer_mobs(&s, 3, 2, 8, &seen) == 0);
     }
 
     /* sealed STATE and LOOK (docs/protocol-security.md, section 4): nothing changes before a good MAC */

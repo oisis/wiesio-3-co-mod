@@ -104,8 +104,8 @@ case_relay-state() {
 }
 
 case_flood() {
-    # A sends 500 STATE and 125 LOOK a second for 3 s: the relay forwards at most 40 of both together a second after a
-    # burst of 80 and logs the drops; a client joining meanwhile is answered at once
+    # A sends 500 STATE and 125 LOOK a second for 3 s: the relay forwards at most 60 of both together a second after a
+    # burst of 120 and logs the drops; a client joining meanwhile is answered at once
     local a=$TMP/fl-a b=$TMP/fl-b c=$TMP/fl-c pa pb ida got
     fc --session 0x00d2000000000210 --record --seconds 5 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
@@ -115,12 +115,33 @@ case_flood() {
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     ida=$(player_of "$a")
     got=$(awk -v id="$ida" '($1 == "STATE" || $1 == "LOOK") && $2 == id {n++} END {print n + 0}' "$b")
-    ((got >= 150 && got <= 215)) || { echo "B got $got STATE+LOOK from A in 3 s, want 150..215 (40/s after 80: 200; 50/s would be 230)"; return 1; }
+    ((got >= 250 && got <= 320)) || { echo "B got $got STATE+LOOK from A in 3 s, want 250..320 (60/s after 120: 300; 75/s would be 345)"; return 1; }
     [[ $(count "^LOOK $ida " "$b") -gt 0 ]] || { echo "B got no LOOK from A"; return 1; }
     local hint
     hint=$(hint_of "$a")
     docker logs "$NAME" 2>&1 | grep -Eq "^limit s=$hint\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
     (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=$hint\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
+}
+
+case_mobs() {
+    # A sends 4 encounters x 8 wolves (one MOBS every 50 ms, in turn); B records: every encounter arrives with 8 records,
+    # each slot at 4 Hz or more, and the relay's rate limit never fires (20 STATE + 20 MOBS a second)
+    local a=$TMP/mb-a b=$TMP/mb-b pa pb ida
+    fc --session 0x00d3000000000310 --record --seconds 5 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 0x00d3000000000310 --mobs 0x7fffffff 8 --mobs -5 8 --mobs 3 8 --mobs 4000000000 8 --seconds 4 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    ida=$(player_of "$a")
+    # the encounter prints as a signed int: 4000000000 is -294967296
+    for enc in 2147483647 -5 3 -294967296; do
+        awk -v id="$ida" -v enc="$enc" '$1 == "MOBS" && $2 == id && $3 == enc {n++; if ($5 != 8 || NF != 13) bad++}
+            END {exit !(n >= 16 && !bad)}' "$b" || { echo "encounter $enc: fewer than 16 MOBS (4 Hz for 4 s) with 8 records: $(grep -c "^MOBS $ida $enc " "$b")"; return 1; }
+    done
+    awk -v id="$ida" '$1 == "MOBS" && $2 == id {n[$4]++} END {for (s = 0; s < 4; s++) if (n[s] < 16) exit 1}' "$b" || { echo "a slot below 4 Hz"; return 1; }
+    local hint
+    hint=$(hint_of "$a")
+    docker logs "$NAME" 2>&1 | grep -q "^limit s=$hint\.\.\. " && { echo "the relay limited A"; return 1; }
+    return 0
 }
 
 case_log-limit() {
@@ -174,7 +195,7 @@ case_capture() {
     local hex
     hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
     ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
-    [[ $hex == *5733434f0a0009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 10, type 9
+    [[ $hex == *5733434f0b0009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 11, type 9
     [[ $hex != *"$code_lo"* && $hex != *"$code_hi"* ]] || { echo "a half of the code is in the traffic"; return 1; }
     [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
     [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }
@@ -342,7 +363,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

@@ -72,6 +72,66 @@ static void native_set_state(void *ctx, void *frame, void *result)
     return_void(frame);
 }
 
+/* W3C_SetMobs(slot: int, encounter: int, count: int); count 0 closes the slot. */
+static void native_set_mobs(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    int slot = read_int_parameter(frame);
+    int encounter = read_int_parameter(frame);
+    int count = read_int_parameter(frame);
+    net_set_mobs(slot, encounter, count);
+    return_void(frame);
+}
+
+/* W3C_SetMob(slot, i, id, template, hp: int; x, y, z, yaw, speed: float) */
+static void native_set_mob(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    int slot = read_int_parameter(frame);
+    int i = read_int_parameter(frame);
+    int id = read_int_parameter(frame);
+    int template = read_int_parameter(frame);
+    int hp = read_int_parameter(frame);
+    float x = read_float_parameter(frame);
+    float y = read_float_parameter(frame);
+    float z = read_float_parameter(frame);
+    float yaw = read_float_parameter(frame);
+    float speed = read_float_parameter(frame);
+    net_set_mob(slot, i, id, template, hp, x, y, z, yaw, speed);
+    return_void(frame);
+}
+
+/* W3C_MobSeq(peer, slot: int): int */
+static void native_mob_seq(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int id = read_int_parameter(frame);
+    int slot = read_int_parameter(frame);
+    return_int(frame, result, net_peer_mobs(id, slot));
+}
+
+/* W3C_MobInt(slot, i, field: int): int */
+static void native_mob_int(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int slot = read_int_parameter(frame);
+    int i = read_int_parameter(frame);
+    int field = read_int_parameter(frame);
+    return_int(frame, result, net_mob_int(slot, i, field));
+}
+
+/* W3C_MobF(slot, i, field: int): float */
+static void native_mob_f(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int slot = read_int_parameter(frame);
+    int i = read_int_parameter(frame);
+    int field = read_int_parameter(frame);
+    return_float(frame, result, net_mob_f(slot, i, field));
+}
+
 static void native_status(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -217,6 +277,11 @@ int bridge_init(const char *test_scenario)
         {"W3C_Ping", native_ping},
         {"W3C_TestScenario", native_test_scenario},
         {"W3C_SetState", native_set_state},
+        {"W3C_SetMobs", native_set_mobs},
+        {"W3C_SetMob", native_set_mob},
+        {"W3C_MobSeq", native_mob_seq},
+        {"W3C_MobInt", native_mob_int},
+        {"W3C_MobF", native_mob_f},
         {"W3C_Status", native_status},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},
