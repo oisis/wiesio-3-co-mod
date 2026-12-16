@@ -51,7 +51,7 @@ static struct sockaddr_in relay_addr; /* the resolved relay_name; the socket is 
 static uint64_t session_id; /* the session code, never on the wire; 0 = none */
 static struct w3c_keys keys; /* derived from session_id: the key and the routing id (header session = its low half,
                               * JOIN_COOKIE carries the high half); the network thread only, after net_start */
-static struct w3c_sender tx; /* sealing of STATE, LOOK and MOBS, network thread only */
+static struct w3c_sender tx; /* sealing of STATE, LOOK, MOBS and EVENT, network thread only */
 /* Requests from the scripts (W3C_Join, W3C_Leave, W3C_NewSession), guarded by lock: the network thread acts on them.
  * code is the session the scripts see (W3C_CodeQuarter): the configured one, then the last one asked for. */
 enum { REQ_NONE, REQ_JOIN, REQ_LEAVE };
@@ -143,6 +143,22 @@ static void send_mobs(uint64_t token, uint8_t own_id, int *slot)
     for (int i = p.mobs.count; i < W3C_MOB_MAX; i++)
         memset(&p.mobs.rec[i], 0, sizeof p.mobs.rec[i]);
     send_sealed(&p, own_id);
+}
+
+/* One due packet (data, retransmission or ack) to one peer; drops of restarted streams are logged. */
+static void send_event(uint64_t token, uint8_t own_id, int *last)
+{
+    struct w3c_packet p = {.type = W3C_EVENT, .token = token};
+    AcquireSRWLockExclusive(&lock);
+    int to = session_event_poll(&session, last, (uint32_t)GetTickCount64(), &p.event);
+    int drops = session_take_event_drops(&session);
+    ReleaseSRWLockExclusive(&lock);
+    if (to != 0) {
+        send_sealed(&p, own_id);
+    }
+    if (drops > 0) {
+        log_line("net: %d unacknowledged events dropped (a membership changed)", drops);
+    }
 }
 
 static void receive_one(void)
@@ -287,8 +303,8 @@ static DWORD WINAPI net_thread(LPVOID arg)
     }
     ReleaseSRWLockExclusive(&lock);
 
-    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_mobs = 0, next_resolve = 0;
-    int look_slot = 0, mobs_slot = W3C_MOB_SLOTS - 1;
+    uint64_t next_join = 0, next_ping = 0, next_state = 0, next_look = 0, next_mobs = 0, next_event = 0, next_resolve = 0;
+    int look_slot = 0, event_peer = 0, mobs_slot = W3C_MOB_SLOTS - 1;
     /* random: a forged ACK or REJECT has to hit this attempt's ids, and a restarted game does not reuse old ones */
     if (!BCRYPT_SUCCESS(BCryptGenRandom(NULL, (PUCHAR)&seq, sizeof seq, BCRYPT_USE_SYSTEM_PREFERRED_RNG))) {
         log_line("net: no random join id, using the tick count");
@@ -366,6 +382,10 @@ static DWORD WINAPI net_thread(LPVOID arg)
             if (now >= next_mobs) {
                 send_mobs(token, own_id, &mobs_slot);
                 next_mobs = now + MOBS_INTERVAL_MS;
+            }
+            if (now >= next_event) {
+                send_event(token, own_id, &event_peer);
+                next_event = now + W3C_EVENT_INTERVAL_MS;
             }
             if (now >= next_look) {
                 send_look(token, own_id, look_slot);
@@ -666,6 +686,45 @@ void net_set_look(int slot, const char *name)
     strcpy(local_look[slot], name);
     local_look_set |= 1u << slot;
     ReleaseSRWLockExclusive(&lock);
+}
+
+int net_send_event(int to, int kind, int a, int b, int c)
+{
+    if (kind < 0 || kind > 0xff)
+        return 0;
+    const uint32_t arg[3] = {(uint32_t)a, (uint32_t)b, (uint32_t)c};
+    AcquireSRWLockExclusive(&lock);
+    int queued = session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+    ReleaseSRWLockExclusive(&lock);
+    return queued;
+}
+
+/* Script thread only: the event net_next_event popped, so its fields stay together. */
+static struct w3c_rel_item event_snapshot;
+
+int net_next_event(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    int got = session_event_next(&session, &event_snapshot);
+    ReleaseSRWLockExclusive(&lock);
+    if (!got)
+        memset(&event_snapshot, 0, sizeof event_snapshot);
+    return event_snapshot.ev.kind;
+}
+
+int net_event_field(int field)
+{
+    const struct w3c_rel_item *it = &event_snapshot;
+    switch (field) {
+    case 0:
+        return it->from;
+    case 1:
+    case 2:
+    case 3:
+        return (int)it->ev.arg[field - 1];
+    default:
+        return 0;
+    }
 }
 
 /* Script thread only: the look net_peer_look returned, so its version and items cannot come from different moments. */

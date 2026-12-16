@@ -21,7 +21,7 @@ its remedy where there is one:
 
 | Not protected | Why, and the remedy |
 |---|---|
-| Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
+| Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. It sees that an EVENT was sent, its size and timing. The target is sealed and the relay broadcasts every EVENT, but the reply pattern (the receiver's ACK some 20 ms + RTT later) reveals it. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
 | Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
 | A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
 | Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s. Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already delays joins through the frozen JOIN frame (a forged REJECT version holds a join for up to 30 s per packet, a forged CHALLENGE). An off-path attacker does not see the token. |
@@ -84,13 +84,13 @@ it can read nothing.
 
 Cipher: XChaCha20-Poly1305 (`crypto_aead_lock` / `crypto_aead_unlock`), key 32 bytes, nonce 24 bytes, MAC 16 bytes.
 
-Each STATE, LOOK and MOBS body is sealed by its sender:
+Each STATE, LOOK, MOBS and EVENT body is sealed by its sender:
 
 ```
 nonce (24)   = instance (16) || counter (8, u64 little-endian)
 instance     = 16 random bytes, new for every member token (see below)
-counter      = 1, 2, 3, ... per instance, one sequence shared by STATE, LOOK and MOBS, never reused; a receiver keeps
-               the highest counter it accepted per type, so a reordered MOBS of another slot can be dropped until the
+counter      = 1, 2, 3, ... per instance, one sequence shared by STATE, LOOK, MOBS and EVENT, never reused; a receiver keeps
+               the highest counter it accepted per type (EVENT has its own slot and never binds an instance), so a reordered MOBS of another slot can be dropped until the
                next round (200 ms with 4 packs, as LOOK)
 ad           = protocol version (u16) || type (u8) || sender's player id (u8) || routing id (u64)
 sealed       = nonce (24) || ciphertext (body) || mac (16)
@@ -162,19 +162,32 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 252 (v11) | sealed: nonce 24, body 200 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed; records past count all zero), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
 272. The KDF labels keep their "v9" text: they are labels, not a version check (the AD carries the
 protocol version).
 Decryption costs little: the client's socket is connected to the relay only, the token is checked before the unlock,
-and the relay forwards at most 60 packets a second per member (T67, raised for MOBS), so a client decrypts at most
-about 300 packets a second.
+and the relay forwards at most 60 STATE, LOOK and MOBS a second per member (T67, raised for MOBS), so a client decrypts at
+most about 300 packets a second of those. EVENTs have a bucket of their own, 60 a second per member (a client sends at
+most 50); every member gets every EVENT and opens it before it reads `to`, so up to 4 senders add at most 240 more a second.
 
 MOBS trust. Any member can send MOBS; only the scripts decide whose they use: the world authority's (the lowest player
 id whose STATE carries a time of day, `scripts/w3c_world.ws`). A member can claim that role as it can claim the clock
 today, so MOBS is display state only: hits and damage are decided by the host in M4. The scripts spawn only known
 template codes and only within 120 m of the player.
+
+EVENT trust and streams. An EVENT carries a reliable, ordered stream between two members (shared/reliable.h): `to`, a
+per-pair `seq` and a cumulative `ack`. The stream is identified by the pair (the receiver's instance prefix, the
+sender's instance prefix): `echo` in the body is the receiver's prefix as the sender has it bound, and the receiver
+drops an EVENT unless `echo` is its own, so a seq and an ack belong to exactly one pair of instances. A change of
+either instance restarts both streams with that peer and drops the events in flight (counted, logged by the plugin). So
+delivery is exactly once and in order within one pair of memberships, and at most once across them. The relay can
+delay, drop or duplicate an EVENT but cannot forge one (it has no key) or replay one into a new membership (the echo no
+longer matches). Withholding acks only makes the sender retransmit, at most 50 packets a second. A full receive ring
+stops acknowledging (backpressure, the sender retransmits). A HIT is a request: the authority's scripts validate it
+(T106, rule 6: the host decides hits). Members are still not authenticated to each other (section 1).
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

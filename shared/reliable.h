@@ -116,6 +116,8 @@ static inline void w3c_rel_drain(struct w3c_rel *rel)
 /* An EVENT from player `from`, already authenticated and addressed to us (stream keyed with w3c_rel_key). */
 static inline void w3c_rel_on_event(struct w3c_rel *rel, int from, const struct w3c_event *ev)
 {
+    if (from < 1 || from > W3C_MAX_PLAYERS)
+        return;
     struct w3c_rel_peer *r = &rel->peer[from];
     if ((int32_t)(ev->ack - r->base) > 0 && (int32_t)(ev->ack - r->next) <= 0)
         r->base = ev->ack; /* an ack outside base..next is stale or bogus */
@@ -131,6 +133,19 @@ static inline void w3c_rel_on_event(struct w3c_rel *rel, int from, const struct 
 }
 
 /* Pops the oldest released event: 1, or 0 if there is none. */
+/* Drops the delivered events of player `from` still waiting in the ring: its stream was re-keyed (another membership
+ * holds the id now, or we joined anew), so a reader must not take them for the new member's. */
+static inline void w3c_rel_forget(struct w3c_rel *rel, int from)
+{
+    unsigned kept = 0;
+    for (unsigned i = 0; i < rel->count; i++) {
+        struct w3c_rel_item it = rel->ring[(rel->head + i) % W3C_REL_RING];
+        if (it.from != from)
+            rel->ring[(rel->head + kept++) % W3C_REL_RING] = it;
+    }
+    rel->count = kept;
+}
+
 static inline int w3c_rel_next(struct w3c_rel *rel, struct w3c_rel_item *out)
 {
     if (rel->count == 0)

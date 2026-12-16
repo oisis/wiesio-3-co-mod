@@ -133,6 +133,32 @@ static void native_mob_f(void *ctx, void *frame, void *result)
     return_float(frame, result, net_mob_f(slot, i, field));
 }
 
+/* W3C_SendEvent(to, kind, a, b, c: int): int, 1 queued, 0 not */
+static void native_send_event(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int to = read_int_parameter(frame);
+    int kind = read_int_parameter(frame);
+    int a = read_int_parameter(frame);
+    int b = read_int_parameter(frame);
+    int c = read_int_parameter(frame);
+    return_int(frame, result, net_send_event(to, kind, a, b, c));
+}
+
+/* W3C_NextEvent(): int, the kind of the next received event (0 = none); captures it for W3C_EventField */
+static void native_next_event(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_next_event());
+}
+
+/* W3C_EventField(field: int): int */
+static void native_event_field(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_event_field(read_int_parameter(frame)));
+}
+
 static void native_status(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -283,6 +309,9 @@ int bridge_init(const char *test_scenario)
         {"W3C_MobSeq", native_mob_seq},
         {"W3C_MobInt", native_mob_int},
         {"W3C_MobF", native_mob_f},
+        {"W3C_SendEvent", native_send_event},
+        {"W3C_NextEvent", native_next_event},
+        {"W3C_EventField", native_event_field},
         {"W3C_Status", native_status},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},

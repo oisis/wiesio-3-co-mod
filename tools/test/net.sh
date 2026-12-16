@@ -142,7 +142,27 @@ case_mobs() {
     [[ $(count '^MOBS [0-9]' "$a") == 0 ]] || { echo "MOBS echoed to sender"; return 1; }
     local hint
     hint=$(hint_of "$a")
-    docker logs "$NAME" 2>&1 | grep -q "^limit s=$hint\.\.\. " && { echo "the relay limited A"; return 1; }
+    docker logs "$NAME" >"$TMP/mobs-relay.log" 2>&1  # a file: grep -q on a pipe can fail the pipe under pipefail
+    grep -q "^limit s=$hint\.\.\. " "$TMP/mobs-relay.log" && { echo "the relay limited A"; return 1; }
+    return 0
+}
+
+case_events() {
+    # A sends 200 HITs to B, both through 30% loss of their own EVENT packets (data, retransmissions and acks): B gets each
+    # exactly once and in order, A sees every one acknowledged, and the relay's EVENT limit never fires
+    local a=$TMP/ev-a b=$TMP/ev-b pa pb ida idb hint
+    fc --session 0x00d4000000000410 --seconds 30 --event-loss 30 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    idb=$(player_of "$b")
+    fc --session 0x00d4000000000410 --seconds 28 --event-loss 30 --event-send 200 1 "$idb" >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    ida=$(player_of "$a")
+    awk -v id="$ida" '$1 == "EVENT" {n++; if ($2 != id || $3 != 1 || $5 != n) bad++} END {exit !(n == 200 && !bad)}' "$b" ||
+        { echo "B did not get 200 EVENTs from A exactly once and in order: $(count '^EVENT ' "$b") lines"; return 1; }
+    grep -q '^EVENTS-ACKED 200$' "$a" || { echo "A did not see all 200 acknowledged"; return 1; }
+    hint=$(hint_of "$a")
+    docker logs "$NAME" >"$TMP/events-relay.log" 2>&1
+    grep -Eq "^limit(-event)? s=$hint\.\.\. p=$ida " "$TMP/events-relay.log" && { echo "the relay limited A"; return 1; }
     return 0
 }
 
@@ -367,7 +387,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

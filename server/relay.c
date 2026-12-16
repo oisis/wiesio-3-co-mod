@@ -1,7 +1,7 @@
 /* UDP relay: sessions, party, forwarding. No game simulation.
  * A sender's identity is its source address plus, after JOIN, its member token; header player/session are never
- * trusted. It routes by the routing id and forwards the sealed part of a STATE, LOOK or MOBS byte for byte: it never has the
- * session code or the key. */
+ * trusted. It routes by the routing id and forwards the sealed part of a STATE, LOOK, MOBS or EVENT byte for byte: it never has the
+ * session code or the key. It does not route an EVENT by its target (sealed): every member gets it and drops what is not for it. */
 #define _POSIX_C_SOURCE 200809L
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -22,12 +22,24 @@
 #define MAX_MEMBERS 256
 #define TIMEOUT_MS 10000
 /* STATE, LOOK and MOBS per member: a client sends 20 STATE, 5 LOOK and 20 MOBS = 45 a second; more is dropped, not forwarded. Credit is in
- * thousandths of a packet: RATE_PER_S packets a second refill it, up to BURST packets. */
+ * thousandths of a packet: RATE_PER_S packets a second refill it, up to BURST packets. EVENTs have a bucket of their own (a
+ * client sends at most one every W3C_EVENT_INTERVAL_MS) so a burst of them cannot starve the state stream, nor the reverse. */
 #define RATE_PER_S 60
 #define BURST 120
+#define EVENT_RATE_PER_S 60
+#define EVENT_BURST 120
+_Static_assert(EVENT_RATE_PER_S >= 1000 / W3C_EVENT_INTERVAL_MS, "the relay must pass every EVENT a client may send");
 
 /* The relay sees a routing id, never the session code. Logs show only its top 16 bits, as the plugin's log does. */
 #define SESSION_HINT(routing) ((unsigned)((routing) >> 48))
+
+/* A packet allowance in thousandths of a packet, and the drops over it since the last limit line. */
+struct bucket {
+    int64_t credit;
+    int64_t credit_ms;      /* when credit was last refilled */
+    unsigned dropped;       /* over the limit since the last limit line */
+    int64_t limit_logged;   /* when the last limit line of this bucket was printed (0: never) */
+};
 
 struct member {
     int used;
@@ -37,10 +49,8 @@ struct member {
     int64_t last_seen;
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
     uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
-    int64_t credit;    /* STATE/LOOK/MOBS allowance in thousandths of a packet, at most BURST * 1000 */
-    int64_t credit_ms; /* when credit was last refilled */
-    unsigned dropped;  /* STATE/LOOK/MOBS over the limit since the last limit line */
-    int64_t limit_logged; /* when the last limit line of this member was printed (0: never) */
+    struct bucket state; /* STATE, LOOK and MOBS */
+    struct bucket event; /* EVENT */
 };
 
 static struct member members[MAX_MEMBERS];
@@ -158,7 +168,10 @@ static struct member *add_member(const struct sockaddr_in *from, uint64_t sessio
         id++;
     if (!slot || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
         return NULL;
-    *slot = (struct member){1, session, (uint8_t)id, *from, now, next_gen_now(), token, BURST * 1000, now, 0, 0};
+    *slot = (struct member){.used = 1, .session = session, .player = (uint8_t)id, .addr = *from, .last_seen = now,
+                            .gen = next_gen_now(), .token = token,
+                            .state = {.credit = BURST * 1000, .credit_ms = now},
+                            .event = {.credit = EVENT_BURST * 1000, .credit_ms = now}};
     return slot;
 }
 
@@ -193,25 +206,26 @@ __attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b,
     return 1;
 }
 
-/* 1 if m may send one more STATE, LOOK or MOBS now; else counts the drop. */
-static int within_rate(struct member *m, int64_t now)
+/* 1 if m may send one more packet through bucket b (rate packets a second, up to burst) now; else counts the drop.
+ * label is "limit" (STATE, LOOK, MOBS) or "limit-event" in the log line. */
+static int within_rate(const struct member *m, struct bucket *b, int rate, int burst, const char *label, int64_t now)
 {
-    m->credit += (now - m->credit_ms) * RATE_PER_S; /* ms * packets/s = thousandths of a packet */
-    m->credit_ms = now;
-    if (m->credit > BURST * 1000)
-        m->credit = BURST * 1000;
-    if (m->credit >= 1000) {
-        m->credit -= 1000;
+    b->credit += (now - b->credit_ms) * rate; /* ms * packets/s = thousandths of a packet */
+    b->credit_ms = now;
+    if (b->credit > burst * 1000)
+        b->credit = burst * 1000;
+    if (b->credit >= 1000) {
+        b->credit -= 1000;
         return 1;
     }
-    m->dropped++;
-    /* one try a second per member over the limit; a suppressed line keeps the count for the next. Drops of the last
+    b->dropped++;
+    /* one try a second per bucket over the limit; a suppressed line keeps the count for the next. Drops of the last
      * second before the member stops or leaves are not logged. */
-    if (m->limit_logged == 0 || now - m->limit_logged >= 1000) {
-        m->limit_logged = now;
-        if (log_event(&member_log, "limit s=%04x... p=%u %s dropped %u\n", SESSION_HINT(m->session), m->player,
-                      addr_str(&m->addr), m->dropped))
-            m->dropped = 0;
+    if (b->limit_logged == 0 || now - b->limit_logged >= 1000) {
+        b->limit_logged = now;
+        if (log_event(&member_log, "%s s=%04x... p=%u %s dropped %u\n", label, SESSION_HINT(m->session), m->player,
+                      addr_str(&m->addr), b->dropped))
+            b->dropped = 0;
     }
     return 0;
 }
@@ -297,7 +311,9 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     p->player = m->player;
     p->gen = m->gen;
     if (w3c_is_sealed(p->type)) {
-        if (within_rate(m, now))
+        int ok = p->type == W3C_EVENT ? within_rate(m, &m->event, EVENT_RATE_PER_S, EVENT_BURST, "limit-event", now)
+                                      : within_rate(m, &m->state, RATE_PER_S, BURST, "limit", now);
+        if (ok)
             broadcast(m, p);
     } else if (p->type == W3C_PING) {
         struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq,

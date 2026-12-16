@@ -173,13 +173,16 @@ int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t no
 }
 
 /* The EVENT stream with peer id, keyed to (our echo, its bound instance prefix): NULL while either is unknown. A changed
- * key drops the events in flight and counts them. */
+ * key drops the events in flight (counted) and the old membership's events not read yet. */
 static struct w3c_rel_peer *event_peer(struct w3c_session *s, int id)
 {
     if (s->own_echo == 0 || !s->peers[id].chan.bound)
         return NULL;
     struct w3c_rel_peer *r = &s->rel.peer[id];
-    s->event_drops += w3c_rel_key(r, s->own_echo, w3c_get_u32(s->peers[id].chan.instance));
+    uint32_t peer = w3c_get_u32(s->peers[id].chan.instance);
+    if (r->own != s->own_echo || r->peer != peer)
+        w3c_rel_forget(&s->rel, id); /* events of the old membership must not reach the reader as the new one's */
+    s->event_drops += w3c_rel_key(r, s->own_echo, peer);
     return r;
 }
 

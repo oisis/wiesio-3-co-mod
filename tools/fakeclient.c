@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "reliable.h"
 #include "seal.h"
 
 static int sock;
@@ -30,7 +31,11 @@ static uint64_t token;    /* from JOIN_ACK: every STATE, LEAVE and PONG from the
 static uint8_t wire_reason; /* reason byte of the last JOIN_REJECT as sent */
 static uint32_t heard[W3C_MAX_PLAYERS]; /* slot i + 1: instance prefix of its last STATE that opened; sent as the echo */
 
+static struct w3c_rel rel;  /* EVENT streams by player id (shared/reliable.h) */
+static long event_loss;     /* --event-loss PCT: share of own EVENTs (data and acks) not sent */
+
 #define PI 3.14159265358979323846
+#define EVENT_MAX_COUNT 100000
 
 static int64_t now_ms(void)
 {
@@ -66,7 +71,44 @@ static void send_sealed(struct w3c_packet *p)
     send_packet(p);
 }
 
-/* Waits up to timeout_ms; 1 if a decodable packet arrived. A STATE, LOOK or MOBS counts only if it opens and validates. */
+/* An EVENT for us (our id, our instance as the sender bound it) from a peer: feeds its stream, keyed by both instances,
+ * and prints the events it releases in order. */
+static void handle_event(const struct w3c_packet *p)
+{
+    if (p->player < 1 || p->player > W3C_MAX_PLAYERS || p->player == own_id || p->event.to != own_id ||
+        p->event.echo != w3c_get_u32(tx.instance))
+        return;
+    w3c_rel_key(&rel.peer[p->player], w3c_get_u32(tx.instance), w3c_get_u32(p->sealed));
+    w3c_rel_on_event(&rel, p->player, &p->event);
+    struct w3c_rel_item it;
+    while (w3c_rel_next(&rel, &it))
+        printf("EVENT %u %u %u %u %u\n", it.from, it.ev.kind, (unsigned)it.ev.arg[0], (unsigned)it.ev.arg[1],
+               (unsigned)it.ev.arg[2]);
+}
+
+/* At most one EVENT packet due to some peer, round robin after *last; it may be lost on the way (--event-loss). */
+static void send_event_due(int *last, uint64_t sent_token)
+{
+    for (int i = 1; i <= W3C_MAX_PLAYERS; i++) {
+        int id = (*last + i - 1) % W3C_MAX_PLAYERS + 1;
+        struct w3c_packet e = {.type = W3C_EVENT, .token = sent_token};
+        if (!rel.peer[id].peer || !w3c_rel_poll(&rel.peer[id], (uint32_t)now_ms(), &e.event))
+            continue;
+        e.event.to = (uint8_t)id;
+        e.event.echo = rel.peer[id].peer;
+        *last = id;
+        uint32_t dice = 0;
+        if (getrandom(&dice, sizeof dice, 0) != (ssize_t)sizeof dice) {
+            fprintf(stderr, "fakeclient: no random bytes for --event-loss\n");
+            exit(2);
+        }
+        if (dice % 100 >= (uint32_t)event_loss)
+            send_sealed(&e);
+        return;
+    }
+}
+
+/* Waits up to timeout_ms; 1 if a decodable packet arrived. A STATE, LOOK, MOBS or EVENT counts only if it opens and validates. */
 static int receive(struct w3c_packet *p, int64_t timeout_ms)
 {
     struct pollfd pfd = {.fd = sock, .events = POLLIN};
@@ -155,7 +197,9 @@ static void print_packet(const struct w3c_packet *p)
             printf(" %u:%u:%u:%.3f:%.3f:%.3f", p->mobs.rec[i].id, p->mobs.rec[i].template, p->mobs.rec[i].hp, p->mobs.rec[i].x,
                    p->mobs.rec[i].y, p->mobs.rec[i].z);
         printf("\n");
-    } else if (p->type == W3C_PONG)
+    } else if (p->type == W3C_EVENT)
+        handle_event(p);
+    else if (p->type == W3C_PONG)
         printf("PONG %u\n", p->seq);
 }
 
@@ -187,7 +231,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--event-send N KIND TO] [--event-loss PCT] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -219,6 +263,7 @@ int main(int argc, char **argv)
     long mob_enc[W3C_MOB_SLOTS]; /* --mobs: encounter and wolves of each pack, up to W3C_MOB_SLOTS */
     int mob_n[W3C_MOB_SLOTS], mob_packs = 0;
     double mobs_until = -1, mob_dead_at = -1; /* seconds of its clock; -1 = never */
+    long event_n = 0, event_to = 0; /* --event-send: HITs to send, and to whom */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -235,6 +280,19 @@ int main(int argc, char **argv)
             if (flags)
                 return usage(); /* one of them at a time (shared/protocol.h) */
             flags = argv[i][2] == 'm' ? W3C_STATE_MOUNTED : argv[i][3] == 'w' ? W3C_STATE_SWIMMING : W3C_STATE_SAILING;
+        } else if (!strcmp(argv[i], "--event-send") && i + 3 < argc) {
+            char *end1, *end2, *end3;
+            event_n = strtol(argv[++i], &end1, 10);
+            long kind = strtol(argv[++i], &end2, 10);
+            event_to = strtol(argv[++i], &end3, 10);
+            if (end1 == argv[i - 2] || end2 == argv[i - 1] || end3 == argv[i] || *end1 || *end2 || *end3 || event_n < 1 ||
+                event_n > EVENT_MAX_COUNT || kind != W3C_EVENT_HIT || event_to < 1 || event_to > W3C_MAX_PLAYERS)
+                return usage();
+        } else if (!strcmp(argv[i], "--event-loss") && has_arg) {
+            char *end;
+            event_loss = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || event_loss < 0 || event_loss > 100)
+                return usage();
         } else if (!strcmp(argv[i], "--mobs") && i + 2 < argc && mob_packs < W3C_MOB_SLOTS) {
             char *end1, *end2;
             long enc = strtol(argv[++i], &end1, 0);
@@ -400,7 +458,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)))
         return usage();
     if (!orbit_speed)
@@ -435,7 +493,9 @@ int main(int argc, char **argv)
     float own_x = 0, own_y = 0, own_z = 0; /* the position of our last STATE: the mobs orbit it */
     double state_t = 0;                   /* the clock of that STATE */
     int mob_next = W3C_MOB_SLOTS - 1;     /* the pack sent last */
-    int64_t next_mobs = 0;
+    int64_t next_mobs = 0, next_event = 0;
+    int event_last = 0;       /* the peer an EVENT packet went to last */
+    long events_queued = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
     while (now_ms() < end) {
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
@@ -512,12 +572,35 @@ int main(int argc, char **argv)
             send_pack(mob_next, mob_enc[mob_next], mob_n, mob_dead_at, state_t, own_x, own_y, own_z, sent_token);
             next_mobs = next_mobs ? next_mobs + MOBS_INTERVAL_MS : now_ms() + MOBS_INTERVAL_MS;
         }
+        if (!silent && !record && now_ms() >= next_event) {
+            if (event_n && events_queued < event_n && heard[event_to - 1]) { /* TO's instance is known: bind and queue */
+                struct w3c_rel_peer *to = &rel.peer[event_to];
+                w3c_rel_key(to, w3c_get_u32(tx.instance), heard[event_to - 1]);
+                for (uint32_t arg[3]; events_queued < event_n;) {
+                    long i = events_queued + 1;
+                    arg[0] = (uint32_t)((i - 1) % 0xffff + 1);
+                    arg[1] = (uint32_t)i;
+                    arg[2] = (uint32_t)(i % 1000);
+                    if (!w3c_rel_send(to, W3C_EVENT_HIT, arg))
+                        break;
+                    events_queued++;
+                }
+            }
+            send_event_due(&event_last, sent_token);
+            next_event = now_ms() + W3C_EVENT_INTERVAL_MS;
+            if (event_n && events_queued == event_n && rel.peer[event_to].base == rel.peer[event_to].next) {
+                printf("EVENTS-ACKED %ld\n", event_n);
+                break;
+            }
+        }
         struct w3c_packet r;
         int64_t wake = silent || record || next_tick > end ? end : next_tick;
         if (mobs_on && next_mobs < wake)
             wake = next_mobs;
         if (record || (orbit_radius && !have_centre))
             wake = next_ping < end ? next_ping : end;
+        if (!silent && !record && next_event < wake)
+            wake = next_event;
         if (receive(&r, wake - now_ms())) {
             print_packet(&r);
             if (orbit_radius && !have_centre && r.type == W3C_STATE) {

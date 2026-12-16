@@ -55,9 +55,10 @@ Rules:
 
 ## Network conditions
 
-Level 2 runs every case on a clean network, then the state-relay cases again with loss and latency:
-`tc netem` inside the relay container (`delay 80ms 20ms loss 5% reorder 2%`). The unreliable channel must
-tolerate it; the reliable channel must deliver every event exactly once and in order.
+Level 2 runs on the loopback of the Docker bridge: no latency, no loss. `tc netem` in the relay container was never built
+and cannot be: the relay runs with `--cap-drop=ALL`. Loss comes from the fakeclient (`--event-loss PCT` drops that share
+of its own EVENT packets, data and acks; the `events` case runs both clients at 30%). The unreliable channel is not tested
+under loss; the reliable channel must deliver every event exactly once and in order.
 
 A failed level 2 run keeps every case's fakeclient output and the relay log in `test-results/<time>-net/` and prints
 the path.
