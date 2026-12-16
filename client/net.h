@@ -56,8 +56,8 @@ void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
 /* Local mobs of the world authority (T90), up to W3C_MOB_SLOTS encounters. net_set_mob stages record i < W3C_MOB_MAX of
  * a frame (not sent); then net_set_mobs(slot, encounter, count) publishes records 0..count-1 at once (count 1..W3C_MOB_MAX,
  * encounter != 0; nothing if one is incomplete) or closes the slot (count 0). The net thread sends one
- * MOBS every 50 ms, round robin over the slots set within the last 500 ms. Bad arguments (ranges, non-finite or
- * negative speed) are ignored. */
+ * MOBS every 50 ms, round robin over the slots set within the last 500 ms. A record with a bad id, template or a
+ * non-finite value is cleared (its pack is not published); hp is clamped to 0..255 and a negative speed to 0. */
 void net_set_mobs(int slot, int encounter, int count);
 void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed);
 

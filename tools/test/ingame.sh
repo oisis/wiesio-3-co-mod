@@ -100,9 +100,9 @@ case $SCENARIO in
     # ratio): the takeover and the error at speed (scripts/w3c_test.ws, mob_fast)
     mob_fast) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
         --mob-radius 20 --mob-turn 0.15 --seconds 86400) ;;
-    # the same pack from player 2, not the authority: nothing changes here
     # the game is the world authority (the recorder joins first but sends no STATE) and sends its wolf pack (T95)
     mob_host) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
+    # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
@@ -349,19 +349,25 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # send_state: the script only proves it ran; the recorder must have seen every point (+-0.5 m, area != 0) and
 # no more than 21 STATEs between two PONGs (the recorder pings every second; the plugin sends at most 20/s).
 # mob_host: the recorder must have the pack of 2091581588 as MOBS from the game: at least 200 of them, never more than 8
-# wolves and at most 6-8 at once, template 1, every wolf within 150 m of S, and one id per wolf (ids never change).
+# wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
+# the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
 check_mob_host() {
     awk '$1 == "MOBS" && $3 == 2091581588 {
-            n++; if ($5 < 1 || $5 > 8) badc++; if ($5 > maxc) maxc = $5
+            n++; if ($5 < 1 || $5 > 8 || NF != $5 + 5) badc++; if ($5 > maxc) maxc = $5
+            last[n % 400] = $5; if (n == 1) slot = $4; else if ($4 != slot) moved++
             for (i = 6; i <= NF; i++) {
-                split($i, r, ":"); ids[r[1]] = 1; if (r[2] != 1) badt++
+                split($i, r, ":"); ids[r[1]] = 1; if (r[2] != 1) badt++; if (r[3] == 0) dead++
                 dx = r[4] + 110.9; dy = r[5] - 16.7; if (dx * dx + dy * dy > 150 * 150) far++
             }
         }
         END {
             for (k in ids) nid++
-            if (n < 200) { printf "only %d MOBS of the pack\n", n; exit 1 }
+            for (k in last) if (last[k] < 6) short++
+            if (n < 400) { printf "only %d MOBS of the pack\n", n; exit 1 }
             if (badc || maxc < 6) { printf "pack sizes: %d bad, at most %d\n", badc, maxc; exit 1 }
+            if (short) { printf "%d of the last 400 MOBS with fewer than 6 wolves\n", short; exit 1 }
+            if (moved) { printf "%d MOBS in another slot than the first\n", moved; exit 1 }
+            if (dead) { printf "%d dead records (the player is invulnerable, nothing should die)\n", dead; exit 1 }
             if (badt) { printf "%d records with another template\n", badt; exit 1 }
             if (far) { printf "%d records over 150 m from S\n", far; exit 1 }
             if (nid != maxc) { printf "%d ids for at most %d wolves at once: ids changed\n", nid, maxc; exit 1 }

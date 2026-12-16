@@ -724,8 +724,13 @@ void net_set_mobs(int slot, int encounter, int count)
 
 void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y, float z, float yaw, float speed)
 {
-    if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= W3C_MOB_MAX || id < 1 || id > 0xffff || template < 1 ||
-        template > 0xff || !isfinite(x) || !isfinite(y) || !isfinite(z) || !isfinite(yaw) || !isfinite(speed)) {
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || i < 0 || i >= W3C_MOB_MAX)
+        return;
+    if (id < 1 || id > 0xffff || template < 1 || template > 0xff || !isfinite(x) || !isfinite(y) || !isfinite(z) ||
+        !isfinite(yaw) || !isfinite(speed)) {
+        AcquireSRWLockExclusive(&lock); /* a bad record leaves a hole, not an older frame's record: nothing is published */
+        memset(&local_mobs[slot].staging.rec[i], 0, sizeof local_mobs[slot].staging.rec[i]);
+        ReleaseSRWLockExclusive(&lock);
         return;
     }
     hp = hp < 0 ? 0 : hp > 0xff ? 0xff : hp; /* as net_set_state: a bad value is clamped, the record still goes out */
