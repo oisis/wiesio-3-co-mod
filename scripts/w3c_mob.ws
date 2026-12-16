@@ -834,22 +834,36 @@ function W3CMobHostSlot(hash : int) : int
 	return -1;
 }
 
-// T105: the authority's monsters are hurt by the authority only. A hit on a puppet never reaches the vanilla damage code
-// (every real hit goes through ProcessAction once, docs/re section 1.9): ours goes to the authority as a HIT, and only our
-// own Kill passes. A hit that bypasses ProcessAction is stopped by the puppet's invulnerability (it deals 0 unless the
+// T105: the authority's monsters are hurt by the authority only. A hit on a puppet never changes its health (every real
+// hit goes through ProcessAction once, docs/re section 1.9): ours is simulated and goes to the authority as a HIT with
+// what it deals, other actions are swallowed, and only our own Kill is applied. A hit that bypasses ProcessAction is stopped by the puppet's invulnerability (it deals 0 unless the
 // action ignores it, as Kill does), so the puppet never dies on its own.
 @wrapMethod(W3DamageManager)
 function ProcessAction(act : W3DamageAction)
 {
 	var npc : CNewNPC;
+	var pass : bool;
+	var ours : bool;
+	var raw : float;
 
 	if (act)
 		npc = (CNewNPC)act.victim;
 	// a field added to CR4Player cannot be read from another class: a method
-	if (!act || !thePlayer || !npc || !npc.HasTag(W3CMobTag()) || thePlayer.W3CMobIsKilling())
+	pass = !act || !thePlayer || !npc || !npc.HasTag(W3CMobTag()) || thePlayer.W3CMobIsKilling();
+	ours = !pass && act.attacker == thePlayer;
+	if (ours)
+	{
+		// T109: the vanilla processor works out what the hit deals (our power, the monster's resistances, crits) without
+		// applying it; the puppet keeps its health (T112). Every other action on a puppet is swallowed.
+		raw = act.GetDamageValueTotal();
+		act.SetSimulateOnly(true);
+		act.SetIgnoreImmortalityMode(true);  // else its invulnerability zeroes the result
+	}
+	// one wrappedMethod call only: a second one in the same body broke the compile (T112)
+	if (pass || ours)
 		wrappedMethod(act);
-	else if (act.attacker == thePlayer)
-		thePlayer.W3CMobHitSend(npc, RoundF(act.GetDamageValueTotal()));
+	if (ours)
+		thePlayer.W3CMobHitSend(npc, RoundF(act.GetDamageDealt()), raw);
 }
 
 @addMethod(CR4Player)
@@ -860,7 +874,7 @@ function W3CMobIsKilling() : bool
 
 // A hit of ours on a puppet of the current pack goes to the authority.
 @addMethod(CR4Player)
-function W3CMobHitSend(npc : CNewNPC, damage : int) : void
+function W3CMobHitSend(npc : CNewNPC, damage : int, raw : float) : void
 {
 	var k : int;
 	var slot : int;
@@ -879,7 +893,8 @@ function W3CMobHitSend(npc : CNewNPC, damage : int) : void
 	if (W3C_SendEvent(w3cMobAuth, 1, w3cMobId[k], w3cMobEnc[slot], damage) != 0)
 	{
 		w3cMobHitSent += 1;
-		LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage));
+		LogChannel('W3C', "W3C mob hit sent " + IntToString(w3cMobId[k]) + " " + IntToString(damage) + " raw "
+			+ FloatToStringPrec(raw, 1));
 		return;
 	}
 	now = theGame.GetEngineTimeAsSeconds();
