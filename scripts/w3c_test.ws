@@ -1677,6 +1677,12 @@ var w3cMobTestItems : int;
 @addField(CR4Player)
 var w3cMobTestDead : float;
 
+@addField(CR4Player)
+var w3cMobTestStates : int;  // mob_client: effects seen on the puppet of id 2 (T118): 1 knockdown, 2 burning, 4 gone after
+
+@addField(CR4Player)
+var w3cMobTestStateHp : float;  // mob_client: that puppet's health before its state
+
 // Mean error of the puppets to the authority's monsters over 5 samples, m. Measured next to the player: 2.49-2.73 at a
 // trot (6 runs, +0.8 m margin), 2.21-3.13 at a run (2 runs; catching up by teleport: a puppet wolf sprints at only
 // 2.7-4 m/s, docs/re section 1.9); the player puppet at a run trails 2.9-3.8 (T29).
@@ -1864,6 +1870,8 @@ function W3CTestMobClient() : bool
 		w3cMobTestPhase = 3;
 		return false;
 	}
+	if (w3cMobTestPhase >= 3)
+		W3CTestMobStateSample();
 	if (w3cMobTestPhase == 3)  // record 0 dies (100 s of the orbiter's clock): a corpse, no loot added
 	{
 		if (w3cTestTime > 200.0)
@@ -1905,8 +1913,41 @@ function W3CTestMobClient() : bool
 	if (w3cTestTime < w3cMobTestNext)
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO mob local wolves 30 s after the release " + IntToString(W3CTestMobLocal(W3CTestMobEnc())));
+	if (w3cMobTestStates != 7)
+		return W3CTestGhostFail("the state of id 2 on its puppet: seen " + IntToString(w3cMobTestStates)
+			+ " (1 knockdown, 2 burning, 4 both gone after)");
 	LogChannel('W3C', "W3C-TEST PASS mob_client");
 	return true;
+}
+
+// T118: the orbiter gives id 2 a knockdown and burning from 102 to 115 s: its puppet must show both, lose both, and keep
+// its health (the wrap swallows the burning's damage on a puppet).
+@addMethod(CR4Player)
+function W3CTestMobStateSample() : void
+{
+	var k : int;
+	var npc : CNewNPC;
+
+	for (k = 0; k < W3CMobMax(); k += 1)
+		if (w3cMobId[k] == 2)
+			npc = w3cMobs[k];
+	if (!npc)
+		return;
+	if (w3cMobTestStates == 0)
+		w3cMobTestStateHp = npc.GetHealth();
+	if (npc.HasBuff(EET_Knockdown))
+		w3cMobTestStates = w3cMobTestStates | 1;
+	if (npc.HasBuff(EET_Burning))
+		w3cMobTestStates = w3cMobTestStates | 2;
+	if ((w3cMobTestStates & 3) == 3 && (w3cMobTestStates & 4) == 0 && !npc.HasBuff(EET_Burning)
+		&& !npc.HasBuff(EET_Knockdown))
+	{
+		w3cMobTestStates = w3cMobTestStates | 4;
+		LogChannel('W3C', "W3C-TEST-INFO mob state played, health " + FloatToStringPrec(w3cMobTestStateHp, 1) + " -> "
+			+ FloatToStringPrec(npc.GetHealth(), 1));
+		if (npc.GetHealth() < w3cMobTestStateHp)
+			w3cMobTestStates = 8;  // fails: the puppet took the burning's damage
+	}
 }
 
 // mob_save (T99): while the pack is claimed (switched off), the game's save events are raised here (a scripted SaveGame

@@ -92,10 +92,10 @@ case $SCENARIO in
     join_ingame) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 86400) ;;
     # player 1 (the world authority, noon and clear) sends the White Orchard wolf pack as 6 wolves around itself; record 0
-    # dies at 100 s of its orbit, the pack stops at 130 s (its orbit starts with the game's first state, ~35 s before the
+    # dies at 100 s of its orbit, id 2 is knocked down and burns from 102 to 115 s (T118), the pack stops at 130 s (its orbit starts with the game's first state, ~35 s before the
     # script's clock; scripts/w3c_test.ws, mob_client)
     mob_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
-        --mob-dead-at 100 --mobs-until 130 --seconds 86400) ;;
+        --mob-dead-at 100 --mob-state 3 102 115 --mobs-until 130 --seconds 86400) ;;
     # the pack at a run: circles of 20-25 m at 0.15 rad/s, 3-3.75 m/s of wall time (~5-6.5 of engine time at the usual
     # ratio): the takeover and the error at speed (scripts/w3c_test.ws, mob_fast)
     mob_fast) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
@@ -418,6 +418,9 @@ check_mob_hit_host() {
     # T110: the fakeclient's EFFECT 1 (knockdown) was put on the wolf: EEffectInteract 2..4 (override, pass, cumulate);
     # burning by script is verified (docs/re/witcherscript-api.md)
     grep -qE 'W3C mob effect [0-9]+ [0-9]+ 1 [234][[:space:]]*$' "$SLOG" || { echo "no knockdown applied from an EFFECT"; return 1; }
+    # T118: that knockdown went out in the authority's MOBS as state bit 1 (the record's last field)
+    awk '$1 == "MOBS" { for (i = 6; i <= NF; i++) { split($i, r, ":"); if (r[7] % 2 == 1) n++ } }
+        END { if (!n) { print "no MOBS record with the knockdown bit"; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
 check_send_state() {
