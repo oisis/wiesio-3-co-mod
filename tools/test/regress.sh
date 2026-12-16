@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Level 4 regression: build, install and run in-game scenarios one after another from a frozen copy of a commit (a
+# detached git worktree), so edits to the working tree cannot reach a running ingame.sh (bash reads a script as it runs
+# it) nor mix a new harness with an old build. Logs go to this tree's test-results/. See docs/testing.md.
+#
+#   regress.sh [--commit REV] [scenario...]   default: HEAD and every scenario of tools/test/ingame.sh
+#
+# Prints one line per scenario (PASS / FAIL / exit N); exit 1 if any did not pass.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+root=$PWD
+
+rev=HEAD
+if [[ ${1:-} == --commit ]]; then
+    rev=${2:?--commit needs a revision}
+    shift 2
+fi
+sha=$(git rev-parse --verify "$rev^{commit}")
+tree=$(mktemp -d "${TMPDIR:-/tmp}/w3c-regress.XXXXXX")
+# shellcheck disable=SC2329  # run by the EXIT trap
+cleanup() { git -C "$root" worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"; }
+trap cleanup EXIT
+git worktree add --quiet --detach "$tree" "$sha"
+mkdir -p test-results
+ln -s "$root/test-results" "$tree/test-results"  # results stay with the working tree
+[[ -d vendor ]] && ln -s "$root/vendor" "$tree/vendor"  # pinned archives (gitignored) for install.sh
+
+scenarios=("$@")
+if ((${#scenarios[@]} == 0)); then
+    # compile and smoke need no setup, so they have no case label
+    mapfile -t scenarios < <(echo compile; echo smoke
+        awk '/^case \$SCENARIO in/ {f = 1; next} f && /^esac/ {exit} f && match($0, /^    [a-z0-9_]+\)/) {print substr($0, 5, RLENGTH - 5)}' \
+            "$tree/tools/test/ingame.sh")
+fi
+
+echo "regress: commit ${sha:0:7}, ${#scenarios[@]} scenarios"
+"$tree/tools/build.sh" >/dev/null
+"$tree/tools/install.sh" >/dev/null
+failed=0
+for sc in "${scenarios[@]}"; do
+    t=$SECONDS
+    rc=0
+    out=$(timeout 900 bash "$tree/tools/test/ingame.sh" "$sc" 2>&1) || rc=$?
+    case $rc in 0) r=PASS ;; 1) r=FAIL ;; *) r="exit $rc" ;; esac
+    ((rc == 0)) || failed=1
+    echo "$sc: $r $((SECONDS - t))s ($(printf '%s\n' "$out" | grep -E 'W3C-TEST|ingame:' | tail -1 | cut -c1-120))"
+done
+exit "$failed"
