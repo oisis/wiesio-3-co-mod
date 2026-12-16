@@ -211,16 +211,19 @@ weapon can do, a modified client can kill any monster of the pack with one HIT, 
 bucket. PvP needs a host-side cap, for example damage the host computes from the attacker's weapon and stats.
 
 EFFECT (kind 2, protocol 13, T110). A member's hit that carries an effect (Aard's knockdown, Igni's burning) sends one
-EFFECT per effect: mob id, encounter, a code from `enum w3c_effect` (knockdown, burning, bleeding, poison, stagger). The
+EFFECT per effect that passes the game's roll on the sender's puppet (the sign's power against the monster's resistance,
+or the effect's apply chance; a failed Aard is a stagger, as in vanilla): mob id, encounter, a code from `enum w3c_effect` (knockdown, burning, bleeding, poison, stagger). The
 plugin refuses any other code on both ends (`w3c_event_valid`), so a v12 peer, which would drop the unknown kind and stall
 the stream behind it, cannot join a v13 session (the protocol version is the check). The host runs the HIT checks above
 except the damage one, refuses a code it cannot map (`effect`, unreachable through the plugin), and puts the game's
-default effect of that type on its monster, with the sender's puppet as the creator (the default strength does not
+default effect of that type on its monster, with the sender's puppet as the creator, NULL without one (the default strength does not
 depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVENT bucket and its refusal log; applied
 EFFECTs have their own rate-limited log line. Known limit, accepted for PvE co-op: a modified client can keep a monster
-knocked down or burning (up to 60 EFFECTs a second); PvP needs a host-side cooldown per effect and monster. Known gap: the
+knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host-side roll and a host-side cooldown per effect and monster. Known gap: the
 client's puppet does not show the effect (MOBS carries positions only), so the authority's wolf lies down or burns while
-the puppet stands (backlog).
+the puppet stands (backlog). Known limit: a sender keeps at most 8 unacknowledged events per peer (`W3C_REL_WINDOW`). A
+burst past that (fast hits with effects while acks are slow or lost) is not queued: the script drops the HIT or EFFECT,
+counts it and logs `W3C mob hit refused by the plugin, <n> dropped` (once per 5 s), so lost damage shows in the log.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

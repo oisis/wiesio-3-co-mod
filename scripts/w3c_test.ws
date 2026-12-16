@@ -1972,7 +1972,7 @@ var w3cMobTestXp : int;  // mob_hit_client, mob_client: our XP before a puppet's
 var w3cMobTestTries : int;  // mob_hit_client: casts or shots of the current kind (T110, T114)
 
 @addField(CR4Player)
-var w3cMobTestBase : int;  // mob_hit_client: HITs sent before the current kind
+var w3cMobTestBase : int;  // mob_hit_client: EFFECTs (Aard) or HITs sent before the current kind's first try
 
 @addField(CR4Player)
 var w3cMobTestReleased : bool;  // mob_hit_client: a crossbow press waits for its release
@@ -2064,13 +2064,14 @@ function W3CTestMobHitClient() : bool
 	// Igni until its damage went out as a HIT, a crossbow bolt until it did (docs/re section 1.9, T113 spike)
 	if (w3cMobTestPhase >= 4 && w3cMobTestPhase <= 6)
 	{
-		if ((w3cMobTestPhase == 4 && w3cMobEffectSent >= 1) || (w3cMobTestPhase > 4 && w3cMobHitSent > w3cMobTestBase))
+		// counted from this kind's first try: a late action of the previous kind (Igni hits twice) does not count
+		if (w3cMobTestTries > 0 && ((w3cMobTestPhase == 4 && w3cMobEffectSent > w3cMobTestBase)
+			|| (w3cMobTestPhase > 4 && w3cMobHitSent > w3cMobTestBase)))
 		{
 			LogChannel('W3C', "W3C-TEST-INFO mob " + W3CTestMobKind(w3cMobTestPhase) + " sent after " + IntToString(w3cMobTestTries)
 				+ " tries");
 			w3cMobTestPhase += 1;
 			w3cMobTestTries = 0;
-			w3cMobTestBase = w3cMobHitSent;
 			w3cMobTestNext = w3cTestTime + 3.0;  // the last event's delivery, and the next kind
 			if (w3cMobTestPhase == 6)
 			{
@@ -2102,6 +2103,10 @@ function W3CTestMobHitClient() : bool
 		else
 			dist = 2.5;  // Igni reached a puppet at 2.5 m, not at 4 m (T113)
 		TeleportWithRotation(pos + dir * dist, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
+		if (w3cMobTestTries == 0 && w3cMobTestPhase == 4)
+			w3cMobTestBase = w3cMobEffectSent;
+		else if (w3cMobTestTries == 0)
+			w3cMobTestBase = w3cMobHitSent;
 		w3cMobTestTries += 1;
 		w3cMobTestNext = w3cTestTime + 4.0;
 		if (w3cMobTestPhase == 6)

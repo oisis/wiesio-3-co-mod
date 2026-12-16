@@ -200,6 +200,9 @@ var w3cMobEffectLogAt : float;  // the host's applied-EFFECT log
 var w3cMobEffectSent : int;  // read by mob_hit_client (T110)
 
 @addField(CR4Player)
+var w3cMobSendDropped : int;  // HITs and EFFECTs the plugin did not queue (window of 8 full, peer gone): lost
+
+@addField(CR4Player)
 var w3cMobHitRefused : int;
 
 @addField(CR4Player)
@@ -922,7 +925,8 @@ function W3CMobIsKilling() : bool
 }
 
 // A hit of ours on a puppet of the current pack goes to the authority: a HIT with what it deals, when at least 1, and an
-// EFFECT for each kind of effect it carries that the wire knows (T110; an Aard deals 0 and knocks down).
+// EFFECT for each kind of effect it carries that the wire knows and that passes vanilla's roll on the puppet (T110; an
+// Aard deals 0 and knocks down or staggers).
 @addMethod(CR4Player)
 function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 {
@@ -936,7 +940,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 	var codes : array<int>;
 	var code : int;
 	var i : int;
-	var refused : bool;
+	var dropped : int;
 
 	for (k = 0; k < w3cMobs.Size(); k += 1)
 	{
@@ -948,6 +952,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 	if (k >= w3cMobs.Size() || w3cMobEnc[slot] == 0 || w3cMobAuth == 0 || w3cMobKilled[k])
 		return;
 	now = theGame.GetEngineTimeAsSeconds();
+	dropped = w3cMobSendDropped;
 	dealt = act.GetDamageDealt();
 	damage = RoundMath(dealt);  // RoundF truncates (docs/re section 1.9)
 	if (damage >= 1)
@@ -960,12 +965,12 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 				+ FloatToStringPrec(raw, 2) + " dealt " + FloatToStringPrec(dealt, 2));
 		}
 		else
-			refused = true;
+			w3cMobSendDropped += 1;
 	}
 	act.GetEffects(effects);
 	for (i = 0; i < effects.Size(); i += 1)
 	{
-		code = W3CMobEffectCode(effects[i].effectType);
+		code = W3CMobEffectCode(npc.W3CEffectManager().W3CRollEffect(act, effects[i]));
 		if (code == 0 || codes.Contains(code))
 			continue;
 		codes.PushBack(code);
@@ -976,12 +981,12 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 			LogChannel('W3C', "W3C mob effect sent " + IntToString(w3cMobId[k]) + " " + IntToString(code));
 		}
 		else
-			refused = true;
+			w3cMobSendDropped += 1;
 	}
-	if (refused && now - w3cMobHitLogAt >= W3CMobHitLogGap())
+	if (w3cMobSendDropped > dropped && now - w3cMobHitLogAt >= W3CMobHitLogGap())
 	{
 		w3cMobHitLogAt = now;
-		LogChannel('W3C', "W3C mob hit refused by the plugin");
+		LogChannel('W3C', "W3C mob hit refused by the plugin, " + IntToString(w3cMobSendDropped) + " dropped");
 	}
 }
 
@@ -1006,6 +1011,41 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CMobHostHit(hosting, area, from, kind, id, enc, value);
 		kind = W3C_NextEvent();
 	}
+}
+
+// The puppet's effect manager, protected in CActor.
+@addMethod(CActor)
+function W3CEffectManager() : W3EffectManager
+{
+	return effectManager;
+}
+
+// What an effect of a simulated action would have put on this manager's owner: vanilla rolls it before it adds it
+// (AddEffectsFromAction, effectManager.ws), a sign against the owner's resistance, anything else against its apply chance;
+// an Aard that fails staggers. The roll runs here, on the puppet, which has the monster's template and resistances.
+// EET_Undefined: nothing.
+@addMethod(W3EffectManager)
+function W3CRollEffect(act : W3DamageAction, info : SEffectInfo) : EEffectType
+{
+	var sign : W3SignEntity;
+	var projectile : W3SignProjectile;
+
+	sign = (W3SignEntity)act.causer;
+	projectile = (W3SignProjectile)act.causer;
+	if (!sign && projectile)
+		sign = projectile.GetSignEntity();
+	if (sign)
+	{
+		if (GetSignApplyBuffTest(sign.GetSignType(), info.effectType, act.GetPowerStatValue(), sign.IsAlternateCast(),
+			(CActor)act.attacker, act.GetBuffSourceName()))
+			return info.effectType;
+		if (sign.GetSignType() == ST_Aard)
+			return EET_Stagger;
+		return EET_Undefined;
+	}
+	if (GetNonSignApplyBuffTest(info.applyChance))
+		return info.effectType;
+	return EET_Undefined;
 }
 
 // T110: the wire's effect codes (shared/protocol.h, enum w3c_effect) and the game's effects they stand for. A knockdown
