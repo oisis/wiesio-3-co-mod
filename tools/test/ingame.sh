@@ -109,7 +109,7 @@ case $SCENARIO in
     # it after 2 of them (T111)
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
-    # the game is the authority; the orbiter (player 2) sends two refused HITs, a knockdown EFFECT (T110), then valid HITs (T106)
+    # the game is the authority; the orbiter (player 2) sends two refused HITs, then valid HITs (T106) and knockdown EFFECTs (T110) in turn
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --effect 1 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
@@ -395,6 +395,11 @@ check_mob_hit_client() {
     awk '
         $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $6 <= 2147483647 && $4 >= 1 && $4 <= 6 { n++ }
         END { if (n < 4) { printf "%d HIT events at the authority, expected at least 4 (2 melee, Igni, bolt)\n", n; exit 1 } }' "$RESULTS/fakeclient.log" || return 1
+    # every HIT the scripts queued arrived (the fakeclient logs each event once, when released in order)
+    local sent got
+    sent=$(grep -c 'W3C mob hit sent ' "$SLOG")
+    got=$(awk '$1 == "EVENT" && $3 == 1 && $5 == 2091581588 { n++ } END { print n + 0 }' "$RESULTS/fakeclient.log")
+    [[ $got -ge $sent ]] || { echo "$sent HITs sent, $got arrived"; return 1; }
     # T109: the damage sent is what the hit deals (power, resistances), rounded, not the raw value; unrounded they
     # differed in every hit seen
     grep -oE 'W3C mob hit sent [0-9]+ [0-9]+ raw [0-9.]+ dealt [0-9.]+' "$SLOG" | awk '

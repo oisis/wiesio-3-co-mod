@@ -140,11 +140,11 @@ int main(void)
     }
     assert(w3c_rel_poll(&rb.peer[1], 0, &e) == 1 && e.kind == W3C_EVENT_ACK && e.ack == 2 + W3C_REL_RING);
 
-    /* in order; the 9th is refused while 8 are in flight */
+    /* in order; one more is refused while a window is in flight */
     pair(1);
     for (uint32_t i = 1; i <= W3C_REL_WINDOW; i++)
         send_hit(i);
-    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, (uint32_t[3]){9, 1, 2}) == 0);
+    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, (uint32_t[3]){W3C_REL_WINDOW + 1, 1, 2}) == 0);
     for (uint32_t i = 1; i <= W3C_REL_WINDOW; i++) {
         e = poll_a(0);
         assert(e.seq == i && e.arg[0] == i && e.ack == 1 && e.kind == W3C_EVENT_HIT);
@@ -157,7 +157,7 @@ int main(void)
     e = ack_of(&rb.peer[1]);
     w3c_rel_on_event(&ra, 1, &e); /* the ack frees the window */
     assert(ra.peer[1].base == ra.peer[1].next);
-    send_hit(9);
+    send_hit(W3C_REL_WINDOW + 1);
 
     /* loss, then the RTO fills the gap */
     pair(1);
@@ -203,7 +203,7 @@ int main(void)
     w3c_rel_on_event(&rb, 1, &p1); /* and before delivery of a later seq */
     assert(take(&rb) == 0);
 
-    /* a seq at expect + 8 is dropped, expect + 7 is held */
+    /* a seq at expect + window is dropped, expect + window - 1 is held */
     pair(1);
     e = (struct w3c_event){.to = 1, .kind = W3C_EVENT_HIT, .seq = 1 + W3C_REL_WINDOW, .arg = {1, 1, 1}};
     w3c_rel_on_event(&rb, 1, &e);
@@ -275,10 +275,11 @@ int main(void)
     }
     for (uint32_t i = 1; i <= W3C_REL_WINDOW; i++)
         assert(take(&rb) == i);
-    assert(rb.peer[1].expect == 4);
-    assert(w3c_rel_poll(&rb.peer[1], 0, &e) == 1 && e.ack == 4);
+    const uint32_t after = 0xFFFFFFFCu + W3C_REL_WINDOW; /* past the wrap */
+    assert(rb.peer[1].expect == after);
+    assert(w3c_rel_poll(&rb.peer[1], 0, &e) == 1 && e.ack == after);
     w3c_rel_on_event(&ra, 1, &e);
-    assert(ra.peer[1].base == 4 && ra.peer[1].next == 4);
+    assert(ra.peer[1].base == after && ra.peer[1].next == after);
 
     /* re-key: the same pair changes nothing, another drops what is in flight and restarts both streams at 1 */
     pair(1);

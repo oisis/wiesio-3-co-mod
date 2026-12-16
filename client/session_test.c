@@ -933,8 +933,9 @@ int main(void)
         /* send refusals */
         assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT and EFFECT */
         assert(session_event_send(&s, 3, 3, arg, 1) == 0);
-        const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_COUNT}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
+        const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_COUNT}, no_effect[3] = {5, 6, 0}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, bad_effect, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, no_effect, 1) == 0);
         const uint32_t zero_mob[3] = {0, 6, 7};
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, zero_mob, 1) == 0); /* invalid */
         assert(session_event_send(&s, 2, W3C_EVENT_HIT, arg, 1) == 0);      /* ourselves */

@@ -12,7 +12,9 @@
 
 #include "protocol.h"
 
-#define W3C_REL_WINDOW 8 /* a power of two: seq % window stays continuous across the u32 wrap */
+/* A power of two: seq % window stays continuous across the u32 wrap. 32: one sweep over a pack of W3C_MOB_MAX monsters
+ * sends a HIT and up to 3 EFFECTs for each before any ack (T110). */
+#define W3C_REL_WINDOW 32
 #define W3C_REL_RING 32  /* events released to the script and not yet taken, all peers */
 #define W3C_REL_RTO_MS 300
 

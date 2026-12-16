@@ -200,7 +200,7 @@ var w3cMobEffectLogAt : float;  // the host's applied-EFFECT log
 var w3cMobEffectSent : int;  // read by mob_hit_client (T110)
 
 @addField(CR4Player)
-var w3cMobSendDropped : int;  // HITs and EFFECTs the plugin did not queue (window of 8 full, peer gone): lost
+var w3cMobSendDropped : int;  // HITs and EFFECTs the plugin did not queue (window of 32 full, peer gone): lost
 
 @addField(CR4Player)
 var w3cMobHitRefused : int;

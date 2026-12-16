@@ -185,7 +185,10 @@ drops an EVENT unless `echo` is its own, so a seq and an ack belong to exactly o
 either instance restarts both streams with that peer and drops the events in flight (counted, logged by the plugin). So
 delivery is exactly once and in order within one pair of memberships, and at most once across them. The relay can
 delay, drop or duplicate an EVENT but cannot forge one (it has no key) or replay one into a new membership (the echo no
-longer matches). Withholding acks only makes the sender retransmit, at most 50 packets a second. A full receive ring
+longer matches). Withholding acks only makes the sender retransmit, at most 50 packets a second (the pace, one EVENT
+packet per 20 ms for all peers, not the window, sets the rate; the relay sends each to every member). A full window of 32
+takes 640 ms to go out once, longer than the 300 ms RTO, so a burst that fills it sees its oldest events resent before
+the last go out: more delay, not more load. A full receive ring
 stops acknowledging (backpressure, the sender retransmits). A HIT is a request: the authority's scripts validate it
 (T106, rule 6: the host decides hits). Members are still not authenticated to each other (section 1). The counter of
 EVENT is latest-wins like the others, so an EVENT the network reorders behind a later one is dropped and comes back
@@ -221,8 +224,9 @@ depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVEN
 EFFECTs have their own rate-limited log line. Known limit, accepted for PvE co-op: a modified client can keep a monster
 knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host-side roll and a host-side cooldown per effect and monster. Known gap: the
 client's puppet does not show the effect (MOBS carries positions only), so the authority's wolf lies down or burns while
-the puppet stands (backlog). Known limit: a sender keeps at most 8 unacknowledged events per peer (`W3C_REL_WINDOW`). A
-burst past that (fast hits with effects while acks are slow or lost) is not queued: the script drops the HIT or EFFECT,
+the puppet stands (backlog). Known limit: a sender keeps at most 32 unacknowledged events per peer (`W3C_REL_WINDOW`, a sweep
+over a pack of 8 with a HIT and 3 EFFECTs each). A burst past that (fast hits with effects while acks are slow or lost)
+is not queued: the script drops the HIT or EFFECT,
 counts it and logs `W3C mob hit refused by the plugin, <n> dropped` (once per 5 s), so lost damage shows in the log.
 
 ## 5. The frozen JOIN frame and the cookie handshake
