@@ -40,6 +40,12 @@ function W3CMobRange() : float
 	return 120.0;
 }
 
+// Our monsters this close are checked for a claimed encounter; a switched-off encounter further away is switched on again.
+function W3CMobScanRange() : float
+{
+	return 150.0;
+}
+
 function W3CMobTag() : name
 {
 	return 'w3c_mob';
@@ -67,6 +73,9 @@ var w3cMobEnc : array<int>;  // per slot: the encounter hash claimed, 0 none
 
 @addField(CR4Player)
 var w3cMobOff : array<CEncounter>;  // per slot: our encounter of that hash, switched off
+
+@addField(CR4Player)
+var w3cMobOffAt : array<Vector>;  // per slot: where its monster was when it was switched off
 
 @addField(CR4Player)
 var w3cMobs : array<CNewNPC>;  // slot * W3CMobMax() + record
@@ -107,9 +116,9 @@ var w3cMobDriveAt : float;  // the previous drive pass
 @addField(CR4Player)
 var w3cMobTeleports : int;  // read by the mob scenarios
 
-// Called every frame from W3CNetTick.
+// Called every frame from W3CNetTick with our area code.
 @addMethod(CR4Player)
-function W3CMobTick() : void
+function W3CMobTick(area : int) : void
 {
 	var auth : int;
 	var slot : int;
@@ -124,6 +133,7 @@ function W3CMobTick() : void
 		w3cMobHeard.Resize(W3CMobSlots());
 		w3cMobEnc.Resize(W3CMobSlots());
 		w3cMobOff.Resize(W3CMobSlots());
+		w3cMobOffAt.Resize(W3CMobSlots());
 		w3cMobs.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobId.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobKilled.Resize(W3CMobSlots() * W3CMobMax());
@@ -138,10 +148,15 @@ function W3CMobTick() : void
 	}
 	now = theGame.GetEngineTimeAsSeconds();
 	auth = W3CWorldAuthority();  // only the authority's packs count (any member can send MOBS)
+	if (auth != 0 && (area == 0 || (int)W3C_Peer(auth, 5) != area))
+		auth = 0;  // its coordinates are of another world
 	if (auth != w3cMobAuth)
 	{
 		for (slot = 0; slot < W3CMobSlots(); slot += 1)
+		{
 			W3CMobRelease(slot);
+			w3cMobSeq[slot] = 0;  // another sender's counters
+		}
 		w3cMobAuth = auth;
 	}
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
@@ -159,6 +174,14 @@ function W3CMobTick() : void
 		}
 		if (w3cMobEnc[slot] != 0 && now - w3cMobHeard[slot] > W3CMobReleaseTime())
 			W3CMobRelease(slot);
+		// Far from a switched-off encounter: on again before it streams out, or its handle is gone and its saved flag
+		// stays off. Still claimed: the scan switches it off again when its monsters come near.
+		else if (w3cMobOff[slot] && VecDistance(w3cMobOffAt[slot], GetWorldPosition()) > W3CMobScanRange())
+		{
+			w3cMobOff[slot].EnableEncounter(true);
+			w3cMobOff[slot] = NULL;
+			LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
+		}
 	}
 	if (now - w3cMobScan >= 1.0)
 	{
@@ -204,7 +227,7 @@ function W3CMobUpdate(slot : int, now : float) : void
 		}
 		id = W3C_MobInt(slot, i, 2);
 		p = Vector(W3C_MobF(slot, i, 0), W3C_MobF(slot, i, 1), W3C_MobF(slot, i, 2), 1.0);
-		if (w3cMobs[k] && w3cMobId[k] != id)
+		if (w3cMobs[k] && (w3cMobId[k] != id || VecDistance(p, GetWorldPosition()) > W3CMobRange() + 10.0))
 			W3CMobDrop(k);
 		if (!w3cMobs[k])
 		{
@@ -268,6 +291,7 @@ function W3CMobSpawn(k : int, code : int, p : Vector, yaw : float) : void
 	npc.ForceAIBehavior(tree, BTAP_AboveCombat);
 	npc.GetMovingAgentComponent().SetMoveType(MT_Run);
 	w3cMobs[k] = npc;
+	w3cMobKilled[k] = false;  // a corpse the engine removed comes back alive: a dead record kills it again
 	LogChannel('W3C', "W3C mob up " + IntToString(k));
 }
 
@@ -338,11 +362,11 @@ function W3CMobSwitchOff() : void
 	var claimed : bool;
 
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
-		if (w3cMobEnc[slot] != 0 && !w3cMobOff[slot])
+		if (w3cMobEnc[slot] != 0 && !w3cMobOff[slot] && W3CMobSlotUp(slot))
 			claimed = true;
 	if (!claimed)
 		return;
-	FindGameplayEntitiesInRange(ents, this, 150.0, 1000, '', FLAG_ExcludePlayer);
+	FindGameplayEntitiesInRange(ents, this, W3CMobScanRange(), 1000, '', FLAG_ExcludePlayer);
 	for (j = 0; j < ents.Size(); j += 1)
 	{
 		npc = (CNewNPC)ents[j];
@@ -354,25 +378,48 @@ function W3CMobSwitchOff() : void
 		hash = enc.GetGuidHash();
 		for (slot = 0; slot < W3CMobSlots(); slot += 1)
 		{
-			if (w3cMobEnc[slot] != hash || w3cMobOff[slot])
+			// only while its puppets show the pack: an unknown template or a pack out of range keeps ours
+			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot))
 				continue;
 			// a saved var (encounter.ws:8): a save made now keeps it off, open item (docs/re section 1.9)
 			enc.EnableEncounter(false);
 			enc.ForceDespawnDetached();
 			w3cMobOff[slot] = enc;
+			w3cMobOffAt[slot] = npc.GetWorldPosition();
 			LogChannel('W3C', "W3C mob off " + IntToString(hash));
 		}
 	}
 }
 
-// The slot's puppets and corpses go and our encounter comes back on.
 @addMethod(CR4Player)
-function W3CMobRelease(slot : int) : void
+function W3CMobSlotUp(slot : int) : bool
 {
 	var i : int;
 
 	for (i = 0; i < W3CMobMax(); i += 1)
+		if (w3cMobs[slot * W3CMobMax() + i])
+			return true;
+	return false;
+}
+
+// The slot's puppets and corpses go and our encounter comes back on (unless another slot now claims the same pack).
+@addMethod(CR4Player)
+function W3CMobRelease(slot : int) : void
+{
+	var i : int;
+	var other : int;
+
+	for (i = 0; i < W3CMobMax(); i += 1)
 		W3CMobDrop(slot * W3CMobMax() + i);
+	for (other = 0; other < W3CMobSlots() && w3cMobOff[slot]; other += 1)
+	{
+		if (other != slot && w3cMobEnc[other] == w3cMobEnc[slot] && !w3cMobOff[other])
+		{
+			w3cMobOff[other] = w3cMobOff[slot];
+			w3cMobOffAt[other] = w3cMobOffAt[slot];
+			w3cMobOff[slot] = NULL;
+		}
+	}
 	if (w3cMobOff[slot])
 		w3cMobOff[slot].EnableEncounter(true);
 	w3cMobOff[slot] = NULL;

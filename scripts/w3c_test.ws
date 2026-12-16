@@ -1805,8 +1805,8 @@ function W3CTestMobClient() : bool
 			LogChannel('W3C', "W3C-TEST PASS mob_fast");
 			return true;
 		}
-		if (!w3cMobs[0])
-			return W3CTestGhostFail("no puppet for record 0");
+		if (!w3cMobs[0] || !w3cMobs[0].IsAlive())
+			return W3CTestGhostFail("harness: record 0 is not alive before its death time");
 		w3cMobTestItems = w3cMobs[0].GetInventory().GetItemCount();
 		w3cMobTestPhase = 3;
 		return false;
@@ -1856,18 +1856,35 @@ function W3CTestMobClient() : bool
 @addMethod(CR4Player)
 function W3CTestMobNonhost() : bool
 {
+	var slot : int;
+
 	if (w3cMobTestPhase == 0)
 	{
 		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
 		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
 		w3cTestTime = 0.0;
 		w3cMobTestPhase = 1;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts player 2 now
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // player 2's MOBS reach us
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("harness: no MOBS from player 2 in 90 s");
+		if (W3C_PeerSeq(2) == 0 || W3C_MobSeq(2, 0) == 0)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO mob packs from player 2");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
 		return false;
 	}
 	if (w3cTestTime < 60.0)
 	{
-		if (w3cMobEnc.Size() > 0 && (w3cMobEnc[0] != 0 || W3CTestMobUp() != 0))
-			return W3CTestGhostFail("a peer that is not the authority took the pack: " + W3CTestMobState());
+		for (slot = 0; slot < w3cMobEnc.Size(); slot += 1)
+			if (w3cMobEnc[slot] != 0)
+				return W3CTestGhostFail("a peer that is not the authority took the pack: " + W3CTestMobState());
+		if (W3CTestMobUp() != 0)
+			return W3CTestGhostFail("a peer that is not the authority got puppets: " + W3CTestMobState());
 		return false;
 	}
 	if (W3CTestMobLocal(W3CTestMobEnc()) == 0)
