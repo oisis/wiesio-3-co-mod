@@ -5,6 +5,8 @@
 #
 #   regress.sh [--commit REV] [scenario...]   default: HEAD and every scenario of tools/test/ingame.sh
 #
+# To stop between scenarios: touch test-results/regress.stop (a killed loop orphans the scenario's game, T82).
+#
 # Prints one line per scenario (PASS / FAIL / exit N); exit 1 if any did not pass.
 set -euo pipefail
 
@@ -42,7 +44,13 @@ main() {
     "$tree/tools/build.sh" >/dev/null
     "$tree/tools/install.sh" >/dev/null
     failed=0
+    rm -f test-results/regress.stop
     for sc in "${scenarios[@]}"; do
+        if [[ -e test-results/regress.stop ]]; then
+            rm -f test-results/regress.stop
+            echo "regress: stopped before $sc"
+            exit 1
+        fi
         t=$SECONDS
         rc=0
         out=$(timeout 900 bash "$tree/tools/test/ingame.sh" "$sc" 2>&1) || rc=$?
