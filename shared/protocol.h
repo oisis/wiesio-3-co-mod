@@ -26,8 +26,8 @@
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
  *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
- *   STATE, LOOK, MOBS: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
- *     STATE 108 bytes, LOOK 104 bytes, MOBS 252 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *   STATE, LOOK, MOBS, EVENT: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
+ *     STATE 108 bytes, LOOK 104 bytes, MOBS 252 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
  *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
  *       (W3C_STATE_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
@@ -43,13 +43,18 @@
  *       f32 x, y, z, yaw, speed (finite, speed never negative). Records from index count on are all zero. Any member may
  *       send it (scripts only use the world authority's); a sender has up to W3C_MOB_SLOTS encounters (slots) in turn,
  *       and the latest MOBS of a slot replaces the previous one. Like LOOK it never binds an instance.
- *     w3c_decode checks only the length of STATE, LOOK and MOBS; w3c_body_get validates a body after decryption.
+ *     EVENT body, 28 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
+ *       receiver's instance prefix as the sender has it bound, not 0), u32 seq (0 for ACK), u32 ack (the next seq expected from
+ *       `to`, cumulative), u32 arg[3] (HIT: mob id 1..0xffff, encounter not 0, damage 0..INT32_MAX). A reliable, ordered
+ *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
+ *       with its own echo. Like LOOK it never binds an instance.
+ *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
  * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
- * PING, STATE, LOOK, MOBS and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
- * enough). Every STATE, LOOK, MOBS, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
+ * PING, STATE, LOOK, MOBS, EVENT and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
+ * enough). Every STATE, LOOK, MOBS, EVENT, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
  * another one (a spoofed relay source alone is not enough either). A sender's token is never forwarded.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
- * increasing (wrap-safe compare), and stamps the sender's into every STATE, LOOK, MOBS and LEAVE it forwards; clients send 0. A
+ * increasing (wrap-safe compare), and stamps the sender's into every STATE, LOOK, MOBS, EVENT and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
  */
 #ifndef W3C_PROTOCOL_H
@@ -67,7 +72,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 11
+#define W3C_PROTOCOL_VERSION 12
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -86,16 +91,19 @@
 #define W3C_MOB_SLOTS 4 /* encounters a member sends in turn */
 #define W3C_MOB_RECORD 24
 #define W3C_MOBS_BODY (8 + W3C_MOB_MAX * W3C_MOB_RECORD)
+#define W3C_EVENT_BODY 28
+#define W3C_EVENT_INTERVAL_MS 20 /* the pace of a member's EVENT packets */
+#define W3C_SIZE_MAX2(a, b) ((a) > (b) ? (a) : (b))
 #define W3C_BODY_MAX \
-    (W3C_STATE_BODY > W3C_LOOK_BODY ? (W3C_STATE_BODY > W3C_MOBS_BODY ? W3C_STATE_BODY : W3C_MOBS_BODY) \
-                                    : (W3C_LOOK_BODY > W3C_MOBS_BODY ? W3C_LOOK_BODY : W3C_MOBS_BODY))
+    W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_BODY, W3C_LOOK_BODY), W3C_SIZE_MAX2(W3C_MOBS_BODY, W3C_EVENT_BODY))
 #define W3C_SEALED_MAX (W3C_NONCE_SIZE + W3C_BODY_MAX + W3C_MAC_SIZE)
 #define W3C_TRAILER_SIZE (4 + W3C_TOKEN_SIZE) /* generation and token behind the sealed part */
 #define W3C_STATE_SIZE (W3C_NONCE_SIZE + W3C_STATE_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_LOOK_SIZE (W3C_NONCE_SIZE + W3C_LOOK_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_MOBS_SIZE (W3C_NONCE_SIZE + W3C_MOBS_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
-#define W3C_SIZE_MAX2(a, b) ((a) > (b) ? (a) : (b))
-#define W3C_MAX_PACKET (W3C_HEADER_SIZE + W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_SIZE, W3C_LOOK_SIZE), W3C_MOBS_SIZE))
+#define W3C_EVENT_SIZE (W3C_NONCE_SIZE + W3C_EVENT_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
+#define W3C_MAX_PACKET \
+    (W3C_HEADER_SIZE + W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_SIZE, W3C_LOOK_SIZE), W3C_SIZE_MAX2(W3C_MOBS_SIZE, W3C_EVENT_SIZE)))
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
@@ -112,7 +120,8 @@ enum w3c_type {
     W3C_CHALLENGE,
     W3C_JOIN_COOKIE,
     W3C_LOOK,
-    W3C_MOBS
+    W3C_MOBS,
+    W3C_EVENT
 };
 /* LOOK slots: what a puppet wears (docs/re/witcherscript-api.md, "Puppet appearance"). Append only. */
 enum w3c_look_slot {
@@ -127,6 +136,9 @@ enum w3c_look_slot {
     W3C_LOOK_SILVER_SCABBARD,
     W3C_LOOK_SLOTS
 };
+
+/* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1 };
 
 enum w3c_reject { W3C_REJECT_VERSION = 1, W3C_REJECT_FULL = 2 };
 
@@ -149,14 +161,35 @@ struct w3c_mobs {
     } rec[W3C_MOB_MAX];
 };
 
+struct w3c_event {
+    uint8_t to, kind;
+    uint32_t echo, seq, ack;
+    uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points) */
+};
+
+static inline int w3c_event_valid(const struct w3c_event *e)
+{
+    if (e->kind == W3C_EVENT_ACK)
+        return e->seq == 0 && !e->arg[0] && !e->arg[1] && !e->arg[2];
+    if (e->kind == W3C_EVENT_HIT)
+        return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] <= INT32_MAX;
+    return 0;
+}
+
+/* Types with a sealed part (nonce, ciphertext, mac) and a trailer. */
+static inline int w3c_is_sealed(uint8_t t)
+{
+    return t == W3C_STATE || t == W3C_LOOK || t == W3C_MOBS || t == W3C_EVENT;
+}
+
 struct w3c_packet {
     uint16_t protocol; /* decode: the sender's protocol version; encode: 0 = W3C_PROTOCOL_VERSION */
     uint8_t type, player;
     uint32_t mod_version, session, seq; /* session: routing id, low half */
-    uint32_t gen;   /* STATE, LOOK, MOBS, LEAVE */
-    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, LEAVE */
+    uint32_t gen;   /* STATE, LOOK, MOBS, EVENT, LEAVE */
+    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, LEAVE */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
-    uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS: nonce || ciphertext || mac, as on the wire */
+    uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS, EVENT: nonce || ciphertext || mac, as on the wire */
     union {
         uint8_t reason;
         struct {
@@ -169,6 +202,7 @@ struct w3c_packet {
             char name[W3C_LOOK_NAME + 1]; /* NUL-terminated; "" = empty slot */
         } look;
         struct w3c_mobs mobs; /* MOBS: the body, filled by w3c_body_get; records from count on are zero */
+        struct w3c_event event; /* EVENT: the body, filled by w3c_body_get */
     };
 };
 
@@ -245,18 +279,20 @@ static inline int w3c_payload_size(uint8_t type)
         return W3C_LOOK_SIZE;
     case W3C_MOBS:
         return W3C_MOBS_SIZE;
+    case W3C_EVENT:
+        return W3C_EVENT_SIZE;
     default:
         return -1;
     }
 }
 
-/* Sealed bytes of a STATE, LOOK or MOBS: nonce, ciphertext, mac. */
+/* Sealed bytes of a STATE, LOOK, MOBS or EVENT: nonce, ciphertext, mac. */
 static inline size_t w3c_sealed_size(uint8_t type)
 {
     return (size_t)w3c_payload_size(type) - W3C_TRAILER_SIZE;
 }
 
-/* The plaintext body of a STATE, LOOK or MOBS (p->state / p->look / p->mobs), the bytes that get sealed. */
+/* The plaintext body of a sealed packet (p->state / p->look / p->mobs / p->event), the bytes that get sealed. */
 static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
 {
     if (p->type == W3C_STATE) {
@@ -287,6 +323,15 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
             w3c_put_f32(r + 16, p->mobs.rec[i].yaw);
             w3c_put_f32(r + 20, p->mobs.rec[i].speed);
         }
+    } else if (p->type == W3C_EVENT) {
+        memset(b, 0, W3C_EVENT_BODY);
+        b[0] = p->event.to;
+        b[1] = p->event.kind;
+        w3c_put_u32(b + 4, p->event.echo);
+        w3c_put_u32(b + 8, p->event.seq);
+        w3c_put_u32(b + 12, p->event.ack);
+        for (int i = 0; i < 3; i++)
+            w3c_put_u32(b + 16 + 4 * i, p->event.arg[i]);
     } else {
         memset(b, 0, W3C_LOOK_BODY);
         b[0] = p->look.slot;
@@ -295,7 +340,7 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
     }
 }
 
-/* Reads and validates a decrypted body into p->state, p->look or p->mobs (p is unchanged on error): 0 or W3C_ERR_VALUE. */
+/* Reads and validates a decrypted body into p->state, p->look, p->mobs or p->event (p is unchanged on error): 0 or W3C_ERR_VALUE. */
 static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
 {
     if (p->type == W3C_STATE) {
@@ -351,6 +396,14 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
         }
         return 0;
     }
+    if (p->type == W3C_EVENT) {
+        struct w3c_event e = {.to = b[0], .kind = b[1], .echo = w3c_get_u32(b + 4), .seq = w3c_get_u32(b + 8),
+                              .ack = w3c_get_u32(b + 12), .arg = {w3c_get_u32(b + 16), w3c_get_u32(b + 20), w3c_get_u32(b + 24)}};
+        if (e.to < 1 || e.to > W3C_MAX_PLAYERS || w3c_get_u16(b + 2) != 0 || e.echo == 0 || !w3c_event_valid(&e))
+            return W3C_ERR_VALUE;
+        p->event = e;
+        return 0;
+    }
     if (b[0] >= W3C_LOOK_SLOTS || b[1 + W3C_LOOK_NAME] || b[2 + W3C_LOOK_NAME] || b[3 + W3C_LOOK_NAME])
         return W3C_ERR_VALUE;
     char name[W3C_LOOK_NAME + 1] = {0};
@@ -385,7 +438,7 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     w3c_put_u32(buf + 16, p->seq);
     if (p->type == W3C_JOIN_REJECT) {
         buf[20] = p->reason;
-    } else if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
+    } else if (w3c_is_sealed(p->type)) {
         size_t sealed = w3c_sealed_size(p->type);
         memcpy(buf + W3C_HEADER_SIZE, p->sealed, sealed);
         w3c_put_u32(buf + W3C_HEADER_SIZE + sealed, p->gen);
@@ -395,8 +448,8 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
     }
-    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_STATE || p->type == W3C_LEAVE ||
-        p->type == W3C_LOOK || p->type == W3C_MOBS)
+    if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_LEAVE ||
+        w3c_is_sealed(p->type))
         w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
     return len;
 }
@@ -434,7 +487,7 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.reason = buf[20];
         if (out.reason != W3C_REJECT_VERSION && out.reason != W3C_REJECT_FULL)
             return W3C_ERR_VALUE;
-    } else if (out.type == W3C_STATE || out.type == W3C_LOOK || out.type == W3C_MOBS) {
+    } else if (w3c_is_sealed(out.type)) {
         size_t sealed = w3c_sealed_size(out.type);
         memcpy(out.sealed, buf + W3C_HEADER_SIZE, sealed);
         out.gen = w3c_get_u32(buf + W3C_HEADER_SIZE + sealed);
@@ -444,8 +497,8 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);
     }
-    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_STATE || out.type == W3C_LEAVE ||
-        out.type == W3C_LOOK || out.type == W3C_MOBS)
+    if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_LEAVE ||
+        w3c_is_sealed(out.type))
         out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
     *p = out;
     return 0;

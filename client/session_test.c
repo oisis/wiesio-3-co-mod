@@ -44,10 +44,10 @@ static void seal_as(struct w3c_packet *p, const struct w3c_keys *k, uint64_t cou
     w3c_seal(p, k, instance, counter);
 }
 
-/* A STATE, LOOK or MOBS is sealed as the member of its player and generation, with the given counter. */
+/* A sealed packet is sealed as the member of its player and generation, with the given counter. */
 static void feed_counter(struct w3c_session *s, struct w3c_packet p, uint64_t counter, uint32_t now)
 {
-    if (p.type == W3C_STATE || p.type == W3C_LOOK || p.type == W3C_MOBS)
+    if (w3c_is_sealed(p.type))
         seal_as(&p, &keys, counter);
     s->own_echo = own_echo;
     session_on_packet(s, &p, now);
@@ -874,6 +874,102 @@ int main(void)
         assert(s.cand[3].prefix == w3c_get_u32(sealed.sealed)); /* the echo goes on too */
         feed(&s, gen_pkt(W3C_STATE, 3, 6, 7), 201 + W3C_PONG_TIMEOUT_MS);
         assert(s.peers[3].present && s.peers[3].last_seq == 6);
+    }
+
+    /* EVENT: needs the accepted membership and a bound instance, never binds; only for us, with our echo; exactly once,
+     * in order; a new instance or a new own echo restarts the stream and counts what was in flight */
+    {
+        joined(&s); /* we are player 2 */
+        s.own_echo = OWN_ECHO;
+        struct w3c_rel_item item;
+        struct w3c_event out;
+        int last = 0;
+        const uint32_t arg[3] = {5, 6, 7};
+        struct w3c_packet ep = gen_pkt(W3C_EVENT, 3, 1, 7);
+        ep.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = OWN_ECHO, .seq = 1, .ack = 1, .arg = {5, 6, 7}};
+        struct w3c_packet sealed = ep;
+        seal_as(&sealed, &keys, 1);
+        assert(feed_dropped(&s, sealed, 1) == 0 && !session_event_next(&s, &item)); /* no bound instance: never binds */
+        assert(!s.peers[3].chan.bound && session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0);
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1); /* binds */
+        uint32_t peer_prefix = w3c_get_u32(s.peers[3].chan.instance);
+        feed(&s, ep, 1);
+        assert(session_event_next(&s, &item) && item.from == 3 && item.ev.seq == 1 && item.ev.arg[2] == 7);
+        assert(!session_event_next(&s, &item));
+        assert(feed_dropped(&s, sealed, 1) == 0 && !session_event_next(&s, &item)); /* a replay is not delivered twice */
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && last == 3); /* the ACK for it */
+        assert(out.kind == W3C_EVENT_ACK && out.to == 3 && out.echo == peer_prefix && out.ack == 2 && out.seq == 0);
+        assert(session_event_poll(&s, &last, 1, &out) == 0);
+
+        ep.event.seq = 2; /* not for us, our echo, the membership, a present peer */
+        ep.event.to = 4;
+        feed(&s, ep, 1);
+        ep.event.to = 2;
+        ep.event.echo = OWN_ECHO + 1;
+        feed(&s, ep, 1);
+        ep.event.echo = OWN_ECHO;
+        ep.gen = 6; /* the member of generation 7 saying generation 6 */
+        {
+            struct w3c_packet old = ep;
+            uint8_t inst[W3C_INSTANCE_SIZE] = {3, 0, 0, 0, 0, salt};
+            w3c_put_u32(inst + 1, 7);
+            w3c_seal(&old, &keys, inst, 20);
+            session_on_packet(&s, &old, 1);
+        }
+        ep.gen = 7;
+        ep.player = 4; /* never present */
+        feed(&s, ep, 1);
+        ep.player = 3;
+        assert(!session_event_next(&s, &item));
+        assert(session_event_poll(&s, &last, 1, &out) == 0); /* none of them made an ACK due */
+        ep.seq = 30; /* the right one, in order */
+        feed(&s, ep, 1);
+        assert(session_event_next(&s, &item) && item.ev.seq == 2);
+
+        /* send refusals */
+        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT */
+        assert(session_event_send(&s, 3, 2, arg, 1) == 0);
+        const uint32_t zero_mob[3] = {0, 6, 7};
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, zero_mob, 1) == 0); /* invalid */
+        assert(session_event_send(&s, 2, W3C_EVENT_HIT, arg, 1) == 0);      /* ourselves */
+        assert(session_event_send(&s, 4, W3C_EVENT_HIT, arg, 1) == 0);      /* not present */
+        assert(session_event_send(&s, 9, W3C_EVENT_HIT, arg, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* not alive */
+        for (int i = 0; i < W3C_REL_WINDOW; i++)
+            assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_HIT && out.seq == 1 && out.ack == 3);
+        assert(out.to == 3 && out.echo == peer_prefix);
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2); /* one packet per call, oldest unsent first */
+
+        /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c */
+        session_tick(&s, 2 + W3C_PONG_TIMEOUT_MS);
+        session_join_sent(&s, 0);
+        feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 3 + W3C_PONG_TIMEOUT_MS);
+        s.own_echo = OWN_ECHO;
+        ep.event.seq = 3;
+        ep.seq = 31;
+        assert(s.rel.peer[3].next - s.rel.peer[3].base == W3C_REL_WINDOW && s.rel.peer[3].expect == 3);
+        assert(event_peer(&s, 3) != NULL && session_take_event_drops(&s) == 0);
+        assert(s.rel.peer[3].next - s.rel.peer[3].base == W3C_REL_WINDOW);
+        w3c_rel_on_event(&s.rel, 3, &ep.event); /* a ring item survives too */
+        assert(session_event_next(&s, &item) && item.ev.seq == 3);
+
+        /* a new instance of the peer, then a new own echo: the stream restarts, the events in flight are counted */
+        s.own_echo = OWN_ECHO + 1;
+        assert(event_peer(&s, 3) != NULL && session_take_event_drops(&s) == W3C_REL_WINDOW && session_take_event_drops(&s) == 0);
+        assert(s.rel.peer[3].base == 1 && s.rel.peer[3].next == 1 && s.rel.peer[3].expect == 1);
+        s.own_echo = OWN_ECHO;
+        assert(event_peer(&s, 3) != NULL && session_take_event_drops(&s) == 0); /* nothing in flight to drop */
+        feed(&s, gen_pkt(W3C_STATE, 3, 40, 7), 4 + W3C_PONG_TIMEOUT_MS);
+        assert(session_peer_alive(&s, 3, 4 + W3C_PONG_TIMEOUT_MS));
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 4 + W3C_PONG_TIMEOUT_MS) == 1);
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 8), 5 + W3C_PONG_TIMEOUT_MS); /* a new member: another prefix */
+        assert(s.peers[3].chan.bound && w3c_get_u32(s.peers[3].chan.instance) != peer_prefix);
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 5 + W3C_PONG_TIMEOUT_MS) == 1);
+        assert(session_take_event_drops(&s) == 1 && s.rel.peer[3].base == 1 && s.rel.peer[3].next == 2);
+        assert(session_event_poll(&s, &last, 5 + W3C_PONG_TIMEOUT_MS, &out) == 3 && out.seq == 1 &&
+               out.echo == w3c_get_u32(s.peers[3].chan.instance));
     }
 
     puts("session_test ok");

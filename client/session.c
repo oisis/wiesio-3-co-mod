@@ -23,11 +23,15 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
         uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE];
         memcpy(retired, s->retired, sizeof retired);
         unsigned retired_count = s->retired_count;
+        struct w3c_rel rel = s->rel; /* the streams outlive a re-join with the same instances */
+        int event_drops = s->event_drops;
         struct w3c_candidate cand[W3C_MAX_PLAYERS + 1];
         memcpy(cand, s->cand, sizeof cand);
         session_start(s, s->keys, now_ms);
         memcpy(s->retired, retired, sizeof retired); /* what was retired or counted stays so across the re-join */
         s->retired_count = retired_count;
+        s->rel = rel;
+        s->event_drops = event_drops;
         memcpy(s->cand, cand, sizeof cand); /* the echo of the next STATEs, as the kept channels */
         for (int id = 1; id <= W3C_MAX_PLAYERS; id++)
             s->cand[id].since_ms = now_ms; /* a new token means a new instance of ours: peers need time to echo it */
@@ -168,6 +172,64 @@ int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t no
     return (int)s->peers[id].mobs_seq[slot]; /* wraps above INT_MAX; scripts only compare for change */
 }
 
+/* The EVENT stream with peer id, keyed to (our echo, its bound instance prefix): NULL while either is unknown. A changed
+ * key drops the events in flight and counts them. */
+static struct w3c_rel_peer *event_peer(struct w3c_session *s, int id)
+{
+    if (s->own_echo == 0 || !s->peers[id].chan.bound)
+        return NULL;
+    struct w3c_rel_peer *r = &s->rel.peer[id];
+    s->event_drops += w3c_rel_key(r, s->own_echo, w3c_get_u32(s->peers[id].chan.instance));
+    return r;
+}
+
+/* An EVENT counts only for the membership whose STATEs we accepted, and only if it is for us and carries our echo. */
+static void on_event(struct w3c_session *s, const struct w3c_packet *p)
+{
+    const struct w3c_peer *peer = &s->peers[p->player];
+    if (!peer->present || p->gen != peer->gen || p->event.to != s->own_id || p->event.echo != s->own_echo)
+        return;
+    if (event_peer(s, p->player))
+        w3c_rel_on_event(&s->rel, p->player, &p->event);
+}
+
+int session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms)
+{
+    struct w3c_event e = {.kind = kind, .arg = {arg[0], arg[1], arg[2]}};
+    if (s->status != W3C_JOINED || kind != W3C_EVENT_HIT || !w3c_event_valid(&e) || !session_peer_alive(s, to, now_ms))
+        return 0;
+    struct w3c_rel_peer *r = event_peer(s, to);
+    return r && w3c_rel_send(r, kind, arg);
+}
+
+int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct w3c_event *out)
+{
+    for (int i = 1; i <= W3C_MAX_PLAYERS; i++) {
+        int id = (*last + i - 1) % W3C_MAX_PLAYERS + 1;
+        struct w3c_rel_peer *r;
+        if (s->status != W3C_JOINED || !session_peer_alive(s, id, now_ms) || !(r = event_peer(s, id)) ||
+            !w3c_rel_poll(r, now_ms, out))
+            continue;
+        out->to = (uint8_t)id;
+        out->echo = r->peer;
+        *last = id;
+        return id;
+    }
+    return 0;
+}
+
+int session_event_next(struct w3c_session *s, struct w3c_rel_item *out)
+{
+    return w3c_rel_next(&s->rel, out);
+}
+
+int session_take_event_drops(struct w3c_session *s)
+{
+    int drops = s->event_drops;
+    s->event_drops = 0;
+    return drops;
+}
+
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms)
 {
     if (!session_peer_alive(s, id, now_ms) || s->peers[id].look_seen != (1u << W3C_LOOK_SLOTS) - 1)
@@ -232,7 +294,7 @@ int session_take_echo_report(struct w3c_session *s)
     return player;
 }
 
-/* 1 if the STATE, LOOK or MOBS p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
+/* 1 if the STATE, LOOK, MOBS or EVENT p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
  * and p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC and a valid body;
  * *auth_failed is set for a bad MAC. A new instance (a STATE only) binds only with our echo. */
 static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
@@ -240,7 +302,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
     struct w3c_chan *chan = &s->peers[p->player].chan;
     const uint8_t *instance = p->sealed;
     uint64_t counter = w3c_get_u64(p->sealed + W3C_INSTANCE_SIZE);
-    int type = p->type == W3C_LOOK ? 1 : p->type == W3C_MOBS ? 2 : 0; /* the index into chan->counter */
+    int type = p->type == W3C_LOOK ? 1 : p->type == W3C_MOBS ? 2 : p->type == W3C_EVENT ? 3 : 0; /* the index into chan->counter */
     int mine = chan->bound && memcmp(chan->instance, instance, W3C_INSTANCE_SIZE) == 0;
     if (is_retired(s, instance))
         return 0;
@@ -249,7 +311,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
             memcmp(s->peers[id].chan.instance, instance, W3C_INSTANCE_SIZE) == 0)
             return 0;
     if (type && !mine)
-        return 0; /* a LOOK or MOBS never binds: only a STATE that echoes us does */
+        return 0; /* a LOOK, MOBS or EVENT never binds: only a STATE that echoes us does */
     if (counter <= (mine ? chan->counter[type] : 0))
         return 0;
     if (!mine && chan->bound && now_ms - chan->heard_ms <= W3C_PEER_TIMEOUT_MS && (int32_t)(p->gen - chan->gen) <= 0)
@@ -322,8 +384,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
     }
     if (p->player < 1 || p->player > W3C_MAX_PLAYERS)
         return 0;
-    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS || p->type == W3C_LEAVE ||
-         p->type == W3C_PONG) &&
+    if ((w3c_is_sealed(p->type) || p->type == W3C_LEAVE || p->type == W3C_PONG) &&
         p->token != s->token)
         return 0; /* the relay stamps our token: a spoofed relay source alone cannot feed us */
     if (p->type == W3C_JOIN_ACK) {
@@ -337,13 +398,15 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
             s->since_ms = now_ms;
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {
         return 0;
-    } else if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
+    } else if (w3c_is_sealed(p->type)) {
         if (!accept_sealed(s, p, now_ms, &auth_failed))
             return auth_failed ? report_auth_failure(s, p->player, now_ms) : 0;
         if (p->type == W3C_STATE)
             on_state(s, p, now_ms);
         else if (p->type == W3C_LOOK)
             on_look(s, p);
+        else if (p->type == W3C_EVENT)
+            on_event(s, p);
         else
             on_mobs(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {

@@ -28,9 +28,9 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
     assert(out.session == in.session && out.seq == in.seq);
     if (in.type == W3C_JOIN_REJECT)
         assert(out.reason == in.reason);
-    if (in.type == W3C_STATE || in.type == W3C_LEAVE || in.type == W3C_LOOK || in.type == W3C_MOBS)
+    if (in.type == W3C_LEAVE || w3c_is_sealed(in.type))
         assert(out.gen == in.gen);
-    if (in.type == W3C_STATE || in.type == W3C_LOOK || in.type == W3C_MOBS)
+    if (w3c_is_sealed(in.type))
         assert(memcmp(out.sealed, in.sealed, w3c_sealed_size(in.type)) == 0);
     if (in.type == W3C_JOIN_COOKIE)
         assert(out.cookie == in.cookie && out.session_hi == in.session_hi);
@@ -53,6 +53,8 @@ static void body_roundtrip(const struct w3c_packet *in)
         assert(out.state.flags == in->state.flags && out.state.time == in->state.time);
         assert(out.state.weather == in->state.weather);
         assert(memcmp(out.state.echo, in->state.echo, sizeof out.state.echo) == 0);
+    } else if (in->type == W3C_EVENT) {
+        assert(memcmp(&out.event, &in->event, sizeof out.event) == 0);
     } else if (in->type == W3C_MOBS) {
         assert(out.mobs.encounter == in->mobs.encounter && out.mobs.slot == in->mobs.slot && out.mobs.count == in->mobs.count);
         assert(memcmp(out.mobs.rec, in->mobs.rec, sizeof out.mobs.rec) == 0);
@@ -139,7 +141,7 @@ int main(void)
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
-    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 252 && W3C_MAX_PACKET == 272);
+    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 252 && W3C_EVENT_SIZE == 80 && W3C_MAX_PACKET == 272);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* sealed part, generation, token */
     assert(memcmp(buf + 20, p.sealed, 96) == 0); /* nonce 24, body 56, mac 16 */
     assert(buf[116] == 0x0D && buf[119] == 0xFE && buf[120] == 0x88 && buf[127] == 0x11);
@@ -178,7 +180,7 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
-    buf[6] = W3C_MOBS + 1;
+    buf[6] = W3C_EVENT + 1;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
 
     /* handshake frame: a JOIN or JOIN_REJECT of another protocol version decodes, a foreign REJECT reads as version */
@@ -194,7 +196,7 @@ int main(void)
     len = w3c_encode(&p, buf, sizeof buf);
     buf[20] = 99; /* any reason byte */
     assert(w3c_decode(buf, len, &out) == 0 && out.protocol == 1 && out.reason == W3C_REJECT_VERSION);
-    for (int t = W3C_JOIN_ACK; t <= W3C_MOBS; t++) { /* nothing else crosses versions */
+    for (int t = W3C_JOIN_ACK; t <= W3C_EVENT; t++) { /* nothing else crosses versions */
         if (t == W3C_JOIN_REJECT)
             continue;
         p = make((uint8_t)t);
@@ -213,8 +215,8 @@ int main(void)
     /* STATE (a protocol 7 size), LEAVE, JOIN_ACK, PING, PONG and LOOK without their token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
-    for (int t = W3C_JOIN_ACK; t <= W3C_MOBS; t++) {
-        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE && t != W3C_LOOK && t != W3C_MOBS)
+    for (int t = W3C_JOIN_ACK; t <= W3C_EVENT; t++) {
+        if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE && !w3c_is_sealed((uint8_t)t))
             continue;
         p = make((uint8_t)t);
         len = w3c_encode(&p, buf, sizeof buf);
@@ -359,11 +361,52 @@ int main(void)
     p = make(W3C_MOBS);
     assert(w3c_encode(&p, buf, W3C_MAX_PACKET - 1) == 0);
 
+    /* EVENT: a HIT and an ACK round trip (80 bytes sealed, 100 with the header); every bad body is refused */
+    p = make(W3C_EVENT);
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = 0xA1B2C3D4u, .seq = 0xFFFFFFFFu, .ack = 5,
+                                 .arg = {0xFFFF, 7, INT32_MAX}};
+    p.gen = 3;
+    p.token = 0x0102030405060708ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_EVENT_SIZE);
+    assert(W3C_HEADER_SIZE + W3C_EVENT_SIZE == 100 && W3C_EVENT_BODY == 28);
+    body_roundtrip(&p);
+    w3c_body_put(&p, body);
+    assert(body[0] == 2 && body[1] == W3C_EVENT_HIT && body[4] == 0xD4 && body[7] == 0xA1 && body[8] == 0xFF && body[12] == 5);
+    assert(body[16] == 0xFF && body[17] == 0xFF && body[20] == 7 && body[24] == 0xFF && body[27] == 0x7F);
+    struct w3c_packet ev = make(W3C_EVENT);
+    ev.event.to = 9; /* an error leaves p as it was */
+#define EVENT_BAD(edit)                                                  \
+    do {                                                                 \
+        w3c_body_put(&p, body);                                          \
+        edit;                                                            \
+        assert(w3c_body_get(&ev, body) == W3C_ERR_VALUE && ev.event.to == 9); \
+    } while (0)
+    EVENT_BAD(body[0] = 0);                     /* to 0 */
+    EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
+    EVENT_BAD(body[2] = 1);                     /* u16 */
+    EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
+    EVENT_BAD(body[1] = 2);                     /* unknown kind */
+    EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
+    EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
+    EVENT_BAD(w3c_put_u32(body + 20, 0));       /* encounter 0 */
+    EVENT_BAD(w3c_put_u32(body + 24, 0x80000000u)); /* damage past INT32_MAX */
+    w3c_put_u32(body + 24, 0); /* damage 0 is a valid HIT */
+    w3c_put_u32(body + 16, 1);
+    assert(w3c_body_get(&ev, body) == 0 && ev.event.arg[2] == 0 && ev.event.to == 2);
+    p.event = (struct w3c_event){.to = 4, .kind = W3C_EVENT_ACK, .echo = 1, .ack = 0xFFFFFFFFu};
+    body_roundtrip(&p);
+    ev.event.to = 9;
+    EVENT_BAD(w3c_put_u32(body + 8, 1));  /* ACK with a seq */
+    EVENT_BAD(w3c_put_u32(body + 20, 1)); /* ACK with an arg */
+#undef EVENT_BAD
+
     /* encode limits */
     p = make(W3C_STATE);
     assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_STATE_SIZE - 1) == 0);
     p = make(W3C_LOOK);
     assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_LOOK_SIZE - 1) == 0);
+    p = make(W3C_EVENT);
+    assert(w3c_encode(&p, buf, W3C_HEADER_SIZE + W3C_EVENT_SIZE - 1) == 0);
     p = make(0);
     assert(w3c_encode(&p, buf, sizeof buf) == 0);
 

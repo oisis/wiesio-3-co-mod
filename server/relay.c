@@ -287,7 +287,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         handle_join_cookie(from, p, now);
         return;
     }
-    if (p->type != W3C_STATE && p->type != W3C_LOOK && p->type != W3C_MOBS && p->type != W3C_PING && p->type != W3C_LEAVE)
+    if (!w3c_is_sealed(p->type) && p->type != W3C_PING && p->type != W3C_LEAVE)
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
@@ -296,7 +296,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     m->last_seen = now;
     p->player = m->player;
     p->gen = m->gen;
-    if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
+    if (w3c_is_sealed(p->type)) {
         if (within_rate(m, now))
             broadcast(m, p);
     } else if (p->type == W3C_PING) {

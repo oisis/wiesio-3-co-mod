@@ -197,7 +197,9 @@ case_capture() {
     local hex
     hex=$(od -An -v -tx1 "$dump" | tr -d ' \n')
     ((${#hex} > 2000)) || { echo "dump too small: ${#hex} hex digits"; return 1; }
-    [[ $hex == *5733434f0b0009* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }  # header: magic, protocol 11, type 9
+    local version_hex  # header: magic, protocol version (u16 LE), type 9
+    version_hex=$(printf '%02x%02x' $((PROTOCOL & 255)) $((PROTOCOL >> 8)))
+    [[ $hex == *5733434f${version_hex}09* ]] || { echo "B's own JOIN_COOKIE is not in the dump"; return 1; }
     [[ $hex != *"$code_lo"* && $hex != *"$code_hi"* ]] || { echo "a half of the code is in the traffic"; return 1; }
     [[ $hex != *"$pos_hex"* ]] || { echo "A's first position is in the traffic in the clear"; return 1; }
     [[ "aa${pos_hex}bb" == *"$pos_hex"* ]] || { echo "the search itself is broken"; return 1; }

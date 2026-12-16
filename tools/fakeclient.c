@@ -82,7 +82,7 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
     }
     if (n < 0 || w3c_decode(buf, (size_t)n, p) != 0)
         return 0;
-    if (p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS) {
+    if (w3c_is_sealed(p->type)) {
         uint8_t body[W3C_BODY_MAX];
         if (w3c_unseal(p, &keys, body) != 0 || w3c_body_get(p, body) != 0) {
             printf("UNOPENED %u %u\n", (unsigned)p->type, (unsigned)p->player); /* tests: forwarded across sessions? */
@@ -139,9 +139,7 @@ static int join(void)
 
 static void print_packet(const struct w3c_packet *p)
 {
-    if ((p->type == W3C_STATE || p->type == W3C_LOOK || p->type == W3C_MOBS || p->type == W3C_LEAVE ||
-         p->type == W3C_PONG) &&
-        p->token != token)
+    if ((w3c_is_sealed(p->type) || p->type == W3C_LEAVE || p->type == W3C_PONG) && p->token != token)
         printf("TOKEN-MISMATCH %u\n", p->type); /* the relay stamps the recipient's token, never the sender's */
     if (p->type == W3C_STATE)
         printf("STATE %u %u %.3f %.3f %.3f %.3f %.3f %u %u %u %u %u %08x %08x\n", p->player, p->seq, p->state.x, p->state.y,
