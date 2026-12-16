@@ -703,6 +703,8 @@ void net_set_mobs(int slot, int encounter, int count)
     if (count == 0) {
         memset(lm, 0, sizeof *lm);
     } else {
+        if (lm->body.encounter != (uint32_t)encounter || lm->body.count != count) /* no record of the old pack goes out */
+            memset(lm->body.rec, 0, sizeof lm->body.rec);                         /* under the new one: send waits for all */
         lm->body.encounter = (uint32_t)encounter;
         lm->body.slot = (uint8_t)slot;
         lm->body.count = (uint8_t)count;
