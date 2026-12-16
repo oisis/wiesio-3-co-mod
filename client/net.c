@@ -29,9 +29,11 @@ struct local_state {
     uint64_t updated_ms;
 };
 
-/* A local mobs slot from the scripts; updated_ms == 0 means inactive. W3C_SetMobs and W3C_SetMob fill it under lock. */
+/* A local mobs slot from the scripts; updated_ms == 0 means inactive. W3C_SetMob stages records, W3C_SetMobs then publishes them
+ * into body under lock. */
 struct local_mobs {
-    struct w3c_mobs body;
+    struct w3c_mobs body;    /* what the net thread sends */
+    struct w3c_mobs staging; /* only rec[] is used: the records of the frame being written, never sent */
     uint64_t updated_ms;
 };
 
@@ -704,14 +706,18 @@ void net_set_mobs(int slot, int encounter, int count)
     if (count == 0) {
         memset(lm, 0, sizeof *lm);
     } else {
-        uint64_t now = GetTickCount64();
-        int expired = lm->updated_ms == 0 || now - lm->updated_ms >= STATE_MAX_AGE_MS;
-        if (expired || lm->body.encounter != (uint32_t)encounter || lm->body.count != count) /* no record of an old pack */
-            memset(lm->body.rec, 0, sizeof lm->body.rec); /* goes out under the new one: send waits for all */
-        lm->body.encounter = (uint32_t)encounter;
-        lm->body.slot = (uint8_t)slot;
-        lm->body.count = (uint8_t)count;
-        lm->updated_ms = now;
+        int complete = 1;
+        for (int i = 0; i < count; i++)
+            complete &= lm->staging.rec[i].id != 0 && lm->staging.rec[i].template != 0;
+        if (complete) { /* else nothing is published: the slot keeps its content and updated_ms, so it expires normally */
+            memset(&lm->body, 0, sizeof lm->body);
+            lm->body.encounter = (uint32_t)encounter;
+            lm->body.slot = (uint8_t)slot;
+            lm->body.count = (uint8_t)count;
+            memcpy(lm->body.rec, lm->staging.rec, count * sizeof lm->body.rec[0]);
+            lm->updated_ms = GetTickCount64();
+        }
+        memset(lm->staging.rec, 0, sizeof lm->staging.rec); /* a later frame cannot reuse a stale record */
     }
     ReleaseSRWLockExclusive(&lock);
 }
@@ -726,16 +732,14 @@ void net_set_mob(int slot, int i, int id, int template, int hp, float x, float y
     speed = speed < 0.0f ? 0.0f : speed;
     AcquireSRWLockExclusive(&lock);
     struct local_mobs *lm = &local_mobs[slot];
-    if (lm->updated_ms != 0 && i < lm->body.count) {
-        lm->body.rec[i].id = (uint16_t)id;
-        lm->body.rec[i].template = (uint8_t)template;
-        lm->body.rec[i].hp = (uint8_t)hp;
-        lm->body.rec[i].x = x;
-        lm->body.rec[i].y = y;
-        lm->body.rec[i].z = z;
-        lm->body.rec[i].yaw = yaw;
-        lm->body.rec[i].speed = speed;
-    }
+    lm->staging.rec[i].id = (uint16_t)id;
+    lm->staging.rec[i].template = (uint8_t)template;
+    lm->staging.rec[i].hp = (uint8_t)hp;
+    lm->staging.rec[i].x = x;
+    lm->staging.rec[i].y = y;
+    lm->staging.rec[i].z = z;
+    lm->staging.rec[i].yaw = yaw;
+    lm->staging.rec[i].speed = speed;
     ReleaseSRWLockExclusive(&lock);
 }
 

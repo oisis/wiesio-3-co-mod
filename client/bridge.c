@@ -72,7 +72,8 @@ static void native_set_state(void *ctx, void *frame, void *result)
     return_void(frame);
 }
 
-/* W3C_SetMobs(slot: int, encounter: int, count: int); count 0 closes the slot. */
+/* W3C_SetMobs(slot: int, encounter: int, count: int): call it after the W3C_SetMob of all the records of the frame; it
+ * publishes them at once (nothing if one is incomplete). Count 0 closes the slot. */
 static void native_set_mobs(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -84,7 +85,7 @@ static void native_set_mobs(void *ctx, void *frame, void *result)
     return_void(frame);
 }
 
-/* W3C_SetMob(slot, i, id, template, hp: int; x, y, z, yaw, speed: float) */
+/* W3C_SetMob(slot, i, id, template, hp: int; x, y, z, yaw, speed: float): stages record i, sent only by W3C_SetMobs. */
 static void native_set_mob(void *ctx, void *frame, void *result)
 {
     (void)ctx;

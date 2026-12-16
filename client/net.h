@@ -53,8 +53,9 @@ int net_peer_look(int id);
 void net_peer_item(int id, int slot, char out[W3C_LOOK_NAME + 1]);
 
 
-/* Local mobs of the world authority (T90), up to W3C_MOB_SLOTS encounters. net_set_mobs(slot, encounter, count) opens
- * (count 1..W3C_MOB_MAX, encounter != 0) or closes (count 0) a slot; net_set_mob sets record i < count. The net thread sends one
+/* Local mobs of the world authority (T90), up to W3C_MOB_SLOTS encounters. net_set_mob stages record i < W3C_MOB_MAX of
+ * a frame (not sent); then net_set_mobs(slot, encounter, count) publishes records 0..count-1 at once (count 1..W3C_MOB_MAX,
+ * encounter != 0; nothing if one is incomplete) or closes the slot (count 0). The net thread sends one
  * MOBS every 50 ms, round robin over the slots set within the last 500 ms. Bad arguments (ranges, non-finite or
  * negative speed) are ignored. */
 void net_set_mobs(int slot, int encounter, int count);

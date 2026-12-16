@@ -6,6 +6,10 @@
 import function W3C_MobSeq(peer : int, slot : int) : int;
 import function W3C_MobInt(slot : int, i : int, field : int) : int;
 import function W3C_MobF(slot : int, i : int, field : int) : float;
+// Host side (T95): the records of a slot first, then W3C_SetMobs publishes them as one pack (client/net.h).
+import function W3C_SetMob(slot : int, i : int, id : int, template : int, hp : int, x : float, y : float, z : float,
+	yaw : float, speed : float);
+import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
 function W3CMobSlots() : int
 {
@@ -52,6 +56,15 @@ function W3CMobTag() : name
 }
 
 // Template codes of the protocol: append only, never renumber (both games must read a code the same way).
+// The code the host sends for one of its monsters, 0 for a kind no client can show yet. The alpha (wolf_lvl1__alpha)
+// goes as a plain wolf: its own template is an open item (docs/re section 1.9), a missing wolf would be worse.
+function W3CMobCode(npc : CNewNPC) : int
+{
+	if (StrFindFirst(npc.GetReadableName(), "wolf_lvl1") >= 0)
+		return 1;
+	return 0;
+}
+
 function W3CMobTemplate(code : int) : string
 {
 	if (code == 1)
@@ -110,6 +123,29 @@ var w3cMobTime : array<float>;  // when the target came
 @addField(CR4Player)
 var w3cMobScan : float;
 
+// Host side (T95): per slot the encounter it sends (0 free) and its monsters (slot * 8 + i) under the ids we gave them.
+// A pack keeps its slot while any of its monsters stays listed, so a client never sees it move to another.
+@addField(CR4Player)
+var w3cMobHostEnc : array<int>;
+
+@addField(CR4Player)
+var w3cMobHostCount : array<int>;
+
+@addField(CR4Player)
+var w3cMobHostNpc : array<CNewNPC>;
+
+@addField(CR4Player)
+var w3cMobHostId : array<int>;
+
+@addField(CR4Player)
+var w3cMobHostCode : array<int>;
+
+@addField(CR4Player)
+var w3cMobHostNext : int;  // the last id given
+
+@addField(CR4Player)
+var w3cMobHostScan : float;
+
 @addField(CR4Player)
 var w3cMobDriveAt : float;  // the previous drive pass
 
@@ -144,6 +180,11 @@ function W3CMobTick(area : int) : void
 		w3cMobRefTime.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobRel.Resize(W3CMobSlots() * W3CMobMax());
 		w3cMobDir.Resize(W3CMobSlots() * W3CMobMax());
+		w3cMobHostEnc.Resize(W3CMobSlots());
+		w3cMobHostCount.Resize(W3CMobSlots());
+		w3cMobHostNpc.Resize(W3CMobSlots() * W3CMobMax());
+		w3cMobHostId.Resize(W3CMobSlots() * W3CMobMax());
+		w3cMobHostCode.Resize(W3CMobSlots() * W3CMobMax());
 		W3CMobDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();
@@ -190,6 +231,7 @@ function W3CMobTick(area : int) : void
 		w3cMobScan = now;
 		W3CMobSwitchOff();
 	}
+	W3CMobHost(auth == 0 && area != 0, now);  // a member that only listens (the recorder) sends no STATE: no peer check
 	dt = 0.0;
 	if (w3cMobDriveAt > 0.0)
 		dt = ClampF(now - w3cMobDriveAt, 0.0, 0.2);
@@ -474,4 +516,156 @@ function W3CMobDestroyOrphans() : void
 	theGame.GetEntitiesByTag(W3CMobTag(), entities);
 	for (i = 0; i < entities.Size(); i += 1)
 		entities[i].Destroy();
+}
+
+// Host side (T95): while we are the world authority, our monsters near us go out as MOBS, one pack per encounter (its
+// hash is the key both games share). Membership is scanned every second; positions are set every frame and the plugin
+// sends one slot every 50 ms (a slot not set for 500 ms stops going out).
+@addMethod(CR4Player)
+function W3CMobHost(hosting : bool, now : float) : void
+{
+	var slot : int;
+	var i : int;
+	var k : int;
+	var npc : CNewNPC;
+	var hp : int;
+	var p : Vector;
+	var whole : bool;
+
+	if (!hosting)
+	{
+		for (slot = 0; slot < W3CMobSlots(); slot += 1)
+			W3CMobHostFree(slot);
+		return;
+	}
+	if (now - w3cMobHostScan >= 1.0)
+	{
+		w3cMobHostScan = now;
+		W3CMobHostScan();
+	}
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+	{
+		if (w3cMobHostCount[slot] == 0)
+			continue;
+		whole = true;
+		for (i = 0; i < w3cMobHostCount[slot] && whole; i += 1)
+		{
+			k = slot * W3CMobMax() + i;
+			npc = w3cMobHostNpc[k];
+			if (!npc)  // destroyed since the scan: no pack this frame, the next scan drops it
+			{
+				whole = false;
+				continue;
+			}
+			hp = 0;
+			if (npc.IsAlive())
+				hp = Clamp((int)(npc.GetHealthPercents() * 255.0 + 0.5), 1, 255);  // 0 means dead
+			p = npc.GetWorldPosition();
+			W3C_SetMob(slot, i, w3cMobHostId[k], w3cMobHostCode[k], hp, p.X, p.Y, p.Z, npc.GetHeading(),
+				VecLength2D(npc.GetMovingAgentComponent().GetVelocity()));
+		}
+		if (whole)
+			W3C_SetMobs(slot, w3cMobHostEnc[slot], w3cMobHostCount[slot]);
+	}
+}
+
+// A slot we no longer send: closed in the plugin at once (else its last pack goes out for another 500 ms).
+@addMethod(CR4Player)
+function W3CMobHostFree(slot : int) : void
+{
+	if (w3cMobHostEnc[slot] == 0)
+		return;
+	LogChannel('W3C', "W3C mob host off " + IntToString(w3cMobHostEnc[slot]));
+	W3C_SetMobs(slot, 0, 0);
+	w3cMobHostEnc[slot] = 0;
+	w3cMobHostCount[slot] = 0;
+}
+
+// The packs round us: monsters gone or far are dropped (the rest close up), new ones of a listed encounter are added,
+// a new encounter takes a free slot. A corpse stays listed (hp 0) until the engine removes it.
+@addMethod(CR4Player)
+function W3CMobHostScan() : void
+{
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var other : CNewNPC;
+	var enc : CEncounter;
+	var code : int;
+	var hash : int;
+	var j : int;
+	var slot : int;
+	var i : int;
+	var n : int;
+	var k : int;
+	var found : bool;
+
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+	{
+		n = 0;
+		for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+		{
+			k = slot * W3CMobMax() + i;
+			if (!w3cMobHostNpc[k] || VecDistance(w3cMobHostNpc[k].GetWorldPosition(), GetWorldPosition()) > W3CMobScanRange() + 20.0)
+				continue;
+			w3cMobHostNpc[slot * W3CMobMax() + n] = w3cMobHostNpc[k];
+			w3cMobHostId[slot * W3CMobMax() + n] = w3cMobHostId[k];
+			w3cMobHostCode[slot * W3CMobMax() + n] = w3cMobHostCode[k];
+			n += 1;
+		}
+		w3cMobHostCount[slot] = n;
+		if (n == 0)
+			W3CMobHostFree(slot);
+	}
+	FindGameplayEntitiesInRange(ents, this, W3CMobScanRange(), 1000, '', FLAG_ExcludePlayer);
+	for (j = 0; j < ents.Size(); j += 1)
+	{
+		npc = (CNewNPC)ents[j];
+		if (!npc || npc.HasTag(W3CMobTag()))
+			continue;
+		code = W3CMobCode(npc);
+		enc = npc.GetParentEncounter();
+		if (code == 0 || !enc)
+			continue;
+		hash = enc.GetGuidHash();
+		if (hash == 0)
+			continue;
+		slot = W3CMobHostSlot(hash);
+		if (slot < 0)
+			continue;  // a fifth pack stays ours only
+		found = false;
+		for (i = 0; i < w3cMobHostCount[slot] && !found; i += 1)
+		{
+			other = w3cMobHostNpc[slot * W3CMobMax() + i];  // an array element is compared through a variable (section 1.7)
+			found = other == npc;
+		}
+		if (found || w3cMobHostCount[slot] >= W3CMobMax())
+			continue;  // a ninth monster of a pack stays ours only
+		k = slot * W3CMobMax() + w3cMobHostCount[slot];
+		w3cMobHostNext = w3cMobHostNext % 65535 + 1;
+		w3cMobHostNpc[k] = npc;
+		w3cMobHostId[k] = w3cMobHostNext;
+		w3cMobHostCode[k] = code;
+		w3cMobHostCount[slot] += 1;
+	}
+}
+
+// The slot that sends the encounter of this hash, taking a free one for a new pack; -1 when all four are taken.
+@addMethod(CR4Player)
+function W3CMobHostSlot(hash : int) : int
+{
+	var slot : int;
+
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+		if (w3cMobHostEnc[slot] == hash)
+			return slot;
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+	{
+		if (w3cMobHostEnc[slot] == 0)
+		{
+			w3cMobHostEnc[slot] = hash;
+			LogChannel('W3C', "W3C mob host " + IntToString(hash) + " slot " + IntToString(slot));
+			return slot;
+		}
+	}
+	return -1;
 }

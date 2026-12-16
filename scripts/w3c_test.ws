@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast'
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1235,6 +1235,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobNonhost())
 			return;
 	}
+	else if (scenario == 'mob_host')
+	{
+		if (!W3CTestMobHost())
+			return;
+	}
 	else if (scenario == 'ghost_boat_land')
 	{
 		if (!W3CTestBoatLand())
@@ -1921,5 +1926,46 @@ function W3CTestMobNonhost() : bool
 	if (W3CTestMobLocal(W3CTestMobEnc()) == 0)
 		return W3CTestGhostFail("harness: none of our wolves at the spot after 60 s");
 	LogChannel('W3C', "W3C-TEST PASS mob_nonhost");
+	return true;
+}
+
+// mob_host (T95): we are the world authority (the recorder sends no STATE) at the wolves' spot S; the pack of
+// encounter 2091581588 must be sent with at least 6 wolves within 90 s and stay so for 35 s. The recording itself
+// (count, ids, positions) is checked by tools/test/ingame.sh.
+@addMethod(CR4Player)
+function W3CTestMobHost() : bool
+{
+	var slot : int;
+	var n : int;
+
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	n = 0;
+	for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+		if (w3cMobHostEnc[slot] == W3CTestMobEnc())
+			n = w3cMobHostCount[slot];
+	if (w3cMobTestPhase == 1)
+	{
+		if (n >= 6)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO mob host " + IntToString(n) + " wolves at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;
+		}
+		else if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("the pack is not sent with 6 wolves in 90 s (" + IntToString(n) + ")");
+		return false;
+	}
+	if (n < 6)
+		return W3CTestGhostFail(IntToString(n) + " wolves sent " + FloatToStringPrec(w3cTestTime, 1) + " s after 6");
+	if (w3cTestTime < 35.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS mob_host");
 	return true;
 }
