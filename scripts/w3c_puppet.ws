@@ -607,6 +607,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 {
 	var npc : CNewNPC;
 	var horse : CNewNPC;
+	var tree : CAIHorseDoNothingAction;
 	var template : CEntityTemplate;
 	var tags : array<name>;
 
@@ -637,6 +638,11 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		horse.SetAttackableByPlayerPersistent(false);
 		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
 		horse.GetHorseComponent().SetMountableByPlayer(false);  // horseComponent.ws: disables the horseMount interaction
+		// Its own AI bolts from monsters at ~12 m/s whatever locomotion C asks (T79: wolves 10 m away); the tree vanilla
+		// forces on spawned horses (temp.ws) keeps it still for our drive.
+		tree = new CAIHorseDoNothingAction in horse;
+		tree.OnCreated();
+		horse.ForceAIBehavior(tree, BTAP_AboveEmergency2);
 		horse.EnableCharacterCollisions(false);  // spawned where the puppet stands, maybe on the player (T61)
 		W3CPuppetCollideOff(id);
 		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);

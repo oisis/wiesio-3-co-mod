@@ -4,7 +4,7 @@
 function W3CIsWorldScenario(scenario : name) : bool
 {
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
-		|| scenario == 'ghost_horse' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
+		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint';
@@ -557,7 +557,8 @@ function W3CTestOrbitClear(centre : Vector, radius : float) : bool
 
 // An open spot to the left of and a little ahead of the player, so the orbit and the puppet's path are not blocked.
 // ghost_run (6 m orbit), ghost_sprint and ghost_horse (8 m) take the first spot from there and on rings 10-40 m round the player
-// whose orbit is clear.
+// whose orbit is clear; ghost_gallop (16 m) on rings 20-200 m (T79: no clear 10-20 m orbit within 50 m of the fixture's start,
+// the first 16 m one 120 m away).
 @addMethod(CR4Player)
 function W3CTestGhostMove() : void
 {
@@ -568,6 +569,8 @@ function W3CTestGhostMove() : void
 	var k : int;
 	var z : float;
 	var ground : bool;
+	var ring : float;
+	var last : int;
 
 	p = GetWorldPosition();
 	h = GetHeading();
@@ -577,18 +580,26 @@ function W3CTestGhostMove() : void
 		radius = 6.0;
 	if (theGame.W3CTestWorldScenario() == 'ghost_sprint' || theGame.W3CTestWorldScenario() == 'ghost_horse')
 		radius = 8.0;
-	for (k = 0; radius > 0.0 && k <= 48; k += 1)
+	ring = 10.0;
+	last = 48;
+	if (theGame.W3CTestWorldScenario() == 'ghost_gallop')
+	{
+		radius = 16.0;
+		ring = 20.0;
+		last = 120;
+	}
+	for (k = 0; radius > 0.0 && k <= last; k += 1)
 	{
 		if (k > 0)  // ring (k - 1) / 12, 30 degrees apart
-			spot = p + VecFromHeading(h + 30.0 * ((k - 1) % 12)) * 10.0 * (1 + (k - 1) / 12);
-		ground = theGame.GetWorld().NavigationComputeZ(spot, p.Z - 5.0, p.Z + 5.0, z);
+			spot = p + VecFromHeading(h + 30.0 * ((k - 1) % 12)) * ring * (1 + (k - 1) / 12);
+		ground = theGame.GetWorld().NavigationComputeZ(spot, p.Z - ring / 2.0, p.Z + ring / 2.0, z);
 		spot.Z = z;
 		if (ground && W3CTestOrbitClear(spot, radius))
 		{
 			LogChannel('W3C', "W3C-TEST-INFO open orbit " + IntToString(k));
 			break;
 		}
-		if (k == 48)
+		if (k == last)
 		{
 			LogChannel('W3C', "W3C-TEST-INFO no open orbit");
 			w3cGhostNoOrbit = true;
@@ -618,6 +629,7 @@ function W3CTestGhostMove() : void
 // 90 % (on the river bed it would be ~3.2 m deep; the peer's own height is not used, a diving peer is deeper), every sample within 1.5 m (below the 2.5 m orbit radius) and at most 3 teleports while sampling.
 // ghost_boat: in its boat in every sample, the player can never board it, the boat within 3 m in 90 % (it glides
 // toward the lead point, T54), at most 3 teleports; then the orbiter leaves and no puppet boat may remain.
+// ghost_gallop: as ghost_horse at a gallop on a 16 m orbit, within 5 m, no teleport and a mean horse speed above 5 m/s (T79).
 // ghost_horse: on its horse in every sample, every sample within 3 m, at most 1 teleport while sampling and a mean
 // horse speed above 0.8 m/s: the horse turns toward its move direction and walks the clear 8 m orbit (T74 measured a
 // maximum error of 1.64 m without a teleport; before the turn, 7.17 m and a teleport every 4-5 s).
@@ -630,6 +642,7 @@ function W3CTestGhostSample() : bool
 	var v : float;
 	var limit : float;
 	var run : bool;
+	var gallop : bool;
 	var horse : bool;
 	var riding : int;
 	var tp : int;
@@ -642,7 +655,8 @@ function W3CTestGhostSample() : bool
 
 	sprint = theGame.W3CTestWorldScenario() == 'ghost_sprint';
 	run = theGame.W3CTestWorldScenario() == 'ghost_run' || sprint;
-	horse = theGame.W3CTestWorldScenario() == 'ghost_horse';
+	gallop = theGame.W3CTestWorldScenario() == 'ghost_gallop';
+	horse = theGame.W3CTestWorldScenario() == 'ghost_horse' || gallop;
 	swim = theGame.W3CTestWorldScenario() == 'ghost_swim';
 	boat = theGame.W3CTestWorldScenario() == 'ghost_boat';
 	limit = 1.5;
@@ -654,6 +668,8 @@ function W3CTestGhostSample() : bool
 		limit = 6.0;
 	if (horse)
 		limit = 3.0;
+	if (gallop)
+		limit = 5.0;
 	if (swim)
 		limit = 1.5;
 	swims = W3CPuppetSwims(w3cGhostId);
@@ -690,7 +706,7 @@ function W3CTestGhostSample() : bool
 	{
 		if (riding != 1)
 			return W3CTestGhostFail("the puppet is not on its horse in sample " + IntToString(w3cGhostSamples + 1));
-		if (tp > 1)
+		if (tp > 1 || (gallop && tp > 0))
 			return W3CTestGhostFail(IntToString(tp) + " teleports while sampling");
 	}
 	else if (riding != 0)
@@ -758,7 +774,7 @@ function W3CTestGhostSample() : bool
 	if (horse && w3cGhostGood < w3cGhostSamples)
 		return W3CTestGhostFail(IntToString(w3cGhostGood) + " of " + IntToString(w3cGhostSamples) + " samples within "
 			+ FloatToStringPrec(limit, 1) + " m");
-	if (horse && w3cGhostSpeedSum < 0.8 * w3cGhostSamples)
+	if (horse && (w3cGhostSpeedSum < 0.8 * w3cGhostSamples || (gallop && w3cGhostSpeedSum < 5.0 * w3cGhostSamples)))
 		return W3CTestGhostFail("mean horse speed " + FloatToStringPrec(w3cGhostSpeedSum / w3cGhostSamples, 2) + " m/s");
 	if (!horse && !swim && !boat && ((run && w3cGhostRunning * 10 < w3cGhostSamples * 8) || (!run && w3cGhostRunning * 10 > w3cGhostSamples * 2)))
 		return W3CTestGhostFail(IntToString(w3cGhostRunning) + " of " + IntToString(w3cGhostSamples) + " samples running");
@@ -789,7 +805,8 @@ function W3CTestOnEngineTime() : bool
 	var scenario : name;
 
 	scenario = theGame.W3CTestWorldScenario();
-	return scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse';
+	return scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse'
+		|| scenario == 'ghost_gallop';
 }
 
 @addMethod(CR4Player)
@@ -1127,7 +1144,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 			return;
 	}
 	else if (scenario == 'ghost' || scenario == 'ghost_run' || scenario == 'ghost_sprint' || scenario == 'ghost_horse'
-		|| scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'ghost_bump')
+		|| scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'ghost_bump')
 	{
 		if (!W3CTestGhost())
 			return;

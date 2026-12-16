@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
-#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
+#   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
 #                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
@@ -48,6 +48,9 @@ case $SCENARIO in
     # a mounted peer at a walk, 1.5 m/s of engine time (GHOST_HORSE_SPEED; a horse walks up to ~1.75 m/s, T31), on the
     # clear 8 m orbit the script picks (a horse turns in arcs, T30)
     ghost_horse) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 8 --orbit-speed "${GHOST_HORSE_SPEED:-1.5}" --mounted --seconds 150) ;;
+    # a mounted peer at a gallop, 6.0 m/s of engine time (a horse gallops at ~6.1; between trot and gallop it alternates
+    # both, T79), on a clear 16 m orbit the script picks: a ride along a road bends gently (an 8 m circle slows it, T78)
+    ghost_gallop) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 16 --orbit-speed "${GHOST_GALLOP_SPEED:-6.0}" --mounted --seconds 150) ;;
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
@@ -248,7 +251,7 @@ start_space
 
 find_result() { fresh "$SLOG" && grep -E "W3C-TEST (PASS|FAIL) ${SCENARIO}([:[:space:]]|\$)" "$SLOG" | tail -n 1 || true; }
 
-# ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_swim, ghost_boat: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
+# ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat: once the script waits for a peer, a fakeclient orbits the player and then sends LEAVE.
 start_orbiter() {
     [[ ${#ORBIT[@]} -gt 0 && -z $orbiter_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO waiting for peer' "$SLOG" || return 0
