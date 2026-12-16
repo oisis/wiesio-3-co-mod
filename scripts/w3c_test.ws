@@ -8,6 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1240,6 +1241,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobHost())
 			return;
 	}
+	else if (scenario == 'mob_hit_client')
+	{
+		if (!W3CTestMobHitClient())
+			return;
+	}
+	else if (scenario == 'mob_hit_host')
+	{
+		if (!W3CTestMobHitHost())
+			return;
+	}
 	else if (scenario == 'mob_save')
 	{
 		if (!W3CTestMobSave())
@@ -1937,6 +1948,144 @@ function W3CTestMobSave() : bool
 		return W3CTestGhostFail(IntToString(W3CTestMobLocal(W3CTestMobEnc())) + " of our wolves came back while it was on");
 	LogChannel('W3C', "W3C-TEST PASS mob_save");
 	return true;
+}
+
+// The wolves bite and AIM_Invulnerable does not hold for the player against live ones (T104): health back to full
+// every tick.
+@addMethod(CR4Player)
+function W3CTestHeal() : void
+{
+	ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality));
+}
+
+@addField(CR4Player)
+var w3cMobTestHp : array<float>;  // mob_hit_client: each puppet's health at its spawn
+
+// mob_hit_client (T105): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the player stands
+// 1.6 m from the nearest live puppet facing it and swings. At least 2 HITs must go out and no puppet may lose health
+// (the authority alone decides). That the authority got them is checked by tools/test/ingame.sh (the fakeclient log).
+@addMethod(CR4Player)
+function W3CTestMobHitClient() : bool
+{
+	var k : int;
+	var best : int;
+	var dist : float;
+	var bestDist : float;
+	var dir : Vector;
+	var pos : Vector;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // claimed, switched off, 6 puppets, none of our wolves left
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("no takeover in 90 s: " + W3CTestMobState());
+		if (w3cTestTime < 20.0 || w3cMobOff.Size() == 0 || !w3cMobOff[0] || W3CTestMobUp() != 6
+			|| W3CTestMobLocal(W3CTestMobEnc()) != 0)
+			return false;
+		w3cMobTestHp.Resize(w3cMobs.Size());
+		for (k = 0; k < w3cMobs.Size(); k += 1)
+			if (w3cMobs[k])
+				w3cMobTestHp[k] = w3cMobs[k].GetHealth();
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		w3cMobTestNext = 0.0;
+		return false;
+	}
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+		if (w3cMobs[k] && w3cMobs[k].GetHealth() != w3cMobTestHp[k])
+			return W3CTestGhostFail("puppet " + IntToString(k) + " lost health: " + FloatToStringPrec(w3cMobTestHp[k], 1)
+				+ " -> " + FloatToStringPrec(w3cMobs[k].GetHealth(), 1));
+	if (w3cMobHitSent >= 2)
+	{
+		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
+		return true;
+	}
+	if (w3cTestTime > 90.0)
+		return W3CTestGhostFail("only " + IntToString(w3cMobHitSent) + " hits sent in 90 s: " + W3CTestMobState());
+	if (w3cTestTime < w3cMobTestNext)
+		return false;
+	w3cMobTestNext = w3cTestTime + 1.5;
+	best = -1;
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+	{
+		if (!w3cMobs[k] || !w3cMobs[k].IsAlive() || w3cMobKilled[k])
+			continue;
+		dist = VecDistance2D(w3cMobs[k].GetWorldPosition(), GetWorldPosition());
+		if (best < 0 || dist < bestDist)
+		{
+			best = k;
+			bestDist = dist;
+		}
+	}
+	if (best < 0)
+		return false;
+	pos = w3cMobs[best].GetWorldPosition();
+	dir = VecNormalize2D(GetWorldPosition() - pos);
+	TeleportWithRotation(pos + dir * 1.6, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
+	SetupCombatAction(EBAT_LightAttack, BS_Pressed);
+	return false;
+}
+
+// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 40) orbits us and sends two HITs
+// that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
+// wolf of the pack dies.
+@addMethod(CR4Player)
+function W3CTestMobHitHost() : bool
+{
+	var slot : int;
+	var i : int;
+	var npc : CNewNPC;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the fakeclient now
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the wolves roam up to ~70 m from the spot: stand 8 m from one, the follower 3 m from us
+	{
+		for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+			if (w3cMobHostEnc[slot] == W3CTestMobEnc() && w3cMobHostCount[slot] > 0)
+				npc = w3cMobHostNpc[slot * W3CMobMax()];
+		if (npc)
+		{
+			Teleport(npc.GetWorldPosition() + Vector(8.0, 0.0, 0.0, 0.0));
+			w3cMobTestPhase = 2;
+		}
+		return false;
+	}
+	if (w3cTestTime > 90.0)
+		return W3CTestGhostFail("refused " + IntToString(w3cMobHitRefused) + ", applied " + IntToString(w3cMobHitApplied)
+			+ " in 90 s");
+	if (w3cMobHitRefused < 2 || w3cMobHitApplied < 1)
+		return false;
+	for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+	{
+		if (w3cMobHostEnc[slot] != W3CTestMobEnc())
+			continue;
+		for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+		{
+			npc = w3cMobHostNpc[slot * W3CMobMax() + i];
+			if (npc && !npc.IsAlive())
+			{
+				LogChannel('W3C', "W3C-TEST PASS mob_hit_host");
+				return true;
+			}
+		}
+	}
+	return false;
 }
 
 @addMethod(CR4Player)

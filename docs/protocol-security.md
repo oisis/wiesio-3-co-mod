@@ -193,6 +193,19 @@ by retransmission (one RTO, 300 ms); the receive window of shared/reliable.h the
 delivered events of all senders share one ring of 32: the reader (the scripts) must empty it every tick, or one sender
 holds back the others.
 
+HIT checks and limits (`scripts/w3c_mob.ws`, T106). The host applies a HIT only if all hold, else it logs the reason and
+drops it: the sender is not a client of another authority (`not-authority`); the sender is still a member with a state
+(`absent`: a member that left keeps its stream, its late events must not act); the encounter is one of our packs
+(`unknown-pack`); the mob id is a live monster of that pack (`unknown-mob`); the sender's last position is within 30 m
+(2D) of the monster (`reach`: melee ~3 m, plus the sender's puppet here trailing up to ~5 m, plus crossbow and signs; a
+bound against a client hitting from across the map, not a hit test). The damage is the client's claim: it is clamped to
+the monster's maximum health (never refused, an overkill is legitimate), so one HIT kills at most one monster. The rate
+is the relay's EVENT bucket (60 a second per member, burst 120).
+
+Known limit, accepted for PvE co-op: because the damage is clamped to the maximum health and not to what the sender's
+weapon can do, a modified client can kill any monster of the pack with one HIT, up to 60 a second through the relay's
+bucket. PvP needs a host-side cap, for example damage the host computes from the attacker's weapon and stats.
+
 ## 5. The frozen JOIN frame and the cookie handshake
 
 Nothing changes in either. JOIN (type 1, no payload) and JOIN_REJECT (type 3, one reason byte) keep the frozen

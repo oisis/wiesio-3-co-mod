@@ -235,7 +235,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--event-send N KIND TO] [--event-loss PCT] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -268,6 +268,7 @@ int main(int argc, char **argv)
     int mob_n[W3C_MOB_SLOTS], mob_packs = 0;
     double mobs_until = -1, mob_dead_at = -1; /* seconds of its clock; -1 = never */
     long event_n = 0, event_to = 0; /* --event-send: HITs to send, and to whom */
+    long hit_dmg = 0;               /* --hit: damage of the HITs sent to the sender of the last MOBS */
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -291,6 +292,11 @@ int main(int argc, char **argv)
             event_to = strtol(argv[++i], &end3, 10);
             if (end1 == argv[i - 2] || end2 == argv[i - 1] || end3 == argv[i] || *end1 || *end2 || *end3 || event_n < 1 ||
                 event_n > EVENT_MAX_COUNT || kind != W3C_EVENT_HIT || event_to < 1 || event_to > W3C_MAX_PLAYERS)
+                return usage();
+        } else if (!strcmp(argv[i], "--hit") && has_arg) {
+            char *end;
+            hit_dmg = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || hit_dmg < 1 || hit_dmg > INT32_MAX)
                 return usage();
         } else if (!strcmp(argv[i], "--event-loss") && has_arg) {
             char *end;
@@ -462,7 +468,7 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
+    if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0)) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)))
         return usage();
     if (!orbit_speed)
@@ -500,6 +506,9 @@ int main(int argc, char **argv)
     int64_t next_mobs = 0, next_event = 0;
     int event_last = 0;       /* the peer an EVENT packet went to last */
     long events_queued = 0;
+    uint32_t hit_from = 0, hit_enc = 0, hit_id = 0; /* --hit: the last MOBS and its first live record (0 none) */
+    long hits_sent = 0;
+    int64_t next_hit = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
     while (now_ms() < end) {
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
@@ -593,6 +602,18 @@ int main(int argc, char **argv)
                     events_queued++;
                 }
             }
+            if (hit_id && heard[hit_from - 1] && now_ms() >= next_hit) { /* the sender's instance is known */
+                struct w3c_rel_peer *to = &rel.peer[hit_from];
+                if (w3c_rel_key(to, w3c_get_u32(tx.instance), heard[hit_from - 1])) {
+                    fprintf(stderr, "fakeclient: --hit: the target's instance changed, events in flight dropped\n");
+                    return 1;
+                }
+                uint32_t arg[3] = {hits_sent == 1 ? 0xffff : hit_id, hits_sent == 0 ? 1 : hit_enc, (uint32_t)hit_dmg};
+                if (w3c_rel_send(to, W3C_EVENT_HIT, arg)) { /* the first two must be refused: unknown pack, unknown mob */
+                    hits_sent++;
+                    next_hit = now_ms() + 500;
+                }
+            }
             send_event_due(&event_last, sent_token);
             next_event = now_ms() + W3C_EVENT_INTERVAL_MS;
             if (event_n && events_queued == event_n && rel.peer[event_to].base == rel.peer[event_to].next) {
@@ -610,6 +631,14 @@ int main(int argc, char **argv)
             wake = next_event;
         if (receive(&r, wake - now_ms())) {
             print_packet(&r);
+            if (hit_dmg && r.type == W3C_MOBS && r.player >= 1 && r.player <= W3C_MAX_PLAYERS) {
+                hit_from = r.player;
+                hit_enc = r.mobs.encounter;
+                hit_id = 0;
+                for (int i = r.mobs.count - 1; i >= 0; i--)
+                    if (r.mobs.rec[i].hp > 0)
+                        hit_id = r.mobs.rec[i].id;
+            }
             if (orbit_radius && !have_centre && r.type == W3C_STATE) {
                 centre = r;
                 have_centre = 1;

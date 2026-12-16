@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -105,6 +105,11 @@ case $SCENARIO in
     # the pack of mob_client, claimed here; the script raises the save events during the claim (T99)
     mob_save) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --seconds 86400) ;;
+    # the pack of mob_client: the player hits the puppets, the authority (the orbiter) must receive the HITs (T105)
+    mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
+        --mobs 2091581588 6 --seconds 86400) ;;
+    # the game is the authority; the orbiter (player 2) sends two refused HITs, then valid ones (T106)
+    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
 esac
@@ -382,6 +387,13 @@ check_mob_host() {
         }' "$RESULTS/fakeclient.log"
 }
 
+# mob_hit_client: the authority (the fakeclient) got at least 2 HITs for a mob of the pack, each with damage >= 1
+check_mob_hit_client() {
+    awk '
+        $1 == "EVENT" && $3 == 1 && $5 == 2091581588 && $6 >= 1 && $4 >= 1 && $4 <= 65535 { n++ }
+        END { if (n < 2) { printf "%d HIT events at the authority, expected at least 2\n", n; exit 1 } }' "$RESULTS/fakeclient.log"
+}
+
 check_send_state() {
     local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
@@ -444,6 +456,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then
         finish 1 "ingame: mob_host passed in the script but the recording has $msg"
+    fi
+    if [[ $SCENARIO == mob_hit_client ]] && ! msg=$(check_mob_hit_client); then
+        finish 1 "ingame: mob_hit_client passed in the script but $msg"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"
