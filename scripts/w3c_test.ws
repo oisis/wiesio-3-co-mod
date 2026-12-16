@@ -24,6 +24,9 @@ var w3cTestMenuTime : float;
 var w3cTestWorldUp : bool;
 
 @addField(CR4Game)
+var w3cTestSaveLock : int;
+
+@addField(CR4Game)
 var w3cTestTutorialLogged : bool;
 
 @addMethod(CR4Game)
@@ -96,8 +99,12 @@ function OnTick() : void
 @addMethod(CR4Game)
 function W3CTestOnWorldUp() : void
 {
-	if (w3cTestPhase == 2)
-		w3cTestWorldUp = true;
+	if (w3cTestPhase != 2)
+		return;
+	w3cTestWorldUp = true;
+	// The game autosaves every 10 min (bin/config/base/gameplay.ini AutosaveTimeInterval) into the user's saves: a
+	// 13 min scenario wrote one (T82). The lock lives as long as the test session; the game exits at its end.
+	CreateNoSaveLock("w3c_test", w3cTestSaveLock, true, false);
 }
 
 @wrapMethod(CR4Game)

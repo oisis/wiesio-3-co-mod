@@ -33,6 +33,8 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 | Release candidate | levels 0–4 + full [release-testing.md](release-testing.md) on Linux, Windows and Steam Deck |
 
 Rules:
+- Test mode holds a no-save lock for the whole test session (T82): the game's 10 min autosave would otherwise write
+  into the user's saves during a long scenario.
 - A new behaviour ships with the smallest test that fails if it breaks: unit test for logic, a fakeclient
   case for protocol and relay behaviour, an in-game scenario only for behaviour that exists only in the game.
 - A bug fix ships with a test that reproduced the bug.
