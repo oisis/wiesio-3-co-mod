@@ -187,7 +187,11 @@ delivery is exactly once and in order within one pair of memberships, and at mos
 delay, drop or duplicate an EVENT but cannot forge one (it has no key) or replay one into a new membership (the echo no
 longer matches). Withholding acks only makes the sender retransmit, at most 50 packets a second. A full receive ring
 stops acknowledging (backpressure, the sender retransmits). A HIT is a request: the authority's scripts validate it
-(T106, rule 6: the host decides hits). Members are still not authenticated to each other (section 1).
+(T106, rule 6: the host decides hits). Members are still not authenticated to each other (section 1). The counter of
+EVENT is latest-wins like the others, so an EVENT the network reorders behind a later one is dropped and comes back
+by retransmission (one RTO, 300 ms); the receive window of shared/reliable.h then only fills holes left by losses. The
+delivered events of all senders share one ring of 32: the reader (the scripts) must empty it every tick, or one sender
+holds back the others.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 
