@@ -221,8 +221,10 @@ the stream behind it, cannot join a v13 session (the protocol version is the che
 except the damage one, refuses a code it cannot map (`effect`, unreachable through the plugin), and puts the game's
 default effect of that type on its monster, with the sender's puppet as the creator, NULL without one (the default strength does not
 depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVENT bucket and its refusal log; applied
-EFFECTs have their own rate-limited log line. Known limit, accepted for PvE co-op: a modified client can keep a monster
-knocked down or burning (up to 60 EFFECTs a second, burst 120); PvP needs a host-side roll and a host-side cooldown per effect and monster. Since protocol 14
+EFFECTs have their own rate-limited log line. The host applies one
+effect of a kind per monster per 3 s, from all members together (T121, refusal `cooldown`), so a modified client cannot
+keep a monster knocked down. Known limit, accepted for PvE co-op: it can still put each effect on every 3 s regardless of
+its roll; PvP needs the roll on the host (the chance on the wire). Since protocol 14
 (T116) the authority's MOBS carries what its monster has on it as state bits, and a client puts the same effect on its
 puppet while the bit is set (the puppet's wrap swallows the burning's damage). A forged bit only changes how a puppet
 looks on the receivers' screens; only members can send MOBS, and receivers use the world authority's. A modified

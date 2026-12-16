@@ -188,6 +188,9 @@ var w3cMobHitLogAt : float;  // the client's refusal log
 var w3cMobHostLogAt : float;  // the host's refused-HIT log
 
 @addField(CR4Player)
+var w3cMobHostLogWhy : array<string>;  // the reasons it has logged
+
+@addField(CR4Player)
 var w3cMobAppliedLogAt : float;  // the host's applied-HIT log
 
 @addField(CR4Player)
@@ -198,6 +201,16 @@ var w3cMobEffectApplied : int;  // T110, the host's
 
 @addField(CR4Player)
 var w3cMobEffectLogAt : float;  // the host's applied-EFFECT log
+
+// T121: the EFFECTs the host applied in the last W3CMobEffectCooldown seconds: monster, code, engine time
+@addField(CR4Player)
+var w3cMobCoolNpc : array<CNewNPC>;
+
+@addField(CR4Player)
+var w3cMobCoolCode : array<int>;
+
+@addField(CR4Player)
+var w3cMobCoolAt : array<float>;
 
 @addField(CR4Player)
 var w3cMobEffectSent : int;  // read by mob_hit_client (T110)
@@ -1120,6 +1133,39 @@ function W3CRollEffect(act : W3DamageAction, info : SEffectInfo) : EEffectType
 	return EET_Undefined;
 }
 
+// T121: the PvP floor for EFFECT. A modified client could keep a monster knocked down or burning with up to 60 EFFECTs a
+// second; the host applies one effect of a kind per monster per this many seconds (a knockdown lasts about as long).
+function W3CMobEffectCooldown() : float
+{
+	return 3.0;
+}
+
+// Whether `code` was put on `npc` within the cooldown; drops the entries past it (at most 8 x 4 packs x 5 codes live).
+@addMethod(CR4Player)
+function W3CMobEffectCooling(npc : CNewNPC, code : int) : bool
+{
+	var i : int;
+	var other : CNewNPC;
+	var now : float;
+	var cooling : bool;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	for (i = w3cMobCoolAt.Size() - 1; i >= 0; i -= 1)
+	{
+		if (now - w3cMobCoolAt[i] >= W3CMobEffectCooldown())
+		{
+			w3cMobCoolNpc.Erase(i);
+			w3cMobCoolCode.Erase(i);
+			w3cMobCoolAt.Erase(i);
+			continue;
+		}
+		other = w3cMobCoolNpc[i];  // an array element is compared through a variable (section 1.7)
+		if (other == npc && w3cMobCoolCode[i] == code)
+			cooling = true;
+	}
+	return cooling;
+}
+
 // T110: the wire's effect codes (shared/protocol.h, enum w3c_effect) and the game's effects they stand for. A knockdown
 // is a plain knockdown on the authority's monster (the sign's applicator picks one by the caster's power on the sender's
 // side, which the authority does not have).
@@ -1212,14 +1258,19 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, kind : int, id : 
 			else if ((int)W3C_Peer(from, 5) != area  // its coordinates are of another world
 				|| VecDistance2D(Vector(W3C_Peer(from, 0), W3C_Peer(from, 1), 0.0, 1.0), npc.GetWorldPosition()) > W3CMobHitReach())
 				reason = "reach";
+			else if (kind == 2 && W3CMobEffectCooling(npc, value))
+				reason = "cooldown";  // T121: one effect of a kind per monster per 3 s, from all members
 		}
 	}
 	if (reason != "")
 	{
 		w3cMobHitRefused += 1;
-		if (theGame.GetEngineTimeAsSeconds() - w3cMobHostLogAt >= W3CMobHitLogGap() || w3cMobHitRefused <= 3)
+		if (theGame.GetEngineTimeAsSeconds() - w3cMobHostLogAt >= W3CMobHitLogGap() || w3cMobHitRefused <= 3
+			|| !w3cMobHostLogWhy.Contains(reason))
 		{
 			w3cMobHostLogAt = theGame.GetEngineTimeAsSeconds();  // a flood (up to 60/s) is logged once per gap
+			if (!w3cMobHostLogWhy.Contains(reason))
+				w3cMobHostLogWhy.PushBack(reason);  // the first of each reason at once (at most 8 of them)
 			LogChannel('W3C', "W3C mob hit refused " + reason + " from " + IntToString(from));
 		}
 		return;
@@ -1230,6 +1281,9 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, kind : int, id : 
 	{
 		// the default strength: the same with a NULL creator as with the player (docs/re section 1.9, T110 spike)
 		result = npc.AddEffectDefault(W3CMobEffectType(value), attacker, "w3c_effect");
+		w3cMobCoolNpc.PushBack(npc);
+		w3cMobCoolCode.PushBack(value);
+		w3cMobCoolAt.PushBack(theGame.GetEngineTimeAsSeconds());
 		w3cMobEffectApplied += 1;
 		if (theGame.GetEngineTimeAsSeconds() - w3cMobEffectLogAt >= W3CMobHitLogGap() || w3cMobEffectApplied <= 3)
 		{
