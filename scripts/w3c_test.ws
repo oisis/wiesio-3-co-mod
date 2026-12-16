@@ -1971,10 +1971,12 @@ var w3cMobTestXp : int;  // mob_hit_client, mob_client: our XP before a puppet's
 // mob_hit_client (T105, T109, T111): as mob_client (the orbiter is the authority with 6 wolves), then every 1.5 s the
 // player stands 1.6 m from the puppet of record 0 (id 1) facing it and swings; no live puppet may lose health (the
 // authority alone decides). The orbiter kills record 0 after 2 HITs on it (--mob-dead-after): our kill, so our XP must
-// rise. That the authority got the HITs, with what the hits deal, is checked by tools/test/ingame.sh (fakeclient log).
+// rise. A puppet's own hit on us is swallowed (T115). That the authority got the HITs, with what the hits deal, is
+// checked by tools/test/ingame.sh (fakeclient log).
 @addMethod(CR4Player)
 function W3CTestMobHitClient() : bool
 {
+	var why : string;
 	var k : int;
 	var best : int;
 	var dir : Vector;
@@ -2027,6 +2029,9 @@ function W3CTestMobHitClient() : bool
 			return W3CTestGhostFail("only " + IntToString(w3cMobHitSent) + " hits sent before the puppet died");
 		if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) <= w3cMobTestXp)
 			return W3CTestGhostFail("no XP for the puppet we hit: " + IntToString(w3cMobTestXp) + " before and after its death");
+		why = W3CTestMobPuppetHit();
+		if (why != "")
+			return W3CTestGhostFail(why);
 		LogChannel('W3C', "W3C-TEST-INFO mob hit xp " + IntToString(w3cMobTestXp) + " -> "
 			+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
 		LogChannel('W3C', "W3C-TEST PASS mob_hit_client");
@@ -2043,6 +2048,38 @@ function W3CTestMobHitClient() : bool
 	TeleportWithRotation(pos + dir * 1.6, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
 	SetupCombatAction(EBAT_LightAttack, BS_Pressed);
 	return false;
+}
+
+// T115: a puppet's own damage action on us is swallowed (its weapon is in hand, T111): one is built with a live puppet
+// as the attacker and run through the damage manager while we are not immortal; our health must not change. Returns
+// why not, or "".
+@addMethod(CR4Player)
+function W3CTestMobPuppetHit() : string
+{
+	var action : W3DamageAction;
+	var k : int;
+	var before : float;
+	var after : float;
+
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+		if (w3cMobs[k] && !w3cMobKilled[k])
+			break;
+	if (k >= w3cMobs.Size())
+		return "harness: no live puppet for the T115 check";
+	SetImmortalityMode(AIM_None, AIC_Default);
+	before = GetStat(BCS_Vitality);
+	action = new W3DamageAction in theGame.damageMgr;
+	action.Initialize(w3cMobs[k], this, theGame, "w3c_test", EHRT_Light, CPS_Undefined, true, false, false, false);
+	action.AddDamage(theGame.params.DAMAGE_NAME_DIRECT, 50.0);
+	theGame.damageMgr.ProcessAction(action);
+	delete action;
+	after = GetStat(BCS_Vitality);
+	SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+	W3CTestHeal();
+	if (after != before)
+		return "a puppet's own hit took our health: " + FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(after, 1);
+	LogChannel('W3C', "W3C-TEST-INFO mob puppet hit swallowed, health " + FloatToStringPrec(after, 1));
+	return "";
 }
 
 // mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 40) orbits us and sends two HITs
