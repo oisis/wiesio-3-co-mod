@@ -14,6 +14,10 @@ env:
   # Official x86_64-linux tarball, sha256 from https://ziglang.org/download/index.json
   ZIG_VERSION: 0.17.1
   ZIG_SHA256: 3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+  # The version koalaman/shellcheck:stable gave locally (the runner's own 0.9.0 reports false SC2317); Docker Hub is
+  # not used on the runner: anonymous pulls fail there. sha256 from the GitHub release asset digest.
+  SHELLCHECK_VERSION: 0.11.0
+  SHELLCHECK_SHA256: 8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198
 
 jobs:
   build:
@@ -31,6 +35,15 @@ jobs:
           echo "${ZIG_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/zig-x86_64-linux-${ZIG_VERSION}" >>"$GITHUB_PATH"
+
+      - name: Install shellcheck
+        run: |
+          tarball="shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          curl -fsSL -o "$RUNNER_TEMP/$tarball" \
+            "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/$tarball"
+          echo "${SHELLCHECK_SHA256}  $RUNNER_TEMP/$tarball" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/$tarball" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/shellcheck-v${SHELLCHECK_VERSION}" >>"$GITHUB_PATH"
 
       - name: Build and test (levels 0-2)
         run: |

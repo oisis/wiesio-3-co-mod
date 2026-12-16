@@ -21,7 +21,13 @@ if tools/build.sh 2>/dev/null || [[ ! -f out/fakeclient ]]; then
 fi
 rm -f test-results/out-in-use.pid
 mapfile -t sh_files < <(find tools -name '*.sh' | sort)
-docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable "${sh_files[@]}"
+# A shellcheck on PATH (GitHub runners have one) avoids Docker Hub, whose anonymous pulls fail on shared runner IPs
+if command -v shellcheck >/dev/null; then
+    shellcheck --version | sed -n 2p
+    shellcheck "${sh_files[@]}"
+else
+    docker run --rm -v "$PWD:/mnt:ro" -w /mnt koalaman/shellcheck:stable "${sh_files[@]}"
+fi
 mapfile -t ps_files < <(find tools -name '*.ps1' | sort)
 if ((${#ps_files[@]})); then
     docker run --rm -e "PS_FILES=${ps_files[*]}" -v "$PWD:/mnt:ro" -w /mnt mcr.microsoft.com/powershell pwsh -NoProfile -Command '
