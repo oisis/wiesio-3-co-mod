@@ -116,7 +116,7 @@ int main(void)
     assert(w3c_body_get(&got, body) == 0 && got.look.slot == W3C_LOOK_STEEL_SWORD && strcmp(got.look.name, p.look.name) == 0);
     assert(memcmp(p.sealed + W3C_NONCE_SIZE + 1, "Long Steel", 10) != 0); /* the name is not in the clear */
 
-    /* a full MOBS: encode, decode, open, body_get; 272 bytes */
+    /* a full MOBS: encode, decode, open, body_get; 304 bytes */
     memset(&p, 0, sizeof p);
     p.type = W3C_MOBS;
     p.player = 2;

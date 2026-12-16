@@ -419,8 +419,10 @@ check_mob_hit_host() {
     # burning by script is verified (docs/re/witcherscript-api.md)
     grep -qE 'W3C mob effect [0-9]+ [0-9]+ 1 [234][[:space:]]*$' "$SLOG" || { echo "no knockdown applied from an EFFECT"; return 1; }
     # T118: that knockdown went out in the authority's MOBS as state bit 1 (the record's last field)
-    awk '$1 == "MOBS" { for (i = 6; i <= NF; i++) { split($i, r, ":"); if (r[7] % 2 == 1) n++ } }
-        END { if (!n) { print "no MOBS record with the knockdown bit"; exit 1 } }' "$RESULTS/fakeclient.log"
+    local kd
+    kd=$(grep -oE 'W3C mob effect [0-9]+ [0-9]+ 1 [234]' "$SLOG" | awk '{ print $5; exit }')
+    awk -v id="$kd" '$1 == "MOBS" && $3 == 2091581588 { for (i = 6; i <= NF; i++) { split($i, r, ":"); if (r[1] == id && r[7] % 2 == 1) n++ } }
+        END { if (!n) { print "no MOBS record of mob " id " with the knockdown bit"; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
 check_send_state() {

@@ -1678,7 +1678,11 @@ var w3cMobTestItems : int;
 var w3cMobTestDead : float;
 
 @addField(CR4Player)
-var w3cMobTestStates : int;  // mob_client: effects seen on the puppet of id 2 (T118): 1 knockdown, 2 burning, 4 gone after
+var w3cMobTestStates : int;  // mob_client, the puppet of id 2 (T118): 1 knockdown, 2 burning, 4 both gone after the clear,
+	// 8 health lost, 16 still burning 6 s on (renewed past the default ~3 s)
+
+@addField(CR4Player)
+var w3cMobTestStateAt : float;  // mob_client: when the burning was first seen
 
 @addField(CR4Player)
 var w3cMobTestStateHp : float;  // mob_client: that puppet's health before its state
@@ -1913,9 +1917,9 @@ function W3CTestMobClient() : bool
 	if (w3cTestTime < w3cMobTestNext)
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO mob local wolves 30 s after the release " + IntToString(W3CTestMobLocal(W3CTestMobEnc())));
-	if (w3cMobTestStates != 7)
+	if (w3cMobTestStates != 23)
 		return W3CTestGhostFail("the state of id 2 on its puppet: seen " + IntToString(w3cMobTestStates)
-			+ " (1 knockdown, 2 burning, 4 both gone after)");
+			+ " (want 23: 1 knockdown, 2 burning, 4 both gone after the clear, 16 burning renewed; 8 health lost)");
 	LogChannel('W3C', "W3C-TEST PASS mob_client");
 	return true;
 }
@@ -1928,25 +1932,36 @@ function W3CTestMobStateSample() : void
 	var k : int;
 	var npc : CNewNPC;
 
+	var bits : int;
+
 	for (k = 0; k < W3CMobMax(); k += 1)
 		if (w3cMobId[k] == 2)
+		{
 			npc = w3cMobs[k];
+			bits = w3cMobState[k];
+		}
 	if (!npc)
 		return;
 	if (w3cMobTestStates == 0)
 		w3cMobTestStateHp = npc.GetHealth();
 	if (npc.HasBuff(EET_Knockdown))
 		w3cMobTestStates = w3cMobTestStates | 1;
-	if (npc.HasBuff(EET_Burning))
-		w3cMobTestStates = w3cMobTestStates | 2;
-	if ((w3cMobTestStates & 3) == 3 && (w3cMobTestStates & 4) == 0 && !npc.HasBuff(EET_Burning)
-		&& !npc.HasBuff(EET_Knockdown))
+	if (npc.HasBuff(EET_Burning) && (w3cMobTestStates & 2) == 0)
 	{
-		w3cMobTestStates = w3cMobTestStates | 4;
-		LogChannel('W3C', "W3C-TEST-INFO mob state played, health " + FloatToStringPrec(w3cMobTestStateHp, 1) + " -> "
+		w3cMobTestStates = w3cMobTestStates | 2;
+		w3cMobTestStateAt = w3cTestTime;
+	}
+	if ((bits & 2) != 0 && (w3cMobTestStates & 2) != 0 && w3cTestTime >= w3cMobTestStateAt + 6.0 && npc.HasBuff(EET_Burning))
+		w3cMobTestStates = w3cMobTestStates | 16;
+	// bits are what W3CMobPlayState last played: at 0 it has already taken both off
+	if ((w3cMobTestStates & 3) == 3 && (w3cMobTestStates & 4) == 0 && bits == 0)
+	{
+		if (!npc.HasBuff(EET_Burning) && !npc.HasBuff(EET_Knockdown))
+			w3cMobTestStates = w3cMobTestStates | 4;
+		LogChannel('W3C', "W3C-TEST-INFO mob state cleared, health " + FloatToStringPrec(w3cMobTestStateHp, 1) + " -> "
 			+ FloatToStringPrec(npc.GetHealth(), 1));
 		if (npc.GetHealth() < w3cMobTestStateHp)
-			w3cMobTestStates = 8;  // fails: the puppet took the burning's damage
+			w3cMobTestStates = w3cMobTestStates | 8;  // the puppet took the burning's damage
 	}
 }
 

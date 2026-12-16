@@ -446,6 +446,7 @@ function W3CMobSpawn(k : int, code : int, p : Vector, yaw : float) : void
 	npc.GetMovingAgentComponent().SetMoveType(MT_Run);
 	w3cMobs[k] = npc;
 	w3cMobKilled[k] = false;  // a corpse the engine removed comes back alive: a dead record kills it again
+	w3cMobState[k] = 0;  // a new puppet has nothing on it: the record's bits are put on again
 	LogChannel('W3C', "W3C mob up " + IntToString(k));
 }
 
@@ -727,6 +728,7 @@ function W3CMobHost(hosting : bool, now : float) : void
 	var hp : int;
 	var p : Vector;
 	var whole : bool;
+	var bits : int;
 
 	if (!hosting)
 	{
@@ -757,8 +759,11 @@ function W3CMobHost(hosting : bool, now : float) : void
 			if (npc.IsAlive() && npc.GetHealth() > 0.0)  // IsAlive lags a death by a second or more
 				hp = Clamp((int)(npc.GetHealthPercents() * 255.0 + 0.5), 1, 255);  // 0 means dead
 			p = npc.GetWorldPosition();
+			bits = 0;
+			if (hp > 0)  // a corpse has nothing to show
+				bits = W3CMobStateOf(npc);
 			W3C_SetMob(slot, i, w3cMobHostId[k], w3cMobHostCode[k], hp, p.X, p.Y, p.Z, npc.GetHeading(),
-				VecLength2D(npc.GetMovingAgentComponent().GetVelocity()), W3CMobStateOf(npc));
+				VecLength2D(npc.GetMovingAgentComponent().GetVelocity()), bits);
 		}
 		if (whole)
 			W3C_SetMobs(slot, w3cMobHostEnc[slot], w3cMobHostCount[slot]);
@@ -798,26 +803,28 @@ function W3CMobStateEffect(bit : int) : EEffectType
 	return EET_Undefined;
 }
 
-// A record's state changed: each bit set now is put on the puppet, each bit cleared is taken off it. Only on a change: a
-// knockdown that ends on the puppet while the authority's monster still lies is not put on again.
+// A record's state: each bit set now is put on the puppet, each bit cleared is taken off it. A knockdown only when its bit
+// comes on (put on again it would fall again); burning, bleeding and poison again whenever theirs is set and the puppet's
+// own ran out (the default burning lasts ~3 s, the authority's can be renewed).
 @addMethod(CR4Player)
 function W3CMobPlayState(k : int, id : int, bits : int) : void
 {
 	var bit : int;
 	var type : EEffectType;
 
-	if (bits == w3cMobState[k] || !w3cMobs[k] || w3cMobKilled[k])
+	if (!w3cMobs[k] || w3cMobKilled[k])
 		return;
 	for (bit = 1; bit <= 8; bit *= 2)
 	{
 		type = W3CMobStateEffect(bit);
-		if ((bits & bit) != 0 && (w3cMobState[k] & bit) == 0)
+		if ((bits & bit) != 0 && ((w3cMobState[k] & bit) == 0 || (bit > 1 && !w3cMobs[k].HasBuff(type))))
 			w3cMobs[k].AddEffectDefault(type, NULL, "w3c_state");
 		else if ((bits & bit) == 0 && (w3cMobState[k] & bit) != 0)
 			w3cMobs[k].RemoveAllBuffsOfType(type);
 	}
+	if (bits != w3cMobState[k])
+		LogChannel('W3C', "W3C mob state " + IntToString(id) + " " + IntToString(bits));
 	w3cMobState[k] = bits;
-	LogChannel('W3C', "W3C mob state " + IntToString(id) + " " + IntToString(bits));
 }
 
 // A slot we no longer send: closed in the plugin at once (else its last pack goes out for another 500 ms).

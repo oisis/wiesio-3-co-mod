@@ -59,7 +59,13 @@ static void body_roundtrip(const struct w3c_packet *in)
         assert(memcmp(out.event.arg, in->event.arg, sizeof out.event.arg) == 0);
     } else if (in->type == W3C_MOBS) {
         assert(out.mobs.encounter == in->mobs.encounter && out.mobs.slot == in->mobs.slot && out.mobs.count == in->mobs.count);
-        assert(memcmp(out.mobs.rec, in->mobs.rec, sizeof out.mobs.rec) == 0);
+        for (int i = 0; i < W3C_MOB_MAX; i++) { /* field by field: the record struct has padding */
+            assert(out.mobs.rec[i].id == in->mobs.rec[i].id && out.mobs.rec[i].template == in->mobs.rec[i].template);
+            assert(out.mobs.rec[i].hp == in->mobs.rec[i].hp && out.mobs.rec[i].state == in->mobs.rec[i].state);
+            assert(out.mobs.rec[i].x == in->mobs.rec[i].x && out.mobs.rec[i].y == in->mobs.rec[i].y);
+            assert(out.mobs.rec[i].z == in->mobs.rec[i].z && out.mobs.rec[i].yaw == in->mobs.rec[i].yaw);
+            assert(out.mobs.rec[i].speed == in->mobs.rec[i].speed);
+        }
     } else {
         assert(out.look.slot == in->look.slot && strcmp(out.look.name, in->look.name) == 0);
     }
