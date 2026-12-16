@@ -1896,7 +1896,8 @@ function W3CTestMobClient() : bool
 
 // mob_save (T99): while the pack is claimed (switched off), the game's save events are raised here (a scripted SaveGame
 // ends the game in a test session, docs/re): the encounter must be on from OnSaveStarted to OnSaveCompleted and off
-// again after it, and a save that never completes must not leave it on: off again within 6 s, none of our wolves back.
+// again after it, and a save that never completes must not leave it on: off again after W3CMobSaveMax, none of our
+// wolves back meanwhile.
 @addMethod(CR4Player)
 function W3CTestMobSave() : bool
 {
@@ -1925,13 +1926,13 @@ function W3CTestMobSave() : bool
 		LogChannel('W3C', "W3C-TEST-INFO mob save: on during the save, off after it");
 		theGame.OnSaveStarted(SGT_Manual);  // a save that never completes
 		w3cMobTestPhase = 2;
-		w3cMobTestNext = w3cTestTime + 7.0;
+		w3cMobTestNext = w3cTestTime + W3CMobSaveMax() + 2.0;
 		return false;
 	}
 	if (w3cTestTime < w3cMobTestNext)
 		return false;
 	if (!w3cMobOff[0] || w3cMobOff[0].IsEnabled())
-		return W3CTestGhostFail("the encounter is still on 7 s after a save that never completed");
+		return W3CTestGhostFail("the encounter is still on " + FloatToString(W3CMobSaveMax() + 2.0) + " s after a save that never completed");
 	if (W3CTestMobLocal(W3CTestMobEnc()) != 0)
 		return W3CTestGhostFail(IntToString(W3CTestMobLocal(W3CTestMobEnc())) + " of our wolves came back while it was on");
 	LogChannel('W3C', "W3C-TEST PASS mob_save");

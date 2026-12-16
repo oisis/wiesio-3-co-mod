@@ -223,6 +223,7 @@ function W3CMobTick(area : int) : void
 		else if (w3cMobOff[slot] && (!W3CMobSlotUp(slot)
 			|| VecDistance(w3cMobOffAt[slot], GetWorldPosition()) > W3CMobScanRange() + 20.0))
 		{
+			w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
 			w3cMobOff[slot].EnableEncounter(true);
 			w3cMobOff[slot] = NULL;
 			LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
@@ -442,7 +443,9 @@ function W3CMobSwitchOff() : void
 		for (slot = 0; slot < W3CMobSlots(); slot += 1)
 		{
 			// only while its puppets show the pack: an unknown template or a pack out of range keeps ours
-			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot) || W3CMobHeld(hash))
+			// and not while a save runs: switched off now, the pack would be off in that save
+			if (w3cMobEnc[slot] != hash || w3cMobOff[slot] || !W3CMobSlotUp(slot) || W3CMobHeld(hash)
+				|| w3cMobSaveAt > 0.0)
 				continue;
 			enc.EnableEncounter(false);  // a saved var (encounter.ws:8): on again for a save, W3CMobSaving
 			enc.ForceDespawnDetached();
@@ -498,7 +501,7 @@ var w3cMobSaveAt : float;
 
 function W3CMobSaveMax() : float
 {
-	return 5.0;
+	return 20.0;  // a PC save takes seconds; long enough not to cut one short, short enough to bound a lost one
 }
 
 // Whether a slot already holds our encounter of this hash switched off.
@@ -543,7 +546,10 @@ function W3CMobRelease(slot : int) : void
 		}
 	}
 	if (w3cMobOff[slot])
+	{
+		w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
 		w3cMobOff[slot].EnableEncounter(true);
+	}
 	w3cMobOff[slot] = NULL;
 	if (w3cMobEnc[slot] != 0)
 		LogChannel('W3C', "W3C mob release " + IntToString(w3cMobEnc[slot]));
