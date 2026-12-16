@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint';
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast';
 }
 
 @addField(CR4Game)
@@ -1209,6 +1209,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestWorldSync())
 			return;
 	}
+	else if (scenario == 'mob_client' || scenario == 'mob_fast')
+	{
+		if (!W3CTestMobClient())
+			return;
+	}
+	else if (scenario == 'mob_nonhost')
+	{
+		if (!W3CTestMobNonhost())
+			return;
+	}
 	else if (scenario == 'ghost_boat_land')
 	{
 		if (!W3CTestBoatLand())
@@ -1600,4 +1610,268 @@ function W3CTestGhostLook() : bool
 	if (w3cTestTime > 240.0)
 		return W3CTestGhostFail("phase " + IntToString(w3cGhostPhase) + " after 240 s");
 	return false;
+}
+
+// mob_client (T93): the orbiter, player 1 and the world authority, sends the White Orchard wolf pack (encounter
+// 2091581588, docs/re/witcherscript-api.md section 1.9) as 6 wolves around itself; record 0 dies at 100 s of its clock,
+// the pack stops at 130 s. At the pack's spot: our pack goes (encounter switched off), 6 puppets follow the sent positions,
+// the dead one is a corpse with no more items than before it died, and within 6 s of the last MOBS the puppets go and the
+// encounter is on again. Whether our pack comes back is logged (W3C-TEST-INFO), not judged (UNKNOWN).
+// mob_nonhost (T94): the orbiter is player 2, not the authority: its pack changes nothing here.
+@addField(CR4Player)
+var w3cMobTestPhase : int;
+
+@addField(CR4Player)
+var w3cMobTestNext : float;
+
+@addField(CR4Player)
+var w3cMobTestErr : float;
+
+@addField(CR4Player)
+var w3cMobTestSamples : int;
+
+@addField(CR4Player)
+var w3cMobTestEnc : CEncounter;
+
+@addField(CR4Player)
+var w3cMobTestItems : int;
+
+@addField(CR4Player)
+var w3cMobTestDead : float;
+
+// Mean error of the puppets to the authority's monsters, m. Measured 2.8-3.0 at a trot (4-11 m circles, ~2.4 m/s) and
+// 2.8 at a run (20-25 m, ~5.8 m/s of engine time), like the player puppet at a run (T29: 2.9-3.8). At a run the puppet
+// wolf makes only ~2-3 m/s even at a sprint and catches up by teleport (known limitation, docs/re section 1.9).
+function W3CTestMobLimit() : float
+{
+	return 4.0;
+}
+
+function W3CTestMobEnc() : int
+{
+	return 2091581588;
+}
+
+// Live NPCs of our own (not puppets) whose parent encounter has the hash, within 150 m.
+@addMethod(CR4Player)
+function W3CTestMobLocal(hash : int) : int
+{
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var j : int;
+	var n : int;
+
+	FindGameplayEntitiesInRange(ents, this, 150.0, 1000, '', FLAG_ExcludePlayer);
+	for (j = 0; j < ents.Size(); j += 1)
+	{
+		npc = (CNewNPC)ents[j];
+		if (npc && !npc.HasTag(W3CMobTag()) && npc.IsAlive() && npc.GetParentEncounter()
+			&& npc.GetParentEncounter().GetGuidHash() == hash)
+			n += 1;
+	}
+	return n;
+}
+
+@addMethod(CR4Player)
+function W3CTestMobUp() : int
+{
+	var k : int;
+	var n : int;
+
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+		if (w3cMobs[k])
+			n += 1;
+	return n;
+}
+
+// Mean 2D distance of the live puppets to where the authority's monsters are now (last position moved on by velocity).
+@addMethod(CR4Player)
+function W3CTestMobError() : float
+{
+	var k : int;
+	var n : int;
+	var sum : float;
+	var now : float;
+
+	now = theGame.GetEngineTimeAsSeconds();
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+	{
+		if (!w3cMobs[k] || !w3cMobs[k].IsAlive())
+			continue;
+		sum += VecDistance2D(w3cMobs[k].GetWorldPosition(), w3cMobTarget[k] + w3cMobVel[k] * ClampF(now - w3cMobTime[k], 0.0, 1.0));
+		n += 1;
+	}
+	if (n == 0)
+		return 1000.0;
+	return sum / (float)n;
+}
+
+// "puppet/sent" mean ground speeds of the live puppets, m/s.
+@addMethod(CR4Player)
+function W3CTestMobSpeeds() : string
+{
+	var k : int;
+	var n : int;
+	var got : float;
+	var want : float;
+	var rel : float;
+	var toward : float;
+	var off : float;
+	var offAbs : float;
+	var m : int;
+	var v : Vector;
+	var d : Vector;
+
+	for (k = 0; k < w3cMobs.Size(); k += 1)
+	{
+		if (!w3cMobs[k] || !w3cMobs[k].IsAlive())
+			continue;
+		got += VecLength2D(w3cMobs[k].GetMovingAgentComponent().GetVelocity());
+		want += VecLength2D(w3cMobVel[k]);
+		rel += w3cMobRel[k];
+		v = w3cMobs[k].GetMovingAgentComponent().GetVelocity();
+		d = w3cMobTarget[k] - w3cMobs[k].GetWorldPosition();
+		if (VecLength2D(v) > 0.1 && VecLength2D(d) > 0.1)  // 1: runs straight at the target, -1: away from it
+			toward += (v.X * d.X + v.Y * d.Y) / (VecLength2D(v) * VecLength2D(d));
+		if (VecLength2D(v) > 0.5)  // the actual heading minus the one set, and the facing minus the one set
+		{
+			off += AngleDistance(VecHeading(v), w3cMobDir[k]);
+			offAbs += AbsF(AngleDistance(w3cMobs[k].GetHeading(), w3cMobDir[k]));
+			m += 1;
+		}
+		n += 1;
+	}
+	if (n == 0)
+		return "-";
+	return FloatToStringPrec(got / (float)n, 2) + "/" + FloatToStringPrec(want / (float)n, 2) + " rel "
+		+ FloatToStringPrec(rel / (float)n, 2) + " toward " + FloatToStringPrec(toward / (float)n, 2) + " off "
+		+ FloatToStringPrec(off / MaxF(1.0, (float)m), 0) + " facing " + FloatToStringPrec(offAbs / MaxF(1.0, (float)m), 0);
+}
+
+@addMethod(CR4Player)
+function W3CTestMobState() : string
+{
+	return "claimed " + IntToString(w3cMobEnc[0]) + ", switched off " + W3CTestBool(w3cMobOff.Size() > 0 && w3cMobOff[0]) + ", puppets "
+		+ IntToString(W3CTestMobUp()) + ", local wolves of the pack " + IntToString(W3CTestMobLocal(W3CTestMobEnc()));
+}
+
+@addMethod(CR4Player)
+function W3CTestMobClient() : bool
+{
+	var k : int;
+	var mean : float;
+	var spot : Vector;
+
+	spot = Vector(-110.9, 16.7, 5.4, 1.0);  // the pack's spot (section 1.9)
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);  // the local pack may attack before it goes
+		Teleport(spot);
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // claimed, switched off, 6 puppets, none of our wolves left
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("no takeover in 90 s: " + W3CTestMobState());
+		if (w3cTestTime < 20.0)  // our pack spawns after the arrival (section 1.9): none of it may be left later
+			return false;
+		if (w3cMobOff.Size() == 0 || !w3cMobOff[0] || W3CTestMobUp() != 6 || W3CTestMobLocal(W3CTestMobEnc()) != 0)
+			return false;
+		w3cMobTestEnc = w3cMobOff[0];
+		LogChannel('W3C', "W3C-TEST-INFO mob takeover at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 2;
+		w3cMobTestNext = w3cTestTime + 2.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // 5 samples 2 s apart; record the items of the one that dies
+	{
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		w3cMobTestNext += 2.0;
+		mean = W3CTestMobError();
+		LogChannel('W3C', "W3C-TEST-INFO mob error " + FloatToStringPrec(mean, 2) + " speed " + W3CTestMobSpeeds()
+			+ " teleports " + IntToString(w3cMobTeleports));
+		w3cMobTestErr += mean;
+		w3cMobTestSamples += 1;
+		if (w3cMobTestSamples < 5)
+			return false;
+		if (w3cMobTestErr / 5.0 > W3CTestMobLimit())
+			return W3CTestGhostFail("the puppets were " + FloatToStringPrec(w3cMobTestErr / 5.0, 2)
+				+ " m from the sent positions on average");
+		if (theGame.W3CTestWorldScenario() == 'mob_fast')  // the takeover and the error at a run only
+		{
+			LogChannel('W3C', "W3C-TEST PASS mob_fast");
+			return true;
+		}
+		if (!w3cMobs[0])
+			return W3CTestGhostFail("no puppet for record 0");
+		w3cMobTestItems = w3cMobs[0].GetInventory().GetItemCount();
+		w3cMobTestPhase = 3;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // record 0 dies (100 s of the orbiter's clock): a corpse, no loot added
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("record 0 never died: " + W3CTestMobState());
+		if (!w3cMobs[0] || w3cMobs[0].IsAlive())
+			return false;
+		if (w3cMobTestDead == 0.0)
+			w3cMobTestDead = w3cTestTime;
+		if (w3cTestTime < w3cMobTestDead + 2.0)  // the death task adds the loot (btTaskDeath.ws:572)
+			return false;
+		k = w3cMobs[0].GetInventory().GetItemCount();
+		LogChannel('W3C', "W3C-TEST-INFO mob corpse items " + IntToString(k) + " (alive " + IntToString(w3cMobTestItems) + ")");
+		if (k > w3cMobTestItems)
+			return W3CTestGhostFail("the corpse got loot: " + IntToString(k) + " items, " + IntToString(w3cMobTestItems)
+				+ " alive");
+		w3cMobTestPhase = 4;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // the pack stops (130 s): released within 6 s of its last MOBS
+	{
+		if (w3cTestTime > 250.0)
+			return W3CTestGhostFail("never released: " + W3CTestMobState());
+		if (w3cMobEnc[0] != 0)
+			return false;
+		mean = theGame.GetEngineTimeAsSeconds() - w3cMobHeard[0];
+		if (mean > W3CMobReleaseTime() + 1.0)
+			return W3CTestGhostFail("released " + FloatToStringPrec(mean, 1) + " s after the last MOBS");
+		if (W3CTestMobUp() != 0)
+			return W3CTestGhostFail(IntToString(W3CTestMobUp()) + " puppets left after the release");
+		if (!w3cMobTestEnc.IsEnabled())
+			return W3CTestGhostFail("the encounter is still off after the release");
+		w3cMobTestPhase = 5;
+		w3cMobTestNext = w3cTestTime + 30.0;
+		return false;
+	}
+	if (w3cTestTime < w3cMobTestNext)
+		return false;
+	LogChannel('W3C', "W3C-TEST-INFO mob local wolves 30 s after the release " + IntToString(W3CTestMobLocal(W3CTestMobEnc())));
+	LogChannel('W3C', "W3C-TEST PASS mob_client");
+	return true;
+}
+
+@addMethod(CR4Player)
+function W3CTestMobNonhost() : bool
+{
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cTestTime < 60.0)
+	{
+		if (w3cMobEnc.Size() > 0 && (w3cMobEnc[0] != 0 || W3CTestMobUp() != 0))
+			return W3CTestGhostFail("a peer that is not the authority took the pack: " + W3CTestMobState());
+		return false;
+	}
+	if (W3CTestMobLocal(W3CTestMobEnc()) == 0)
+		return W3CTestGhostFail("harness: none of our wolves at the spot after 60 s");
+	LogChannel('W3C', "W3C-TEST PASS mob_nonhost");
+	return true;
 }

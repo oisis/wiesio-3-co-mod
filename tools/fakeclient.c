@@ -162,8 +162,10 @@ static void print_packet(const struct w3c_packet *p)
 }
 
 #define MOBS_INTERVAL_MS 50 /* as the plugin: one MOBS, the next pack each time */
+static double mob_radius = 4; /* --mob-radius R: the first wolf's circle, the next ones 1 m further out each */
+static double mob_turn = 0.2;  /* --mob-turn W: rad/s round the circles; 0.2 on 4-11 m is a trot (0.8-2.2 m/s) */
 
-/* One MOBS of pack k: N wolves (template 1, hp 255, ids k * W3C_MOB_MAX + 1 ...) on circles of 4-12 m round (x, y, z), at
+/* One MOBS of pack k: N wolves (template 1, hp 255, ids k * W3C_MOB_MAX + 1 ...) on circles of mob_radius + i m round (x, y, z), at
  * time t seconds; from dead_at seconds on, record 0 of pack 0 is dead. */
 static void send_pack(int k, long encounter, const int *n, double dead_at, double t, float x, float y, float z, uint64_t sent_token)
 {
@@ -172,7 +174,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
     m.mobs.slot = (uint8_t)k;
     m.mobs.count = (uint8_t)n[k];
     for (int i = 0; i < n[k]; i++) {
-        double radius = 4 + i, angle = t * 0.5 + 2 * PI * i / n[k] + k; /* 4..11 m */
+        double radius = mob_radius + i, angle = t * mob_turn + 2 * PI * i / n[k] + k;
         m.mobs.rec[i].id = (uint16_t)(k * W3C_MOB_MAX + i + 1);
         m.mobs.rec[i].template = 1;
         m.mobs.rec[i].hp = k == 0 && i == 0 && dead_at >= 0 && t >= dead_at ? 0 : 255;
@@ -180,14 +182,14 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
         m.mobs.rec[i].y = y + (float)(radius * sin(angle));
         m.mobs.rec[i].z = z;
         m.mobs.rec[i].yaw = (float)((angle + PI / 2) * 180 / PI);
-        m.mobs.rec[i].speed = (float)(radius * 0.5);
+        m.mobs.rec[i].speed = (float)(radius * mob_turn);
     }
     send_sealed(&m);
 }
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, orbiting its own position at 4-12 m;\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S] [--mob-radius R] [--mob-turn W] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1, hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z> ...\n");
     return 2;
 }
 
@@ -241,6 +243,17 @@ int main(int argc, char **argv)
                 return usage();
             mob_enc[mob_packs] = enc;
             mob_n[mob_packs++] = (int)n;
+        } else if ((!strcmp(argv[i], "--mob-radius") || !strcmp(argv[i], "--mob-turn")) && has_arg) {
+            char *end;
+            double v = strtod(argv[i + 1], &end);
+            int radius = argv[i][6] == 'r';
+            if (*argv[i + 1] == '\0' || *end != '\0' || !(v > 0) || v > (radius ? 100 : 2))
+                return usage();
+            if (radius)
+                mob_radius = v;
+            else
+                mob_turn = v;
+            i++;
         } else if ((!strcmp(argv[i], "--mobs-until") || !strcmp(argv[i], "--mob-dead-at")) && has_arg) {
             char *end;
             double sec = strtod(argv[i + 1], &end);

@@ -343,6 +343,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	W3CLookTick();
 	W3CPuppetTick(area);
 	W3CWorldTick(area);
+	W3CMobTick();
 }
 
 // The only CR4Player.OnSpawned wrap of the mod: every timer of ours is added here.

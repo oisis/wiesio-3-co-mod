@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -82,6 +82,17 @@ case $SCENARIO in
     # the options page leaves, re-joins (the orbiter's puppet comes) and starts a new session (it goes)
     join_ingame) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 86400) ;;
+    # player 1 (the world authority, noon and clear) sends the White Orchard wolf pack as 6 wolves around itself; record 0
+    # dies at 100 s of its orbit, the pack stops at 130 s (its orbit starts with the game's first state, ~35 s before the
+    # script's clock; scripts/w3c_test.ws, mob_client)
+    mob_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 43200 1 --mobs 2091581588 6
+        --mob-dead-at 100 --mobs-until 130 --seconds 86400) ;;
+    # the pack at a run: circles of 20-25 m at 0.15 rad/s, 3-3.75 m/s of wall time (~5-6.5 of engine time at the usual
+    # ratio): the takeover and the error at speed (scripts/w3c_test.ws, mob_fast)
+    mob_fast) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 43200 1 --mobs 2091581588 6
+        --mob-radius 20 --mob-turn 0.15 --seconds 86400) ;;
+    # the same pack from player 2, not the authority: nothing changes here
+    mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --mobs 2091581588 6 --seconds 400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
