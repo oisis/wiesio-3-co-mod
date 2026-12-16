@@ -70,11 +70,12 @@ case_bad-token() {
     local a=$TMP/bt-a b=$TMP/bt-b r=$TMP/bt-r pb ida
     fc --session 0x0104000000000104 --seconds 4 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
-    fc --session 0x0104000000000104 --seconds 1 --bad-token --look 0 'Starting Armor' >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    fc --session 0x0104000000000104 --seconds 1 --bad-token --look 0 'Starting Armor' --mobs 3 2 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
     wait "$pb" || { echo "B failed"; return 1; }
     ida=$(player_of "$a")
     ! grep -q "^STATE $ida " "$b" || { echo "B got a STATE with a bad token"; return 1; }
     ! grep -q "^LOOK $ida " "$b" || { echo "B got a LOOK with a bad token"; return 1; }
+    ! grep -q "^MOBS $ida " "$b" || { echo "B got a MOBS with a bad token"; return 1; }
     ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
     ! docker logs "$NAME" 2>&1 | grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
     fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
@@ -138,6 +139,7 @@ case_mobs() {
             END {exit !(n >= 16 && !bad)}' "$b" || { echo "encounter $enc: fewer than 16 MOBS (4 Hz for 4 s) with 8 records: $(grep -c "^MOBS $ida $enc " "$b")"; return 1; }
     done
     awk -v id="$ida" '$1 == "MOBS" && $2 == id {n[$4]++} END {for (s = 0; s < 4; s++) if (n[s] < 16) exit 1}' "$b" || { echo "a slot below 4 Hz"; return 1; }
+    [[ $(count '^MOBS [0-9]' "$a") == 0 ]] || { echo "MOBS echoed to sender"; return 1; }
     local hint
     hint=$(hint_of "$a")
     docker logs "$NAME" 2>&1 | grep -q "^limit s=$hint\.\.\. " && { echo "the relay limited A"; return 1; }

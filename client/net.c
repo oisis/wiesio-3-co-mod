@@ -113,18 +113,23 @@ static void send_look(uint64_t token, uint8_t own_id, int slot)
     }
 }
 
-/* The next active slot after *slot (round robin), sent as a MOBS; nothing if no slot is active. A pack the scripts have
- * not filled yet (an id or template 0 within count) is not sent: the receiver would drop it. */
+/* The next complete slot after *slot (round robin), sent as a MOBS; nothing if none is. A pack the scripts have not filled
+ * yet (an id or template 0 within count) is skipped: the receiver would drop it. */
 static void send_mobs(uint64_t token, uint8_t own_id, int *slot)
 {
     struct w3c_packet p = {.type = W3C_MOBS, .token = token};
     int found = 0;
-    uint64_t now = GetTickCount64();
     AcquireSRWLockShared(&lock);
+    uint64_t now = GetTickCount64(); /* under the lock: net_set_mobs cannot stamp a time after it */
     for (int n = 1; n <= W3C_MOB_SLOTS && !found; n++) {
         int s = (*slot + n) % W3C_MOB_SLOTS;
         const struct local_mobs *lm = &local_mobs[s];
         if (lm->updated_ms == 0 || now - lm->updated_ms >= STATE_MAX_AGE_MS)
+            continue;
+        int complete = 1;
+        for (int i = 0; i < lm->body.count; i++)
+            complete &= lm->body.rec[i].id != 0 && lm->body.rec[i].template != 0;
+        if (!complete)
             continue;
         found = 1;
         *slot = s;
@@ -133,12 +138,8 @@ static void send_mobs(uint64_t token, uint8_t own_id, int *slot)
     ReleaseSRWLockShared(&lock);
     if (!found)
         return;
-    for (int i = 0; i < W3C_MOB_MAX; i++) {
-        if (i >= p.mobs.count)
-            memset(&p.mobs.rec[i], 0, sizeof p.mobs.rec[i]);
-        else if (p.mobs.rec[i].id == 0 || p.mobs.rec[i].template == 0)
-            return;
-    }
+    for (int i = p.mobs.count; i < W3C_MOB_MAX; i++)
+        memset(&p.mobs.rec[i], 0, sizeof p.mobs.rec[i]);
     send_sealed(&p, own_id);
 }
 
@@ -703,12 +704,14 @@ void net_set_mobs(int slot, int encounter, int count)
     if (count == 0) {
         memset(lm, 0, sizeof *lm);
     } else {
-        if (lm->body.encounter != (uint32_t)encounter || lm->body.count != count) /* no record of the old pack goes out */
-            memset(lm->body.rec, 0, sizeof lm->body.rec);                         /* under the new one: send waits for all */
+        uint64_t now = GetTickCount64();
+        int expired = lm->updated_ms == 0 || now - lm->updated_ms >= STATE_MAX_AGE_MS;
+        if (expired || lm->body.encounter != (uint32_t)encounter || lm->body.count != count) /* no record of an old pack */
+            memset(lm->body.rec, 0, sizeof lm->body.rec); /* goes out under the new one: send waits for all */
         lm->body.encounter = (uint32_t)encounter;
         lm->body.slot = (uint8_t)slot;
         lm->body.count = (uint8_t)count;
-        lm->updated_ms = GetTickCount64();
+        lm->updated_ms = now;
     }
     ReleaseSRWLockExclusive(&lock);
 }

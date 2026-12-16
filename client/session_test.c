@@ -569,15 +569,32 @@ int main(void)
         feed(&s, mb, 4);
         assert(session_peer_mobs(&s, 3, 0, 4, &seen) != 0 && seen.encounter == 0xF0000002u);
         assert(session_peer_mobs(&s, 3, 2, 4, &seen) == v2 && seen.encounter == 0xF0000001u);
-        mb.seq = 5; /* a MOBS of an older generation is dropped, as a STATE */
-        mb.gen = 6;
-        mb.mobs.rec[0].x = -5.0f;
+        feed(&s, gen_pkt(W3C_STATE, 3, 20, 7), 5); /* the MOBS counter is its own: below the STATE counter, above its last */
+        mb.seq = 5;
+        mb.mobs.rec[0].x = 2.0f;
         feed(&s, mb, 5);
-        assert(session_peer_mobs(&s, 3, 2, 5, &seen) == v2 && seen.rec[0].x == 9.0f);
-        mb.gen = 7;
+        assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
+        /* a replayed MOBS counter is not */
+        struct w3c_packet replay = mb;
+        seal_as(&replay, &keys, 5);
+        assert(feed_dropped(&s, replay, 5) == 0);
+        mb.seq = 6;
+        mb.mobs.rec[0].x = -5.0f;
+        struct w3c_packet bad = mb; /* a bad MAC is reported as an auth failure, as for a STATE */
+        seal_as(&bad, &keys, 6);
+        bad.sealed[w3c_sealed_size(W3C_MOBS) - 1] ^= 1;
+        assert(feed_dropped(&s, bad, 5) == 3);
+        assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
+        struct w3c_packet old = mb; /* the member of generation 7 sending a MOBS that says generation 6 */
+        uint8_t inst[W3C_INSTANCE_SIZE] = {3, 0, 0, 0, 0, salt};
+        w3c_put_u32(inst + 1, 7);
+        old.gen = 6;
+        w3c_seal(&old, &keys, inst, 6);
+        session_on_packet(&s, &old, 5); /* authentic, so its counter is spent; on_mobs must still refuse it */
+        assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
         mb.token = TOKEN + 1; /* another token */
         feed(&s, mb, 5);
-        assert(session_peer_mobs(&s, 3, 2, 5, &seen) == v2);
+        assert(session_peer_mobs(&s, 3, 0, 5, &seen) != 0 && seen.rec[0].x == 2.0f);
         assert(session_peer_mobs(&s, 2, 2, 5, &seen) == 0); /* ourselves */
         feed(&s, gen_pkt(W3C_LEAVE, 3, 6, 7), 6);
         assert(session_peer_mobs(&s, 3, 2, 6, &seen) == 0 && session_peer_mobs(&s, 3, 0, 6, &seen) == 0);
@@ -587,6 +604,24 @@ int main(void)
         assert(session_peer_mobs(&s, 3, 2, 7, &seen) == 0 && session_peer_mobs(&s, 3, 0, 7, &seen) == 0);
         feed(&s, gen_pkt(W3C_STATE, 3, 7, 8), 8); /* a new membership starts without the old mobs */
         assert(session_peer_mobs(&s, 3, 2, 8, &seen) == 0);
+    }
+
+    /* a slot not refreshed for W3C_MOBS_MAX_AGE_MS is gone while the STATEs keep coming */
+    {
+        joined(&s);
+        struct w3c_mobs seen;
+        struct w3c_packet mb = gen_pkt(W3C_MOBS, 3, 1, 7);
+        mb.mobs.encounter = 0xF0000001u;
+        mb.mobs.slot = 1;
+        mb.mobs.count = 1;
+        mb.mobs.rec[0].id = 5;
+        mb.mobs.rec[0].template = 1;
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1);
+        feed(&s, mb, 100);
+        assert(session_peer_mobs(&s, 3, 1, 100 + W3C_MOBS_MAX_AGE_MS, &seen) != 0);
+        feed(&s, gen_pkt(W3C_STATE, 3, 2, 7), 600);
+        feed(&s, gen_pkt(W3C_STATE, 3, 3, 7), 1101);
+        assert(session_peer_mobs(&s, 3, 1, 1101, &seen) == 0);
     }
 
     /* sealed STATE and LOOK (docs/protocol-security.md, section 4): nothing changes before a good MAC */

@@ -62,6 +62,7 @@ struct w3c_peer {
     uint32_t look_seen;           /* bit per slot: a LOOK of this membership arrived for it */
     uint32_t look_changes;        /* counts every new or changed slot, across memberships and LEAVEs */
     struct w3c_mobs mobs[W3C_MOB_SLOTS]; /* the latest MOBS per slot of this membership */
+    uint32_t mobs_heard_ms[W3C_MOB_SLOTS]; /* when it arrived */
     uint32_t mobs_seq[W3C_MOB_SLOTS];    /* its counter (low 32 bits, 0 -> 1); 0 = none arrived */
 };
 
@@ -104,6 +105,8 @@ int session_take_echo_report(struct w3c_session *s);
 /* A peer not heard from for this long counts as gone: the relay's single LEAVE may have been lost.
  * Matches the relay's member timeout. */
 #define W3C_PEER_TIMEOUT_MS 10000
+/* A MOBS slot not refreshed for this long is gone (the sender refreshes each of up to 4 slots every 200 ms). */
+#define W3C_MOBS_MAX_AGE_MS 1000
 
 /* A LEAVE blocks STATEs of its generation for this long: enough for any reordering, and a relay whose generations
  * went back (clock step, wrap) cannot silence a slot for good. */

@@ -110,6 +110,7 @@ static void clear_extras(struct w3c_peer *peer)
     peer->look_seen = 0;
     memset(peer->mobs, 0, sizeof peer->mobs);
     memset(peer->mobs_seq, 0, sizeof peer->mobs_seq);
+    memset(peer->mobs_heard_ms, 0, sizeof peer->mobs_heard_ms);
 }
 
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
@@ -148,18 +149,20 @@ static void on_look(struct w3c_session *s, const struct w3c_packet *p)
 }
 
 /* A MOBS counts only for the membership whose STATEs we accepted, as a LOOK; the latest of a slot wins. */
-static void on_mobs(struct w3c_session *s, const struct w3c_packet *p)
+static void on_mobs(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
     struct w3c_peer *peer = &s->peers[p->player];
     if (!peer->present || p->gen != peer->gen || p->mobs.slot >= W3C_MOB_SLOTS)
         return; /* w3c_body_get rejects a bad slot; it indexes the arrays below */
     peer->mobs[p->mobs.slot] = p->mobs;
     peer->mobs_seq[p->mobs.slot] = p->seq != 0 ? p->seq : 1;
+    peer->mobs_heard_ms[p->mobs.slot] = now_ms;
 }
 
 int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t now_ms, struct w3c_mobs *out)
 {
-    if (slot < 0 || slot >= W3C_MOB_SLOTS || !session_peer_alive(s, id, now_ms) || s->peers[id].mobs_seq[slot] == 0)
+    if (slot < 0 || slot >= W3C_MOB_SLOTS || !session_peer_alive(s, id, now_ms) || s->peers[id].mobs_seq[slot] == 0 ||
+        now_ms - s->peers[id].mobs_heard_ms[slot] > W3C_MOBS_MAX_AGE_MS)
         return 0;
     *out = s->peers[id].mobs[slot];
     return (int)s->peers[id].mobs_seq[slot]; /* wraps above INT_MAX; scripts only compare for change */
@@ -342,7 +345,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         else if (p->type == W3C_LOOK)
             on_look(s, p);
         else
-            on_mobs(s, p);
+            on_mobs(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {
         struct w3c_peer *peer = &s->peers[p->player];
         if (peer->present && peer_current(peer, now_ms) && (int32_t)(p->gen - peer->gen) < 0)
