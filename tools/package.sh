@@ -18,14 +18,14 @@ rm -f "dist/$name.zip" "dist/$name.zip.sha256"
 python3 -I - "dist/$name.zip" "$name" "vendor/$wnb_name-$wnb_ver.zip" <<'PY'
 import os, sys, zipfile
 dest, prefix, wnb = sys.argv[1:]
-files = ["LICENSE", "README.md", "docs/howto.md", "server/Dockerfile", "third_party/monocypher/LICENCE.md",
+files = ["LICENSE", "README.md", "docs/howto.md", "docs/testers.md", "docs/release-testing.md", "server/Dockerfile", "third_party/monocypher/LICENCE.md",
          "tools/install.sh", "tools/install.ps1", "tools/install.cmd", "tools/third_party.txt",
          "tools/launch/windows.cmd", "tools/launch/windows.ps1", "tools/launch/linux.sh",
          "out/witcher3-coop.asi", "out/relay", "out/config/w3coop.xml"]
 for root, _, names in os.walk("out/scripts"):  # only our scripts: no stray files, no symlinks out of the tree
     files += [p for p in (os.path.join(root, n) for n in names) if p.endswith(".ws") and not os.path.islink(p)]
 readme = ("Put the WitcherNativeBridge download from Nexus Mods (mods/13743) here, named exactly\r\n"
-          f"{os.path.basename(wnb)}\r\nThen run tools\\install.cmd. See docs\\howto.md.\r\n")
+          f"{os.path.basename(wnb)}\r\nThen run tools\\install.cmd. See docs\\testers.md.\r\n")
 with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
     def add(path, data, mode):
         i = zipfile.ZipInfo(f"{prefix}/{path}", (2020, 1, 1, 0, 0, 0))

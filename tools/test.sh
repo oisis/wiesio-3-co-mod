@@ -20,6 +20,9 @@ if tools/build.sh 2>/dev/null || [[ ! -f out/fakeclient ]]; then
     rm -f test-results/out-in-use.pid; echo "FAIL build.sh rebuilt out/ during an in-game test" >&2; exit 1
 fi
 rm -f test-results/out-in-use.pid
+# The relay image tag is the chart's appVersion and the relay accepts only its own mod version: it must equal VERSION
+chart_app=$(sed -nE 's/^appVersion: *"?([0-9.]+)"?.*/\1/p' deploy/helm/witcher3-coop-relay/Chart.yaml)
+[[ "$chart_app" == "$(<VERSION)" ]] || { echo "FAIL Chart.yaml appVersion '$chart_app' != VERSION $(<VERSION)" >&2; exit 1; }
 mapfile -t sh_files < <(find tools -name '*.sh' | sort)
 # A shellcheck on PATH (GitHub runners have one) avoids Docker Hub, whose anonymous pulls fail on shared runner IPs
 if command -v shellcheck >/dev/null; then

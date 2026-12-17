@@ -4,7 +4,7 @@ A co-op mod for The Witcher 3: Wild Hunt Remastered on PC. Two to five players s
 other, travel together and later fight, talk and finish quests together. PvP (invasions and similar) comes
 after co-op works.
 
-How to run it: [docs/howto.md](docs/howto.md).
+How to test it: [docs/testers.md](docs/testers.md). Everything else: [docs/howto.md](docs/howto.md).
 
 ## Status
 
@@ -35,7 +35,7 @@ In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
   at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
   through a wall; the bitten player sees the bite on their screen.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.0 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.1 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 - Death in a session. A player who dies while in a session is knocked out instead: they lie for about 9 s and get up
@@ -116,7 +116,7 @@ tools/install.sh          install on Linux and Steam Deck
 tools/third_party.txt     pinned versions and checksums of the third-party files
 tools/launch/             launch scripts for Windows and Linux
 vendor/README.txt         where to put WitcherNativeBridge
-docs/howto.md, README.md, LICENSE and the Monocypher licence
+docs/testers.md, docs/howto.md, docs/release-testing.md, README.md, LICENSE and the Monocypher licence
 ```
 
 Two files are not in the zip because we may not ship them. The installer downloads the Ultimate ASI Loader itself.
@@ -124,8 +124,8 @@ WitcherNativeBridge needs a Nexus Mods login, so you download it and put it into
 `vendor/README.txt`. The installers check both against the checksums in `tools/third_party.txt`, back up the game
 files they replace and record everything in `witcher3-coop.install`, so an uninstall restores the folder.
 
-Step by step, from the download to two players in one world: [docs/howto.md](docs/howto.md). Windows players start at
-[Download a release](docs/howto.md#download-a-release).
+Testers: [docs/testers.md](docs/testers.md) is one page from the download to a session on the public relay. The
+full guide, with your own relay and every option: [docs/howto.md](docs/howto.md).
 
 To build from source instead: `tools/build.sh` puts the same files into `out/` (Linux, needs Zig), and
 `tools/package.sh` turns them into the release zip. Details: [docs/howto.md](docs/howto.md#build).

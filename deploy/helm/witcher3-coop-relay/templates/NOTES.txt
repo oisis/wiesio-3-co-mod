@@ -1,4 +1,4 @@
-Relay {{ .Release.Name }} ({{ .Chart.AppVersion }}) listens on UDP {{ .Values.relay.port }} of the node's IPv4 address.
+Relay {{ .Release.Name }} ({{ .Chart.AppVersion }}) is behind Traefik's UDP entryPoint "{{ .Values.traefik.entryPoint }}" (IngressRouteUDP).
 Check:   kubectl -n {{ .Release.Namespace }} logs deploy/{{ .Release.Name }}   (expect a "listening" line)
-Players: set the relay in witcher3-coop.ini to <node public IPv4>:{{ .Values.relay.port }}; the mod version must equal {{ .Chart.AppVersion }}.
-Open UDP {{ .Values.relay.port }} in the host firewall and the provider's network firewall yourself; the chart does not.
+Players: set the relay in witcher3-coop.ini to <node public IPv4>:<the entryPoint's hostPort>; the mod version must equal {{ .Chart.AppVersion }}.
+Open that UDP port in the provider's network firewall yourself; the chart does not.

@@ -83,6 +83,7 @@
 #define W3C_MAGIC 0x4F433357u
 #define W3C_PROTOCOL_VERSION 21
 #define W3C_DEFAULT_PORT 40100
+#define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
 
 #define W3C_HEADER_SIZE 20

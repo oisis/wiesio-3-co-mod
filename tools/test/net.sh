@@ -23,6 +23,9 @@ fc() { out/fakeclient --port "$PORT" "$@"; }
 player_of() { awk '/^ACK/ {print $2}' "$1"; }
 hint_of() { awk '/^HINT/ {print $2; exit}' "$1"; }  # what the relay logs of a session: the top 16 bits of its routing id, not of the code
 count() { grep -c "$1" "$2" || true; }  # grep -c prints 0 but exits 1 on no match
+# grep over the relay log saved to a file: `docker logs | grep -q` fails under pipefail when grep quits at the first
+# match and docker logs gets SIGPIPE, which turns a found line into "missing" (and a negated check into a pass)
+relay_grep() { local f=$TMP/relay-$BASHPID.log; docker logs "$NAME" >"$f" 2>&1; grep "$@" "$f"; }
 wait_both() { local rc=0; wait "$1" || rc=1; wait "$2" || rc=1; return $rc; }  # plain `wait a b` reports only b
 wait_ack() {
     for _ in $(seq 50); do
@@ -60,7 +63,7 @@ case_cookie() {
     fc --session 0x0106000000000106 --bad-cookie --silent >"$TMP/ck" || rc=$?
     [[ $rc == 4 ]] || { echo "--bad-cookie: rc=$rc, want 4 (no reply)"; return 1; }
     grep -q '^CHALLENGE$' "$TMP/ck" || { echo "no CHALLENGE for a JOIN"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q "^join s=$(hint_of "$TMP/ck")\.\.\. " || { echo "relay logged a join for a bad cookie"; return 1; }
+    ! relay_grep -q "^join s=$(hint_of "$TMP/ck")\.\.\. " || { echo "relay logged a join for a bad cookie"; return 1; }
     fc --session 0x0106000000000106 --silent >"$TMP/ck2" || { echo "good cookie: exit $?"; return 1; }
     grep -Eq '^ACK 1$' "$TMP/ck2" || { echo "want player 1 after the bad cookie: $(cat "$TMP/ck2")"; return 1; }
 }
@@ -77,7 +80,7 @@ case_bad-token() {
     ! grep -q "^LOOK $ida " "$b" || { echo "B got a LOOK with a bad token"; return 1; }
     ! grep -q "^MOBS $ida " "$b" || { echo "B got a MOBS with a bad token"; return 1; }
     ! grep -q "^LEAVE $ida " "$b" || { echo "a LEAVE with a bad token removed A"; return 1; }
-    ! docker logs "$NAME" 2>&1 | grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
+    ! relay_grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "relay logged a leave for A"; return 1; }
     fc --session 105 --record --bad-token --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
     ! grep -q '^PONG' "$r" || { echo "PONG for a bad token"; return 1; }
     fc --session 105 --record --seconds 3 >"$r" || { echo "recorder failed"; return 1; }
@@ -120,7 +123,7 @@ case_flood() {
     [[ $(count "^LOOK $ida " "$b") -gt 0 ]] || { echo "B got no LOOK from A"; return 1; }
     local hint
     hint=$(hint_of "$a")
-    docker logs "$NAME" 2>&1 | grep -Eq "^limit s=$hint\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
+    relay_grep -Eq "^limit s=$hint\.\.\. p=$ida .* dropped [0-9]+$" || { echo "no limit line for A"; return 1; }
     (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=$hint\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
 }
 
@@ -254,7 +257,7 @@ case_timeout() {
     fc --session 0x0401000000000401 --seconds 14 >"$b" & pb=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     grep -q "^LEAVE $(player_of "$a") " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^timeout s=$(hint_of "$a")\.\.\. p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
+    relay_grep -q "^timeout s=$(hint_of "$a")\.\.\. p=$(player_of "$a") " || { echo "no timeout line in relay log"; return 1; }
 }
 
 case_leave() {
@@ -268,7 +271,7 @@ case_leave() {
     ida=$(player_of "$a")
     [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
     grep -q "^LEAVE $ida " "$b" || { echo "B got no LEAVE for A"; return 1; }
-    docker logs "$NAME" 2>&1 | grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "no leave line in relay log"; return 1; }
+    relay_grep -q "^leave s=$(hint_of "$b")\.\.\. p=$ida " || { echo "no leave line in relay log"; return 1; }
     ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
     gl=$(awk -v id="$ida" '$1 == "LEAVE" && $2 == id {print $3; exit}' "$b")
     gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")

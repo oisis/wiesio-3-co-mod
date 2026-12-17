@@ -240,7 +240,8 @@ installer refuses to run while the game is running.
 
 ## Point the game at the relay
 
-Every player creates a text file `witcher3-coop.ini` in the game's `bin/x64_dx12` folder (next to `witcher3.exe`).
+By default the game uses the public relay `w3pvp.oisis.pl` (port 40100), so you can skip this section. To use your own
+relay, every player creates a text file `witcher3-coop.ini` in the game's `bin/x64_dx12` folder (next to `witcher3.exe`).
 The installer does not create it, and uninstall leaves it in place.
 
 ```ini
@@ -250,7 +251,7 @@ port=40100
 
 | Key | Value |
 |---|---|
-| `relay` | The relay's IPv4 address (such as `203.0.113.10`) or full host name with at least one dot (such as `relay.example.org`). `localhost` also works, for a relay on the same PC. No IPv6. Required: without it the plugin does no networking. |
+| `relay` | The relay's IPv4 address (such as `203.0.113.10`) or full host name with at least one dot (such as `relay.example.org`). `localhost` also works, for a relay on the same PC. No IPv6. Optional: without it the plugin uses the public relay `w3pvp.oisis.pl`. For your own relay, set it to that relay's address. |
 | `port` | Optional, 1 to 65535, default 40100. |
 | `session` | Optional, exactly 16 hex digits, not all 0. Joins that session at every game start. Most players leave it out and use the options page instead (see below). |
 
@@ -383,8 +384,9 @@ apart from the "joined as Player n" message.
 
 ### Step by step
 
-1. The relay runs (`docker logs witcher3-coop-relay` shows `listening 40100`) and every player can reach its UDP port.
-2. Every player has installed the same build, has `relay=` in `witcher3-coop.ini` and starts the game with the launch
+1. With your own relay: it runs (`docker logs witcher3-coop-relay` shows `listening 40100`) and every player can reach
+   its UDP port. The default public relay needs nothing.
+2. Every player has installed the same build, uses the same relay (the default one, or `relay=` in `witcher3-coop.ini`) and starts the game with the launch
    script.
 3. Player 1, the host, loads a save, opens the options menu, picks the **Co-op** page and turns on **New session**.
    Close the menu: changes take effect within a second once you are back in the game. A message shows the new code in
@@ -410,8 +412,8 @@ Status messages you may see:
 | Co-op: relay unreachable, still trying | no answer from the relay at all |
 | Co-op: relay address not found, still trying | the `relay=` name does not resolve |
 | Co-op: the relay runs another mod version | the relay (or you) runs another version; see [Troubleshooting](#version-mismatch) |
-| Co-op: no free slot, retrying | the session already has 5 players, or the relay's per-address limit is reached |
-| Co-op: no relay, set relay= in witcher3-coop.ini | the options page cannot go online without a relay |
+| Co-op: no free slot, retrying | the session already has 5 players, or the relay is full (on your own relay: its per-address limit is reached) |
+| Co-op: networking is off, see witcher3-coop.log | the options page cannot go online: the plugin switched networking off, usually a bad key in the ini |
 | Co-op: set all 16 code digits (not all 0) or turn on New session | Online was turned on without a full code |
 | Player n is in the session (, in <place>) | another player is in your session, in your area or in the place named |
 | Player n left the session | no word from that player for 30 s: went offline, quit the game or lost the connection (a shorter loading screen says nothing) |
@@ -476,7 +478,7 @@ Check, in this order:
    `Enabled=false`, the game turned the mod off after a script compile failure. It stays off even after the cause is
    fixed: delete that section, or the whole file, and start again. The usual cause is a missing bridge (step 3). Other
    script mods that change the same game code can also break compilation: test with no other script mods.
-5. `net off: no config` in the plugin log: no `witcher3-coop.ini` in `bin/x64_dx12`, or no `relay=` line in it. On
+5. `net off: bad relay`, `bad port` or `bad session` in the plugin log: a bad value in `witcher3-coop.ini`. On
    Windows, check for a hidden `.txt` extension.
 
 ### The game build is not supported
