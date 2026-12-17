@@ -1,6 +1,6 @@
 # M6 design proposal: quests and story together
 
-Status: 2026-12-17. Proposals 1 to 3 decided by the implementing session under the owner's delegation (the owner may
+Status: 2026-12-17. Proposals 1 and 2 decided (proposal 3 deferred) by the implementing session under the owner's delegation (the owner may
 overturn them; Planowanie reviews). It answers the M6 goal in `ROADMAP.md` ("quests progress for the whole party")
 with the facts from the T161 read: `docs/re/witcherscript-api.md` §6 (facts, journal, quest graphs, two saves), §7
 (dialogs and scenes), and `docs/m5-design.md` section 4a (quest NPCs keep their tags).
@@ -40,8 +40,10 @@ A member shows it as a notice ("Host's quest: <title> updated"). It never writes
 comes from the member's own journal entry with that tag when it has one; otherwise the notice shows the tag.
 
 - It adds one reliable event kind, so the protocol and the VERSION change; the relay is not touched.
-- Testable on one machine: the fakeclient sends QUEST events, and the game's own `OnQuestEvent` fires on a fixture
-  save when a quest starts (spike).
+- Testable on one machine: the fakeclient sends QUEST events, and an objective activated in memory on the fixture
+  save fires `OnQuestObjectiveEvent` at once (T163, `docs/re` §6.2; loading the save fires no `OnQuestEvent`).
+- A member's own journal titles the quest only when it has the quest active (`GetEntryByTag` gives NULL for
+  inactive entries, T163); otherwise the notice shows the tag, which is the quest's English base name.
 - Next, by risk: dialog scenes for the party (§7: the host's choice reaches members who stand in the scene) and the
   quest NPCs by tag for that, then join-in-progress.
 

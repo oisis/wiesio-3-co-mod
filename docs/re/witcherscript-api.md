@@ -23,7 +23,7 @@ General rules seen in code (VERIFIED):
   `CR4Game.OnTick` instead.
 - No vanilla file uses annotations. What works in loose scripts is in §1.7 (VERIFIED in game, T7/T8).
   In short: wrap events and timer functions with the keyword `function`; `timer function` in a wrap and
-  reading an added field through `theGame.` do not compile.
+  reading an added field through `theGame.` failed once (T99; but see the next bullets: such reads often compile).
 - `any` cannot be a variable name (`var any : bool;` disables the mod with a compile error, T55, 2026-12-14).
 - `state` cannot be a variable name either (keyword of `state X in Y`; compile error, T57, 2026-12-15).
 - A field of a call's result does not compile: `npc.GetWorldPosition().Z` disabled the mod (T159, 2026-12-17; no
@@ -758,6 +758,20 @@ supply `quest function`s (386 in `quests/quest_function.ws`, `latent` ones inclu
 :209, `ResetFactQuest` :3111, `RemoveFactQuest` :3120, `CloneFactQuest` :3127, `TryToAddUniqueFact` :5197; global
 functions, so `@wrapMethod` does not reach them) and `CQuestScriptedCondition` subclasses
 (`quests/quest_condition.ws:6`). No API to read quest-graph progress or the active phase.
+
+In the game (T163 spike `quest_probe`, 1 run, 2026-12-17, fixture white-orchard, Polish game; probe diff not committed):
+- Five quests are active on the fixture; `GetTrackedQuest()` is "Q001 Find Yennefer". The journal tree is quest ->
+  phase -> objective -> map pin; `GetAllChildren` walks it. VERIFIED.
+- `GetUniqueScriptTag()` is never empty there: for quests and objectives it is the `baseName` ("Q001 Find Yennefer",
+  "Ask Nilfgaardians about Yennefer"); some phases and description groups add a GUID ("prologue village 439B8ECE-…",
+  53 characters). Tags hold spaces. VERIFIED.
+- `GetEntryByTag(tag)` gives the same entry back only for activated entries (status above 0); for inactive ones it
+  returns NULL. A member can thus title a host's quest from its own journal only when it has that quest active.
+- Status as int: 0 inactive, 1 active, 2 success (3 failed by the enum's order, not seen).
+- Titles: `GetLocStringById(quest.GetTitleStringId())` gives the localized title ("Bez i agrest").
+- `ActivateEntry(objective, JS_Active, true, false)` on an inactive objective fires, at once and in the same call,
+  `OnTrackedQuestObjectivesUpdated` and `OnQuestObjectiveEvent(quest, objective)` (vanilla's `Journal` log lines).
+  Loading the fixture fires only `OnQuestTrackingStarted` and `OnTrackedQuestObjectiveHighlighted`, no `OnQuestEvent`.
 
 ### 6.2a Two saves that differ (T161 read, INFERRED from the API)
 - Safe to mirror from another game: reading journal status, the tracked quest and its objectives; the HUD quest
