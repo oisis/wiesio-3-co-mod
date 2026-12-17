@@ -3,12 +3,15 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.10.1
 
+- Every player and the relay need 0.10.1: the relay refuses 0.10.0. The public relay `w3pvp.oisis.pl` runs 0.10.1.
 - Windows: `Witcher3Coop.exe` does the whole setup in one window, in English or Polish. It finds the game in Steam, GOG
   or Epic (or the folder you pick), shows whether the game version, the VC++ runtime, WitcherNativeBridge and the mod
   are in order, helps you get WitcherNativeBridge from Nexus Mods, installs, uninstalls, starts the game and writes the
   problem report. The scripts in `tools\` still work and install the same files.
+- Windows scripts: they find GOG and Epic copies as well as Steam, so `-GameDir` is only needed when they do not, and
+  a Steam library on a drive that is gone no longer stops them.
 
 ## 0.10.0
 
