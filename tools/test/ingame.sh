@@ -201,8 +201,8 @@ case $SCENARIO in
         --seconds 86400)
         SECOND=(--orbit 3 --orbit-speed 0.5 --follow --orbit-peer 2 --duel-at 20 7 1 1 --duel-at 26 7 1 1 --duel-at 32 7 1 1
         --duel-at 38 7 1 1 --duel-at 44 7 1 1 --duel-at 50 7 1 1 --duel-at 56 7 1 1 --duel-at 62 7 1 1 --seconds 86400) ;;
-    # T176b: the orbiter is the host (player 1); it starts the duel at 80 s and ends it without a winner at 140 s (reason
-    # distance); between them the script swings six times at its puppet and each swing that reaches is claimed to it
+    # T176b: the orbiter is the host (player 1); we challenge it (the script), it starts the duel at 80 s and ends it without a
+    # winner at 140 s (reason distance); between them the script swings six times at its puppet and each swing that reaches is claimed to it
     duel_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
         --duel-at 80 3 1 0 --duel-at 140 4 0 5 --seconds 86400) ;;
     # T176b: we are player 1; player 2 (swings every 1 s: swing n at n s) challenges 3 at 30 s, player 3 accepts at 36 s of its

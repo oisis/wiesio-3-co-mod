@@ -90,7 +90,7 @@ One new EVENT kind DUEL (reliable, three ints):
   damage manager would bring back the victim's dodge, parry and Quen, which rule 6 keeps out. Armour, dodge, parry and
   Quen do not change it.
 - Reasons for op 4 and for refusals (logged like HIT refusals, first three, then once per 5 s): `knockout`, `forfeit`,
-  `cancel`, `left`, `distance`, `area`, `mount` (mounted, swimming or sailing), `quiet` (no STATE for 2 s: a loading
+  `cancel`, `left`, `distance`, `area`, `mount` (mounted, swimming or sailing), `quiet` (no STATE for 10 s: a loading
   screen), `pack` (a monster pack attacks), `down` (knocked out outside the duel), `busy` (in a duel, or a challenge
   pending), `far` (more than 10 m at a challenge or accept), `lapsed` (no answer in 30 s), `self` (a challenge to
   oneself or to an absent player); for hit claims `no-duel`, `no-swing`, `reach`, `rate`, `down`.
@@ -103,6 +103,9 @@ One new EVENT kind DUEL (reliable, three ints):
    - a challenge to me is pending: accept it. The notice named the challenger ("Player 1 challenges you to a duel");
    - my own challenge is pending: cancel it (op 8);
    - otherwise: challenge the nearest present player within 10 m.
+
+   A Duel toggle within 15 s after our own duel ended (any reason) starts nothing (notice, log `toggle ignored`): the
+   toggle is read only when the options menu closes, and the duel may have ended meanwhile (`quiet`).
 
    The host refuses a challenge (op 4 to the challenger, with the reason) when either player is in a duel, has a
    challenge pending (sent or received), is down, is mounted, swimming or sailing, or is under attack by a monster
@@ -124,7 +127,9 @@ One new EVENT kind DUEL (reliable, three ints):
    duel".
 4. The host also ends a duel on a forfeit, either player leaving the session, more than 30 m apart for 10 s,
    different areas, either player mounted, swimming or sailing, either knocked out outside the duel (`down`, as by a
-   monster), no STATE from either for 2 s (a loading screen), or a monster pack attacking either (the pack is the host's
+   monster), no STATE from either for 10 s (a loading screen, or the options menu: the game is paused there, so its player timers
+   stop and no STATE goes out while a player forfeits or accepts with the Duel toggle; a visit over 10 s ends the duel
+   without a winner), or a monster pack attacking either (the pack is the host's
    world, and both fight it). A host that was in a loading screen itself ends its own duels first, before it reads the
    claims queued meanwhile.
 5. Every game also ends its own duel, and drops a pending challenge, without waiting for the host: when the world
@@ -181,6 +186,7 @@ duel point. Signs come after the first duel is played on two machines, reusing t
     start, the puppet neutral and not attackable, no lock.
   - `duel_referee`: three players, two fakeclients; the game referees a duel between them: accept, three hits that
     reach only the victim, the forfeit ends it; the referee itself has no duel, lock or health change.
-  - Not automated, D11 in `docs/release-testing.md`: the refusal `far`, an authority change and the `quiet` local end,
+  - Not automated, D11 in `docs/release-testing.md`: the host as the attacker (`W3CDuelOwnClaim` with the authority 0: each
+    side once as the host), the refusal `far`, an authority change and the `quiet` local end,
     the referee's `distance` end and a player leaving.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.

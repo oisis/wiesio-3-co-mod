@@ -3851,6 +3851,9 @@ var w3cDuelTestSwung : int;  // duel_attack: tries that swung (our action counte
 @addField(CR4Player)
 var w3cDuelTestAimed : bool;  // duel_attack: placed in front of the puppet, the swing next
 
+@addField(CR4Player)
+var w3cDuelTestBlocked : int;  // duel_attack: placements skipped, a wall or fence between us and the puppet
+
 // Our health in percent after `step` hits of duel_member's 9, 7, 5, 3 points left: 100, 90, 70, 50, 30.
 function W3CTestDuelPct(step : int) : float
 {
@@ -4151,6 +4154,8 @@ function W3CTestDuelMember() : bool
 function W3CTestDuelAttack() : bool
 {
 	var puppet : CNewNPC;
+	var pp : Vector;
+	var mp : Vector;
 	var msg : string;
 
 	if (w3cMobTestPhase == 0)  // joined under player 1 and its puppet is up
@@ -4160,7 +4165,12 @@ function W3CTestDuelAttack() : bool
 				+ ", authority " + IntToString(W3CWorldAuthority()));
 		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
 			return false;
+		if (theGame.W3CDuelOpponent() != 0)
+			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead)");
 		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
+		theGame.W3CDuelToggle();  // we challenge it: a start is taken only from a player we asked or who asked us
+		if (theGame.W3CDuelTarget() != 1)
+			return W3CTestGhostFail("the toggle did not challenge player 1, target " + IntToString(theGame.W3CDuelTarget()));
 		w3cMobTestPhase = 1;
 		w3cTestTime = 0.0;
 		return false;
@@ -4179,6 +4189,7 @@ function W3CTestDuelAttack() : bool
 		w3cMobTestNext = 2.0;
 		w3cMobTestTries = 0;
 		w3cDuelTestSwung = 0;
+		w3cDuelTestBlocked = 0;
 		w3cDuelTestAimed = false;
 		return false;
 	}
@@ -4193,10 +4204,14 @@ function W3CTestDuelAttack() : bool
 			puppet = W3CDuelPuppet(1);
 			if (!puppet)
 				return W3CTestGhostFail("the host's puppet is gone");
+			pp = puppet.GetWorldPosition();
+			mp = GetWorldPosition();
 			LogChannel('W3C', "W3C-TEST-INFO duel try " + IntToString(w3cMobTestTries) + " in state "
 				+ NameToString(GetCurrentStateName()) + ", dist " + FloatToStringPrec(VecDistance2D(GetWorldPosition(),
 				puppet.GetWorldPosition()), 2) + ", angle " + FloatToStringPrec(AbsF(AngleDistance(GetHeading(),
-				VecHeading(puppet.GetWorldPosition() - GetWorldPosition()))), 1));
+				VecHeading(puppet.GetWorldPosition() - GetWorldPosition()))), 1) + ", dz "
+				+ FloatToStringPrec(pp.Z - mp.Z, 2) + ", line "
+				+ W3CTestBool(W3CMobLineClear(GetWorldPosition(), puppet.GetWorldPosition())));
 			w3cDuelTestAimed = false;
 			w3cDuelTestSeq = w3cActionSeq;
 			w3cMobTestNext = w3cTestTime + 1.5;
@@ -4208,6 +4223,7 @@ function W3CTestDuelAttack() : bool
 		if (w3cMobTestTries > 0 && w3cActionSeq != w3cDuelTestSeq)
 		{
 			w3cDuelTestSwung += 1;
+			w3cDuelTestSeq = w3cActionSeq;  // counted once: a skipped placement comes back here
 			LogChannel('W3C', "W3C-TEST-INFO duel swing " + IntToString(w3cDuelTestSwung) + " counter " + IntToString(w3cActionSeq));
 		}
 		if (w3cMobTestTries >= 10 || w3cDuelTestSwung >= 5)
@@ -4224,7 +4240,17 @@ function W3CTestDuelAttack() : bool
 			return W3CTestGhostFail("the host's puppet is gone");
 		// 1.4 m behind it along our own heading, so we face it: in a combat state the player keeps its heading through a
 		// teleport (the rotation given is not taken), and the teleport takes a frame (T176b runs)
-		TeleportWithRotation(puppet.GetWorldPosition() - VecFromHeading(GetHeading()) * 1.4, GetWorldRotation());
+		pp = puppet.GetWorldPosition();
+		mp = pp - VecFromHeading(GetHeading()) * 1.4;
+		if (!W3CMobLineClear(mp, pp))  // a fence or a wall between (the fixture's spot is by a house): the swing would
+		{                              // rightly claim nothing; wait for the orbiting puppet to come clear
+			w3cDuelTestBlocked += 1;
+			if (w3cDuelTestBlocked > 20)
+				return W3CTestGhostFail("no clear line to the puppet in 20 s");
+			w3cMobTestNext = w3cTestTime + 1.0;
+			return false;
+		}
+		TeleportWithRotation(mp, GetWorldRotation());
 		w3cDuelTestAimed = true;
 		w3cMobTestTries += 1;
 		w3cMobTestNext = w3cTestTime + 0.5;
