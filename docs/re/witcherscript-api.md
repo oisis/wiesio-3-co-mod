@@ -26,6 +26,12 @@ General rules seen in code (VERIFIED):
   reading an added field through `theGame.` do not compile.
 - `any` cannot be a variable name (`var any : bool;` disables the mod with a compile error, T55, 2026-12-14).
 - `state` cannot be a variable name either (keyword of `state X in Y`; compile error, T57, 2026-12-15).
+- A field of a call's result does not compile: `npc.GetWorldPosition().Z` disabled the mod (T159, 2026-12-17; no
+  vanilla file does it). Assign the result to a variable first (`pos = npc.GetWorldPosition(); pos.Z`).
+- Reading another class's added field is not always an error: `theGame.w3cLeadNotices` and `theGame.w3cPeerShown[1]`
+  (`@addField(CR4Game)` in `w3c_puppet.ws`) read from `CR4Player` methods in `w3c_test.ws` compile (VERIFIED 2026-12-17,
+  `host_leave`, `ghost_leave`). What made the T99 case fail is UNKNOWN (the field's file coming later in the compile
+  order is one guess): prefer an accessor method, and compile once before relying on such a read.
 - Main-menu hook: `CR4GuiManager.OnEnteredMainMenu()` (`game/gui/r4guimanager.ws:714`), called from
   `CR4CommonMainMenuBase.OnConfigUI` (`commonMainMenuBase.ws:25`); runs on every launch before any save is loaded.
 

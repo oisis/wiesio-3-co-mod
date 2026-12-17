@@ -2429,11 +2429,54 @@ function W3CTestMobPuppetHit() : string
 // mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 10 --effect 1) orbits us and sends two HITs
 // that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
 // wolf of the pack dies.
+@addField(CR4Player)
+var w3cTestReachNpc : CNewNPC;  // mob_hit_host: the wolf moved out of the fakeclient's reach
+
+@addMethod(CR4Player)
+function W3CTestMobHitFar() : bool
+{
+	var area : int;
+	var n : int;
+	var k : int;
+	var id : int;
+	var dist : float;
+	var before : float;
+
+	if (w3cTestTime < 1.0)
+		return false;
+	for (k = 0; k < w3cMobHostNpc.Size(); k += 1)  // its record now (the list changes as monsters come and go)
+		if (w3cMobHostNpc[k] == w3cTestReachNpc)
+			id = w3cMobHostId[k];
+	if (!w3cTestReachNpc || !w3cTestReachNpc.IsAlive())
+		return W3CTestGhostFail("the wolf moved out of reach is gone");
+	W3C_PeerSeq(2);
+	area = (int)W3C_Peer(2, 5);
+	dist = VecDistance2D(Vector(W3C_Peer(2, 0), W3C_Peer(2, 1), 0.0, 1.0), w3cTestReachNpc.GetWorldPosition());
+	if (dist <= W3CMobHitReach())
+	{
+		if (w3cTestTime > 10.0)
+			return W3CTestGhostFail("the wolf is " + FloatToStringPrec(dist, 1) + " m from the fakeclient after its teleport");
+		return false;
+	}
+	n = w3cMobHitRefused;
+	before = w3cTestReachNpc.GetHealth();
+	if (id == 0)
+		return W3CTestGhostFail("the wolf moved out of reach is no longer sent");
+	W3CMobHostHit(true, area, 2, 1, id, W3CTestMobEnc(), 5);
+	if (w3cMobHitRefused != n + 1 || w3cTestReachNpc.GetHealth() != before)
+		return W3CTestGhostFail("a HIT from " + FloatToStringPrec(dist, 1) + " m: refused " + IntToString(w3cMobHitRefused - n)
+			+ ", health " + FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(w3cTestReachNpc.GetHealth(), 1));
+	LogChannel('W3C', "W3C-TEST-INFO a HIT from " + FloatToStringPrec(dist, 1) + " m refused");
+	LogChannel('W3C', "W3C-TEST PASS mob_hit_host");
+	return true;
+}
+
 @addMethod(CR4Player)
 function W3CTestMobHitHost() : bool
 {
 	var slot : int;
 	var i : int;
+	var pos : Vector;
 	var npc : CNewNPC;
 	var area : int;
 	var n : int;
@@ -2463,6 +2506,8 @@ function W3CTestMobHitHost() : bool
 		}
 		return false;
 	}
+	if (w3cMobTestPhase == 3)  // the teleport has landed: a HIT from 45 m
+		return W3CTestMobHitFar();
 	if (w3cTestTime > 90.0)
 		return W3CTestGhostFail("refused " + IntToString(w3cMobHitRefused) + ", applied " + IntToString(w3cMobHitApplied)
 			+ " in 90 s");
@@ -2496,8 +2541,13 @@ function W3CTestMobHitHost() : bool
 				W3CMobHostHit(true, area + 1, 2, 1, w3cMobHostId[slot * W3CMobMax() + i], w3cMobHostEnc[slot], 5);
 				if (w3cMobHitRefused != n + 4)
 					return W3CTestGhostFail(IntToString(w3cMobHitRefused - n) + " of 4 bad HITs refused");
-				LogChannel('W3C', "W3C-TEST PASS mob_hit_host");
-				return true;
+				// T159: `reach` by distance too (above: by world): that wolf 35 m from the fakeclient, then its HIT
+				w3cTestReachNpc = npc;
+				pos = npc.GetWorldPosition();  // a field of a call's result does not compile
+				npc.Teleport(Vector(W3C_Peer(2, 0) + 35.0, W3C_Peer(2, 1), pos.Z, 1.0));  // still in our scan
+				w3cMobTestPhase = 3;
+				w3cTestTime = 0.0;
+				return false;
 			}
 		}
 	}
