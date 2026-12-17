@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
@@ -1266,6 +1266,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobNonhost())
 			return;
 	}
+	else if (scenario == 'host_leave')
+	{
+		if (!W3CTestHostLeave())
+			return;
+	}
 	else if (scenario == 'mob_host')
 	{
 		if (!W3CTestMobHost())
@@ -2496,6 +2501,74 @@ function W3CTestMobHitHost() : bool
 			}
 		}
 	}
+	return false;
+}
+
+@addField(CR4Player)
+var w3cTestLeadBase : int;  // host_leave: lead notices before the authority left
+
+// T158: player 1 (the authority, the orbiter) sends the wolf pack, then quits (LEAVE) mid-fight: the pack goes back to
+// our game, we lead the world and the player is told, still in the session.
+@addMethod(CR4Player)
+function W3CTestHostLeave() : bool
+{
+	var slot : int;
+
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));  // the pack's spot (section 1.9)
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the takeover, as in mob_client
+	{
+		if (w3cTestTime > 90.0 || (w3cTestTime > 5.0 && W3C_PeerSeq(1) == 0))
+			return W3CTestGhostFail("harness: no takeover while player 1 was here: " + W3CTestMobState());
+		if (w3cTestTime < 20.0 || W3CTestMobUp() != 6 || W3CWorldAuthority() != 1)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO mob takeover at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 2;
+		w3cTestLeadBase = theGame.w3cLeadNotices;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // player 1 quits
+	{
+		if (w3cTestTime > 180.0)
+			return W3CTestGhostFail("harness: player 1 did not leave");
+		if (W3C_PeerSeq(1) != 0)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO authority left at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (W3C_Status() != 2)
+		return W3CTestGhostFail("we left the session (status " + IntToString(W3C_Status()) + ")");
+	if (w3cMobTestPhase == 4)  // our own pack back, as after mob_client's release
+	{
+		if (W3CTestMobLocal(W3CTestMobEnc()) == 0)
+		{
+			if (w3cTestTime > 45.0)
+				return W3CTestGhostFail("none of our wolves 45 s after the release");
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO local wolves of the pack " + IntToString(W3CTestMobLocal(W3CTestMobEnc()))
+			+ " at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		LogChannel('W3C', "W3C-TEST PASS host_leave");
+		return true;
+	}
+	if (w3cTestTime > 15.0)
+		return W3CTestGhostFail("15 s after the authority left: " + W3CTestMobState() + ", lead " + IntToString(W3CWorldAuthority())
+			+ ", lead notices " + IntToString(theGame.w3cLeadNotices - w3cTestLeadBase));
+	for (slot = 0; slot < w3cMobEnc.Size(); slot += 1)
+		if (w3cMobEnc[slot] != 0)
+			return false;
+	if (W3CTestMobUp() != 0 || W3CWorldAuthority() != 0 || theGame.w3cLeadNotices <= w3cTestLeadBase)
+		return false;
+	LogChannel('W3C', "W3C-TEST-INFO released after " + FloatToStringPrec(w3cTestTime, 1) + " s");
+	w3cMobTestPhase = 4;
 	return false;
 }
 

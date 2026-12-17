@@ -70,7 +70,17 @@ from the templates, so they should be).
 
 ### 5. Host migration
 
-Still part of M5 in `ROADMAP.md`; this research did not cover it.
+Checked on one machine (T157, `host_leave`, 2026-12-17). The world authority is whoever has the lowest id among the
+present players (`W3CWorldAuthority`). When it quits (its LEAVE), the members see that within a tick; on a lost
+connection they see it after the plugin's 10 s peer timeout. Each member then releases every pack: the puppets go, the
+encounter comes back on, and its own wolves are back within 30 s. The next player by id leads the world, and its own
+monsters go out as MOBS. Nothing is carried over: what was hurt or killed in the fight starts again from each game's own
+state. Since T158 the player sees "Player n left: you lead the world now" (or "Player m leads").
+
+Not done, and the reason for it: a real handover (the new authority takes over the puppets where they are, with their
+health and ids) needs the old authority's full state on every member, and the loot keys (proposal 1) depend on the
+authority's ids. The release is simple, it is safe and it already works. A handover waits until two-machine tests show
+that a reset fight is a real problem.
 
 ## First M5 group, if the owner agrees
 

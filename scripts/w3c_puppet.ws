@@ -1420,6 +1420,45 @@ function W3CPeerGoneTime() : float
 	return 30.0;
 }
 
+// The world authority (W3CWorldAuthority: monsters, time and weather) the player was last told of, 0 = we or none.
+@addField(CR4Game)
+var w3cLeadShown : int;
+
+@addField(CR4Game)
+var w3cLeadNotices : int;  // "you lead" / "Player m leads" notices shown (read by host_leave)
+
+// The authority left (no STATE, or its LEAVE): the next player by id leads the world now, and its packs went back to
+// each player's own game (W3CMobTick). Said only when it left: one moving to another world keeps the lead.
+@addMethod(CR4Game)
+function W3CLeadNotice() : void
+{
+	var lead : int;
+	var text : string;
+
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
+	{
+		w3cLeadShown = 0;
+		return;
+	}
+	if (IsLoadingScreenVideoPlaying() || !GetHud())
+		return;
+	lead = W3CWorldAuthority();
+	if (lead == w3cLeadShown)
+		return;
+	if (w3cLeadShown != 0 && W3C_PeerSeq(w3cLeadShown) == 0)
+	{
+		text = "Player " + IntToString(w3cLeadShown) + " left: ";
+		if (lead == 0)
+			text += "you lead the world now (monsters, time and weather)";
+		else
+			text += "Player " + IntToString(lead) + " leads the world now";
+		LogChannel('W3C', "W3C lead from " + IntToString(w3cLeadShown) + " to " + IntToString(lead));
+		GetGuiManager().ShowNotification(text);
+		w3cLeadNotices += 1;
+	}
+	w3cLeadShown = lead;
+}
+
 // A session switch (W3CNetNoticeReset) starts anew, so does our own id (we may take a former peer's): nothing is said.
 @addMethod(CR4Game)
 function W3CPeerNoticeReset(id : int) : void
@@ -1440,6 +1479,7 @@ function W3CPeerNoticeReset(id : int) : void
 		w3cPeerShown[id] = false;
 		w3cPeerGoneSince[id] = 0.0;
 	}
+	w3cLeadShown = 0;
 	w3cAloneSince = 0.0;
 	w3cAloneShown = false;
 }
@@ -1664,4 +1704,5 @@ function W3CPuppetTick(area : int) : void
 		}
 	}
 	theGame.W3CAloneNotice(anyone);
+	theGame.W3CLeadNotice();
 }
