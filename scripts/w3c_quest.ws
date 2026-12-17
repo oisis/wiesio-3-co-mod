@@ -81,14 +81,20 @@ function W3CQuestSend(journalQuest : CJournalQuest, objective : CJournalQuestObj
 }
 
 @addField(CR4Player)
-var w3cQuestSnapAt : array<float>;  // per peer id while we lead: when we saw it come (0 not yet, -1 snapshot sent)
+var w3cQuestSnapAt : array<float>;  // per peer id while we lead: when it was first present (0 not yet, -1 snapshot sent)
+
+@addField(CR4Player)
+var w3cQuestLeadAt : float;  // when we last became the world authority (0: we do not lead)
 
 @addField(CR4Player)
 var w3cQuestSnapshots : int;  // tests
 
-// Join in progress (T170): a member that comes while we lead (or all members, when we become the authority) gets our
-// tracked quest and its highlighted objective once, as a QUEST with status 1, 3 s after we first see it, so that its
-// own view of us (W3CWorldAuthority) is there when the QUEST arrives. Every frame per peer from W3CPuppetTick.
+// Join in progress (T170): a member that comes while we lead (or every member, when we become the authority) gets our
+// tracked quest and its highlighted objective once, as a QUEST with status 1, once it has been here 3 s and we have led
+// 12 s: every member's view of a departed host has timed out by then (the plugin's 10 s), so the QUEST is not refused
+// as not-authority. A lower id that is only quiet (a loading screen, W3CPeerGoneTime) keeps the lead: we send nothing.
+// A member is forgotten only when it left (W3CPeerNotice), so its own loading screens bring no second snapshot.
+// Every frame per peer from W3CPuppetTick.
 @addMethod(CR4Player)
 function W3CQuestSnapshot(id : int, present : bool, now : float) : void
 {
@@ -97,36 +103,52 @@ function W3CQuestSnapshot(id : int, present : bool, now : float) : void
 	var objective : CJournalQuestObjective;
 	var title : int;
 	var objId : int;
+	var i : int;
 
 	if (w3cQuestSnapAt.Size() != 6)
 		w3cQuestSnapAt.Resize(6);
-	if (!present || W3C_Status() != 2 || W3C_PlayerId() == 0 || W3CWorldAuthority() != 0)
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
 	{
-		w3cQuestSnapAt[id] = 0.0;  // gone, or we do not lead: it gets a snapshot when it comes back or we lead
+		w3cQuestSnapAt[id] = 0.0;
+		w3cQuestLeadAt = 0.0;
 		return;
 	}
-	if (w3cQuestSnapAt[id] < 0.0)
+	for (i = 1; i < W3C_PlayerId(); i += 1)
+		if (theGame.W3CPeerQuiet(i))
+			return;  // the lead may go back to it: nothing changes yet
+	if (W3CWorldAuthority() != 0)
+	{
+		w3cQuestSnapAt[id] = 0.0;  // when we lead later, everyone gets a snapshot
+		w3cQuestLeadAt = 0.0;
+		return;
+	}
+	if (w3cQuestLeadAt == 0.0)
+		w3cQuestLeadAt = now;
+	if (!theGame.W3CPeerKnown(id))
+	{
+		w3cQuestSnapAt[id] = 0.0;  // left (or not announced yet): it gets one when it comes
+		return;
+	}
+	if (!present || w3cQuestSnapAt[id] < 0.0)
 		return;
 	if (w3cQuestSnapAt[id] == 0.0)
-	{
 		w3cQuestSnapAt[id] = now;
+	if (now - w3cQuestSnapAt[id] < 3.0 || now - w3cQuestLeadAt < 12.0 || theGame.IsLoadingScreenVideoPlaying())
 		return;
-	}
-	if (now - w3cQuestSnapAt[id] < 3.0)
-		return;
-	w3cQuestSnapAt[id] = -1.0;
 	jm = theGame.GetJournalManager();
 	tracked = jm.GetTrackedQuest();
-	if (!tracked)
+	if (!tracked || tracked.GetTitleStringId() <= 0)
+	{
+		w3cQuestSnapAt[id] = -1.0;  // nothing tracked: nothing to say
 		return;
+	}
 	title = tracked.GetTitleStringId();
 	objective = jm.GetHighlightedObjective();
-	if (objective && objective.GetParentQuest() == tracked)
+	if (objective && objective.GetParentQuest() == tracked && objective.GetTitleStringId() > 0)
 		objId = objective.GetTitleStringId();
-	if (title <= 0 || objId < 0)
-		return;
 	if (W3C_SendEvent(id, 5, title, objId, 1) == 0)
-		return;
+		return;  // the reliable window is full: again next frame
+	w3cQuestSnapAt[id] = -1.0;
 	w3cQuestSnapshots += 1;
 	LogChannel('W3C', "W3C quest snapshot " + IntToString(title) + " " + IntToString(objId) + " to " + IntToString(id));
 }

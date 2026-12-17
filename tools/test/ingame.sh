@@ -478,6 +478,8 @@ check_quest() {
         local snap
         snap=$(grep -oE 'W3C quest snapshot [0-9]+ [0-9]+ to 2[[:space:]]*$' "$SLOG" | awk '{ print $4, $5 }')
         [[ $(grep -c . <<<"$snap") == 1 && -n $snap ]] || { echo "not exactly one 'W3C quest snapshot ... to 2'"; return 1; }
+        [[ ${snap% *} == "${sent% *}" && ${snap#* } -gt 0 && ${snap#* } != "${sent#* }" ]] \
+            || { echo "the snapshot ($snap) is not the tracked quest ${sent% *} with its highlighted objective"; return 1; }
         awk -v sq="${snap% *}" -v so="${snap#* }" -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++
                 if (n == 1 && $2 == 1 && $4 == sq && $5 == so && $6 == 1) ok++
                 if (n >= 2 && n <= 3 && $2 == 1 && $4 == q && $5 == o && $6 == n - 1) ok++ }

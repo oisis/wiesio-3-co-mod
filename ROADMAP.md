@@ -87,7 +87,7 @@ Goal: monsters in combat and the NPCs of dialogs and quests are shared; loot is 
 (`docs/m5-design.md`).
 - Monster loot: every player's puppet of a monster drops that player's own loot, once.
 - Containers and money stay in each player's save; giving gold to another player later.
-- Identity of dialog and quest NPCs across machines (for M6).
+- Identity of dialog and quest NPCs across machines: not needed for M6 (`docs/m6-design.md` 2b).
 - Host migration when the host leaves.
 - Not a goal: townspeople. About 55 NPCs round one village square, schedules native to the engine; each player keeps
   their own.

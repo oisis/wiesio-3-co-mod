@@ -1414,6 +1414,20 @@ function W3CNetAloneTime() : float
 	return 60.0;
 }
 
+// Peer id was announced and has not left (W3CPeerNotice).
+@addMethod(CR4Game)
+function W3CPeerKnown(id : int) : bool
+{
+	return w3cPeerShown.Size() == 6 && w3cPeerShown[id];
+}
+
+// Peer id was announced, is quiet now (no STATE), and has not been quiet W3CPeerGoneTime yet.
+@addMethod(CR4Game)
+function W3CPeerQuiet(id : int) : bool
+{
+	return W3CPeerKnown(id) && W3C_PeerSeq(id) == 0;
+}
+
 // A shown peer quiet this long left (a load or fast travel keeps it quiet longer than the plugin's 10 s peer timeout).
 function W3CPeerGoneTime() : float
 {

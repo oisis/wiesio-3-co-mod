@@ -68,11 +68,12 @@ carry. So:
 ### 2b. Join in progress, and why no quest NPCs by tag (T170, T171)
 
 - A member that comes while the authority leads, or every member when a new player becomes the authority (the host
-  left), gets the authority's tracked quest and its highlighted objective once, as a QUEST with status 1, 3 s after
-  the authority first sees it: the member has the authority's STATE by then, so the QUEST is not refused as
-  `not-authority` (§2). The member shows it as the usual notice ("Player 1's quest X, new objective: Y"; " updated"
+  left), gets the authority's tracked quest and its highlighted objective once, as a QUEST with status 1, when it has
+  been there 3 s and the authority has led 12 s: every member has the authority's STATE by then and has timed out a
+  departed host (10 s), so the QUEST is not refused as `not-authority` (§2). A lower player that is only quiet (a
+  loading screen) keeps the lead, so nothing is sent; a member's own loading screens bring no second snapshot. The member shows it as the usual notice ("Player 1's quest X, new objective: Y"; " updated"
   when no objective is highlighted). No protocol change. Tested by `quest_host` (the snapshot reaches the orbiter
-  before the other QUESTs).
+  before the other QUESTs); a re-join and a lead change only in the owner's acceptance (D10).
 - Quest NPCs by tag (ROADMAP M5, T154) are not built: nothing in M6 needs an NPC's identity across machines. Quest
   progress travels as title ids (§2); a dialog's NPC is named from the member's own world (2a); members never play
   the host's scenes. They come back only with proposal 3, if a mirrored quest needs an NPC moved on members.
