@@ -52,7 +52,7 @@ Tools per task:
 | Task | Needs |
 |---|---|
 | Build | Linux with bash and Zig (the version is in [CLAUDE.md](../CLAUDE.md#toolchain-and-commands)) |
-| Install on Linux or Steam Deck | Steam with Proton, `protontricks` (Arch: `pacman -S protontricks`; Steam Deck: from Discover), `unzip`, `sha256sum`, `python3`, `curl` |
+| Install on Linux or Steam Deck | Steam with Proton, GTK 3 for the window (else `out/launcher-cli`), `curl`; `protontricks` only for the VC++ runtime (Arch: `pacman -S protontricks`; Steam Deck: from Discover) |
 | Install on Windows | Windows PowerShell, which comes with Windows |
 | Relay | a machine with Docker that all players can reach, normally on a public IPv4 address |
 
@@ -520,8 +520,9 @@ Press Uninstall in the launcher (or `out/launcher-cli uninstall`, `--dry-run` fi
 `witcher3-coop.install`, removes what the install added, puts the `.w3c-backup` files back and removes the folders it
 created, if they are empty.
 
-Not removed: the `dinput8` override in the Proton prefix (`user.reg.w3c-backup` there is the file from before the
-install), your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
+Not removed: the `dinput8` override in the Proton prefix (to drop it, delete the `"dinput8"="native,builtin"` line under
+`[Software\\Wine\\DllOverrides]` in its `user.reg` with the game closed; `user.reg.w3c-backup` is the whole file from
+before the install, so restoring it also undoes later changes), your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
 entry and the game's compiled script cache (`content/content0/x64.final.redscripts`, which the game rebuilds). Delete
 the ini by hand if you no longer need it. Saves made with the mod should load without it; release scenario A4 in
 [release-testing.md](release-testing.md) checks that.

@@ -554,7 +554,7 @@ static int set_override(const char *pfx)
     size_t n;
     char *reg = read_file(join(p, pfx, "user.reg"), &n);
     if (reg == NULL) {
-        return fail(CORE_FAIL, "cannot read %s", p);
+        return fs_fail("read", p);
     }
     const char *end, *body = ovr_section(reg, &end), *line = body ? ovr_line(body, end) : NULL;
     size_t at = n, cut = 0; /* insert at, replacing cut bytes */
@@ -1028,7 +1028,9 @@ static int fetch_pin(const struct pin *p)
         }
         say("download %s -> %s", p->url, zip);
         if (!g_dry) {
-            sys_mkdir(join(dir, g_app, "vendor"));
+            if (!sys_mkdir(join(dir, g_app, "vendor")) && !sys_is_dir(dir)) { /* a release folder we may not write */
+                return fs_fail("create", dir);
+            }
             snprintf(part, sizeof part, "%s.part", zip);
             int r = !sys_download(p->url, part)     ? (sys_denied() ? fs_fail("download to", part)
                                                                     : fail(CORE_DOWNLOAD, "download failed: %s", p->url))
@@ -1201,7 +1203,8 @@ int core_install(const char *game, int dry)
     /* WitcherNativeBridge 2.0.2 is built with MSVC 14.40 and crashes on an older VC++ runtime (docs/re/native-bridge.md) */
     const char *fix = sys_runtime_dll(p, sizeof p)
                           ? "\nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe"
-                          : "\nfix: protontricks " CORE_APP_ID " -q vcrun2022";
+                          : "\nfix: protontricks " CORE_APP_ID " -q vcrun2022 (Protontricks from Discover: flatpak run "
+                            "com.github.Matoking.protontricks " CORE_APP_ID " -q vcrun2022)";
     if (!runtime_dll(g_game, p)) {
         info("skip runtime check (no Proton prefix next to the game)");
     } else {
@@ -1294,6 +1297,9 @@ int core_install(const char *game, int dry)
         return r;
     }
 
+    if (!g_dry && sys_game_running()) { /* started during the download */
+        return fail(CORE_RUNNING, "the game is running, close it first");
+    }
     if (game_exists(MANIFEST) && (r = remove_install()) != CORE_OK) { /* a re-install must never back up our own files */
         return r;
     }
@@ -1550,7 +1556,7 @@ static void report_line(FILE *f, const struct names *names, const char *line)
             put(&a, s, 2 + word);
             put(&a, "USER", 4);
             s += 2 + word + user;
-        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && strchr("\\/\"", s[1 + me_len]) != NULL) {
+        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && strchr("\\/\" \t", s[1 + me_len]) != NULL) {
             put(&a, s, 1);
             put(&a, "USER", 4);
             s += 1 + me_len;

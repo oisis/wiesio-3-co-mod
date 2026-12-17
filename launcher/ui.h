@@ -109,9 +109,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
                               "it, then press Install / Update.",
         [T_VC_HOWTO_PROTON] = "Protontricks installs the VC++ runtime into the game's Proton prefix (Steam Deck: "
                               "install Protontricks from Discover first). In a terminal run\n\n"
-                              "protontricks 292030 -q vcrun2022\n\nthen come back here.",
-        [T_ERR_DENIED_LINUX] = "Your user cannot change this game folder. Choose a folder you own or fix its "
-                               "permissions.",
+                              "protontricks 292030 -q vcrun2022\n\n(Protontricks from Discover: flatpak run "
+                              "com.github.Matoking.protontricks 292030 -q vcrun2022), then come back here.",
+        [T_ERR_DENIED_LINUX] = "Your user cannot change a folder the launcher needs (the log says which). "
+                               "Choose a game folder you own, or fix the permissions.",
         [T_HELP_TEXT_LINUX] =
             "1. Game folder: a Steam copy is found by itself. Otherwise press Browse and choose the folder with "
             "bin/x64_dx12/witcher3.exe.\n\n"
@@ -212,9 +213,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
                               "zamknij ją i naciśnij Zainstaluj / Aktualizuj.",
         [T_VC_HOWTO_PROTON] = "Środowisko VC++ do prefiksu Protona gry instaluje Protontricks (na Steam Decku najpierw "
                               "zainstaluj Protontricks z Discover). W terminalu uruchom\n\n"
-                              "protontricks 292030 -q vcrun2022\n\ni wróć tutaj.",
-        [T_ERR_DENIED_LINUX] = "Twój użytkownik nie może zmieniać tego folderu gry. Wybierz folder, który należy do "
-                               "ciebie, albo popraw jego uprawnienia.",
+                              "protontricks 292030 -q vcrun2022\n\n(Protontricks z Discover: flatpak run "
+                              "com.github.Matoking.protontricks 292030 -q vcrun2022) i wróć tutaj.",
+        [T_ERR_DENIED_LINUX] = "Twój użytkownik nie może zmieniać folderu, którego potrzebuje launcher (który, "
+                               "pokazuje dziennik). Wybierz folder gry, który należy do ciebie, albo popraw uprawnienia.",
         [T_HELP_TEXT_LINUX] =
             "1. Folder gry: kopię ze Steam launcher znajduje sam. W innym razie naciśnij Wybierz i wskaż folder z "
             "bin/x64_dx12/witcher3.exe.\n\n"

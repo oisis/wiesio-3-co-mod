@@ -13,7 +13,7 @@ This is a development build. Back up your saves first and play on a save you can
   one, tell us whether the mod loaded.
 - Every player in a session needs the same release, and it must match the relay's version. When the game says
   "Co-op: the relay runs another mod version", download the newest release and install it again.
-- Linux or Steam Deck: Steam with Proton, plus `protontricks`, `unzip`, `sha256sum`, `python3` and `curl`.
+- Linux or Steam Deck: Steam with Proton and `curl`; `protontricks` only if the launcher asks for the VC++ runtime.
 - Windows: nothing extra. The Windows path has not been run on a real PC yet, so every report helps.
 
 ## 1. Download

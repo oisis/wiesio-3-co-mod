@@ -78,7 +78,7 @@ WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
 echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test, out/Witcher3Coop.exe"
 # The Linux window: GTK 3 of this machine, linked against glibc 2.31's symbols so it also starts on older distros and
 # SteamOS (libgtk-3.so.0 comes from the player's system). Headers as -isystem: -Werror is for our code.
-if pkg-config --exists gtk+-3.0; then
+if command -v pkg-config >/dev/null && pkg-config --exists gtk+-3.0; then
     GTK=(-target x86_64-linux-gnu.2.31)
     read -ra gtk_flags < <(pkg-config --cflags --libs gtk+-3.0 | sed -E 's/(^| )-I/\1-isystem /g')
     "$ZIG" build-obj -OReleaseSmall -fstrip "${GTK[@]}" -femit-bin=out/obj/zigstd-gtk.o launcher/zigstd.zig

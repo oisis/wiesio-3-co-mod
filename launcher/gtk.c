@@ -187,13 +187,14 @@ static void get_wnb(void)
         if (message(text, GTK_MESSAGE_INFO, GTK_BUTTONS_OK_CANCEL) != GTK_RESPONSE_OK) {
             return;
         }
+        have = sys_downloads_dir(downloads, sizeof downloads); /* the browser may have just made it */
         r = have ? core_wnb_search(downloads, zip, sizeof zip) : 0;
         if (r < 0) {
             snprintf(text, sizeof text, T[T_WNB_OTHER], core_wnb_version());
             message(text, GTK_MESSAGE_WARNING, GTK_BUTTONS_OK);
         }
     }
-    if (r != 1 && !choose(GTK_FILE_CHOOSER_ACTION_OPEN, T[T_WNB_PICK], downloads, zip, sizeof zip)) {
+    if (r != 1 && !choose(GTK_FILE_CHOOSER_ACTION_OPEN, T[T_WNB_PICK], have ? downloads : NULL, zip, sizeof zip)) {
         return;
     }
     int ir = core_wnb_import(zip);

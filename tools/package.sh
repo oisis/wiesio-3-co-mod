@@ -10,7 +10,7 @@ cd "$(dirname "$0")/.."
 VERSION=$(<VERSION)
 for f in out/witcher3-coop.asi out/relay out/config/w3coop.xml out/scripts out/Witcher3Coop.exe out/Witcher3Coop \
     out/launcher-cli; do
-    [[ -e $f ]] || { echo "package: $f missing, run tools/build.sh first" >&2; exit 1; }
+    [[ -e $f ]] || { echo "package: $f missing, run tools/build.sh first (out/Witcher3Coop needs the GTK 3 development files: pkg-config gtk+-3.0)" >&2; exit 1; }
 done
 read -r wnb_name wnb_ver _ < <(grep '^wnb ' tools/third_party.txt)
 name=witcher3-coop-$VERSION

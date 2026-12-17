@@ -113,11 +113,17 @@ static const char *home(void)
     return h && h[0] ? h : pw ? pw->pw_dir : "";
 }
 
-const char *sys_user_name(void)
+const char *sys_user_name(void) /* once: the report asks for every line */
 {
-    struct passwd *pw = getpwuid(getuid());
-    const char *u = pw ? pw->pw_name : getenv("USER");
-    return u ? u : "";
+    static char name[256];
+    static int done;
+    if (!done) {
+        struct passwd *pw = getpwuid(getuid());
+        const char *u = pw ? pw->pw_name : getenv("USER");
+        snprintf(name, sizeof name, "%s", u ? u : "");
+        done = 1;
+    }
+    return name;
 }
 
 /* Runs argv[0] from PATH, in dir (NULL: here). wait: until it exits, then 1 for exit code 0; otherwise detached (its
@@ -140,6 +146,10 @@ static int spawn(char *const argv[], const char *dir, int wait)
             char e = 1;
             (void)!write(fds[1], &e, 1);
             _exit(127);
+        }
+        int null = wait ? -1 : open("/dev/null", O_RDWR);
+        for (int fd = 0; null >= 0 && fd <= 2; fd++) { /* detached: not on our terminal or a caller's pipe */
+            dup2(null, fd);
         }
         if (dir == NULL || chdir(dir) == 0) {
             execvp(argv[0], argv);
@@ -168,7 +178,7 @@ int sys_download(const char *url, const char *dest)
     }
     fclose(f);
     char *argv[] = {"curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
-                    "--max-time", "600", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
+                    "--max-time", "180", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
     return spawn(argv, NULL, 1);
 }
 
@@ -185,12 +195,19 @@ static int read_proc(const char *pid, const char *what, char *out, size_t cap)
     char p[SYS_PATH];
     snprintf(p, sizeof p, "%s/%s/%s", proc_root(), pid, what);
     int fd = open(p, O_RDONLY | O_CLOEXEC);
-    ssize_t n = fd >= 0 ? read(fd, out, cap - 1) : -1;
+    size_t n = 0;
+    for (ssize_t got = 1; fd >= 0 && n < cap - 1 && got != 0;) {
+        got = read(fd, out + n, cap - 1 - n);
+        if (got < 0 && errno != EINTR) {
+            break;
+        }
+        n += got > 0 ? (size_t)got : 0;
+    }
     if (fd >= 0) {
         close(fd);
     }
-    out[n > 0 ? n : 0] = '\0';
-    return n > 0 ? (int)n : 0;
+    out[n] = '\0';
+    return (int)n;
 }
 
 /* calls fn for each process; stops at the first fn that returns 1 */
@@ -233,7 +250,7 @@ static int serves_prefix(const char *pid, const void *prefix)
     int n = read_proc(pid, "environ", env, sizeof env);
     for (const char *v = env; v < env + n; v += strlen(v) + 1) {
         if (strncmp(v, "WINEPREFIX=", 11) == 0) { /* this prefix, or the game's in a sandbox (Flatpak Steam) */
-            size_t len = strcspn(v + 11, "\0"), tail = strlen("/compatdata/292030/pfx");
+            size_t len = strlen(v + 11), tail = strlen("/compatdata/292030/pfx");
             while (len > 1 && v[11 + len - 1] == '/') {
                 len--;
             }
