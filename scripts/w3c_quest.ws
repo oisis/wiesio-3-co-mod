@@ -80,22 +80,32 @@ function W3CQuestSend(journalQuest : CJournalQuest, objective : CJournalQuestObj
 		+ IntToString(sent));
 }
 
-@addField(CR4Player)
+// Snapshot state lives on CR4Game: the player entity is replaced when we travel to another world, the session is not.
+@addField(CR4Game)
 var w3cQuestSnapAt : array<float>;  // per peer id while we lead: when it was first present (0 not yet, -1 snapshot sent)
 
-@addField(CR4Player)
-var w3cQuestLeadAt : float;  // when we last became the world authority (0: we do not lead)
+@addField(CR4Game)
+var w3cQuestSnapSeq : array<int>;  // per peer id: its last STATE counter; a lower one is a new membership (re-join)
 
-@addField(CR4Player)
+@addField(CR4Game)
+var w3cQuestLeadAt : float;  // when we last became the world authority (0: we do not lead, or a loading screen)
+
+@addField(CR4Game)
 var w3cQuestSnapshots : int;  // tests
+
+@addMethod(CR4Game)
+function W3CQuestSnapshots() : int
+{
+	return w3cQuestSnapshots;
+}
 
 // Join in progress (T170): a member that comes while we lead (or every member, when we become the authority) gets our
 // tracked quest and its highlighted objective once, as a QUEST with status 1, once it has been here 3 s and we have led
-// 12 s: every member's view of a departed host has timed out by then (the plugin's 10 s), so the QUEST is not refused
-// as not-authority. A lower id that is only quiet (a loading screen, W3CPeerGoneTime) keeps the lead: we send nothing.
-// A member is forgotten only when it left (W3CPeerNotice), so its own loading screens bring no second snapshot.
-// Every frame per peer from W3CPuppetTick.
-@addMethod(CR4Player)
+// 12 s out of loading screens: every member's view of a departed host has timed out by then (the plugin's 10 s), so
+// the QUEST is not refused as not-authority. A lower id that is only quiet (a loading screen, W3CPeerGoneTime) keeps
+// the lead: we send nothing. A member is forgotten when it left (W3CPeerNotice) or re-joined (its STATE counter starts
+// anew), so its own loading screens bring no second snapshot. Every frame per peer from W3CPuppetTick.
+@addMethod(CR4Game)
 function W3CQuestSnapshot(id : int, present : bool, now : float) : void
 {
 	var jm : CWitcherJournalManager;
@@ -103,18 +113,35 @@ function W3CQuestSnapshot(id : int, present : bool, now : float) : void
 	var objective : CJournalQuestObjective;
 	var title : int;
 	var objId : int;
+	var seq : int;
 	var i : int;
 
 	if (w3cQuestSnapAt.Size() != 6)
+	{
 		w3cQuestSnapAt.Resize(6);
+		w3cQuestSnapSeq.Resize(6);
+	}
 	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
 	{
 		w3cQuestSnapAt[id] = 0.0;
+		w3cQuestSnapSeq[id] = 0;
 		w3cQuestLeadAt = 0.0;
 		return;
 	}
+	if (present)
+	{
+		seq = W3C_PeerSeq(id);
+		if (seq < w3cQuestSnapSeq[id])
+			w3cQuestSnapAt[id] = 0.0;  // a new membership in the slot: it gets its own snapshot
+		w3cQuestSnapSeq[id] = seq;
+	}
+	if (IsLoadingScreenVideoPlaying() || !GetHud())
+	{
+		w3cQuestLeadAt = 0.0;  // the members time us out meanwhile: 12 s more after it
+		return;
+	}
 	for (i = 1; i < W3C_PlayerId(); i += 1)
-		if (theGame.W3CPeerQuiet(i))
+		if (W3CPeerQuiet(i))
 			return;  // the lead may go back to it: nothing changes yet
 	if (W3CWorldAuthority() != 0)
 	{
@@ -124,18 +151,24 @@ function W3CQuestSnapshot(id : int, present : bool, now : float) : void
 	}
 	if (w3cQuestLeadAt == 0.0)
 		w3cQuestLeadAt = now;
-	if (!theGame.W3CPeerKnown(id))
+	if (!W3CPeerKnown(id))
 	{
 		w3cQuestSnapAt[id] = 0.0;  // left (or not announced yet): it gets one when it comes
+		w3cQuestSnapSeq[id] = 0;
 		return;
 	}
-	if (!present || w3cQuestSnapAt[id] < 0.0)
+	if (w3cQuestSnapAt[id] < 0.0)
 		return;
+	if (!present)
+	{
+		w3cQuestSnapAt[id] = 0.0;  // quiet before its snapshot: 3 s again when it is back
+		return;
+	}
 	if (w3cQuestSnapAt[id] == 0.0)
 		w3cQuestSnapAt[id] = now;
-	if (now - w3cQuestSnapAt[id] < 3.0 || now - w3cQuestLeadAt < 12.0 || theGame.IsLoadingScreenVideoPlaying())
+	if (now - w3cQuestSnapAt[id] < 3.0 || now - w3cQuestLeadAt < 12.0)
 		return;
-	jm = theGame.GetJournalManager();
+	jm = GetJournalManager();
 	tracked = jm.GetTrackedQuest();
 	if (!tracked || tracked.GetTitleStringId() <= 0)
 	{

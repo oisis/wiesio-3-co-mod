@@ -36,6 +36,7 @@ NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothin
 RESTART=""   # the relay container restarts when the script asks for it
 UPDATE=""    # the relay is replaced by one at our version when the script asks for it
 QUEST_IDS=""  # quest_member: the title ids of the orbiter's QUEST, as the script must show them
+SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
@@ -157,7 +158,7 @@ case $SCENARIO in
         --seconds 86400) ;;
     # T164: quest_host, we lead and the orbiter's QUEST is refused; quest_member, the orbiter leads and its QUEST is shown
     # (the title ids are those quest_host sends from the fixture: Q001's and its objective "go with Nilfgaardians")
-    quest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 546202 0 1 20 --seconds 86400) ;;
+    quest_host) FIXTURE=white-orchard RELAY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 546202 0 1 20 --seconds 86400) ;;
     quest_member) FIXTURE=white-orchard RELAY=1 EARLY=1 QUEST_IDS="546202 351665" ORBIT=(--orbit 3 --orbit-speed 0.8 --follow
         --world 43200 1 --quest 546202 351665 1 60 --seconds 86400) ;;
     host_leave) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
@@ -478,8 +479,7 @@ check_quest() {
         local snap
         snap=$(grep -oE 'W3C quest snapshot [0-9]+ [0-9]+ to 2[[:space:]]*$' "$SLOG" | awk '{ print $4, $5 }')
         [[ $(grep -c . <<<"$snap") == 1 && -n $snap ]] || { echo "not exactly one 'W3C quest snapshot ... to 2'"; return 1; }
-        [[ ${snap% *} == "${sent% *}" && ${snap#* } -gt 0 && ${snap#* } != "${sent#* }" ]] \
-            || { echo "the snapshot ($snap) is not the tracked quest ${sent% *} with its highlighted objective"; return 1; }
+        [[ $snap == "$SNAP_IDS" ]] || { echo "the snapshot ($snap) is not the fixture's tracked quest and objective ($SNAP_IDS)"; return 1; }
         awk -v sq="${snap% *}" -v so="${snap#* }" -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++
                 if (n == 1 && $2 == 1 && $4 == sq && $5 == so && $6 == 1) ok++
                 if (n >= 2 && n <= 3 && $2 == 1 && $4 == q && $5 == o && $6 == n - 1) ok++ }

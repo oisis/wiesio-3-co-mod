@@ -2800,10 +2800,12 @@ function W3CTestQuest(host : bool) : bool
 				+ IntToString(W3CWorldAuthority()));
 		if (W3C_Status() != 2 || W3C_PeerSeq(peer) == 0 || W3CWorldAuthority() != lead)
 			return false;
-		if (host && w3cQuestSnapshots == 0)  // T170: the orbiter gets our tracked quest first (W3CQuestSnapshot)
+		if (host && theGame.W3CQuestSnapshots() == 0)  // T170: the orbiter gets our tracked quest first
 		{
-			if (w3cTestTime > 60.0)
-				return W3CTestGhostFail("no quest snapshot sent to player 2 in 60 s");
+			if (w3cTestPrevTime == 0.0)
+				w3cTestPrevTime = w3cTestTime;  // the peer and the lead are here: its own 30 s from now
+			if (w3cTestTime - w3cTestPrevTime > 30.0)
+				return W3CTestGhostFail("no quest snapshot sent to player 2 in 30 s");
 			return false;
 		}
 		if (!W3CTestQuestActivate())

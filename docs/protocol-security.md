@@ -304,10 +304,10 @@ Notices are queued (a new quest comes as the quest and its first objective in on
 ones replace the one shown, so a flood cannot grow the queue. A QUEST that arrives before the authority's first STATE
 with its world (right after a join or a lead change) is refused as `not-authority`: that notice is lost. The one
 QUEST the authority sends a member on its own (its tracked quest when the member comes or the authority changes,
-T170) waits for that reason until the member has been there 3 s and the authority has led 12 s (longer than the
-plugin's 10 s peer timeout, so no member still sees a departed host), and not while a lower player is only quiet. It
-is sent once per member until that member leaves (a loading screen is not leaving), so a member provokes another only
-by re-joining, each costing a handshake. A member
+T170) waits for that reason until the member has been there 3 s and the authority has led 12 s out of loading
+screens (longer than the plugin's 10 s peer timeout, so no member still sees a departed host), and not while a lower
+player is only quiet. It is sent once per membership (a loading screen is not leaving; a re-join is a new one), so a
+member provokes another only by re-joining, each costing a handshake. A member
 never writes it into its journal, its facts or its save (`docs/m6-design.md`, `docs/re/witcherscript-api.md` 6.2a), and
 nothing else reads it. Known limits: a modified authority can show any of the game's localized strings in a member's
 notices, as often as EVENTs go (one every 20 ms); a QUEST the reliable window has no room for is dropped (a notice is
