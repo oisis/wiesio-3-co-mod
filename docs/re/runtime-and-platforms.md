@@ -69,6 +69,14 @@ Windows path, `S:\steamapps\common\The Witcher 3\bin\x64_dx12\witcher3.exe -debu
 mentions the name (a reviewer CLI whose prompt quotes it made `ingame.sh` report "already running"). Match the
 anchored path instead: `pgrep -f '^[A-Za-z]:\\.*\\witcher3\.exe( |$)'` (`GAME_RE` in `tools/test/ingame.sh`).
 
+**A launch Steam holds.** **VERIFIED (2026-12-17, `~/.local/share/Steam/logs/console_log.txt`)**: every `-applaunch`
+of 292030 (413 in the log) stops at `LaunchApp waiting for user response to ShowInterstitials`, nothing shows on screen,
+and goes on with `continues with user response "ShowInterstitials"`. Usually that takes 0-15 s; at 02:47:47 it took
+3 min and at 02:58:48 3.5 min; both ended soon after a later run's `-applaunch` (02:50:56 at once, 03:02:17 24 s
+after it), but at 03:03:36 an `-applaunch` every 3 s did not end a 17 s hold early. Whether another `-applaunch`
+releases a hold: UNKNOWN. **VERIFIED**: it keeps the same launch (same ActionID, one game process), so sending it
+again is safe. `tools/test/ingame.sh` sends it every 30 s until the game process exists, for up to 240 s.
+
 **Ways a script can start the game**
 
 | Method | Command | Env from calling shell reaches game? | Notes |

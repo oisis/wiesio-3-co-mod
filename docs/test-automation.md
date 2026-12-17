@@ -38,8 +38,11 @@ How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so f
    the caller's environment to the game, so a file is the channel. The plugin reads it at startup and exposes
    it to scripts through a native function; no file means normal play.
 3. Fixture scenarios: take a sha256 list of every file in `gamesaves/` (kept in the results dir), refuse (exit 2) if `gamesaves/w3cfixture.sav` or `.png` exists, then copy the fixture there under that name. A missing fixture exits 2 (`fixture <name> not found in <dir>`).
-4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U). Once the
-   game process exists, Space is pressed every second until the main menu (item 7); the harness prints
+4. `tools/launch/linux.sh run` (no extra flags; `-silentcrash -noninteractivecrash` are candidates, effect U). Steam
+   holds a launch, sometimes for minutes (`docs/re/runtime-and-platforms.md`): while
+   no game process exists the harness launches again every 30 s (`INGAME_LAUNCH_EVERY`), printing
+   `ingame: no game after N s, launching it again`; after 240 s it exits 2 `ingame: game did not start`, and cleanup
+   waits 60 s for a game Steam may still start, to stop it. Once the game process exists, Space is pressed every second until the main menu (item 7); the harness prints
    `ingame: main menu after N s`.
 5. Scripts in test mode run the scenario (a world scenario: 12 s after the main menu the script loads the save named `w3cfixture`, unpauses the tutorial popup, runs the scenario from a player timer), log `W3C-TEST PASS <name>` or
    `W3C-TEST FAIL <name>: <reason>`, then call `theGame.RequestExit()`. A scenario never saves: `RequestAutoSave` writes

@@ -174,6 +174,7 @@ fi
 # jump, so it stops there. A virtual uinput keyboard: the key goes to the focused window, the game after its launch.
 space_pid=""
 launched=0
+launch_pending=""  # set from the launch until the game process shows up
 start_space() {
     python3 -I tools/test/press_space.py >"$RESULTS/press_space.log" 2>&1 &
     space_pid=$!
@@ -203,6 +204,10 @@ cleanup() {
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     stop_space
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
+    if [[ -n $launch_pending ]]; then  # Steam may still start the game we asked for after we gave up: stop it too
+        echo "ingame: waiting up to 60 s for a game Steam may still start"
+        for _ in $(seq 60); do pgrep -f "$GAME_RE" >/dev/null && break; sleep 1; done
+    fi
     pkill -f "$GAME_RE" || true
     for _ in $(seq 10); do pgrep -f "$GAME_RE" >/dev/null || break; sleep 1; done
     pkill -KILL -f "$GAME_RE" || true
@@ -285,6 +290,7 @@ elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
+launch_pending=1
 tools/launch/linux.sh run
 
 # fresh = file exists and was written after the mark (logs of earlier runs do not count)
@@ -297,12 +303,21 @@ mod_disabled() {
 
 
 
+# Steam holds every launch at "waiting for user response to ShowInterstitials" (console_log.txt), usually for 0-15 s,
+# sometimes minutes, and the two long holds seen ended after a later -applaunch (docs/re/runtime-and-platforms.md). So
+# the launch is sent again every INGAME_LAUNCH_EVERY s (default 30) until the game process shows up, for 240 s; Steam
+# keeps one launch.
 echo "ingame: waiting for the game process"
-for _ in $(seq 120); do
+for i in $(seq 240); do
     pgrep -f "$GAME_RE" >/dev/null && break
     sleep 1
+    if (( i % ${INGAME_LAUNCH_EVERY:-30} == 0 )) && ! pgrep -f "$GAME_RE" >/dev/null; then
+        echo "ingame: no game after $i s, launching it again"
+        tools/launch/linux.sh run
+    fi
 done
 pgrep -f "$GAME_RE" >/dev/null || finish 2 "ingame: game did not start"
+launch_pending=""
 launched=$SECONDS
 start_space
 
