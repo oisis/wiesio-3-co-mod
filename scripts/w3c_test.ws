@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1250,6 +1250,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_hit_host')
 	{
 		if (!W3CTestMobHitHost())
+			return;
+	}
+	else if (scenario == 'nest_host' || scenario == 'nest_client')
+	{
+		if (!W3CTestNestShared())
 			return;
 	}
 	else if (scenario == 'mob_host_nest')
@@ -2583,5 +2588,73 @@ function W3CTestNestFind() : bool
 	if (w3cNestTest.W3CTestNestIntact() || !w3cNestTest.HasTag('WasDestroyed'))
 		return W3CTestGhostFail("the nest was not destroyed by script");
 	LogChannel('W3C', "W3C-TEST PASS nest_find");
+	return true;
+}
+
+// nest_host / nest_client (T130): we stand 12 m from the ghoul nest; the fakeclient (player 2, a member, in nest_host;
+// player 1, the authority, in nest_client) sends a NEST for an unknown nest, then one for this nest. It must be blown
+// here by that NEST, without our XP changing (only the player who set the bomb gets it). In nest_host we then blow a
+// second nest ourselves, which must go out to the member. The harness checks the log.
+@addField(CR4Player)
+var w3cNestTestXp : int;
+
+@addMethod(CR4Player)
+function W3CTestNestShared() : bool
+{
+	var ents : array<CGameplayEntity>;
+	var nest : CMonsterNestEntity;
+	var i : int;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(W3CTestNestPos() + Vector(12.0, 0.0, 1.0, 0.0));
+		w3cNestTestXp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // nest_host: the harness starts the fakeclient here
+		return false;
+	}
+	FindGameplayEntitiesInRange(ents, this, 100.0, 10, '', 0, NULL, 'CMonsterNestEntity');
+	for (i = 0; i < ents.Size() && !nest; i += 1)
+	{
+		nest = (CMonsterNestEntity)ents[i];
+		if (nest && nest.W3CNestHash() != W3CTestNestEnc())
+			nest = NULL;
+	}
+	if (!nest)
+		return W3CTestGhostFail("the nest is not loaded 12 m from it");
+	if (w3cMobTestPhase == 1)
+	{
+		if (nest.W3CNestBlown())
+		{
+			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;  // the explosion's XP comes ~1 s after it starts: wait past it
+		}
+		else if (w3cTestTime > 150.0)
+			return W3CTestGhostFail("the nest was not blown in 150 s");
+		return false;
+	}
+	if (w3cTestTime < 10.0)
+		return false;
+	if (w3cMobTestPhase == 2 && GetWitcherPlayer().GetPointsTotal(EExperiencePoint) != w3cNestTestXp)
+		return W3CTestGhostFail("our XP changed " + IntToString(w3cNestTestXp) + " -> "
+			+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
+	if (w3cMobTestPhase == 2 && theGame.W3CTestWorldScenario() == 'nest_host')
+	{
+		// the authority blows a second nest itself (no animation, as the player's own blow): it goes to the member
+		FindGameplayEntitiesInRange(ents, this, 4000.0, 100, '', 0, NULL, 'CMonsterNestEntity');
+		for (i = 0; i < ents.Size(); i += 1)
+		{
+			nest = (CMonsterNestEntity)ents[i];
+			if (nest && nest.W3CNestHash() == -681126541)  // lw_monster_nest_ghoul5 (docs/re, T125)
+				nest.W3CTestNestBlow();
+		}
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
 }

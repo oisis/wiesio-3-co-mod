@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -104,6 +104,13 @@ case $SCENARIO in
         --mob-radius 20 --mob-turn 0.15 --seconds 86400) ;;
     # the game is the world authority (the recorder joins first but sends no STATE) and sends its wolf pack (T95)
     mob_host) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
+    # T130: we are the authority 12 m from the ghoul nest; the orbiter (player 2) blows it: a NEST for an unknown nest,
+    # then for this one 20 s into its orbit
+    nest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 20 --seconds 86400) ;;
+    # T130: the orbiter is the authority and blows the nest 70 s into its orbit (ours starts ~35 s later, then the
+    # move to the nest)
+    nest_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
+        --nest -1439519343 70 --seconds 86400) ;;
     # T127: the same at the ghoul nest: its ghouls go out as template 2 (scripts/w3c_test.ws, mob_host_nest)
     mob_host_nest) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
     # T126: mob_client with ghoul puppets (template 2) in place of the wolves
@@ -374,6 +381,17 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # mob_host: the recorder must have the pack of 2091581588 as MOBS from the game: at least 200 of them, never more than 8
 # wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
 # the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
+# nest_host, nest_client: the NEST for encounter 1 was refused (unknown-nest) and the nest was blown by the one from
+# the orbiter (player 2 in nest_host, 1 in nest_client); nest_host: our own blow of a second nest reached the orbiter.
+check_nest_shared() {
+    grep -q 'W3C nest refused unknown-nest 1 from' "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
+    grep -qE 'W3C nest blown -1439519343 from [12][[:space:]]*$' "$SLOG" || { echo "the nest was not blown by the orbiter's NEST"; return 1; }
+    [[ $SCENARIO == nest_client ]] && return 0
+    # nest_host: our own blow of a second nest went out to the member, which received it
+    grep -qE 'W3C nest blown -681126541 here, sent 1[[:space:]]*$' "$SLOG" || { echo "our own blow was not sent"; return 1; }
+    awk '$1 == "EVENT" && $3 == 3 { n++ } END { exit !n }' "$RESULTS/fakeclient.log" || { echo "the member got no NEST"; return 1; }
+}
+
 # mob_host_nest: at least 100 MOBS of the nest's encounter from the game, 1-8 records each, every record template 2
 # (ghoul), alive, within 100 m of the nest.
 check_mob_host_nest() {
@@ -514,6 +532,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == ghost_boat_land ]] && [[ $(grep -Ec 'W3C puppet boat refused [1-5]: no water' "$SLOG") != 1 ]]; then
         finish 1 "ingame: ghost_boat_land passed in the script but scriptslog.txt has not exactly one boat refused line"
+    fi
+    if [[ $SCENARIO == nest_host || $SCENARIO == nest_client ]] && ! msg=$(check_nest_shared); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mob_host_nest ]] && ! msg=$(check_mob_host_nest); then
         finish 1 "ingame: mob_host_nest passed in the script but the recording has $msg"
