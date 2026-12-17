@@ -155,6 +155,21 @@ var w3cSceneShown : array<bool>;  // per peer id: a notice was shown for its cur
 @addField(CR4Player)
 var w3cSceneNotices : int;  // tests
 
+// Forgets peer id's scene quietly: offline, re-joining, or the id is ours now (a later player with it starts anew).
+@addMethod(CR4Player)
+function W3CSceneNoticeReset(id : int) : void
+{
+	if (w3cSceneOn.Size() != 6)
+	{
+		w3cSceneOn.Resize(6);
+		w3cSceneAt.Resize(6);
+		w3cSceneShown.Resize(6);
+	}
+	w3cSceneOn[id] = false;
+	w3cSceneShown[id] = false;
+	w3cSceneAt[id] = 0.0;
+}
+
 // Every frame per peer (after its STATE was read): when its scene bit comes on, "Player N is talking to <NPC>" with the
 // NPC that has an interaction scene nearest to it in our own world, in our language; at most one notice per 10 s per
 // peer (a scene's dialog and cutscene parts toggle the bit); the search and the log lines only come with a notice, so a
@@ -166,18 +181,20 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 	var ents : array<CGameplayEntity>;
 	var npc : CNewNPC;
 	var npcName : string;
+	var shownName : string;
 	var best : float;
 	var dist : float;
 	var spot : Vector;
 	var i : int;
 	var text : string;
 
-	if (w3cSceneOn.Size() != 6)
+	if (w3cSceneOn.Size() != 6 || W3C_Status() != 2 || W3C_PlayerId() == 0)
 	{
-		w3cSceneOn.Resize(6);
-		w3cSceneAt.Resize(6);
-		w3cSceneShown.Resize(6);
+		W3CSceneNoticeReset(id);
+		return;
 	}
+	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud())
+		return;  // the edge waits: a notice now would be lost, and the NPCs may not be there yet
 	inScene = present && W3C_PeerSeq(id) != 0 && (((int)W3C_Peer(id, 6)) & 16) != 0;
 	if (inScene == w3cSceneOn[id])
 		return;
@@ -201,11 +218,12 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 			npc = (CNewNPC)ents[i];
 			if (!npc || !npc.HasInteractionScene() || !npc.IsAlive())
 				continue;
+			shownName = npc.GetDisplayName();
 			dist = VecDistance(npc.GetWorldPosition(), spot);
-			if (dist < best)
+			if (shownName != "" && dist < best)
 			{
 				best = dist;
-				npcName = npc.GetDisplayName();
+				npcName = shownName;
 			}
 		}
 	}

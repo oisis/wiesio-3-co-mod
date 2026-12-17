@@ -2613,8 +2613,8 @@ function W3CTestWilli() : CNewNPC
 // dialog_host (T168): we stand by Willi and the orbiter (player 2) next to us; we talk to him (the lines skipped, each
 // choice answered with its last, the goodbye): our STATEs carry W3C_STATE_SCENE during the talk, not after (the harness
 // reads them at the orbiter).
-// dialog_member: the same spot; the orbiter's STATEs carry the bit from 20 to 50 s of its clock: we show
-// "Player 2 is talking to Willi" once and see the bit go off.
+// dialog_member: the same spot; the orbiter's STATEs carry the bit from 20 to 25 s and from 27 to 50 s of its clock: we
+// show "Player 2 is talking to Willi" once (the second talk is within 10 s) and see the bit go off after both.
 @addMethod(CR4Player)
 function W3CTestDialog(host : bool) : bool
 {
@@ -2687,7 +2687,15 @@ function W3CTestDialog(host : bool) : bool
 				+ W3CTestBool(w3cSceneOn.Size() == 6 && w3cSceneOn[2]));
 		if (w3cSceneNotices > 1)
 			return W3CTestGhostFail(IntToString(w3cSceneNotices) + " scene notices for one talk");
-		if (w3cSceneNotices == 0 || w3cSceneOn[2])
+		if (w3cSceneNotices == 1 && w3cMobTestPhase == 2)  // where Willi was when the notice came
+		{
+			LogChannel('W3C', "W3C-TEST-INFO Willi " + FloatToStringPrec(VecDistance(w3cTestDialogNpc.GetWorldPosition(),
+				Vector(W3C_Peer(2, 0), W3C_Peer(2, 1), W3C_Peer(2, 2), 1.0)), 1) + " m from player 2, scene "
+				+ W3CTestBool(w3cTestDialogNpc.HasInteractionScene()) + ", alive " + W3CTestBool(w3cTestDialogNpc.IsAlive()));
+			w3cMobTestPhase = 3;
+			w3cTestPrevTime = w3cTestTime;
+		}
+		if (w3cSceneNotices == 0 || w3cSceneOn[2] || w3cTestTime - w3cTestPrevTime < 32.0)
 			return false;
 	}
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()));
