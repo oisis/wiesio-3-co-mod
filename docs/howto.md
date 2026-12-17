@@ -4,18 +4,25 @@ This guide takes you from the source code to two players in one world. Each step
 Windows part. Read [Status](../README.md#status) first: this is a development build, so play on a save you can lose
 and back up your saves before you start.
 
-What you set up:
+What a player needs: the game with the mod installed and a session code that everybody in the group shares. The
+public relay is the default, so a player needs no `witcher3-coop.ini`. The relay and the ini are for running your own
+relay: one small server in Docker that every player can reach over UDP, and an ini file on every PC that names it.
 
-1. One relay for the group: a small server in Docker that every player can reach over UDP.
-2. On every player's PC: the game with the mod installed, a `witcher3-coop.ini` file that names the relay, and a
-   session code everybody shares.
+Everyone, the relay included, must run the same version: install the release named in the
+[CHANGELOG](../CHANGELOG.md). The relay refuses a player of another version.
 
-Everyone, the relay included, must run the same version: the same release zip, or the same `out/` folder built once
-and given to everybody. Different releases do not talk to each other (0.8.0 and 0.9.0 do not), and the relay refuses a
-player of another version.
+### Back up your saves
+
+Copy the `gamesaves` folder before you play:
+
+- Linux / Steam Deck (Proton): `~/.local/share/Steam/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3/gamesaves`
+- Windows: `Documents\The Witcher 3\gamesaves` in your user folder
+
+Steam Cloud syncs this folder: a bad save can overwrite the good copy in the cloud, so switch Steam Cloud off for the
+game while you test, or keep a copy outside the folder.
 
 Windows players can follow this path from start to finish: [what you need](#what-you-need) → [get the build](#on-windows) →
-[install](#install-on-windows) → [point the game at the relay](#point-the-game-at-the-relay) →
+[install](#install-on-windows) →
 [launch](#launch-on-windows) → [check the logs](#check-that-the-mod-loaded) → [play together](#play-together).
 If you also host the relay on Windows, read [Relay on Windows](#relay-on-windows).
 
@@ -251,7 +258,7 @@ its launcher to. If you are not sure, find
 `install.ps1` directly in PowerShell with the same switches: `-DryRun`, `-Uninstall`, `-GameDir <folder>`. The
 installer refuses to run while the game is running.
 
-## Point the game at the relay
+## Use your own relay (optional)
 
 By default the game uses the public relay `w3pvp.oisis.pl` (port 40100), so you can skip this section. To use your own
 relay, every player creates a text file `witcher3-coop.ini` in the game's `bin/x64_dx12` folder (next to `witcher3.exe`).
@@ -520,10 +527,18 @@ The plugin log shows `relay unreachable, still trying`, or the game says "relay 
 - `relay <name> not resolved, still trying` in the plugin log: the host name does not resolve. Use a full name with a
   dot, or the IPv4 address.
 
+### The game crashes
+
+Run the report (`tools/launch/linux.sh report` on Linux; Windows: `windows.cmd report`) right after the crash and
+send that file. On Linux it lists the recent crash reports and the last crash's time, place and version. The crash
+dumps stay on your PC. The game's crash folder (`AppData/Local/REDEngine/ReportQueue` in the Proton prefix) also holds
+a copy of the save you had loaded, so never post it publicly. Send a dump only when asked, and privately.
+
 ### Version mismatch
 
 The game says "Co-op: the relay runs another mod version" and the plugin log shows `rejected version, trying again
-every 30 s`. The relay accepts only clients of its own mod version and protocol version. Build everything from the
+every 30 s`. On the public relay, install the release named in the [CHANGELOG](../CHANGELOG.md). If the newest
+release is still refused, the relay is being updated: report it. On your own relay: build everything from the
 same commit, install the new build on every PC and rebuild and restart the relay (see
 [Run the relay](#relay-on-linux)). The plugin joins by itself once the relay matches.
 

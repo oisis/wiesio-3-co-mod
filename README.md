@@ -9,8 +9,9 @@ How to test it: [docs/testers.md](docs/testers.md). Everything else: [docs/howto
 ## Status
 
 The mod is in development. Test builds are on the [Releases](https://github.com/oisis/wiesio-3-co-mod/releases) page
-and are marked as pre-releases. There is no public relay yet, so one player or a server has to run it. Play on a save
-you can afford to lose.
+and are marked as pre-releases. A public relay is the default, so a player only installs the mod; running your own
+relay is optional ([docs/howto.md](docs/howto.md#run-the-relay)). Every player and the relay need the same version:
+install the release named in the [CHANGELOG](CHANGELOG.md). Play on a save you can afford to lose.
 
 What works in the code today:
 
@@ -20,6 +21,8 @@ What works in the code today:
   a horse and sailing a boat. They wear the other player's equipment. You get a message when a player arrives in your
   area or leaves it.
 - Time of day and weather follow one player, the world authority.
+- Duels (0.11.0): turn on **Duel** on the Co-op options page to challenge the nearest player. Melee only; ten hits
+  knock the loser out.
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 
@@ -35,7 +38,7 @@ In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
   at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
   through a wall; the bitten player sees the bite on their screen.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.1 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 - Death in a session. A player who dies while in a session is knocked out instead: they lie for about 9 s and get up
