@@ -51,6 +51,7 @@ for t in out/test/*; do
 done
 tools/test/installer.sh
 tools/test/launcher.sh
+tools/test/launcher-wine.sh
 tools/test/report.sh
 
 if ((net)); then

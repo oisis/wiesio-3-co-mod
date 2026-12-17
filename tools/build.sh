@@ -69,7 +69,10 @@ LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
 "$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
     out/obj/zigstd-linux.o
 "$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c out/obj/zigstd-linux.o
-echo "built out/launcher-cli, out/test/launcher_test"
+WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
+"$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -o out/launcher-cli.exe launcher/cli.c launcher/core.c launcher/sys_win.c \
+    out/obj/zigstd-win.obj "${WIN_LIBS[@]}"
+echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test"
 
 if [[ -d scripts ]]; then
     cp -r scripts out/scripts

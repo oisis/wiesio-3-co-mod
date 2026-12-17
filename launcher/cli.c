@@ -11,6 +11,26 @@
 #include "core.h"
 #include "sys.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <shellapi.h>
+
+/* argv as UTF-8: the C runtime's argv is in the ANSI code page, which loses non-ASCII folder names */
+static char **utf8_args(int *argc)
+{
+    wchar_t **w = CommandLineToArgvW(GetCommandLineW(), argc);
+    char **v = calloc((size_t)*argc + 1, sizeof *v);
+    for (int i = 0; w != NULL && v != NULL && i < *argc; i++) {
+        int n = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, NULL, 0, NULL, NULL);
+        v[i] = malloc((size_t)n);
+        if (v[i] == NULL || WideCharToMultiByte(CP_UTF8, 0, w[i], -1, v[i], n, NULL, NULL) == 0) {
+            exit(2);
+        }
+    }
+    return v;
+}
+#endif
+
 static void print(const char *line) { printf("%s\n", line), fflush(stdout); }
 
 static int usage(void)
@@ -22,6 +42,12 @@ static int usage(void)
 
 int main(int argc, char **argv)
 {
+#ifdef _WIN32
+    argv = utf8_args(&argc);
+    if (argv == NULL) {
+        return 2;
+    }
+#endif
     const char *app = ".", *pins_file = NULL, *docs = NULL, *cmd = NULL, *arg = NULL;
     char game[SYS_PATH] = "";
     int dry = 0;
@@ -51,7 +77,7 @@ int main(int argc, char **argv)
     sys_init();
     char *pins = NULL;
     if (pins_file != NULL) {
-        FILE *f = fopen(pins_file, "rb");
+        FILE *f = sys_fopen(pins_file, "rb");
         long n = f && fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
         pins = n >= 0 ? calloc(1, (size_t)n + 1) : NULL;
         if (pins == NULL || fseek(f, 0, SEEK_SET) != 0 || fread(pins, 1, (size_t)n, f) != (size_t)n) {
