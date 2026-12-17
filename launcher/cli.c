@@ -19,14 +19,18 @@
 static char **utf8_args(int *argc)
 {
     wchar_t **w = CommandLineToArgvW(GetCommandLineW(), argc);
-    char **v = calloc((size_t)*argc + 1, sizeof *v);
-    for (int i = 0; w != NULL && v != NULL && i < *argc; i++) {
+    char **v = w ? calloc((size_t)*argc + 1, sizeof *v) : NULL;
+    if (v == NULL) {
+        return NULL;
+    }
+    for (int i = 0; i < *argc; i++) {
         int n = WideCharToMultiByte(CP_UTF8, 0, w[i], -1, NULL, 0, NULL, NULL);
         v[i] = malloc((size_t)n);
         if (v[i] == NULL || WideCharToMultiByte(CP_UTF8, 0, w[i], -1, v[i], n, NULL, NULL) == 0) {
             exit(2);
         }
     }
+    LocalFree(w);
     return v;
 }
 #endif
@@ -89,6 +93,10 @@ int main(int argc, char **argv)
     core_init(app, pins, docs, print);
     if (game[0] == '\0' && !core_find_game(game, sizeof game) && strcmp(cmd, "find") == 0) {
         print("game not found");
+        return CORE_BAD_GAME;
+    }
+    if (game[0] == '\0' && strncmp(cmd, "wnb-", 4) != 0) {
+        print("game not found: pass --game");
         return CORE_BAD_GAME;
     }
     char steam[SYS_PATH], path[SYS_PATH];

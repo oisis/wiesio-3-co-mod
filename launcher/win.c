@@ -163,12 +163,12 @@ static void show_result(int r)
     };
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
-            wchar_t exe[MAX_PATH], args[SYS_PATH + 16], *dir = wide(game_dir());
+            wchar_t exe[SYS_PATH], args[SYS_PATH + 16], *dir = wide(game_dir());
             size_t n = wcslen(dir);
             while (n > 0 && (dir[n - 1] == L'\\' || dir[n - 1] == L'/')) { /* \" would escape the quote */
                 dir[--n] = 0;
             }
-            GetModuleFileNameW(NULL, exe, MAX_PATH);
+            GetModuleFileNameW(NULL, exe, SYS_PATH);
             swprintf(args, SYS_PATH + 16, L"--game \"%ls\"", dir);
             if ((INT_PTR)ShellExecuteW(g_window, L"runas", exe, args, NULL, SW_SHOWNORMAL) > 32) {
                 DestroyWindow(g_window);
@@ -184,7 +184,8 @@ static void show_result(int r)
 
 static void busy(int on)
 {
-    static const int ids[] = {ID_BROWSE, ID_GET_WNB, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_PLAY, ID_REPORT, ID_CLOSE};
+    static const int ids[] = {ID_FOLDER, ID_LANG, ID_BROWSE, ID_GET_WNB, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_PLAY,
+                              ID_REPORT, ID_CLOSE};
     g_busy = on;
     for (size_t i = 0; i < sizeof ids / sizeof *ids; i++) {
         EnableWindow(GetDlgItem(g_window, ids[i]), !on);
@@ -246,9 +247,12 @@ static void get_wnb(void)
     if (r != 1 && !pick_zip(zip, sizeof zip)) {
         return;
     }
-    if (core_wnb_import(zip) == CORE_BAD_SHA) {
+    int ir = core_wnb_import(zip);
+    if (ir == CORE_BAD_SHA) {
         snprintf(text, sizeof text, T[T_WNB_OTHER], core_wnb_version());
         message(text, MB_OK | MB_ICONWARNING);
+    } else {
+        show_result(ir);
     }
 }
 
@@ -276,6 +280,7 @@ static void uninstall(void)
 static void play(void)
 {
     char text[512];
+    refresh(); /* the folder as it is now */
     if (g_st.installed[0] == '\0') {
         message(T[T_NOT_INSTALLED], MB_OK | MB_ICONINFORMATION);
         return;
@@ -381,7 +386,7 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
                 T = UI_TEXT[l];
                 set_texts();
             }
-        } else if (LOWORD(wp) == ID_FOLDER && HIWORD(wp) == EN_KILLFOCUS && !g_busy) {
+        } else if (LOWORD(wp) == ID_FOLDER && HIWORD(wp) == EN_CHANGE && !g_busy) { /* typed or pasted too */
             refresh();
         } else if (HIWORD(wp) == BN_CLICKED) {
             command(LOWORD(wp));
@@ -421,11 +426,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     T = UI_TEXT[g_lang];
 
     /* the release folder is the one this exe is in; --game <dir> comes from the elevated restart */
-    wchar_t exe[MAX_PATH];
-    char app[SYS_PATH], game[SYS_PATH] = "";
-    GetModuleFileNameW(NULL, exe, MAX_PATH);
-    *wcsrchr(exe, L'\\') = 0;
-    WideCharToMultiByte(CP_UTF8, 0, exe, -1, app, sizeof app, NULL, NULL);
+    wchar_t exe[SYS_PATH];
+    char app[SYS_PATH] = ".", game[SYS_PATH] = "";
+    DWORD len = GetModuleFileNameW(NULL, exe, SYS_PATH);
+    wchar_t *slash = len > 0 && len < SYS_PATH ? wcsrchr(exe, L'\\') : NULL;
+    if (slash != NULL) {
+        *slash = 0;
+        if (WideCharToMultiByte(CP_UTF8, 0, exe, -1, app, sizeof app, NULL, NULL) == 0) {
+            snprintf(app, sizeof app, ".");
+        }
+    }
     int argc;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     for (int i = 1; argv != NULL && i + 1 < argc; i++) {

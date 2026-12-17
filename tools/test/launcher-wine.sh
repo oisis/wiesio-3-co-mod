@@ -86,6 +86,6 @@ cli "${args[@]}" uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/lo
 
 # the report goes to Documents\The Witcher 3
 cli "${args[@]}" report >"$tmp/log" || fail "report failed: $(cat "$tmp/log")"
-ls "$WINEPREFIX"/drive_c/users/"$USER"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt >/dev/null 2>&1 ||
+ls "$WINEPREFIX"/drive_c/users/"$(id -un)"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt >/dev/null 2>&1 ||
     fail "no report in Documents: $(cat "$tmp/log")"
 echo "launcher-wine ok"

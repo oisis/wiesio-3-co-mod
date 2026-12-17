@@ -93,6 +93,7 @@ static char *join(char *out, const char *a, const char *b)
     return out;
 }
 
+static int digit(char c) { return c >= '0' && c <= '9'; }
 static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c; }
 
 static int ieq_n(const char *a, const char *b, size_t n)
@@ -507,6 +508,21 @@ int core_steam_game(const char *steam_root, char *out, size_t cap)
     return found;
 }
 
+/* exactly four hex digits at s, or -1 */
+static int hex4(const char *s)
+{
+    int v = 0;
+    for (int i = 0; i < 4; i++) {
+        char c = lower(s[i]);
+        int d = digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+        if (d < 0) {
+            return -1;
+        }
+        v = v * 16 + d;
+    }
+    return v;
+}
+
 /* The string value of "key" in a JSON text, unescaped to UTF-8. */
 static int json_string(const char *json, const char *key, char *out, size_t cap)
 {
@@ -546,18 +562,16 @@ static int json_string(const char *json, const char *key, char *out, size_t cap)
         case 'b': *o++ = '\b'; break;
         case 'f': *o++ = '\f'; break;
         case 'u': {
-            unsigned c;
-            if (sscanf(s + 1, "%4x", &c) != 1) {
+            int c = hex4(s + 1), d;
+            if (c < 0) {
                 return 0;
             }
             s += 4;
-            unsigned d;
-            if (c >= 0xD800 && c < 0xDC00 && s[1] == '\\' && s[2] == 'u' && sscanf(s + 3, "%4x", &d) == 1 && d >= 0xDC00 &&
-                d < 0xE000) {
+            if (c >= 0xD800 && c < 0xDC00 && s[1] == '\\' && s[2] == 'u' && (d = hex4(s + 3)) >= 0xDC00 && d < 0xE000) {
                 c = 0x10000 + ((c - 0xD800) << 10) + (d - 0xDC00);
                 s += 6;
             }
-            put_utf8(&o, c);
+            put_utf8(&o, (unsigned)c);
             break;
         }
         case '\0': return 0;
@@ -581,11 +595,13 @@ static void collect(const char *name, int is_dir, void *ctx)
         return;
     }
     if (l->n == l->cap) {
-        char **grown = realloc(l->v, (l->cap = l->cap * 2 + 16) * sizeof *l->v);
+        size_t cap = l->cap * 2 + 16;
+        char **grown = realloc(l->v, cap * sizeof *l->v);
         if (grown == NULL) {
             return;
         }
         l->v = grown;
+        l->cap = cap;
     }
     l->v[l->n] = malloc(strlen(name) + 1);
     if (l->v[l->n] != NULL) {
@@ -606,7 +622,7 @@ int core_epic_game(const char *manifest_dir, char *out, size_t cap)
 {
     struct names items = {.suffix = ".item"};
     sys_list(manifest_dir, collect, &items);
-    qsort(items.v, items.n, sizeof *items.v, cmp_str);
+    if (items.n > 1) qsort(items.v, items.n, sizeof *items.v, cmp_str);
     int found = 0;
     for (size_t i = 0; i < items.n && !found; i++) {
         char p[SYS_PATH], dir[SYS_PATH];
@@ -867,7 +883,8 @@ static int fetch_pin(const struct pin *p)
         if (!g_dry) {
             sys_mkdir(join(dir, g_app, "vendor"));
             snprintf(part, sizeof part, "%s.part", zip);
-            int r = !sys_download(p->url, part)     ? fail(CORE_DOWNLOAD, "download failed: %s", p->url)
+            int r = !sys_download(p->url, part)     ? (sys_denied() ? fs_fail("download to", part)
+                                                                    : fail(CORE_DOWNLOAD, "download failed: %s", p->url))
                     : !sha_matches(part, p->sha)     ? fail(CORE_BAD_SHA, "sha256 mismatch for %s", p->url)
                     : !sys_rename(part, zip)         ? fs_fail("rename", part)
                                                      : CORE_OK;
@@ -1073,7 +1090,7 @@ int core_install(const char *game, int dry)
     struct names scripts = {.suffix = ""};
     char root[SYS_PATH];
     walk(join(root, g_app, "out/scripts"), "", &scripts);
-    qsort(scripts.v, scripts.n, sizeof *scripts.v, cmp_str);
+    if (scripts.n > 1) qsort(scripts.v, scripts.n, sizeof *scripts.v, cmp_str);
     int any_ws = 0;
     for (size_t i = 0; i < scripts.n && r == CORE_OK; i++) {
         char rel[600];
@@ -1154,7 +1171,7 @@ int core_wnb_search(const char *dir, char *found, size_t cap)
     if (w == NULL || !sys_list(dir, collect, &zips)) {
         return 0;
     }
-    qsort(zips.v, zips.n, sizeof *zips.v, cmp_str);
+    if (zips.n > 1) qsort(zips.v, zips.n, sizeof *zips.v, cmp_str);
     int result = 0;
     for (size_t i = 0; i < zips.n && result != 1; i++) {
         /* only zips named like the bridge (Nexus names it "Witcher Native Bridge ...-13743-..."): never hash a
@@ -1210,17 +1227,18 @@ struct text {
 static void put(struct text *t, const char *s, size_t n)
 {
     if (t->n + n + 1 > t->cap) {
-        char *grown = realloc(t->p, t->cap = (t->n + n + 1) * 2);
+        size_t cap = (t->n + n + 1) * 2;
+        char *grown = realloc(t->p, cap);
         if (grown == NULL) {
             return; /* the line comes out short; the report is still written */
         }
         t->p = grown;
+        t->cap = cap;
     }
     memcpy(t->p + t->n, s, n);
     t->p[t->n += n] = '\0';
 }
 
-static int digit(char c) { return c >= '0' && c <= '9'; }
 static int name_char(char c) { return digit(c) || ((c | 0x20) >= 'a' && (c | 0x20) <= 'z') || c == '.' || c == '-'; }
 
 /* length of \d{1,3}(\.\d{1,3}){3} at s (leftmost, greedy, with backtracking as the regex), 0 when none */
@@ -1299,7 +1317,7 @@ static void relay_names(const char *bin, struct names *names)
             while (n != NULL && name_char(n[len])) {
                 len++;
             }
-            const char *dot = n ? memchr(n + 1, '.', len > 2 ? len - 2 : 0) : NULL;
+            const char *dot = n && len > 2 ? memchr(n + 1, '.', len - 2) : NULL;
             if (dot != NULL && (strncmp(n + len, " ->", 3) == 0 || n[len] == ':' || ieq_n(n + len, " not resolved", 13))) {
                 add_name(names, n, len);
                 break;
@@ -1418,7 +1436,7 @@ int core_report(const char *game, char *out, size_t cap)
     }
     struct names names = {.suffix = ""};
     relay_names(bin, &names);
-    qsort(names.v, names.n, sizeof *names.v, longer_first);
+    if (names.n > 1) qsort(names.v, names.n, sizeof *names.v, longer_first);
     struct core_status st;
     core_status(game, &st);
     char root[SYS_PATH];

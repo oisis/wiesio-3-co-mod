@@ -60,6 +60,10 @@ static void test_epic(void)
     put_text("epic/b.item", "{\"InstallLocation\": \"Q:\\\\Games\\\\The Witcher 3\"}");
     put_text("epic/c.txt", "{\"InstallLocation\": \"/x\"}");
     assert(!core_epic_game(dir, out, sizeof out));
+    char v[64]; /* broken \u escapes: never read past the text */
+    assert(!json_string("{\"k\": \"a\\u1\"}", "k", v, sizeof v) && !json_string("{\"k\": \"\\u 123\"}", "k", v, sizeof v));
+    assert(!json_string("{\"k\": \"\\u12", "k", v, sizeof v));
+    assert(json_string("{\"k\": \"\\ud83d\\ude00\"}", "k", v, sizeof v) && strcmp(v, "\xf0\x9f\x98\x80") == 0);
     put_text("ep\xc3\xad" "c game/bin/x64_dx12/witcher3.exe", "exe");
     snprintf(json, sizeof json, "{\n\t\"DisplayName\": \"The Witcher 3\",\n\t\"InstallLocation\" : \"%s\\/ep\\u00edc game\"\n}",
              g_tmp);

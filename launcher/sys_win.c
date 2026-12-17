@@ -6,6 +6,7 @@
 #include <tlhelp32.h>
 #include <winhttp.h>
 
+#include <string.h>
 #include <wchar.h>
 
 #include "core.h"
@@ -19,9 +20,7 @@ static DWORD g_err;
 
 static int ok(BOOL success)
 {
-    if (!success) {
-        g_err = GetLastError();
-    }
+    g_err = success ? 0 : GetLastError(); /* only the last call counts */
     return success != 0;
 }
 
@@ -113,7 +112,9 @@ int sys_list(const char *dir, sys_entry_fn fn, void *ctx)
 {
     wchar_t pattern[SYS_PATH];
     char name[SYS_PATH], all[SYS_PATH];
-    snprintf(all, sizeof all, "%s/*", dir);
+    if (dir[0] == '\0' || snprintf(all, sizeof all, "%s/*", dir) >= (int)sizeof all) {
+        return 0; /* never the current drive's root */
+    }
     WIN32_FIND_DATAW d;
     HANDLE h = FindFirstFileW(wide(all, pattern), &d);
     if (h == INVALID_HANDLE_VALUE) {
@@ -289,7 +290,9 @@ int sys_start(const char *program, const char *args, const char *dir)
 void sys_open_url(const char *url)
 {
     wchar_t u[SYS_PATH];
-    MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH);
+    if (strncmp(url, "https://", 8) != 0 || MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0) {
+        return;
+    }
     ShellExecuteW(NULL, L"open", u, NULL, NULL, SW_SHOWNORMAL);
 }
 

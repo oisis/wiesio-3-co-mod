@@ -16,9 +16,7 @@ static int g_err;
 
 static int ok(int success)
 {
-    if (!success) {
-        g_err = errno;
-    }
+    g_err = success ? 0 : errno; /* only the last call counts */
     return success;
 }
 
@@ -70,7 +68,7 @@ int sys_copy(const char *from, const char *to)
 
 int sys_list(const char *dir, sys_entry_fn fn, void *ctx)
 {
-    DIR *d = opendir(dir);
+    DIR *d = dir[0] ? opendir(dir) : NULL;
     if (d == NULL) {
         return ok(0);
     }
