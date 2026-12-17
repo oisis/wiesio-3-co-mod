@@ -383,12 +383,24 @@ case_relay-mod-version() {
     done
 }
 
+case_duel() {
+    # B circles A and sends it three DUELs (T175): A prints each once, in order, with B as the sender
+    local a=$TMP/du-a b=$TMP/du-b pa pb idb
+    fc --session 902 --seconds 8 --orbit 3 --duel-at 1 1 1 0 --duel-at 1 6 1 255 --duel-at 2 4 0 14 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 902 --seconds 6 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    idb=$(player_of "$b")
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 6 1 1 0;EVENT $idb 6 6 1 255;EVENT $idb 6 4 0 14;" ]] ||
+        { echo "A did not get the three DUELs from B: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel relay-mod-version ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

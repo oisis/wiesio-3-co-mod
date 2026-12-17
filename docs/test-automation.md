@@ -174,6 +174,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `netem` (not yet automated) | `relay-state` under loss, latency and reordering | still ≥ 90 % delivered, no crash |
 | `move` | one client (fixed local port) joins 801, then JOINs 802, rejoins 801 and leaves, then JOINs 802 | the JOIN to 802 while in 801 gets no reply; after the LEAVE it is ACKed (3 ACKs); one `join s=<hint>...` in the relay log (the relay logs only the top 16 bits of the routing id) |
 | `orbit` | A joins and moves normally; B joins with `--orbit 5` and circles A's first position | A sees ≥ 40 states from B, all 5 ± 0.1 m (x/y) from A's first position |
+| `duel` | B circles A (`--orbit 3`) and sends three DUELs (`--duel-at`, T175): a challenge, a hit claim with counter 255, an end with reason 14 | A prints exactly those three EVENT lines from B, in order |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
 | `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions; then one with the default quota; then invalid `--max-per-ip` values | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and, while running, `reject suppressed 3` (rejects have their own budget of one line a second; join, leave, timeout and limit lines share one of 50 a second, counted in `suppressed <n>`); the default relay admits 8 and rejects the 9th; invalid values exit 2 |
 

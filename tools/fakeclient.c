@@ -245,7 +245,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--duel-at S OP ARG2 ARG3]... [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--duel-at S OP ARG2 ARG3 (up to 16, rising S; needs --orbit): at S seconds of its orbit, a reliable DUEL (kind 6) to the orbited peer with those fields (enum w3c_duel_op and the bounds of w3c_duel_valid, shared/protocol.h).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -293,6 +293,11 @@ int main(int argc, char **argv)
     long quest_arg[3] = {0, 0, 0}; /* --quest QUEST OBJ STATUS AT_S: two QUESTs to the orbited peer */
     double quest_at = 0;
     int quest_sent = 0;
+    struct {
+        double at;
+        uint32_t arg[3];
+    } duel[16]; /* --duel-at S OP ARG2 ARG3: DUEL events to the orbited peer, in rising S */
+    int duels = 0, duels_sent = 0;
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -357,6 +362,19 @@ int main(int argc, char **argv)
             if (quest_arg[0] < 1 || quest_arg[0] > INT32_MAX || quest_arg[1] < 0 || quest_arg[1] > INT32_MAX ||
                 quest_arg[2] < 1 || quest_arg[2] > 3 || !(quest_at >= 0) || !isfinite(quest_at))
                 return usage();
+        } else if (!strcmp(argv[i], "--duel-at") && i + 4 < argc && duels < 16) {
+            char *end[4];
+            duel[duels].at = strtod(argv[i + 1], &end[0]);
+            for (int k = 0; k < 3; k++)
+                duel[duels].arg[k] = (uint32_t)strtoul(argv[i + 2 + k], &end[k + 1], 10);
+            for (int k = 0; k < 4; k++)
+                if (*argv[i + 1 + k] == '\0' || *argv[i + 1 + k] == '-' || *end[k] != '\0')
+                    return usage();
+            i += 4;
+            if (!(duel[duels].at >= 0) || !isfinite(duel[duels].at) || (duels && duel[duels].at < duel[duels - 1].at) ||
+                !w3c_duel_valid(duel[duels].arg[0], duel[duels].arg[1], duel[duels].arg[2]))
+                return usage();
+            duels++;
         } else if (!strcmp(argv[i], "--mobhit") && i + 2 < argc) {
             char *end, *end2;
             mobhit_dmg = strtol(argv[++i], &end, 10);
@@ -563,7 +581,7 @@ int main(int argc, char **argv)
         }
     }
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after || mob_state_bits)) || (mob_state_bits && mob_n[0] < 2) || (hit_effect && !hit_dmg) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
-        || (attack_every > 0 && attack < 0) || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)) || (mobhit_dmg && (!orbit_radius || !mob_packs)) || (quest_arg[0] && (!orbit_radius || silent)) || (leave_at >= 0 && (silent || record)))
+        || (attack_every > 0 && attack < 0) || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)) || (mobhit_dmg && (!orbit_radius || !mob_packs)) || (quest_arg[0] && (!orbit_radius || silent)) || (duels && (!orbit_radius || silent)) || (leave_at >= 0 && (silent || record)))
         return usage();
     if (!attack_every)
         attack_every = 2.0;
@@ -747,6 +765,16 @@ int main(int argc, char **argv)
                 uint32_t arg[3] = {quest_sent == 0 ? INT32_MAX : (uint32_t)quest_arg[0], (uint32_t)quest_arg[1], (uint32_t)quest_arg[2]};
                 if (w3c_rel_send(to, W3C_EVENT_QUEST, arg))
                     quest_sent++;
+            }
+            while (duels_sent < duels && have_centre && heard[centre.player - 1] && state_t >= duel[duels_sent].at) {
+                struct w3c_rel_peer *to = &rel.peer[centre.player];
+                if (w3c_rel_key(to, w3c_get_u32(tx.instance), heard[centre.player - 1])) {
+                    fprintf(stderr, "fakeclient: --duel-at: the target's instance changed, events in flight dropped\n");
+                    return 1;
+                }
+                if (!w3c_rel_send(to, W3C_EVENT_DUEL, duel[duels_sent].arg))
+                    break; /* the window is full: again next tick */
+                duels_sent++;
             }
             if (mobhit_dmg && mobhits_sent < 2 && have_centre && heard[centre.player - 1] && state_t >= mobhit_at) {
                 struct w3c_rel_peer *to = &rel.peer[centre.player];
