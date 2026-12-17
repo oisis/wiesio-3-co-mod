@@ -1047,8 +1047,9 @@ static int fetch_pin(const struct pin *p)
                 return fs_fail("create", dir);
             }
             snprintf(part, sizeof part, "%s.part", zip);
-            int r = !sys_download(p->url, part)     ? (sys_denied() ? fs_fail("download to", part)
-                                                                    : fail(CORE_DOWNLOAD, "download failed: %s", p->url))
+            int r = !sys_download(p->url, part)     ? (sys_cancelled() ? fail(CORE_CANCELLED, "download cancelled")
+                                                       : sys_denied()  ? fs_fail("download to", part)
+                                                                       : fail(CORE_DOWNLOAD, "download failed: %s", p->url))
                     : !sha_matches(part, p->sha)     ? fail(CORE_BAD_SHA, "sha256 mismatch for %s", p->url)
                     : !sys_rename(part, zip)         ? fs_fail("rename", part)
                                                      : CORE_OK;

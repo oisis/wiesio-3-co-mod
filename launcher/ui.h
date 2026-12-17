@@ -23,7 +23,7 @@ enum {
     T_ERR_FAIL, T_ERR_DENIED, T_ERR_RUNNING, T_ERR_RUNTIME, T_ERR_WNB, T_ERR_SHA, T_ERR_DOWNLOAD, T_ERR_FILES,
     T_ERR_GAME,
     T_HELP_TEXT,
-    T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_COUNT
+    T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_CANCEL, T_COUNT
 };
 
 static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
@@ -57,6 +57,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_REPORT] = "Report a problem",
         [T_HELP] = "Help",
         [T_CLOSE] = "Close",
+        [T_CANCEL] = "Cancel",
         [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
                         "1. Log in (a free account is enough).\n"
                         "2. Open the Files tab and download \"Witcher Native Bridge API - Remastered\" version %s with "
@@ -160,6 +161,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_REPORT] = "Zgłoś problem",
         [T_HELP] = "Pomoc",
         [T_CLOSE] = "Zamknij",
+        [T_CANCEL] = "Anuluj",
         [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
                         "1. Zaloguj się (wystarczy darmowe konto).\n"
                         "2. Otwórz zakładkę Files i pobierz \"Witcher Native Bridge API - Remastered\" w wersji %s "

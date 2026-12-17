@@ -135,42 +135,71 @@ int sys_list(const char *dir, sys_entry_fn fn, void *ctx)
     return 1;
 }
 
-int sys_download(const char *url, const char *dest)
+static int (*g_wait)(void);
+static int g_cancelled;
+
+void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
+int sys_cancelled(void) { return g_cancelled; }
+
+/* One download, shared by the window's thread and the worker. The request handle is closed by whichever side gets
+ * to it first: closed from the window's thread, it ends a call the worker is blocked in. */
+struct download {
+    wchar_t host[256], path[SYS_PATH];
+    INTERNET_PORT port;
+    const char *dest;
+    CRITICAL_SECTION lock;
+    HINTERNET request;
+    volatile LONG stop;
+    int good, err;
+};
+
+static void close_request(struct download *d)
 {
-    wchar_t u[SYS_PATH], host[256], path[SYS_PATH];
-    URL_COMPONENTSW c = {0};
-    c.dwStructSize = sizeof c;
-    c.lpszHostName = host;
-    c.dwHostNameLength = 256;
-    c.lpszUrlPath = path;
-    c.dwUrlPathLength = SYS_PATH;
-    g_err = 0; /* a failed download is not a denied write unless writing the file says so */
-    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0 || !WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
-        return 0;
+    EnterCriticalSection(&d->lock);
+    if (d->request != NULL) {
+        WinHttpCloseHandle(d->request);
+        d->request = NULL;
     }
+    LeaveCriticalSection(&d->lock);
+}
+
+static DWORD WINAPI download_run(void *arg)
+{
+    struct download *d = arg;
     HINTERNET s = WinHttpOpen(L"witcher3-coop-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                               WINHTTP_NO_PROXY_BYPASS, 0);
     if (s == NULL) { /* before Windows 8.1 */
         s = WinHttpOpen(L"witcher3-coop-launcher", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                         WINHTTP_NO_PROXY_BYPASS, 0);
     }
-    HINTERNET con = s ? WinHttpConnect(s, host, c.nPort, 0) : NULL;
+    if (s != NULL) { /* no single step waits forever: name lookup included */
+        WinHttpSetTimeouts(s, 30000, 30000, 30000, 30000);
+    }
+    HINTERNET con = s ? WinHttpConnect(s, d->host, d->port, 0) : NULL;
     /* redirects (GitHub's release assets) are followed, https to http never */
-    HINTERNET r = con ? WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+    HINTERNET r = con ? WinHttpOpenRequest(con, L"GET", d->path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                            WINHTTP_FLAG_SECURE)
                       : NULL;
+    EnterCriticalSection(&d->lock);
+    d->request = d->stop ? NULL : r;
+    LeaveCriticalSection(&d->lock);
+    if (d->stop && r != NULL) {
+        WinHttpCloseHandle(r);
+    }
     DWORD status = 0, size = sizeof status;
-    int good = r != NULL && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
+    int good = !d->stop && r != NULL &&
+               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
                WinHttpReceiveResponse(r, NULL) &&
                WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                                    &status, &size, WINHTTP_NO_HEADER_INDEX) &&
                status == 200;
-    FILE *f = good ? sys_fopen(dest, "wb") : NULL;
+    FILE *f = good ? sys_fopen(d->dest, "wb") : NULL;
+    d->err = good && f == NULL ? g_err : 0; /* a denied folder */
     good = f != NULL;
     for (;;) {
         char buf[65536];
         DWORD got = 0;
-        if (!good || !WinHttpReadData(r, buf, sizeof buf, &got)) {
+        if (!good || d->stop || !WinHttpReadData(r, buf, sizeof buf, &got)) {
             good = 0;
             break;
         }
@@ -182,16 +211,52 @@ int sys_download(const char *url, const char *dest)
     if (f != NULL && fclose(f) != 0) {
         good = 0;
     }
-    if (r) {
-        WinHttpCloseHandle(r);
-    }
+    close_request(d);
     if (con) {
         WinHttpCloseHandle(con);
     }
     if (s) {
         WinHttpCloseHandle(s);
     }
-    return good;
+    d->good = good;
+    return 0;
+}
+
+int sys_download(const char *url, const char *dest)
+{
+    static struct download d; /* one at a time: the window is busy meanwhile */
+    wchar_t u[SYS_PATH];
+    URL_COMPONENTSW c = {0};
+    memset(&d, 0, sizeof d);
+    c.dwStructSize = sizeof c;
+    c.lpszHostName = d.host;
+    c.dwHostNameLength = 256;
+    c.lpszUrlPath = d.path;
+    c.dwUrlPathLength = SYS_PATH;
+    g_err = 0; /* a failed download is not a denied write unless writing the file says so */
+    g_cancelled = 0;
+    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0 || !WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
+        return 0;
+    }
+    d.port = c.nPort;
+    d.dest = dest;
+    InitializeCriticalSection(&d.lock);
+    HANDLE t = CreateThread(NULL, 0, download_run, &d, 0, NULL);
+    ULONGLONG start = GetTickCount64();
+    while (t != NULL && WaitForSingleObject(t, g_wait ? 50 : 1000) == WAIT_TIMEOUT) {
+        int late = GetTickCount64() - start > 180000;
+        if (!d.stop && (late || (g_wait != NULL && g_wait()))) {
+            g_cancelled = !late;
+            InterlockedExchange(&d.stop, 1);
+            close_request(&d);
+        }
+    }
+    if (t != NULL) {
+        CloseHandle(t);
+    }
+    DeleteCriticalSection(&d.lock);
+    g_err = d.err;
+    return t != NULL && d.good && !d.stop;
 }
 
 int sys_runtime_dll(char *out, size_t cap)

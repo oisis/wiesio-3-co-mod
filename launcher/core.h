@@ -23,6 +23,7 @@ enum {
     CORE_DOWNLOAD,  /* the ASI loader download failed */
     CORE_NO_FILES,  /* our own files (out/) are missing next to the launcher: the zip was not unpacked whole */
     CORE_BAD_GAME,  /* no bin/x64_dx12/witcher3.exe in the folder */
+    CORE_CANCELLED, /* the player cancelled the download: nothing changed */
 };
 
 /* One line of progress or error text per call, UTF-8, no newline. */

@@ -179,6 +179,24 @@ static void test_override(void)
     free(got);
 }
 
+static int g_waits;
+static int cancel_soon(void) { return ++g_waits >= 3; } /* the window's Cancel, 150 ms in */
+
+/* a download that never ends (a curl that sleeps) is cancelled through the wait function and ends at once */
+static void test_download_cancel(void)
+{
+    char path[600], dest[300];
+    put_text("bin/curl", "#!/bin/sh\nexec sleep 30\n");
+    chmod(join(path, g_tmp, "bin/curl"), 0755);
+    snprintf(path, sizeof path, "%s/bin:%s", g_tmp, getenv("PATH"));
+    setenv("PATH", path, 1);
+    sys_set_wait(cancel_soon);
+    time_t start = time(NULL);
+    assert(!sys_download("https://example.invalid/x.zip", join(dest, g_tmp, "x.part")) && sys_cancelled());
+    assert(time(NULL) - start < 5 && g_waits == 3);
+    sys_set_wait(NULL);
+}
+
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
 {
     static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
@@ -239,6 +257,7 @@ int main(void)
     test_read_text();
     test_texts();
     test_ui_status();
+    test_download_cancel();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

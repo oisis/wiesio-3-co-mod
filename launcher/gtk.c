@@ -14,7 +14,7 @@
 enum { B_GET_WNB, B_GET_VC, B_INSTALL, B_UNINSTALL, B_PLAY, B_REPORT, B_HELP, B_CLOSE, B_COUNT };
 
 static const char *const *T = UI_TEXT[L_EN];
-static int g_lang, g_busy, g_game_ok;
+static int g_lang, g_busy, g_game_ok, g_cancel, g_quit; /* g_cancel: stop the download, g_quit: then close */
 static GtkWidget *g_window, *g_folder, *g_browse, *g_lang_box, *g_folder_label, *g_lang_label, *g_logbox;
 static GtkWidget *g_status[S_COUNT], *g_button[B_COUNT];
 static struct core_status g_st;
@@ -39,6 +39,12 @@ static void pump(void)
     while (gtk_events_pending()) {
         gtk_main_iteration();
     }
+}
+
+static int waiting(void) /* sys_download waits: the window goes on, Cancel stops it */
+{
+    pump();
+    return g_cancel;
 }
 
 static void log_line(const char *line)
@@ -131,9 +137,11 @@ static void busy(int on)
 {
     GtkWidget *const others[] = {g_folder, g_browse, g_lang_box};
     g_busy = on;
+    g_cancel = 0;
     for (int i = 0; i < B_COUNT; i++) {
-        gtk_widget_set_sensitive(g_button[i], !on);
+        gtk_widget_set_sensitive(g_button[i], !on || i == B_CLOSE); /* Close cancels while busy */
     }
+    gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[on ? T_CANCEL : T_CLOSE]);
     for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
         gtk_widget_set_sensitive(others[i], !on);
     }
@@ -265,6 +273,7 @@ static void clicked(GtkWidget *w, gpointer id)
 {
     (void)w;
     if (g_busy) {
+        g_cancel |= GPOINTER_TO_INT(id) == B_CLOSE;
         return;
     }
     switch (GPOINTER_TO_INT(id)) {
@@ -281,6 +290,9 @@ static void clicked(GtkWidget *w, gpointer id)
     case B_REPORT: report(); break;
     }
     busy(0);
+    if (g_quit) { /* closed while busy */
+        gtk_widget_destroy(g_window);
+    }
 }
 
 static void on_browse(GtkWidget *w, gpointer data) { (void)w, (void)data, g_busy ? (void)0 : browse(); }
@@ -316,7 +328,10 @@ static gboolean on_focus(GtkWidget *w, GdkEvent *e, gpointer data) /* back from 
 static gboolean on_delete(GtkWidget *w, GdkEvent *e, gpointer data)
 {
     (void)w, (void)e, (void)data;
-    return g_busy; /* no closing in the middle of an install */
+    if (g_busy) { /* cancel the download, close once the step has ended */
+        g_cancel = g_quit = 1;
+    }
+    return g_busy;
 }
 
 static GtkWidget *button(int id)
@@ -397,6 +412,7 @@ int main(int argc, char **argv)
 {
     gtk_init(&argc, &argv);
     sys_init();
+    sys_set_wait(waiting);
     const char *lang = getenv("LC_ALL") && getenv("LC_ALL")[0] ? getenv("LC_ALL")
                        : getenv("LC_MESSAGES") && getenv("LC_MESSAGES")[0] ? getenv("LC_MESSAGES")
                                                                              : getenv("LANG");

@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <signal.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -127,6 +128,12 @@ const char *sys_user_name(void) /* once: the report asks for every line */
     return name;
 }
 
+static int (*g_wait)(void);
+static int g_cancelled;
+
+void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
+int sys_cancelled(void) { return g_cancelled; }
+
 /* Runs argv[0] from PATH, in dir (NULL: here). wait: until it exits, then 1 for exit code 0; otherwise detached (its
  * own session, never a zombie of ours), 1 once it started. */
 static int spawn(char *const argv[], const char *dir, int wait)
@@ -165,14 +172,27 @@ static int spawn(char *const argv[], const char *dir, int wait)
     while (pid > 0 && (failed = read(fds[0], &e, 1)) < 0 && errno == EINTR) {
     }
     close(fds[0]);
-    int status = 0;
-    while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    int status = -1; /* not an exit code 0 */
+    for (pid_t w = 0; pid > 0 && w != pid;) { /* with sys_set_wait: the window goes on, a cancel ends the child */
+        w = waitpid(pid, &status, g_wait != NULL ? WNOHANG : 0);
+        if (w < 0 && errno != EINTR) {
+            break;
+        }
+        if (w == 0) {
+            if (!g_cancelled && g_wait()) {
+                g_cancelled = 1;
+                kill(pid, SIGTERM);
+            }
+            struct timespec tick = {0, 50000000};
+            nanosleep(&tick, NULL);
+        }
     }
     return failed == 0 && (!wait || (WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
 
 int sys_download(const char *url, const char *dest)
 {
+    g_cancelled = 0;
     FILE *f = sys_fopen(dest, "wb"); /* a denied folder shows here, not as a curl error */
     if (f == NULL) {
         return 0;

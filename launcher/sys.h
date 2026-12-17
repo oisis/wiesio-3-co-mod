@@ -24,8 +24,13 @@ int sys_denied(void);
 typedef void (*sys_entry_fn)(const char *name, int is_dir, void *ctx);
 int sys_list(const char *dir, sys_entry_fn fn, void *ctx);
 
-/* https GET of url into the file dest. Returns 1 on HTTP 200 with the whole body written. */
+/* https GET of url into the file dest, off the calling thread (Windows: a worker thread, Linux: curl), given up
+ * after 180 s. Returns 1 on HTTP 200 with the whole body written. */
 int sys_download(const char *url, const char *dest);
+/* Called about every 50 ms while sys_download waits, so a window keeps handling its events; returning 1 cancels the
+ * download. NULL (the command line) just waits. */
+void sys_set_wait(int (*fn)(void));
+int sys_cancelled(void); /* 1 when the last sys_download was cancelled through that function */
 /* The VC++ runtime DLL (msvcp140.dll) the 64-bit game loads. Returns 0 where there is none to check. */
 int sys_runtime_dll(char *out, size_t cap);
 int sys_game_running(void);

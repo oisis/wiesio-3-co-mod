@@ -8,6 +8,9 @@ What changed for players in each release. Every player and the relay need the sa
 - The launcher's problem report (Windows, Linux and Steam Deck) and `tools\launch\windows.cmd report` list the recent
   crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
   keeps with each crash stay on your PC.
+- The launcher window no longer freezes while it downloads the ASI loader: Close turns into Cancel and stops the
+  download, and closing the window cancels it too. The download still gives up after 3 minutes.
+- Linux: the launcher finds the game in Flatpak Steam even when an old native Steam folder is also there.
 
 ## 0.11.1
 

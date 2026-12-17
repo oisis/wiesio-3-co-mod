@@ -24,6 +24,7 @@ static int g_lang;
 static HWND g_window, g_folder, g_log;
 static HFONT g_font;
 static int g_dpi = 96, g_busy, g_elevated; /* g_elevated: restarted as administrator */
+static int g_cancel, g_quit;                /* g_cancel: stop the download, g_quit: then close */
 static int g_state[S_COUNT];
 static struct core_status g_st;
 static int g_game_ok;
@@ -41,6 +42,8 @@ static wchar_t *wide(const char *utf8)
     return w;
 }
 
+static void pump(void);
+
 static void log_line(const char *line)
 {
     for (const char *s = line; s != NULL;) { /* the edit box breaks lines at \r\n only */
@@ -53,6 +56,17 @@ static void log_line(const char *line)
         SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
         s = nl ? nl + 1 : NULL;
     }
+    pump();
+}
+
+static int waiting(void) /* sys_download waits: the window goes on, Cancel stops it */
+{
+    pump();
+    return g_cancel;
+}
+
+static void pump(void)
+{
     MSG msg; /* keep the window painted during long steps; g_busy keeps the buttons from running twice */
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) { /* for the main loop */
@@ -158,9 +172,11 @@ static void busy(int on)
     static const int ids[] = {ID_FOLDER, ID_LANG, ID_BROWSE, ID_GET_WNB, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_PLAY,
                               ID_REPORT, ID_CLOSE};
     g_busy = on;
+    g_cancel = 0;
     for (size_t i = 0; i < sizeof ids / sizeof *ids; i++) {
-        EnableWindow(GetDlgItem(g_window, ids[i]), !on);
+        EnableWindow(GetDlgItem(g_window, ids[i]), !on || ids[i] == ID_CLOSE); /* Close cancels while busy */
     }
+    SetWindowTextW(GetDlgItem(g_window, ID_CLOSE), wide(T[on ? T_CANCEL : T_CLOSE]));
     if (!on) {
         refresh();
     }
@@ -293,6 +309,7 @@ static void report(void)
 static void command(int id)
 {
     if (g_busy) {
+        g_cancel |= id == ID_CLOSE;
         return;
     }
     switch (id) {
@@ -315,6 +332,9 @@ static void command(int id)
     }
     if (IsWindow(g_window)) {
         busy(0);
+    }
+    if (g_quit && IsWindow(g_window)) { /* closed while busy */
+        DestroyWindow(g_window);
     }
 }
 
@@ -388,6 +408,8 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         if (!g_busy) {
             DestroyWindow(w);
+        } else { /* cancel the download, close once the step has ended */
+            g_cancel = g_quit = 1;
         }
         return 0;
     case WM_DESTROY:
@@ -401,6 +423,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     (void)prev, (void)cmd;
     sys_init();
+    sys_set_wait(waiting);
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     g_lang = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_POLISH ? L_PL : L_EN;
     T = UI_TEXT[g_lang];
