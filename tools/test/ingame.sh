@@ -132,7 +132,8 @@ case $SCENARIO in
     # then for this one 20 s into its orbit
     nest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 20 --seconds 86400) ;;
     # T172: as nest_host with a third player (the second fakeclient, player 3): the authority sends it the orbiter's blow
-    nest_fanout) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 20 --seconds 86400)
+    # (at 35 s, so the third has joined)
+    nest_fanout) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 35 --seconds 86400)
         SECOND=(--orbit 4 --orbit-speed 0.5 --follow --seconds 86400) ;;
     # T172b: we lead; the orbiter (player 2) leaves at 20 s and the second fakeclient joins right after (the same id,
     # within W3CPeerGoneTime): each membership gets one snapshot
@@ -491,6 +492,7 @@ check_snapshot() {
             if (n == 1 && $2 == own && $4 == q && $5 == o && $6 == 1) ok++ }
         END { exit !ok }' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient's first QUEST is not our snapshot $SNAP_IDS"; return 1; }
     if [[ $SCENARIO == snapshot_rejoin ]]; then
+        [[ $second == 2 ]] || { echo "the second fakeclient is player $second, not 2 (the re-join with the same id is the case)"; return 1; }
         [[ $(grep -c "W3C quest snapshot $SNAP_IDS to " "$SLOG") == 2 ]] || { echo "not exactly two snapshots"; return 1; }
         grep -q "W3C quest snapshot $SNAP_IDS to $second" "$SLOG" || { echo "no snapshot to the second fakeclient (player $second)"; return 1; }
         return 0
