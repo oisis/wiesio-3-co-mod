@@ -75,17 +75,27 @@ function W3CTestLoadFixture() : void
 @addMethod(CR4Game)
 function W3CTestOnTick() : void
 {
+	var popup : CR4TutorialPopup;
+
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
 
-	// The tutorial popup after the load pauses the world; nobody can close it here.
+	// The tutorial popup after the load pauses the world and covers the left of the screen: closed as by the player
+	// (vanilla RequestClose unpauses "tutorial" itself, tutorialPopup.ws:317); without it, only the pause goes.
 	if (w3cTestWorldUp && IsPausedForReason("tutorial"))
 	{
-		Unpause("tutorial");
+		popup = (CR4TutorialPopup)GetGuiManager().GetPopup('TutorialPopup');
+		if (popup)
+			popup.RequestClose(true);
+		if (IsPausedForReason("tutorial"))
+			Unpause("tutorial");
 		if (!w3cTestTutorialLogged)
 		{
 			w3cTestTutorialLogged = true;
-			LogChannel('W3C', "W3C-TEST-INFO tutorial unpaused");
+			if (popup)
+				LogChannel('W3C', "W3C-TEST-INFO tutorial closed");
+			else
+				LogChannel('W3C', "W3C-TEST-INFO tutorial unpaused");
 		}
 	}
 }
