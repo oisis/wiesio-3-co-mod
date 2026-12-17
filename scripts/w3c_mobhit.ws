@@ -37,7 +37,10 @@ var w3cMobHitMeLogAt : float;
 var w3cMobHitMeRefLogAt : float;  // refusals have their own: a flood of bad ones must not hide the good ones
 
 @addField(CR4Player)
-var w3cMobHitMeAt : array<float>;  // per monster puppet record: when we last took its MOBHIT
+var w3cMobHitMeAt : array<float>;
+
+@addField(CR4Player)
+var w3cMobHitMeNpc : array<CNewNPC>;  // the puppet w3cMobHitMeAt[k] belongs to  // per monster puppet record: when we last took its MOBHIT
 
 @addField(CR4Player)
 var w3cMobHitMeRefused : int;
@@ -320,7 +323,7 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 				W3CMobChaseRelease(i, "target");
 				continue;
 			}
-			if (id != w3cChaseTo[i] && W3CMobChasedGone(i, at, area, dm + 2.0))  // another member, 2 m nearer
+			if (id != w3cChaseTo[i] && W3CMobChasedGone(i, at, area, MinF(dm + 2.0, W3CMobChaseEnd())))  // another member, 2 m nearer
 			{
 				w3cChaseTo[i] = id;
 				w3cChaseSince[i] = now;
@@ -328,7 +331,7 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 			}
 		}
 		id = w3cChaseTo[i];
-		if (W3C_PeerSeq(id) == 0)  // for W3C_Peer below; gone: it stands until the chase ends, held long enough
+		if (W3C_PeerSeq(id) == 0 || (int)W3C_Peer(id, 5) != area)  // for W3C_Peer below; gone: it stands until released
 		{
 			npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
 			continue;
@@ -352,7 +355,7 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 			w3cChaseOffNpc.Erase(i);
 			w3cChaseOffAt.Erase(i);
 		}
-	if (!hosting)
+	if (!hosting || w3cMobSaveAt > 0.0)  // no new chase while a save runs (W3CMobSaving gave every AI back)
 		return;
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
 	{
@@ -415,8 +418,16 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 				}
 		}
 		while (w3cMobHitMeAt.Size() < W3CMobSlots() * W3CMobMax())
+		{
 			w3cMobHitMeAt.PushBack(-100.0);
+			w3cMobHitMeNpc.PushBack(NULL);
+		}
 		now = theGame.GetEngineTimeAsSeconds();
+		if (puppet && w3cMobHitMeNpc[at] != puppet)  // the record was reused or swapped (W3CMobFind): a fresh cooldown
+		{
+			w3cMobHitMeNpc[at] = puppet;
+			w3cMobHitMeAt[at] = -100.0;
+		}
 		if (!puppet)
 			reason = "unknown-mob";
 		else if (now - w3cMobHitMeAt[at] < 0.8 * W3CMobHitGap() && now >= w3cMobHitMeAt[at])

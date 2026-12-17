@@ -83,10 +83,10 @@ case $SCENARIO in
     # T134: we are the authority at the wolf pack, the wolves fight us; the orbiter's puppet (player 2) keeps within 1 m
     # of us, so wolves facing us face it: MOBHITs go to it
     mobhit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --seconds 86400) ;;
-    # T134: the orbiter is the authority with the wolf pack (mob_client); 120 s into its orbit a MOBHIT for no such mob
-    # (refused), then 300 damage from mob 1
     # T134b: we stand by a wolf, the orbiter (player 2) circles that spot 1 m out and stays when we step 25 m away
     mobhit_chase) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.2 --seconds 86400) ;;
+    # T134: the orbiter is the authority with the wolf pack (mob_client); 120 s into its orbit a MOBHIT for no such mob
+    # (refused), then 300 damage from mob 1
     mobhit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mobhit 300 120 --seconds 86400) ;;
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)

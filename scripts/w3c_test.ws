@@ -2688,7 +2688,6 @@ function W3CTestNestShared() : bool
 @addMethod(CR4Player)
 function W3CTestMobHitHost2() : bool
 {
-	var k : int;
 	var wolf : CNewNPC;
 
 	W3CTestHeal();
@@ -2701,9 +2700,14 @@ function W3CTestMobHitHost2() : bool
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		return false;
 	}
-	for (k = 0; k < w3cMobHostNpc.Size() && !wolf; k += 1)
-		if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive())
-			wolf = w3cMobHostNpc[k];
+	if (w3cMobTestPhase == 2)  // 3 s for the plugin to send the last MOBHIT before we exit
+	{
+		if (w3cTestTime < 3.0)
+			return false;
+		LogChannel('W3C', "W3C-TEST PASS mobhit_host");
+		return true;
+	}
+	wolf = W3CTestLiveHostMob();
 	if (wolf && w3cTestTime > w3cMobTestNext + 20.0)
 	{
 		w3cMobTestNext = w3cTestTime;
@@ -2712,8 +2716,9 @@ function W3CTestMobHitHost2() : bool
 	}
 	if (w3cMobHitMeSent >= 3)
 	{
-		LogChannel('W3C', "W3C-TEST PASS mobhit_host");
-		return true;
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
 	}
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail(IntToString(w3cMobHitMeSent) + " MOBHITs sent in 180 s, a wolf's swing "
@@ -2765,7 +2770,6 @@ function W3CTestMobHitMe() : bool
 @addMethod(CR4Player)
 function W3CTestMobChase() : bool
 {
-	var k : int;
 	var wolf : CNewNPC;
 	var d : float;
 
@@ -2785,9 +2789,7 @@ function W3CTestMobChase() : bool
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
 		w3cMobTestNext = w3cTestTime + 5.0;
-		for (k = 0; k < w3cMobHostNpc.Size() && !wolf; k += 1)
-			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0)
-				wolf = w3cMobHostNpc[k];
+		wolf = W3CTestLiveHostMob();
 		if (!wolf)
 			return false;
 		d = VecDistance(wolf.GetWorldPosition(), GetWorldPosition());
@@ -2830,4 +2832,18 @@ function W3CTestMobChase() : bool
 		return W3CTestGhostFail(IntToString(w3cMobHitMeSent) + " MOBHITs in 120 s after we stepped away, "
 			+ IntToString(w3cChaseNpc.Size()) + " chasing");
 	return false;
+}
+
+// The first live monster of the packs we host (live records only: past a slot's count are stale handles).
+@addMethod(CR4Player)
+function W3CTestLiveHostMob() : CNewNPC
+{
+	var slot : int;
+	var k : int;
+
+	for (slot = 0; slot < W3CMobSlots(); slot += 1)
+		for (k = slot * W3CMobMax(); k < slot * W3CMobMax() + w3cMobHostCount[slot]; k += 1)
+			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0)
+				return w3cMobHostNpc[k];
+	return NULL;
 }

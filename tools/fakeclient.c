@@ -694,7 +694,7 @@ int main(int argc, char **argv)
                     return 1;
                 }
                 /* the first must be refused: no such mob */
-                uint32_t arg[3] = {mobhits_sent == 0 ? 65535 : 1, (uint32_t)(int32_t)mob_enc[0], (uint32_t)mobhit_dmg};
+                uint32_t arg[3] = {mobhits_sent == 0 ? 65535 : 1, (uint32_t)mob_enc[0], (uint32_t)mobhit_dmg};
                 if (w3c_rel_send(to, W3C_EVENT_MOBHIT, arg))
                     mobhits_sent++;
             }
