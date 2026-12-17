@@ -650,7 +650,7 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 | Enumerate | `CCommonGame.GetAllNPCs(out npcs)` | `commonGame.ws:147` | native, VERIFIED |
 | By tag | `GetNPCByTag/GetNPCsByTag/GetActorByTag/GetActorsByTag`, `CGame.GetEntitiesByTag/GetNodesByTags` | `commonGame.ws:159-164`, `engine/game.ws:140-146` | native |
 | Spatial | `FindGameplayEntitiesInRange(out ents, center : CNode, range, maxResults, tag, queryFlags, target, className)` (+ Sphere/Cylinder/Cone/Box) | `game/actorsStorage.ws:84-140` | native |
-| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. Same-machine result in §1.8. Earlier INFERRED: stable across clients for layer-placed (editor) entities; random for dynamically spawned ones (community/encounter) |
+| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. Same-machine result in §1.8. Earlier INFERRED: stable across clients for layer-placed (editor) entities; random for dynamically spawned ones (community/encounter); community villagers kept theirs on 4 launches of one save (§5.1) |
 | Identity | `GetTags()`, `CActor.GetVoicetag() : name`, `GetDisplayName()` | `node.ws:48`, `actor.ws:995`, `gameplayEntity.ws:81` | native |
 | Persistent ref | `PersistentRefSetNode/GetEntity/...` | `engine/persistentReference.ws:11-26` | native |
 | Spawn hook | `CNewNPC.OnSpawned(spawnData)` | `npc.ws:420` | script: register NPCs with the network layer here (host) |
@@ -665,6 +665,30 @@ Non-host strategy (INFERRED): (a) disable encounter spawns on clients, and let t
 tell clients to spawn puppets with a net id; (b) for story/layer NPCs keyed by GUID hash + tag, force an idle
 AI tree on clients and drive them from host snapshots. No script-visible API turns the community spawner off
 globally.
+
+### 5.1 Townspeople (T148 read, T149 spike m5_probe, 4 runs, 2026-12-17)
+
+Read in the vanilla scripts (VERIFIED): community NPCs run the idle tree `CAINpcWorkIdle` with a native
+`CCommunityActionPointSelector` (`gameplay/encounter/encounterInitializers.ws:155-197`,
+`behavior_tree/ai_parameters/npcParams.ws:558`); action points, job trees and day/night schedules are native and opaque
+to scripts; the only daytime condition in a script tree (`behavior_tree/conditions/btCondDaytime.ws:15-25`) always
+returns true; wandering is random (`behavior_tree/tasks/movement/btTaskWander.ws:38-41`). Scenes take a civilian over
+with `ForceAIBehavior(moveTo, BTAP_Emergency)` and hand it back with `SignalGameplayEvent('AI_ForceLastWork')`
+(`scenes/scenePlayer.ws:457/470`). Reactions (flee, gossip) go through `CBehTreeReactionManager.SuppressReactions`
+(`behavior_tree/behTreeReactionManager.ws:20`).
+
+In the game (fixture white-orchard, the village square, no session):
+- VERIFIED: `GetAllNPCs` gives 78 NPCs, 53–56 of them within 60 m: 29 of the first 40 are community villagers
+  (`gameplay\community\community_npcs\prologue\...`), the rest quest NPCs (Vesemir, the innkeeper, the smith), a cat, a
+  dog and a Nilfgaardian guard.
+- VERIFIED: the same 40 NPCs have the same `GetGuidHash` (66523–67928), voicetag, appearance and template on 4 launches of
+  the same save on one machine; their positions differ only for some (wander). Across two machines: UNKNOWN.
+- `GetNPCType()` as int: 1 for villagers and the innkeeper, 2 for quest NPCs (Vesemir, the smith), 3 for the guard, 0
+  for the cat, the dog and two quest women (INFERRED: 0 Enemy default, 1 Commoner, 2 Quest, 3 Guard; the enum is native).
+  `IsHuman()` is true for all people, false for the cat and the dog.
+- VERIFIED: `ForceAIBehavior(CAIDoNothingAction, BTAP_AboveCombat)` stops a villager, also one at work (the innkeeper,
+  `IsAtWork` true): it moved 0.47–0.79 m in the next 10 s while a free one walked 17–35 m; `CancelAIBehavior` returns true.
+  Whether it goes back to its schedule afterwards, and the cost of driving many: not measured.
 
 ---
 
@@ -761,6 +785,41 @@ same scene. Scene determinism across clients is unproven.
 Co-op (INFERRED): containers are world entities keyed by GUID hash + tag. Send "taken (containerKey, itemName,
 qty)" so the host removes the item and clients mirror it. Rewards and money are per player, so do not sync
 by default.
+
+### 8.1 Loot, containers and money (T146 read, T147 spike m5_probe, 4 runs, 2026-12-17)
+
+Read in the vanilla scripts (VERIFIED, file:line under `content0/scripts/game/`):
+- A monster's loot is rolled when it dies: `CBTTaskDropLoot.LootDrop` (`behavior_tree/tasks/high_level/btTaskDeath.ws:538`)
+  calls `inventory.UpdateLoot()` (:572), then `ThrowAwayLootableItems(true)` (:573), which spawns a `W3ActorRemains`
+  holding the items; `LootDropped(owner)` (:580) records the dead actor (`W3ActorRemains.GetOwner()`,
+  `gameplay/containers/actorRemains.ws:43`) and the remains destroy themselves after
+  `CONTAINER_DYNAMIC_DESTROY_TIMEOUT` = 900 s. A spawn tree may add a loot definition at spawn
+  (`gameplay/encounter/encounterInitializers.ws:471-497`, script `RandRange`). The roll itself is native; no seed is
+  reachable from script.
+- A container rolls in `UpdateContainer` (`gameplay/containers/container.ws:259`, on spawn and stream-in) and again when
+  the player opens it (:156). Emptied: `DisableIfEmpty` (:1021) switches it off (`saved isEnabled`,
+  `lockableEntity.ws:21`), dynamic ones are destroyed.
+- Every take ends in `GiveItemTo(playerInv, ...)` (`gui/popups/LootPopup.ws:518`, `container.ws:445`,
+  `gui/hud/modules/hudModuleLootPopup.ws:365`); the container then gets `W3Container.OnItemTaken(itemId, qty)`
+  (`container.ws:224`) through `CInventoryComponent.OnItemRemoved` (`components/inventoryComponent.ws:4339`, :4403).
+- Gold is the item `'Crowns'`: `GetMoney` = `GetItemQuantityByName('Crowns')` (`inventoryComponent.ws:149`),
+  `AddMoney/RemoveMoney/GiveMoneyTo` (:167/180/742). Shops use `AddMoney/RemoveMoney`
+  (`gui/_old/components/guiShopInventoryComponent.ws:82-118`), rewards `inv.AddMoney` (`r4Game.ws:1125`), but quests and
+  scenes add `'Crowns'` with `AddAnItem` (`quests/quest_function.ws:666`, `scenes/scene_functions.ws:1080`) and chests
+  give it with `GiveItemTo`: only the player inventory's `OnItemAdded/OnItemRemoved` with `'Crowns'` see every change.
+
+In the game (fixture white-orchard, no session):
+- VERIFIED: the 30 containers within 40 m (the query capped at 30) of the player have the same `GetGuidHash` and the same content on two launches
+  (shelves, crates, herbs; 0–3 items each). Whether the content is rolled the same or was rolled once and saved in the
+  fixture save: UNKNOWN (both give the same answer here).
+- VERIFIED: script edits a container's inventory: `AddAnItem('Crowns', 7)` then `RemoveItemByName('Crowns', 7)` on a
+  shelf: money 0 → 7 → 0.
+- VERIFIED: a wolf carries only its weapon item before it dies (`mon_alpha_wolf_weapon`); 8 s after `Kill` there is one
+  `W3ActorRemains` whose `GetOwner()` is the wolf, holding the loot (Wolf liver + Raw meat for the alpha, Dog tallow for a
+  common wolf on another launch); its hash is a fresh dynamic one (69049, 69080). Same wolf, same loot on two launches:
+  UNKNOWN (the two launches killed different wolves); the remains' key must come from our monster id, not its hash.
+- VERIFIED: `IsMonster()` and `IsAnimal()` are both false for `wolf_lvl1(__alpha)`: filter monsters by template
+  (`W3CMobCode`), not by these.
 
 ---
 
