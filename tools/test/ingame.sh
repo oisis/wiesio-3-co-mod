@@ -330,20 +330,20 @@ watch_menu() {
 }
 
 # The relay's log of this run into the file $1. Local: the container's. ovh: the public relay's log since the start of the
-# run, only the lines of our sessions (their hints: the plugin log's "session=" hints and the fakeclients' HINT lines).
+# run, only the lines of our sessions (their hints: the plugin log's "session=" hints and the fakeclients' HINT lines),
+# filtered before anything is written. Non-zero when the log could not be read.
 relay_log() {
     if [[ ${RELAY_TARGET:-local} != ovh ]]; then
         docker logs "$RELAY_NAME" >"$1" 2>&1 || true
         return
     fi
-    local raw=$1.raw hints=$1.hints
+    local hints=$1.hints
     {
         [[ $BIN/witcher3-coop.log -nt $MARK ]] && sed -n 's/.*session=\([0-9a-f]\{4\}\)\.\.\..*/\1/p' "$BIN/witcher3-coop.log"
         sed -n 's/^HINT //p' "$RESULTS"/fakeclient*.log
     } 2>/dev/null | sort -u | sed 's/.*/s=&.../' >"$hints" || true
-    ssh_relay kubectl -n witcher3-coop logs deploy/witcher3-coop-relay --since-time="$RELAY_SINCE" >"$raw" || true
-    grep -F -f "$hints" "$raw" >"$1" || true
-    rm -f "$raw"  # other players' lines
+    ssh_relay kubectl -n witcher3-coop logs deploy/witcher3-coop-relay --since-time="$RELAY_SINCE" |
+        { grep -F -f "$hints" || true; } >"$1"
 }
 
 # out/ is in use until the game is gone: tools/build.sh refuses to rebuild it while this pid lives.
@@ -467,12 +467,31 @@ mod_disabled() {
 
 
 
+# A crash report folder newer than the run's mark: the game crashed (CrashInfo.json's fields as in the problem report go
+# to the results; never the dump, the save copy or the crash's visit id).
+crash_check() {
+    local d
+    for d in "$APPDATA"/Local/REDEngine/ReportQueue/Witcher3_*; do
+        [[ -d $d && $d -nt $MARK ]] || continue
+        local info="$APPDATA/Roaming/The Witcher 3/CrashInfo.json"
+        for _ in $(seq 10); do [[ $info -nt $MARK ]] && break; sleep 1; done  # written after the folder, if at all
+        if [[ $info -nt $MARK ]]; then
+            grep -aoE '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} ]+)' \
+                "$info" >"$RESULTS/crash-info.txt" || true
+        else
+            echo "(no CrashInfo.json of this crash)" >"$RESULTS/crash-info.txt"
+        fi
+        finish 2 "ingame: the game crashed (crash report ${d##*/})"
+    done
+}
+
 # Steam holds every launch at "waiting for user response to ShowInterstitials" (console_log.txt), usually for 0-15 s,
 # sometimes minutes (400 s seen; docs/re/runtime-and-platforms.md). Another -applaunch keeps the same launch and may
 # release it, so it is sent every INGAME_LAUNCH_EVERY s (default 30) until the game process shows up, for 600 s.
 echo "ingame: waiting for the game process"
 for i in $(seq 600); do
     pgrep -f "$GAME_RE" >/dev/null && break
+    crash_check
     sleep 1
     if (( i % ${INGAME_LAUNCH_EVERY:-30} == 0 )) && ! pgrep -f "$GAME_RE" >/dev/null; then
         echo "ingame: no game after $i s, launching it again"
@@ -545,18 +564,6 @@ update_relay() {
     echo "ingame: relay updated"
 }
 
-# A crash report folder newer than the run's mark: the game crashed (CrashInfo.json's fields as in the problem report go
-# to the results; never the dump, the save copy or the crash's visit id).
-crash_check() {
-    local d
-    for d in "$APPDATA"/Local/REDEngine/ReportQueue/Witcher3_*; do
-        [[ -d $d && $d -nt $MARK ]] || continue
-        grep -aoE '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} ]+)' \
-            "$APPDATA/Roaming/The Witcher 3/CrashInfo.json" >"$RESULTS/crash-info.txt" 2>/dev/null || true
-        finish 2 "ingame: the game crashed (crash report ${d##*/})"
-    done
-}
-
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
@@ -590,6 +597,7 @@ for _ in $(seq 10); do  # RequestExit should end the game
     sleep 2
 done
 pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself, killing it"
+crash_check  # a crash on the way out fails a passed scenario too
 
 # send_state: the script only proves it ran; the recorder must have seen every point (+-0.5 m, area != 0) and
 # no more than 21 STATEs between two PONGs (the recorder pings every second; the plugin sends at most 20/s).
@@ -940,9 +948,12 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     # the options page: joined, left (the relay drops the member at once), joined again, then a new session; the code is
     # never written out beyond its first 4 hex digits
+    if [[ $SCENARIO == join_ingame ]]; then
+        relay_log "$RESULTS/relay-join.log" || finish 2 "ingame: join_ingame: the relay's log could not be read"
+    fi
     if [[ $SCENARIO == join_ingame ]] && ! { fresh "$BIN/witcher3-coop.log" &&
         awk '/joined p=/ {j++} / left\r?$/ && j == 1 {l = 1} /join session=/ && l {n++} END {exit !(l && n == 3 && j == 4)}' "$BIN/witcher3-coop.log" &&
-        relay_log "$RESULTS/relay-join.log" && grep -q '^leave s=' "$RESULTS/relay-join.log"; }; then
+        grep -q '^leave s=' "$RESULTS/relay-join.log"; }; then
         finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, three joins and four joined, or the relay no leave"
     fi
     # the re-join is a fresh instance: a second instance of the game reaches the orbiter, and its STATEs echo the orbiter's

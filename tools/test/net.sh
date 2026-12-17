@@ -380,6 +380,11 @@ case_relay-mod-version() {
     out/fakeclient --port "$port" --session 1001 >"$TMP/mv" || rc=$?
     kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
     if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/mv"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
+    grep -qx 'RELAY-VERSION 9.9.9' "$TMP/mv" || { echo "no RELAY-VERSION 9.9.9: $(cat "$TMP/mv")"; return 1; }
+    rc=0; out/fakeclient --host relay.example.org --port "$port" >/dev/null 2>&1 || rc=$?
+    [[ $rc == 2 ]] || { echo "--host with a name: rc=$rc, want 2 (usage)"; return 1; }
+    rc=0; out/fakeclient --host 192.0.2.1 --local-port 40999 --port "$port" >/dev/null 2>&1 || rc=$?
+    [[ $rc == 2 ]] || { echo "--local-port with a remote --host: rc=$rc, want 2 (usage)"; return 1; }
     for v in 1.2 +1.2.3 4294967296.0.0 1.2.3x; do
         rc=0
         timeout 2 out/relay --mod-version "$v" "$port" 2>/dev/null || rc=$?
