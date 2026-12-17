@@ -1992,7 +1992,7 @@ function W3CTestMobClient() : bool
 			w3cMobTestPhase = 7;
 			return false;
 		}
-		if (k >= 0 || w3cMobTestRemains != w3cMobTestRemainsAt)
+		if (k >= 0 || w3cMobTestRemains > w3cMobTestRemainsAt)
 			return W3CTestGhostFail("a corpse dropped loot twice: " + IntToString(w3cMobTestRemains) + " remains (want "
 				+ IntToString(w3cMobTestRemainsAt) + "), " + IntToString(k) + " items in its own");
 		LogChannel('W3C', "W3C-TEST-INFO mob loot once: the corpse came back and died again without loot");

@@ -126,8 +126,9 @@ var w3cMobKilled : array<bool>;  // IsAlive stays true for a while after Kill: k
 
 // M5 loot: each player rolls their own loot from a monster's death (docs/m5-design.md), once: the authority * 65536 + id
 // of each puppet that dropped it here. A corpse the engine removed, or one we walked away from, is killed again without
-// loot. ponytail: never cleared; an authority that restarts reuses its ids and a member then misses their loot (never
-// gets it twice), a per-session key if that matters.
+// loot. Marked at the Kill, before the death task drops the remains (~2 s): a puppet gone in between drops none, ever.
+// ponytail: never cleared; an authority's ids start at random (w3cMobHostNext), so a new one rarely meets old keys, and
+// a member then misses loot, never gets it twice; a per-session key if that matters.
 @addField(CR4Player)
 var w3cMobLooted : array<int>;
 
@@ -882,8 +883,16 @@ function W3CMobPlayState(k : int, id : int, bits : int) : void
 @addMethod(CR4Player)
 function W3CMobHostForget(k : int) : void
 {
+	var i : int;
+
 	if (!w3cMobHostNpc[k])
 		return;
+	for (i = w3cMobHostGoneNpc.Size() - 1; i >= 0; i -= 1)  // the engine's removed ones first
+		if (!w3cMobHostGoneNpc[i])
+		{
+			w3cMobHostGoneNpc.Erase(i);
+			w3cMobHostGoneId.Erase(i);
+		}
 	if (w3cMobHostGoneNpc.Size() >= 64)
 	{
 		w3cMobHostGoneNpc.Erase(0);
@@ -998,8 +1007,8 @@ function W3CMobHostScan() : void
 		else
 		{
 			if (w3cMobHostNext == 0)
-				w3cMobHostNext = RandRange(60000);  // below 0xffff, an id no monster has (fakeclient.c --hit)
-			w3cMobHostNext = w3cMobHostNext % 65535 + 1;
+				w3cMobHostNext = RandRange(60000);
+			w3cMobHostNext = w3cMobHostNext % 65534 + 1;  // 1..65534: 0xffff is an id no monster has (fakeclient.c --hit)
 			w3cMobHostId[k] = w3cMobHostNext;
 		}
 		w3cMobHostCode[k] = code;
