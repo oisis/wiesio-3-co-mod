@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -79,6 +79,8 @@ case $SCENARIO in
     relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
+    # T125 spike: the nests round the fixture, the nearest one blown up by script
+    nest_find) FIXTURE=white-orchard ;;
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     # the orbiter wears no armour, both swords in scabbards, then the starting armour from 40 s of its orbit on
     ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
@@ -102,6 +104,11 @@ case $SCENARIO in
         --mob-radius 20 --mob-turn 0.15 --seconds 86400) ;;
     # the game is the world authority (the recorder joins first but sends no STATE) and sends its wolf pack (T95)
     mob_host) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
+    # T127: the same at the ghoul nest: its ghouls go out as template 2 (scripts/w3c_test.ws, mob_host_nest)
+    mob_host_nest) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
+    # T126: mob_client with ghoul puppets (template 2) in place of the wolves
+    mob_ghoul) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
+        --mob-kind 2 --mob-dead-at 100 --mob-state 15 102 122 --mobs-until 130 --seconds 86400) ;;
     # the pack of mob_client, claimed here; the script raises the save events during the claim (T99)
     mob_save) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --seconds 86400) ;;
@@ -367,6 +374,22 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # mob_host: the recorder must have the pack of 2091581588 as MOBS from the game: at least 200 of them, never more than 8
 # wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
 # the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
+# mob_host_nest: at least 100 MOBS of the nest's encounter from the game, every record template 2 (ghoul), alive at the
+# start, within 100 m of the nest.
+check_mob_host_nest() {
+    awk '$1 == "MOBS" && $3 == -1439519343 {
+            n++
+            for (i = 6; i <= NF; i++) {
+                split($i, r, ":"); if (r[2] != 2) badt++
+                dx = r[4] + 29.6; dy = r[5] - 417.9; if (dx * dx + dy * dy > 100 * 100) far++
+            }
+        }
+        END {
+            if (n < 100) { printf "only %d MOBS of the nest\n", n; exit 1 }
+            if (badt || far) { printf "%d records not template 2, %d over 100 m from the nest\n", badt, far; exit 1 }
+        }' "$RESULTS/fakeclient.log"
+}
+
 check_mob_host() {
     awk '$1 == "MOBS" && $3 == 2091581588 {
             n++; if ($5 < 1 || $5 > 8 || NF != $5 + 5) badc++; if ($5 > maxc) maxc = $5
@@ -489,6 +512,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == ghost_boat_land ]] && [[ $(grep -Ec 'W3C puppet boat refused [1-5]: no water' "$SLOG") != 1 ]]; then
         finish 1 "ingame: ghost_boat_land passed in the script but scriptslog.txt has not exactly one boat refused line"
+    fi
+    if [[ $SCENARIO == mob_host_nest ]] && ! msg=$(check_mob_host_nest); then
+        finish 1 "ingame: mob_host_nest passed in the script but the recording has $msg"
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then
         finish 1 "ingame: mob_host passed in the script but the recording has $msg"

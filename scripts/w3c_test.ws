@@ -8,7 +8,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1226,7 +1227,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestWorldSync())
 			return;
 	}
-	else if (scenario == 'mob_client' || scenario == 'mob_fast')
+	else if (scenario == 'mob_client' || scenario == 'mob_fast' || scenario == 'mob_ghoul')
 	{
 		if (!W3CTestMobClient())
 			return;
@@ -1249,6 +1250,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_hit_host')
 	{
 		if (!W3CTestMobHitHost())
+			return;
+	}
+	else if (scenario == 'mob_host_nest')
+	{
+		if (!W3CTestMobHostNest())
+			return;
+	}
+	else if (scenario == 'nest_find')
+	{
+		if (!W3CTestNestFind())
 			return;
 	}
 	else if (scenario == 'mob_save')
@@ -1921,7 +1932,7 @@ function W3CTestMobClient() : bool
 		return W3CTestGhostFail("the state of id 2 on its puppet: seen " + IntToString(w3cMobTestStates)
 			+ " (want 247: 1 knockdown, 2 burning, 4 all gone at the clear, 16 burning renewed, 32 clear seen, 64 bleeding,"
 			+ " 128 poison; 8 health lost)");
-	LogChannel('W3C', "W3C-TEST PASS mob_client");
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
 }
 
@@ -2398,5 +2409,162 @@ function W3CTestMobHost() : bool
 	if (w3cTestTime < 35.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS mob_host");
+	return true;
+}
+
+// The encounter of the ghoul nest nearest the fixture, lw_hengestone_ghoulnest_pin (docs/re, T125).
+function W3CTestNestEnc() : int
+{
+	return -1439519343;
+}
+
+function W3CTestNestPos() : Vector
+{
+	return Vector(-29.6, 417.9, 14.2, 1.0);
+}
+
+// mob_host_nest (T127): we are the authority 12 m from the ghoul nest; its ghouls (template 2) must be sent as our pack
+// and stay sent for 20 s (the recorder's MOBS are checked by the harness).
+@addMethod(CR4Player)
+function W3CTestMobHostNest() : bool
+{
+	var slot : int;
+	var n : int;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(W3CTestNestPos() + Vector(12.0, 0.0, 1.0, 0.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	n = 0;
+	for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+		if (w3cMobHostEnc[slot] == W3CTestNestEnc())
+			n = w3cMobHostCount[slot];
+	if (w3cMobTestPhase == 1)
+	{
+		if (n >= 1)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO mob host " + IntToString(n) + " ghouls at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;
+		}
+		else if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("no ghoul of the nest sent in 90 s");
+		return false;
+	}
+	if (n < 1)
+		return W3CTestGhostFail("the nest's pack was dropped " + FloatToStringPrec(w3cTestTime, 1) + " s after it was sent");
+	if (w3cTestTime < 20.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS mob_host_nest");
+	return true;
+}
+
+// T125 spike, nest_find: the monster nests round the fixture, the monsters at the nearest one, and a destruction by
+// script (the fields OnInteraction sets, then state Explosion) without the player's animation. The nest's own fields are
+// read and set from its own methods.
+@addMethod(CMonsterNestEntity)
+function W3CTestNestInfo() : string
+{
+	var enc : string;
+
+	GetEncounter();
+	if (!encounter)
+		enc = "none";
+	else
+		enc = IntToString(encounter.GetGuidHash()) + " enabled " + W3CTestBool(encounter.IsEnabled());
+	return NameToString(entityName) + " interactionOnly " + W3CTestBool(interactionOnly) + ", exploded "
+		+ W3CTestBool(wasExploded) + ", encounter " + enc + ", state " + NameToString(GetCurrentStateName())
+		+ ", destroyed tag " + W3CTestBool(HasTag('WasDestroyed'));
+}
+
+@addMethod(CMonsterNestEntity)
+function W3CTestNestIntact() : bool
+{
+	return !wasExploded;
+}
+
+@addMethod(CMonsterNestEntity)
+function W3CTestNestBlow() : void
+{
+	GetEncounter();
+	wasExploded = true;  // what OnInteraction sets before SettingExplosives
+	interactionComponent.SetEnabled(false);
+	GotoState('Explosion');
+}
+
+@addField(CR4Player)
+var w3cNestTest : CMonsterNestEntity;
+
+@addMethod(CR4Player)
+function W3CTestNestFind() : bool
+{
+	var ents : array<CGameplayEntity>;
+	var nest : CMonsterNestEntity;
+	var npc : CNewNPC;
+	var enc : CEncounter;
+	var i : int;
+	var best : float;
+	var d : float;
+	var pos : Vector;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		FindGameplayEntitiesInRange(ents, this, 4000.0, 100, '', 0, NULL, 'CMonsterNestEntity');
+		best = 100000.0;
+		for (i = 0; i < ents.Size(); i += 1)
+		{
+			nest = (CMonsterNestEntity)ents[i];
+			if (!nest)
+				continue;
+			pos = nest.GetWorldPosition();
+			d = VecDistance(pos, GetWorldPosition());
+			LogChannel('W3C', "W3C-TEST-INFO nest at " + VecToString(pos) + " " + FloatToStringPrec(d, 0) + " m: "
+				+ nest.W3CTestNestInfo());
+			if (d < best && nest.W3CTestNestIntact())
+			{
+				best = d;
+				w3cNestTest = nest;
+			}
+		}
+		LogChannel('W3C', "W3C-TEST-INFO nests " + IntToString(ents.Size()));
+		if (!w3cNestTest)
+			return W3CTestGhostFail("no intact nest found");
+		pos = w3cNestTest.GetWorldPosition();
+		Teleport(pos + Vector(12.0, 0.0, 1.0, 0.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime < 25.0)
+			return false;
+		FindGameplayEntitiesInRange(ents, this, 60.0, 50, '', FLAG_OnlyAliveActors);
+		for (i = 0; i < ents.Size(); i += 1)
+		{
+			npc = (CNewNPC)ents[i];
+			if (!npc)
+				continue;
+			enc = npc.GetParentEncounter();
+			LogChannel('W3C', "W3C-TEST-INFO nest npc " + npc.GetReadableName() + " monster " + W3CTestBool(npc.IsMonster())
+				+ " encounter " + IntToString(enc.GetGuidHash()) + " at " + FloatToStringPrec(VecDistance(npc.GetWorldPosition(),
+				w3cNestTest.GetWorldPosition()), 1) + " m from the nest");
+		}
+		w3cNestTest.W3CTestNestBlow();
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 2;
+		return false;
+	}
+	if (w3cTestTime < 15.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST-INFO nest after: " + w3cNestTest.W3CTestNestInfo());
+	LogChannel('W3C', "W3C-TEST PASS nest_find");
 	return true;
 }
