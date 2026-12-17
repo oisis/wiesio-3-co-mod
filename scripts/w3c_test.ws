@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1296,9 +1296,14 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobHitHost())
 			return;
 	}
-	else if (scenario == 'nest_host' || scenario == 'nest_client')
+	else if (scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client')
 	{
 		if (!W3CTestNestShared())
+			return;
+	}
+	else if (scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead')
+	{
+		if (!W3CTestSnapshot(scenario == 'snapshot_lead'))
 			return;
 	}
 	else if (scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul')
@@ -3263,6 +3268,8 @@ function W3CTestNestShared() : bool
 		w3cTestTime = 0.0;
 		w3cMobTestPhase = 1;
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // nest_host: the harness starts the fakeclient here
+		if (theGame.W3CTestWorldScenario() == 'nest_fanout')
+			LogChannel('W3C', "W3C-TEST-INFO start second peer");  // player 3, once the orbiter is 2
 		return false;
 	}
 	FindGameplayEntitiesInRange(ents, this, 100.0, 10, '', 0, NULL, 'CMonsterNestEntity');
@@ -3312,6 +3319,105 @@ function W3CTestNestShared() : bool
 		w3cTestTime = 0.0;
 		return false;
 	}
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
+	return true;
+}
+
+// snapshot_rejoin (T172b): we lead; the orbiter (player 2) gets our snapshot, leaves (LEAVE at 20 s of its clock), and
+// the second fakeclient joins at once, within W3CPeerGoneTime (the relay gives it the free id): it gets its own.
+// snapshot_lead: the orbiter (player 1) leads, the second fakeclient is player 3; then the orbiter stops without a LEAVE.
+// While it is only quiet we send nothing; once it is gone we lead and player 3 gets our snapshot (the harness checks
+// whom, and the lead notice).
+@addMethod(CR4Player)
+function W3CTestSnapshot(lead : bool) : bool
+{
+	var snaps : int;
+
+	snaps = theGame.W3CQuestSnapshots();
+	if (w3cMobTestPhase == 0)
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(W3C_Status()));
+		if (W3C_Status() != 2 || w3cTestTime < 5.0)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		if (lead)
+			LogChannel('W3C', "W3C-TEST-INFO start second peer");
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (!lead)
+	{
+		if (w3cMobTestPhase == 1)  // the orbiter's snapshot, then its LEAVE
+		{
+			if (w3cTestTime > 90.0)
+				return W3CTestGhostFail("snapshots " + IntToString(snaps) + ", player 2 present "
+					+ W3CTestBool(W3C_PeerSeq(2) != 0) + " after 90 s");
+			if (snaps != 1 || W3C_PeerSeq(2) != 0)
+				return false;
+			LogChannel('W3C', "W3C-TEST-INFO start second peer");
+			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;
+			return false;
+		}
+		if (w3cMobTestPhase == 2)
+		{
+			if (w3cTestTime > 60.0)
+				return W3CTestGhostFail(IntToString(snaps) + " snapshots 60 s after the second peer was started, expected 2");
+			if (snaps < 2)
+				return false;
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+			return false;
+		}
+	}
+	else
+	{
+		if (w3cMobTestPhase == 1)  // both fakeclients here, player 1 leading: then it stops
+		{
+			if (w3cTestTime > 90.0)
+				return W3CTestGhostFail("players 1 and 3 not both announced, or the lead is " + IntToString(W3CWorldAuthority()));
+			if (!theGame.W3CPeerKnown(1) || !theGame.W3CPeerKnown(3) || W3CWorldAuthority() != 1)
+				return false;
+			if (w3cTestPrevTime == 0.0)
+				w3cTestPrevTime = w3cTestTime;
+			if (w3cTestTime - w3cTestPrevTime < 5.0)
+				return false;
+			LogChannel('W3C', "W3C-TEST-INFO stop orbiter");
+			w3cMobTestPhase = 2;
+			w3cTestTime = 0.0;
+			return false;
+		}
+		if (w3cMobTestPhase == 2)  // player 1 quiet, then gone (W3CPeerGoneTime): no snapshot meanwhile
+		{
+			if (snaps != 0)
+				return W3CTestGhostFail("a snapshot while player 1 was " + W3CTestBool(theGame.W3CPeerQuiet(1)) + " quiet, "
+					+ FloatToStringPrec(w3cTestTime, 1) + " s after it stopped");
+			if (w3cTestTime > 60.0)
+				return W3CTestGhostFail("player 1 still announced 60 s after it stopped");
+			if (theGame.W3CPeerKnown(1))
+				return false;
+			LogChannel('W3C', "W3C-TEST-INFO player 1 gone at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+			return false;
+		}
+		if (w3cMobTestPhase == 3)  // we lead now: player 3's snapshot after our 12 s
+		{
+			if (w3cTestTime > 40.0)
+				return W3CTestGhostFail(IntToString(snaps) + " snapshots 40 s after player 1 was gone, the lead "
+					+ IntToString(W3CWorldAuthority()));
+			if (snaps < 1)
+				return false;
+			LogChannel('W3C', "W3C-TEST-INFO snapshot " + FloatToStringPrec(w3cTestTime, 1) + " s after we lead");
+			w3cMobTestPhase = 4;
+			w3cTestTime = 0.0;
+			return false;
+		}
+	}
+	if (w3cTestTime < 3.0)  // a late duplicate would show in the log the harness reads
+		return false;
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
 }

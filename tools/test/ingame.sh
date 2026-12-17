@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -36,6 +36,7 @@ NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothin
 RESTART=""   # the relay container restarts when the script asks for it
 UPDATE=""    # the relay is replaced by one at our version when the script asks for it
 QUEST_IDS=""  # quest_member: the title ids of the orbiter's QUEST, as the script must show them
+SECOND=()     # a second fakeclient (fakeclient2.log): starts once the script logs W3C-TEST-INFO start second peer
 SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
@@ -130,6 +131,17 @@ case $SCENARIO in
     # T130: we are the authority 12 m from the ghoul nest; the orbiter (player 2) blows it: a NEST for an unknown nest,
     # then for this one 20 s into its orbit
     nest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 20 --seconds 86400) ;;
+    # T172: as nest_host with a third player (the second fakeclient, player 3): the authority sends it the orbiter's blow
+    nest_fanout) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 20 --seconds 86400)
+        SECOND=(--orbit 4 --orbit-speed 0.5 --follow --seconds 86400) ;;
+    # T172b: we lead; the orbiter (player 2) leaves at 20 s and the second fakeclient joins right after (the same id,
+    # within W3CPeerGoneTime): each membership gets one snapshot
+    snapshot_rejoin) FIXTURE=white-orchard RELAY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --leave-at 20 --seconds 86400)
+        SECOND=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
+    # T172b: the orbiter (player 1) leads, we are 2, the second fakeclient 3; the orbiter is killed (no LEAVE): while it
+    # is only quiet nothing is sent, once it is gone we lead ("lead from 1 to 0") and player 3 gets our snapshot
+    snapshot_lead) FIXTURE=white-orchard RELAY=1 EARLY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --world 43200 1
+        --seconds 86400) SECOND=(--orbit 4 --orbit-speed 0.5 --seconds 86400) ;;
     # T130: the orbiter is the authority and blows the nest 70 s into its orbit (ours starts ~35 s later, then the
     # move to the nest)
     nest_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
@@ -193,6 +205,7 @@ placed=""
 relay_up=""
 recorder_pid=""
 orbiter_pid=""
+second_pid=""
 user_saved=""  # set once the player's dx12user.settings is backed up
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
@@ -240,6 +253,7 @@ cleanup() {
     rm -f "$CONTROL"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
+    [[ -z $second_pid ]] || kill "$second_pid" 2>/dev/null || true
     stop_space
     [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
     if [[ -n $launch_pending ]]; then  # Steam may still start the game we asked for after we gave up: stop it too
@@ -376,6 +390,26 @@ start_orbiter() {
     orbiter_pid=$!
 }
 
+# The second fakeclient joins once the script asks (and after the orbiter has its id, so the ids are known).
+start_second() {
+    [[ ${#SECOND[@]} -gt 0 && -z $second_pid ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO start second peer' "$SLOG" || return 0
+    [[ -n $orbiter_pid ]] && grep -q '^ACK' "$RESULTS/fakeclient.log" || return 0
+    out/fakeclient --port 40198 --session "$session" "${SECOND[@]}" >"$RESULTS/fakeclient2.log" 2>&1 &
+    second_pid=$!
+    echo "ingame: second fakeclient started"
+}
+
+# The orbiter stops at once (SIGKILL: no LEAVE), as a player whose game froze or lost its network.
+killed=""
+kill_orbiter() {
+    [[ -n $orbiter_pid && -z $killed ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO stop orbiter' "$SLOG" || return 0
+    killed=1
+    kill -KILL "$orbiter_pid" 2>/dev/null || true
+    echo "ingame: orbiter killed (no LEAVE)"
+}
+
 # relay_restart: once the script has seen the join, the relay restarts (new process, empty member table).
 restarted=""
 restart_relay() {
@@ -405,6 +439,8 @@ while ((SECONDS < deadline)); do
     result=$(find_result)
     [[ -n $result ]] && break
     start_orbiter
+    start_second
+    kill_orbiter
     restart_relay
     update_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
@@ -433,6 +469,38 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # mob_host: the recorder must have the pack of 2091581588 as MOBS from the game: at least 200 of them, never more than 8
 # wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
 # the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
+# nest_fanout: as nest_host, and the second fakeclient (player 3) got the orbiter's blow from us, then our own.
+check_nest_fanout() {
+    grep -qE "W3C nest blown -1439519343 from 2, sent 1[[:space:]]*\$" "$SLOG" || { echo "the orbiter's blow did not go on to player 3"; return 1; }
+    grep -qE 'W3C nest blown -681126541 here, sent 2[[:space:]]*$' "$SLOG" || { echo "our own blow did not go to both members"; return 1; }
+    grep -q '^ACK 3$' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient is not player 3"; return 1; }
+    awk '$1 == "EVENT" && $3 == 3 { n++; if ($2 == 1 && $5 == 0 && $6 == 0 && ((n == 1 && $4 == 2855447953) || (n == 2 && $4 == 3613840755))) ok++ }
+        END { exit !(n == 2 && ok == 2) }' "$RESULTS/fakeclient2.log" || { echo "player 3 did not get the orbiter's blow, then ours, from us"; return 1; }
+    awk '$1 == "EVENT" && $3 == 3 { n++; if ($2 == 1 && $4 == 3613840755) ok++ } END { exit !(n == 1 && ok == 1) }' \
+        "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST (its own came back?)"; return 1; }
+}
+
+# snapshot_rejoin: one snapshot per membership: the orbiter's, then the second fakeclient's (its first QUEST).
+# snapshot_lead: none while player 1 was quiet, one to player 3 after we took the lead (its first QUEST), none to 1.
+check_snapshot() {
+    local own=1 second
+    [[ $SCENARIO == snapshot_lead ]] && own=2
+    second=$(awk '$1 == "ACK" { print $2; exit }' "$RESULTS/fakeclient2.log")
+    [[ -n $second ]] || { echo "the second fakeclient never joined"; return 1; }
+    awk -v own="$own" -v q="${SNAP_IDS% *}" -v o="${SNAP_IDS#* }" '$1 == "EVENT" && $3 == 5 { n++
+            if (n == 1 && $2 == own && $4 == q && $5 == o && $6 == 1) ok++ }
+        END { exit !ok }' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient's first QUEST is not our snapshot $SNAP_IDS"; return 1; }
+    if [[ $SCENARIO == snapshot_rejoin ]]; then
+        [[ $(grep -c "W3C quest snapshot $SNAP_IDS to " "$SLOG") == 2 ]] || { echo "not exactly two snapshots"; return 1; }
+        grep -q "W3C quest snapshot $SNAP_IDS to $second" "$SLOG" || { echo "no snapshot to the second fakeclient (player $second)"; return 1; }
+        return 0
+    fi
+    [[ $second == 3 ]] || { echo "the second fakeclient is player $second, not 3"; return 1; }
+    [[ $(grep -c 'W3C quest snapshot ' "$SLOG") == 1 ]] || { echo "not exactly one snapshot"; return 1; }
+    grep -q "W3C quest snapshot $SNAP_IDS to 3" "$SLOG" || { echo "no snapshot to player 3"; return 1; }
+    grep -q 'W3C lead from 1 to 0' "$SLOG" || { echo "no 'W3C lead from 1 to 0'"; return 1; }
+}
+
 # nest_host, nest_client: the NEST for encounter 1 was refused (unknown-nest) and the nest was blown by the one from
 # the orbiter (player 2 in nest_host, 1 in nest_client), and went back to no one; our own blow of a second nest reached
 # the orbiter, as its only NEST.
@@ -668,6 +736,12 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == ghost_boat_land ]] && [[ $(grep -Ec 'W3C puppet boat refused [1-5]: no water' "$SLOG") != 1 ]]; then
         finish 1 "ingame: ghost_boat_land passed in the script but scriptslog.txt has not exactly one boat refused line"
+    fi
+    if [[ $SCENARIO == nest_fanout ]] && ! msg=$(check_nest_fanout); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == snapshot_* ]] && ! msg=$(check_snapshot); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == nest_host || $SCENARIO == nest_client ]] && ! msg=$(check_nest_shared); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
