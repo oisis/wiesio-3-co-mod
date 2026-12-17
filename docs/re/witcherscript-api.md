@@ -470,6 +470,28 @@ Templates (VERIFIED in scripts unless noted):
 Note (INFERRED): an NPC behaviour graph does not support player-only moves (sign casting, dodge
 variants, player combos). Expect an approximation: locomotion + slot anims + `IssueRequiredItems`.
 
+Attack animations on a player puppet (T122 spike, 2026-12-17, 5 runs; build 5.0.17; a `geralt_npc` puppet standing still,
+the right weapon bone's distance to `pelvis` sampled for 2.5 s after the call against 3 s at rest):
+
+| What | Result |
+|---|---|
+| `npc.ActionPlaySlotAnimationAsync(slot, anim, 0.1, 0.2)` on `NPC_ANIM_SLOT`, `GAMEPLAY_SLOT`, `PLAYER_SLOT`, `MANUAL_DIALOG_SLOT`, also after `ActionCancelAll()` | **REFUTED**: false every time, nothing plays (the puppet is driven by `SetGameplayMoveDirection`, no action runs). |
+| `npc.GetRootAnimatedComponent().PlaySlotAnimationAsync(anim, 'NPC_ANIM_SLOT', settings)` (`components.ws:363`; blend 0.1 / 0.2) with `man_geralt_sword_attack_fast_1_rp_40ms`, `_fast_2_lp_40ms`, `_fast_3_rp_40ms` | **VERIFIED**: true each time, also repeated 4 s apart; the hand moves 0.59-0.93 m (rest 0.03-0.21 m). |
+| The same with `man_geralt_yrden_ground` (`man_geralt_signs.w2anims`) and `man_geralt_petard_aim_shoot_rp` (`man_geralt_petard.w2anims`) | **VERIFIED**: true; hand 0.48 m and 0.35 m (rest 0.14 m, 0.03 m). |
+| The same with `man_geralt_aard_front`, `_ignii_front`, `_quen_front` (also `_sword`), `_aard_ground`, `_yrden_ground_sword`, `_axii_release`, `_axii_fail`, `man_geralt_gabriel_aim_shoot_rp` / `_lp`, `man_geralt_ex_gabriel_shoot_additive_right`, `man_geralt_sword_attack_close_combo_r_2`, `man_geralt_attack_close_30ms_r_1` | **REFUTED**: false, nothing plays: not in the puppet's animation sets. |
+| The component call on `GAMEPLAY_SLOT`, `PLAYER_SLOT`, `NPC_ANIM_STATIONARY_SLOT`, `GESTURE_RIGHT_HAND_SLOT` | **REFUTED**: false. |
+
+Animation names come from the game's `.w2anims` files (bundles, zlib), not from the scripts; the crossbow set is
+`man_geralt_gabriel`, bombs `man_geralt_petard`. A puppet shows a sword swing, one sign gesture (Yrden's) for every
+sign and the bomb throw for bombs and crossbow shots (T124). Other sign and crossbow animations: UNKNOWN (another
+template or the player's behaviour graph).
+
+Where the local player's actions start (vanilla, VERIFIED by reading): `CR4Player.OnCombatActionStart()`
+(`r4Player.ws:13047`, an event the behaviour graph sends at the start of each combat action) with `GetCombatAction()`
+(`EBAT_LightAttack`, `EBAT_HeavyAttack`, `EBAT_SpecialAttack_Light/Heavy`, `EBAT_CastSign`, `EBAT_ItemUse`;
+`r4Player.ws:12840`); an item use is a bomb or a crossbow shot by `inv.IsItemBomb` / `IsItemCrossbow` of
+`GetSelectedItemId()`.
+
 ### 3.4 Making proxies safe
 | Need | API | file:line | Kind |
 |---|---|---|---|
