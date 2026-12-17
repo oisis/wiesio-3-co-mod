@@ -65,8 +65,8 @@ One new EVENT kind DUEL (reliable, three ints, `w3c_event_valid` checks each fie
 1. Challenge: a player turns on "Duel" on the mod's Co-op options page (section 6: the trigger). Its game sends the
    challenge for the nearest present player within 10 m. The target sees "Player 1 challenges you to a duel" and
    accepts the same way within 30 s, else it lapses. Turning it on while in a duel is a forfeit.
-2. Start: the host sends start to both. Each game turns the other's puppet hostile (`hostile_to_player`, so the
-   player draws the sword and the puppet shows as an enemy; it stays invulnerable, as hits are ours) and starts the
+2. Start: the host sends start to both. Each game turns the other's puppet hostile (`hostile_to_player`; it stays
+   invulnerable, as hits are ours; in the spike the player's attacks then ran in state `CombatFists`) and starts the
    swing check of section 2. Both get "Duel with Player N: start".
 3. Hits as in section 2. A knocked-out victim's STATE carries `W3C_STATE_DOWN`: the host ends the duel with the other
    player as the winner, both get "Player N wins the duel", and the loser gets up as after any knock-out (M4).
