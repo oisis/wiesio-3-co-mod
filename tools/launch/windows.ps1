@@ -136,11 +136,11 @@ switch ($Command) {
             '== crash reports (newest 5, UTC names)'
             $queue = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')) 'REDEngine') 'ReportQueue'
             if (Test-Path $queue) {
-                Get-ChildItem -Path $queue -Directory -Filter 'Witcher3_*' | Sort-Object -Property Name -Descending |
+                # a locked or vanishing crash file must not cost the rest of the report: errors only here are ignored
+                Get-ChildItem -Path $queue -Directory -Filter 'Witcher3_*' -ErrorAction SilentlyContinue | Sort-Object -Property Name -Descending |
                     Select-Object -First 5 | ForEach-Object {
-                        $dump = Join-Path $_.FullName 'Witcher3.dmp'
-                        if (Test-Path $dump) {  # the time as GNU stat's %y prints it
-                            $i = Get-Item $dump
+                        $i = Get-Item (Join-Path $_.FullName 'Witcher3.dmp') -ErrorAction SilentlyContinue
+                        if ($i) {  # the time as GNU stat's %y prints it
                             $t = $i.LastWriteTime
                             "$($_.Name) $($i.Length) bytes, $($t.ToString('yyyy-MM-dd HH:mm:ss.fffffff'))00 $($t.ToString('zzz').Replace(':', ''))"
                         } else { "$($_.Name) no dump" }
@@ -149,7 +149,7 @@ switch ($Command) {
             '== last crash'
             $crash = Join-Path (Join-Path ([Environment]::GetFolderPath('ApplicationData', 'DoNotVerify')) 'The Witcher 3') 'CrashInfo.json'
             $fields = if (Test-Path $crash) {
-                Select-String -Path $crash -AllMatches -CaseSensitive -Pattern '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} \r\n]+)' |
+                Select-String -Path $crash -AllMatches -CaseSensitive -ErrorAction SilentlyContinue -Pattern '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} \r\n]+)' |
                     ForEach-Object { $_.Matches.Value }
             }
             if ($fields) { $fields } else { '(none)' }
