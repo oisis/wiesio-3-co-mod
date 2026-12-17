@@ -16,6 +16,9 @@ function W3CMobHitGap() : float
 }
 
 @addField(CR4Player)
+var w3cMobSwingNpc : array<CNewNPC>;  // the monster w3cMobSwingAt[k] belongs to
+
+@addField(CR4Player)
 var w3cMobSwingAt : array<float>;  // per host record (slot * W3CMobMax() + i): its last MOBHIT, engine time
 
 @addField(CR4Player)
@@ -29,6 +32,12 @@ var w3cMobHitMeTaken : int;  // MOBHITs we took (read by mobhit_client)
 
 @addField(CR4Player)
 var w3cMobHitMeLogAt : float;
+
+@addField(CR4Player)
+var w3cMobHitMeRefLogAt : float;  // refusals have their own: a flood of bad ones must not hide the good ones
+
+@addField(CR4Player)
+var w3cMobHitMeAt : array<float>;  // per monster puppet record: when we last took its MOBHIT
 
 @addField(CR4Player)
 var w3cMobHitMeRefused : int;
@@ -63,6 +72,13 @@ function W3CMobSwingDamage(npc : CNewNPC) : float
 	return sum;
 }
 
+// Whether a hosted monster can swing or chase: alive, not knocked down or staggered (a member's Aard, T121).
+function W3CMobCanAttack(npc : CNewNPC) : bool
+{
+	return npc && npc.IsAlive() && npc.GetHealth() > 0.0 && !npc.HasBuff(EET_Knockdown) && !npc.HasBuff(EET_HeavyKnockdown)
+		&& !npc.HasBuff(EET_KnockdownTypeApplicator) && !npc.HasBuff(EET_Stagger) && !npc.HasBuff(EET_LongStagger);
+}
+
 // Every frame on the authority: each monster of a hosted pack may hit one member it stands by.
 @addMethod(CR4Player)
 function W3CMobHitMembers(area : int, now : float) : void
@@ -77,14 +93,22 @@ function W3CMobHitMembers(area : int, now : float) : void
 	var dmg : int;
 
 	while (w3cMobSwingAt.Size() < W3CMobSlots() * W3CMobMax())
+	{
 		w3cMobSwingAt.PushBack(0.0);
+		w3cMobSwingNpc.PushBack(NULL);
+	}
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
 	{
 		for (i = 0; i < w3cMobHostCount[slot]; i += 1)
 		{
 			k = slot * W3CMobMax() + i;
 			npc = w3cMobHostNpc[k];
-			if (!npc || !npc.IsAlive() || npc.GetHealth() <= 0.0 || now - w3cMobSwingAt[k] < W3CMobHitGap())
+			if (w3cMobSwingNpc[k] != npc)  // a record reused or compacted (W3CMobHostScan): a full gap before its swing
+			{
+				w3cMobSwingNpc[k] = npc;
+				w3cMobSwingAt[k] = now;
+			}
+			if (!W3CMobCanAttack(npc) || now - w3cMobSwingAt[k] < W3CMobHitGap())
 				continue;
 			at = npc.GetWorldPosition();
 			for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
@@ -99,9 +123,9 @@ function W3CMobHitMembers(area : int, now : float) : void
 				dmg = (int)(W3CMobSwingDamage(npc) + 0.5);
 				if (dmg < 1)
 					break;  // a monster without a weapon's damage does not swing
+				w3cMobSwingAt[k] = now;  // also when the window has no room: the MOBHIT is dropped, the next swing 2.5 s on
 				if (W3C_SendEvent(id, 4, w3cMobHostId[k], w3cMobHostEnc[slot], dmg) != 0)
 				{
-					w3cMobSwingAt[k] = now;  // a MOBHIT without room in the window is dropped: the next swing comes 2.5 s on
 					w3cMobHitMeSent += 1;
 					if (w3cMobHitMeSent <= 3 || now - w3cMobHitMeLogAt >= W3CMobHitLogGap())
 					{
@@ -117,11 +141,12 @@ function W3CMobHitMembers(area : int, now : float) : void
 }
 
 // T134b: the native AI fights only the authority's player (T132), so the authority drives a monster at a member itself:
-// a monster of a hosted pack nearer a member's puppet (within W3CMobChaseStart()) than our player has its AI stopped
-// (ForceAIBehavior, docs/re/witcherscript-api.md section 4.3) and runs at that puppet like a member's puppet runs (the
-// moving agent), stopping at W3CMobChaseStop(); W3CMobHitMembers then lets it hit. It gets its AI back
-// (CancelAIBehavior) when the member is gone or past W3CMobChaseEnd(), our player is nearer by 2 m, it dies, or its pack
-// is no longer ours. No attack animation yet (T135).
+// a monster of a hosted pack within W3CMobChaseStart() of a member's puppet, and 3 m nearer it than our player, has its
+// AI stopped (ForceAIBehavior, docs/re/witcherscript-api.md section 4.3) and runs at that puppet like a member's puppet
+// runs (the moving agent), stopping at W3CMobChaseStop(); W3CMobHitMembers then lets it hit. It turns to another member
+// 2 m nearer than the one it chases. It gets its AI back (CancelAIBehavior) when no member is within W3CMobChaseEnd(),
+// our player comes within 1 m of the member's distance, it dies, its pack is no longer ours, or a save starts. No attack
+// animation yet (T135).
 function W3CMobChaseStart() : float
 {
 	return 15.0;
@@ -137,6 +162,13 @@ function W3CMobChaseStop() : float
 	return 1.5;
 }
 
+// A monster stays chasing, or not chasing, at least this long (a member's STATE that jumps about must not toggle its AI
+// every frame), unless it dies or its pack goes.
+function W3CMobChaseHold() : float
+{
+	return 2.0;
+}
+
 @addField(CR4Player)
 var w3cChaseNpc : array<CNewNPC>;
 
@@ -147,7 +179,32 @@ var w3cChaseAi : array<int>;  // the ForceAIBehavior id
 var w3cChaseTo : array<int>;  // the member chased
 
 @addField(CR4Player)
+var w3cChaseSince : array<float>;  // when the chase started
+
+@addField(CR4Player)
+var w3cChaseOffNpc : array<CNewNPC>;  // monsters whose chase ended less than W3CMobChaseHold() ago
+
+@addField(CR4Player)
+var w3cChaseOffAt : array<float>;
+
+@addField(CR4Player)
 var w3cChaseAt : float;  // the previous pass
+
+@addField(CR4Player)
+var w3cChaseLogged : int;  // chase lines: the first ten, then once per 5 s with this count
+
+@addField(CR4Player)
+var w3cChaseLogAt : float;
+
+@addMethod(CR4Player)
+function W3CMobChaseLog(line : string) : void
+{
+	w3cChaseLogged += 1;
+	if (w3cChaseLogged > 10 && theGame.GetEngineTimeAsSeconds() - w3cChaseLogAt < W3CMobHitLogGap())
+		return;
+	w3cChaseLogAt = theGame.GetEngineTimeAsSeconds();
+	LogChannel('W3C', line + ", " + IntToString(w3cChaseLogged) + " chase lines");
+}
 
 // The member nearest `at` in our area (0: none), its distance in `dist`.
 @addMethod(CR4Player)
@@ -173,6 +230,29 @@ function W3CMobNearestMember(at : Vector, area : int, out dist : float) : int
 	return best;
 }
 
+// Whether the member chase `i` runs at is gone from our area or farther than `beyond` from `at`.
+@addMethod(CR4Player)
+function W3CMobChasedGone(i : int, at : Vector, area : int, beyond : float) : bool
+{
+	var id : int;
+
+	id = w3cChaseTo[i];
+	// W3C_Peer reads the state of the W3C_PeerSeq call just before it
+	if (W3C_PeerSeq(id) == 0 || (int)W3C_Peer(id, 5) != area)
+		return true;
+	return VecDistance(at, Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0)) > beyond;
+}
+
+// Every monster gets its AI back (leaving co-op, a save: a forced behaviour must not be saved).
+@addMethod(CR4Player)
+function W3CMobChaseReleaseAll(why : string) : void
+{
+	var i : int;
+
+	for (i = w3cChaseNpc.Size() - 1; i >= 0; i -= 1)
+		W3CMobChaseRelease(i, why);
+}
+
 @addMethod(CR4Player)
 function W3CMobChaseRelease(i : int, why : string) : void
 {
@@ -182,12 +262,19 @@ function W3CMobChaseRelease(i : int, why : string) : void
 	if (npc)
 	{
 		npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
+		npc.GetMovingAgentComponent().UnsetGameplayMoveDirection();
 		npc.CancelAIBehavior(w3cChaseAi[i]);
 	}
-	LogChannel('W3C', "W3C mob chase end " + IntToString(w3cChaseTo[i]) + " " + why);
+	W3CMobChaseLog("W3C mob chase end " + IntToString(w3cChaseTo[i]) + " " + why);
+	if (npc)
+	{
+		w3cChaseOffNpc.PushBack(npc);
+		w3cChaseOffAt.PushBack(theGame.GetEngineTimeAsSeconds());
+	}
 	w3cChaseNpc.Erase(i);
 	w3cChaseAi.Erase(i);
 	w3cChaseTo.Erase(i);
+	w3cChaseSince.Erase(i);
 }
 
 @addMethod(CR4Player)
@@ -207,6 +294,7 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 	var dt : float;
 	var ours : bool;
 	var dir : float;
+	var ai : int;
 
 	dt = ClampF(now - w3cChaseAt, 0.0, 0.1);
 	w3cChaseAt = now;
@@ -214,22 +302,37 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 	{
 		npc = w3cChaseNpc[i];
 		ours = false;
-		for (k = 0; hosting && npc && k < w3cMobHostNpc.Size(); k += 1)
-			if (w3cMobHostNpc[k] == npc)
-				ours = true;
-		if (!ours || !npc.IsAlive() || npc.GetHealth() <= 0.0)
+		for (slot = 0; hosting && npc && slot < W3CMobSlots(); slot += 1)
+			for (k = slot * W3CMobMax(); k < slot * W3CMobMax() + w3cMobHostCount[slot]; k += 1)
+				if (w3cMobHostNpc[k] == npc)
+					ours = true;
+		if (!ours || !W3CMobCanAttack(npc))
 		{
 			W3CMobChaseRelease(i, "pack");
 			continue;
 		}
 		at = npc.GetWorldPosition();
 		id = W3CMobNearestMember(at, area, dm);
-		if (id != w3cChaseTo[i] || dm > W3CMobChaseEnd() || VecDistance(at, GetWorldPosition()) < dm - 2.0)
+		if (now - w3cChaseSince[i] >= W3CMobChaseHold())
 		{
-			W3CMobChaseRelease(i, "target");
+			if (id == 0 || dm > W3CMobChaseEnd() || VecDistance(at, GetWorldPosition()) < dm + 1.0)
+			{
+				W3CMobChaseRelease(i, "target");
+				continue;
+			}
+			if (id != w3cChaseTo[i] && W3CMobChasedGone(i, at, area, dm + 2.0))  // another member, 2 m nearer
+			{
+				w3cChaseTo[i] = id;
+				w3cChaseSince[i] = now;
+				W3CMobChaseLog("W3C mob chase turns to " + IntToString(id) + " at " + FloatToStringPrec(dm, 1) + " m");
+			}
+		}
+		id = w3cChaseTo[i];
+		if (W3C_PeerSeq(id) == 0)  // for W3C_Peer below; gone: it stands until the chase ends, held long enough
+		{
+			npc.GetMovingAgentComponent().SetGameplayRelativeMoveSpeed(0.0);
 			continue;
 		}
-		W3C_PeerSeq(id);  // for W3C_Peer below
 		pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 		delta = pos - at;
 		dir = VecHeading(delta);
@@ -243,6 +346,12 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 		else
 			mac.SetGameplayRelativeMoveSpeed(0.0);
 	}
+	for (i = w3cChaseOffNpc.Size() - 1; i >= 0; i -= 1)
+		if (now - w3cChaseOffAt[i] >= W3CMobChaseHold() || now < w3cChaseOffAt[i])
+		{
+			w3cChaseOffNpc.Erase(i);
+			w3cChaseOffAt.Erase(i);
+		}
 	if (!hosting)
 		return;
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
@@ -250,18 +359,26 @@ function W3CMobChase(hosting : bool, area : int, now : float) : void
 		for (k = slot * W3CMobMax(); k < slot * W3CMobMax() + w3cMobHostCount[slot]; k += 1)
 		{
 			npc = w3cMobHostNpc[k];
-			if (!npc || !npc.IsAlive() || npc.GetHealth() <= 0.0 || w3cChaseNpc.Contains(npc))
+			if (!W3CMobCanAttack(npc) || w3cChaseNpc.Contains(npc) || w3cChaseOffNpc.Contains(npc))
 				continue;
 			at = npc.GetWorldPosition();
 			id = W3CMobNearestMember(at, area, dm);
-			if (id == 0 || dm > W3CMobChaseStart() || dm >= VecDistance(at, GetWorldPosition()))
+			if (id == 0 || dm > W3CMobChaseStart() || dm + 3.0 > VecDistance(at, GetWorldPosition()))
 				continue;
 			tree = new CAIDoNothingAction in npc;
 			tree.OnCreated();
-			w3cChaseAi.PushBack(npc.ForceAIBehavior(tree, BTAP_AboveCombat));
+			ai = npc.ForceAIBehavior(tree, BTAP_AboveCombat);
+			if (ai <= 0)  // not stopped (T134a: a dead one gave 0): it keeps its AI, tried again after the hold
+			{
+				w3cChaseOffNpc.PushBack(npc);
+				w3cChaseOffAt.PushBack(now);
+				continue;
+			}
+			w3cChaseAi.PushBack(ai);
 			w3cChaseNpc.PushBack(npc);
 			w3cChaseTo.PushBack(id);
-			LogChannel('W3C', "W3C mob chase " + IntToString(w3cMobHostId[k]) + " to " + IntToString(id) + " at "
+			w3cChaseSince.PushBack(now);
+			W3CMobChaseLog("W3C mob chase " + IntToString(w3cMobHostId[k]) + " to " + IntToString(id) + " at "
 				+ FloatToStringPrec(dm, 1) + " m");
 		}
 	}
@@ -277,6 +394,8 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 	var act : W3DamageAction;
 	var before : float;
 	var reason : string;
+	var at : int;
+	var now : float;
 
 	if (hosting || from != W3CWorldAuthority())
 		reason = "not-authority";  // only the authority decides a hit on us; the authority's own come natively
@@ -289,19 +408,29 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 			if (w3cMobEnc[slot] != enc)
 				continue;
 			for (k = slot * W3CMobMax(); k < (slot + 1) * W3CMobMax() && k < w3cMobs.Size(); k += 1)
-				if (w3cMobs[k] && w3cMobId[k] == id)
+				if (w3cMobs[k] && w3cMobId[k] == id && !w3cMobKilled[k])  // a MOBHIT that outran its monster's death: none
+				{
 					puppet = w3cMobs[k];
+					at = k;
+				}
 		}
+		while (w3cMobHitMeAt.Size() < W3CMobSlots() * W3CMobMax())
+			w3cMobHitMeAt.PushBack(-100.0);
+		now = theGame.GetEngineTimeAsSeconds();
 		if (!puppet)
 			reason = "unknown-mob";
+		else if (now - w3cMobHitMeAt[at] < 0.8 * W3CMobHitGap() && now >= w3cMobHitMeAt[at])
+			reason = "cooldown";  // the authority swings a monster once per W3CMobHitGap(); faster ones would stun-lock us
+		else
+			w3cMobHitMeAt[at] = now;
 	}
 	if (reason != "")
 	{
 		w3cMobHitMeRefused += 1;  // logged as HIT refusals: the first three, the first of each reason, then once per 5 s
 		if (w3cMobHitMeRefused <= 3 || !w3cMobHitMeLogWhy.Contains(reason)
-			|| theGame.GetEngineTimeAsSeconds() - w3cMobHitMeLogAt >= W3CMobHitLogGap())
+			|| theGame.GetEngineTimeAsSeconds() - w3cMobHitMeRefLogAt >= W3CMobHitLogGap())
 		{
-			w3cMobHitMeLogAt = theGame.GetEngineTimeAsSeconds();
+			w3cMobHitMeRefLogAt = theGame.GetEngineTimeAsSeconds();
 			if (!w3cMobHitMeLogWhy.Contains(reason))
 				w3cMobHitMeLogWhy.PushBack(reason);
 			LogChannel('W3C', "W3C mobhit refused " + reason + " from " + IntToString(from) + ", "

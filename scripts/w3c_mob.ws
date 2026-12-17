@@ -604,7 +604,10 @@ function W3CMobSaving(saving : bool) : void
 
 	w3cMobSaveAt = 0.0;
 	if (saving)  // also with nothing off yet: no takeover may switch a pack off during the save
+	{
 		w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
+		W3CMobChaseReleaseAll("save");
+	}
 	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
 		if (w3cMobOff[slot] && (!saving || !w3cNestBlown.Contains(w3cMobEnc[slot])))  // a blown nest's is saved off
 			w3cMobOff[slot].enabled = saving;

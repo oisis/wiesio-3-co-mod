@@ -2810,12 +2810,21 @@ function W3CTestMobChase() : bool
 		Teleport(GetWorldPosition() + Vector(25.0, 0.0, 1.0, 0.0));
 		w3cMobTestPhase = 3;
 		w3cTestTime = 0.0;
+		w3cMobTestNext = (float)w3cMobHitMeSent;  // only MOBHITs after the step away count
 		return false;
 	}
-	if (w3cMobHitMeSent >= 2)
+	if (w3cMobTestPhase == 4)  // 3 s for the plugin to send the last MOBHIT before we exit
 	{
+		if (w3cTestTime < 3.0)
+			return false;
 		LogChannel('W3C', "W3C-TEST PASS mobhit_chase");
 		return true;
+	}
+	if (w3cMobHitMeSent - (int)w3cMobTestNext >= 2 && w3cChaseNpc.Size() > 0)
+	{
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
 	}
 	if (w3cTestTime > 120.0)
 		return W3CTestGhostFail(IntToString(w3cMobHitMeSent) + " MOBHITs in 120 s after we stepped away, "

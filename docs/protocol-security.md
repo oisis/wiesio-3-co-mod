@@ -255,15 +255,23 @@ released or saved.
 
 **MOBHIT (EVENT kind 4, protocol 16, T134).** Rule 6: the authority decides a monster's hit on a member, never the
 member. Every frame the authority checks each monster of its packs: alive, within 2.5 m of a member's last STATE in its
-area and facing it (60°), at most one MOBHIT per monster per 2.5 s, to one member (a monster nearer a member than the
-authority's player, within 15 m, is taken off its AI and driven at that member, T134b); the damage is what the monster's
-weapon deals before armour. The member takes a MOBHIT only from the world authority (`not-authority`, also while it is
-the authority itself), for a puppet it has of that pack and id (`unknown-mob`), with damage at least 1 (`damage`), and
-applies it to its player through the vanilla damage pipeline (its armour, its Quen). Refusals are logged as HIT
-refusals (`W3C mobhit refused <reason> from <id>, <n> refused`). Known limits: a modified authority can hurt a member
-at will, up to the damage field, as it can by running the monsters at all (PvE); a member's parry and dodge are not
-consulted (PvP will need the victim's checks, section 4.2 of docs/re/witcherscript-api.md); a MOBHIT the reliable
-window has no room for is dropped (the monster's next swing comes 2.5 s later).
+area and facing it (60°), at most one MOBHIT per monster per 2.5 s, to one member; the damage is what the monster's
+weapon deals before armour. A monster within 15 m of a member and 3 m nearer it than the authority's player is taken
+off its AI and driven at that member (T134b); it turns to another member only one 2 m nearer, and gets its AI back
+when no member is within 20 m, the authority's player comes within 1 m of the member's distance, it dies, its pack
+is no longer the authority's, or a save starts. A monster stays in either state at least 2 s, so a STATE that jumps
+about cannot toggle its AI every frame; chase lines are logged the first ten, then once per 5 s. The member takes a
+MOBHIT only from the world authority (`not-authority`, also while it is the authority itself), for a live puppet it
+has of that pack and id (`unknown-mob`), with damage at least 1 (`damage`), at most one per puppet per 2 s
+(`cooldown`: faster ones would keep it in a hit reaction), and applies it to its player through the vanilla damage
+pipeline (its armour, its Quen). Refusals are logged as HIT refusals (`W3C mobhit refused <reason> from <id>, <n>
+refused`: the first three, the first of each reason, then once per 5 s). Known limits: a modified authority can hurt
+a member at will, up to the damage field, as it can by running the monsters at all (PvE; a cap would not change
+that); a member's parry and dodge are not consulted (PvP will need the victim's checks, section 4.2 of
+docs/re/witcherscript-api.md); a MOBHIT the reliable window has no room for is dropped (the monster's next swing comes
+2.5 s later). The chase and the hits follow the position a member reports in its STATE: a modified member can dodge
+every MOBHIT, or pull a monster off the authority's player (up to 20 m from where the member claims to be), as
+section 1 accepts for spoofed positions; the authority's player gets it back by stepping near.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 
