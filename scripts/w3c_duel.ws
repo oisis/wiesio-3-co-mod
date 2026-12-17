@@ -1,0 +1,1316 @@
+// M7 duels (docs/m7-design.md, T176a): melee duels between two players, refereed by the world authority ("the host").
+// The host keeps the table (challenges, duels, noted swings, claims); its own requests and notices go through the same code
+// without a packet (the plugin never sends to ourselves). Every game keeps its own duel state on CR4Game: the player
+// entity is replaced when we travel to another world, the session is not. The wire is the DUEL event (kind 6,
+// shared/protocol.h): op, then two ints. Ops: 1 challenge, 2 accept, 3 start, 4 end, 5 forfeit, 6 hit claim, 7 hit,
+// 8 cancel; reasons as W3CDuelReasonName.
+
+function W3CDuelStartPoints() : int
+{
+	return 10;  // W3C_DUEL_POINTS
+}
+
+function W3CDuelRange() : float
+{
+	return 10.0;  // a challenge and an accept: players at most this far apart
+}
+
+function W3CDuelReach() : float
+{
+	return 2.5;  // the attacker's own game: how far its swing reaches
+}
+
+function W3CDuelHostReach() : float
+{
+	return 4.5;  // the host: reach plus 2 m for both moving between two STATEs
+}
+
+function W3CDuelHostHeight() : float
+{
+	return 2.0;
+}
+
+function W3CDuelLapse() : float
+{
+	return 30.0;  // a challenge unanswered
+}
+
+function W3CDuelFarDistance() : float
+{
+	return 30.0;
+}
+
+function W3CDuelFarTime() : float
+{
+	return 10.0;
+}
+
+function W3CDuelQuietTime() : float
+{
+	return 2.0;  // the host: no STATE from a player
+}
+
+function W3CDuelHeardTime() : float
+{
+	return 10.0;  // every game: no DUEL event or STATE from the opponent
+}
+
+function W3CDuelHitGap() : float
+{
+	return 0.5;  // at most one accepted hit per attacker in this time
+}
+
+function W3CDuelClaimHold() : float
+{
+	return 0.5;  // a claim waits this long for the STATE of its swing
+}
+
+function W3CDuelSwingWindow() : float
+{
+	return 1.0;  // a claim matches a swing noted at most this long before
+}
+
+function W3CDuelPackTime() : float
+{
+	return 5.0;  // a MOBHIT to a player: a pack attacks it this long
+}
+
+function W3CDuelReasonName(reason : int) : string
+{
+	switch (reason)
+	{
+		case 1: return "knockout";
+		case 2: return "forfeit";
+		case 3: return "cancel";
+		case 4: return "left";
+		case 5: return "distance";
+		case 6: return "area";
+		case 7: return "mount";
+		case 8: return "quiet";
+		case 9: return "pack";
+		case 10: return "down";
+		case 11: return "busy";
+		case 12: return "far";
+		case 13: return "lapsed";
+		case 14: return "self";
+	}
+	return "unknown";
+}
+
+// We are the world authority, in a session: the referee.
+function W3CDuelHosting() : bool
+{
+	return W3C_Status() == 2 && W3C_PlayerId() != 0 && W3CWorldAuthority() == 0;
+}
+
+// ---- state (CR4Game) ----
+
+// Our own duel: the opponent (0 none), the challenger of the pending challenge to us, the target of our pending challenge,
+// and the world authority they belong to (0 = us).
+@addField(CR4Game)
+var w3cDuelOpp : int;
+
+@addField(CR4Game)
+var w3cDuelFrom : int;
+
+@addField(CR4Game)
+var w3cDuelTo : int;
+
+@addField(CR4Game)
+var w3cDuelAuth : int;
+
+@addField(CR4Game)
+var w3cDuelStartHealth : float;
+
+@addField(CR4Game)
+var w3cDuelMyId : int;  // our player id when the duel or challenge began: a new session may give us another
+
+@addField(CR4Game)
+var w3cDuelPendingAt : float;  // when our pending challenge was sent or received
+
+@addField(CR4Game)
+var w3cDuelLock : int;  // the no-save lock
+
+@addField(CR4Game)
+var w3cDuelLocked : bool;
+
+@addField(CR4Game)
+var w3cDuelHeard : float;  // engine time of the last DUEL event from the authority or the opponent
+
+@addField(CR4Game)
+var w3cDuelPuppet : CNewNPC;  // the opponent's puppet we made hostile
+
+@addField(CR4Game)
+var w3cDuelKnocked : bool;  // the duel's knock-out runs: the health and the lock wait until we are up
+
+@addField(CR4Game)
+var w3cDuelRefused : int;
+
+@addField(CR4Game)
+var w3cDuelRefusedAt : float;
+
+// The host's sends that found the reliable window full, retried every frame (start and end must arrive).
+@addField(CR4Game)
+var w3cDuelOutTo : array<int>;
+
+@addField(CR4Game)
+var w3cDuelOutOp : array<int>;
+
+@addField(CR4Game)
+var w3cDuelOutA : array<int>;
+
+@addField(CR4Game)
+var w3cDuelOutB : array<int>;
+
+// The host's table, per player id: the target of its pending challenge, when it was made; its opponent in a duel and its
+// duel points; since when the two are more than W3CDuelFarDistance() apart; its last accepted hit; when a pack last hit it.
+@addField(CR4Game)
+var w3cDuelChTo : array<int>;
+
+@addField(CR4Game)
+var w3cDuelChAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelWith : array<int>;
+
+@addField(CR4Game)
+var w3cDuelLeft : array<int>;
+
+@addField(CR4Game)
+var w3cDuelFarAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelHitAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelPackAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelSwingSeq : array<int>;  // per attacker: the counter last noted, -1 none
+
+// Noted swings, 4 per attacker (index id * 4 + ring slot): counter, arrival, the attacker's position and area then, used.
+@addField(CR4Game)
+var w3cDuelSwNext : array<int>;
+
+@addField(CR4Game)
+var w3cDuelSwCnt : array<int>;
+
+@addField(CR4Game)
+var w3cDuelSwAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelSwPos : array<Vector>;
+
+@addField(CR4Game)
+var w3cDuelSwArea : array<int>;
+
+@addField(CR4Game)
+var w3cDuelSwUsed : array<bool>;
+
+// Held claims, 2 per attacker (index id * 2 + slot): counter, arrival, victim. HoldAt 0 = free.
+@addField(CR4Game)
+var w3cDuelHoldCnt : array<int>;
+
+@addField(CR4Game)
+var w3cDuelHoldAt : array<float>;
+
+@addField(CR4Game)
+var w3cDuelHoldVictim : array<int>;
+
+@addMethod(CR4Game)
+function W3CDuelSize() : void
+{
+	var id : int;
+
+	if (w3cDuelWith.Size() == 6)
+		return;
+	w3cDuelChTo.Resize(6);
+	w3cDuelChAt.Resize(6);
+	w3cDuelWith.Resize(6);
+	w3cDuelLeft.Resize(6);
+	w3cDuelFarAt.Resize(6);
+	w3cDuelHitAt.Resize(6);
+	w3cDuelPackAt.Resize(6);
+	w3cDuelSwingSeq.Resize(6);
+	w3cDuelSwNext.Resize(6);
+	w3cDuelSwCnt.Resize(24);
+	w3cDuelSwAt.Resize(24);
+	w3cDuelSwPos.Resize(24);
+	w3cDuelSwArea.Resize(24);
+	w3cDuelSwUsed.Resize(24);
+	w3cDuelHoldCnt.Resize(12);
+	w3cDuelHoldAt.Resize(12);
+	w3cDuelHoldVictim.Resize(12);
+	for (id = 0; id < 6; id += 1)
+		w3cDuelSwingSeq[id] = -1;
+}
+
+// What the tests read.
+@addMethod(CR4Game)
+function W3CDuelOpponent() : int
+{
+	return w3cDuelOpp;
+}
+
+@addMethod(CR4Game)
+function W3CDuelChallenger() : int
+{
+	return w3cDuelFrom;
+}
+
+@addMethod(CR4Game)
+function W3CDuelTarget() : int
+{
+	return w3cDuelTo;
+}
+
+@addMethod(CR4Game)
+function W3CDuelLocked() : bool
+{
+	return w3cDuelLocked;
+}
+
+@addMethod(CR4Game)
+function W3CDuelHealthAtStart() : float
+{
+	return w3cDuelStartHealth;
+}
+
+// The host's table: duel points of player id (0 when it is in no duel).
+@addMethod(CR4Game)
+function W3CDuelPointsOf(id : int) : int
+{
+	W3CDuelSize();
+	if (id < 1 || id > 5 || w3cDuelWith[id] == 0)
+		return 0;
+	return w3cDuelLeft[id];
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostWith(id : int) : int
+{
+	W3CDuelSize();
+	if (id < 1 || id > 5)
+		return 0;
+	return w3cDuelWith[id];
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostChallenge(id : int) : int
+{
+	W3CDuelSize();
+	if (id < 1 || id > 5)
+		return 0;
+	return w3cDuelChTo[id];
+}
+
+@addMethod(CR4Game)
+function W3CDuelNotice(text : string) : void
+{
+	if (IsLoadingScreenVideoPlaying() || !GetHud())
+		return;  // as the mod's other notices: nobody would see it
+	GetGuiManager().ShowNotification(text, 0, true);  // queued: it does not replace another notice
+}
+
+// Refusals and drops are logged like HIT refusals: the first three, then once per 5 s.
+@addMethod(CR4Game)
+function W3CDuelRefuse(line : string) : void
+{
+	var now : float;
+
+	now = GetEngineTimeAsSeconds();
+	w3cDuelRefused += 1;
+	if (w3cDuelRefused <= 3 || now - w3cDuelRefusedAt >= W3CMobHitLogGap() || now < w3cDuelRefusedAt)
+	{
+		w3cDuelRefusedAt = now;
+		LogChannel('W3C', line + ", " + IntToString(w3cDuelRefused) + " refused");
+	}
+}
+
+// ---- what a player id is doing now: ours from the game, a peer's from its STATE ----
+
+@addMethod(CR4Game)
+function W3CDuelPresent(id : int) : bool
+{
+	if (id < 1 || id > 5)
+		return false;
+	return id == W3C_PlayerId() || W3C_PeerSeq(id) != 0;
+}
+
+@addMethod(CR4Game)
+function W3CDuelPos(id : int) : Vector
+{
+	if (id == W3C_PlayerId())
+		return thePlayer.GetWorldPosition();
+	if (W3C_PeerSeq(id) == 0)
+		return Vector(0.0, 0.0, 0.0, 1.0);
+	return Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+}
+
+@addMethod(CR4Game)
+function W3CDuelArea(id : int) : int
+{
+	if (id == W3C_PlayerId())
+		return W3CAreaCode(GetCommonMapManager().GetCurrentArea());
+	if (W3C_PeerSeq(id) == 0)
+		return 0;
+	return (int)W3C_Peer(id, 5);
+}
+
+// STATE flags bits 0..3: mounted 1, swimming 2, sailing 4, down 8.
+@addMethod(CR4Game)
+function W3CDuelBits(id : int) : int
+{
+	if (id == W3C_PlayerId())
+		return thePlayer.W3CDuelOwnBits();
+	if (W3C_PeerSeq(id) == 0)
+		return 0;
+	return ((int)W3C_Peer(id, 6)) & 15;
+}
+
+@addMethod(CR4Player)
+function W3CDuelOwnBits() : int
+{
+	var bits : int;
+
+	if (IsUsingVehicle())
+		bits = 1;
+	if (IsSwimming())
+		bits += 2;
+	if (W3CDuelIsDown())
+		bits += 8;
+	return bits;
+}
+
+// Down for M4 (w3cDown), or already dead: Kill sets w3cDown only a tick later.
+@addMethod(CR4Player)
+function W3CDuelIsDown() : bool
+{
+	return w3cDown || !IsAlive();
+}
+
+// Back to neutral after a duel, with the collisions M4's sync (W3CPuppetSyncCollide) thinks are off, as at the spawn.
+@addMethod(CR4Player)
+function W3CDuelNeutralise(id : int, puppet : CNewNPC) : void
+{
+	W3CPuppetNeutralise(puppet);
+	w3cPuppetCollide[id] = false;
+}
+
+@addMethod(CR4Player)
+function W3CDuelPuppet(id : int) : CNewNPC
+{
+	if (w3cPuppets.Size() != 6)
+		return NULL;
+	return w3cPuppets[id];
+}
+
+@addMethod(CR4Game)
+function W3CDuelPackRecent(id : int) : bool
+{
+	return w3cDuelPackAt[id] > 0.0 && GetEngineTimeAsSeconds() - w3cDuelPackAt[id] < W3CDuelPackTime();
+}
+
+// Called where the authority sends a MOBHIT to member id (w3c_mobhit.ws): a pack attacks it.
+@addMethod(CR4Game)
+function W3CDuelPackHit(id : int) : void
+{
+	W3CDuelSize();
+	w3cDuelPackAt[id] = GetEngineTimeAsSeconds();
+}
+
+// ---- sending: ours go straight to our own state, a peer's to the plugin (retried while its window is full) ----
+
+@addMethod(CR4Game)
+function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
+{
+	if (to == W3C_PlayerId())
+	{
+		W3CDuelOwn(op, a, b);
+		return;
+	}
+	if (w3cDuelOutTo.Size() == 0 && W3C_SendEvent(to, 6, op, a, b) != 0)
+		return;
+	if (w3cDuelOutTo.Size() >= 16)
+		return;  // the window stays full: the peer's own ends (quiet) catch up
+	w3cDuelOutTo.PushBack(to);
+	w3cDuelOutOp.PushBack(op);
+	w3cDuelOutA.PushBack(a);
+	w3cDuelOutB.PushBack(b);
+}
+
+@addMethod(CR4Game)
+function W3CDuelOutboxClear() : void
+{
+	w3cDuelOutTo.Clear();
+	w3cDuelOutOp.Clear();
+	w3cDuelOutA.Clear();
+	w3cDuelOutB.Clear();
+}
+
+@addMethod(CR4Game)
+function W3CDuelOutbox() : void
+{
+	while (w3cDuelOutTo.Size() > 0)
+	{
+		if (W3C_PeerSeq(w3cDuelOutTo[0]) != 0
+			&& W3C_SendEvent(w3cDuelOutTo[0], 6, w3cDuelOutOp[0], w3cDuelOutA[0], w3cDuelOutB[0]) == 0)
+			return;  // the window is full: again next frame
+		w3cDuelOutTo.Erase(0);
+		w3cDuelOutOp.Erase(0);
+		w3cDuelOutA.Erase(0);
+		w3cDuelOutB.Erase(0);
+	}
+}
+
+// ---- the host: challenges ----
+
+// The challenger of the pending challenge to player id, 0 none.
+@addMethod(CR4Game)
+function W3CDuelIncoming(id : int) : int
+{
+	var c : int;
+
+	for (c = 1; c <= 5; c += 1)
+		if (w3cDuelChTo[c] == id)
+			return c;
+	return 0;
+}
+
+// Why a and b may not duel now (a reason code), 0 when they may. At an accept the pending challenge between them is the one.
+@addMethod(CR4Game)
+function W3CDuelRefusal(a : int, b : int, accept : bool) : int
+{
+	var bits : int;
+	var area : int;
+
+	if (a == b || !W3CDuelPresent(a) || !W3CDuelPresent(b))
+		return 14;
+	if (w3cDuelWith[a] != 0 || w3cDuelWith[b] != 0
+		|| (!accept && (w3cDuelChTo[a] != 0 || w3cDuelChTo[b] != 0 || W3CDuelIncoming(a) != 0 || W3CDuelIncoming(b) != 0)))
+		return 11;
+	bits = W3CDuelBits(a) | W3CDuelBits(b);
+	if ((bits & 8) != 0)
+		return 10;
+	if ((bits & 7) != 0)
+		return 7;
+	if (W3CDuelPackRecent(a) || W3CDuelPackRecent(b))
+		return 9;
+	area = W3CDuelArea(a);
+	if (area == 0 || area != W3CDuelArea(b))
+		return 6;
+	if (VecDistance(W3CDuelPos(a), W3CDuelPos(b)) > W3CDuelRange())
+		return 12;
+	return 0;
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostOp(from : int, op : int, a : int, b : int) : void
+{
+	if (op == 1)
+		W3CDuelHostChallengeOp(from, a);
+	else if (op == 2)
+		W3CDuelHostAccept(from, a);
+	else if (op == 5)
+		W3CDuelHostForfeit(from, a);
+	else if (op == 6)
+		W3CDuelClaim(from, a, b);
+	else if (op == 8)
+		W3CDuelHostCancel(from, a);
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostChallengeOp(ch : int, tgt : int) : void
+{
+	var reason : int;
+	var line : string;
+
+	line = "W3C duel challenge from " + IntToString(ch) + " to " + IntToString(tgt);
+	// two players challenging each other: the second challenge counts as the accept
+	if (tgt >= 1 && tgt <= 5 && w3cDuelChTo[tgt] == ch && w3cDuelChTo[ch] == 0)
+	{
+		W3CDuelHostAccept(ch, tgt);
+		return;
+	}
+	reason = W3CDuelRefusal(ch, tgt, false);
+	if (reason != 0)
+	{
+		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(reason));
+		W3CDuelSendTo(ch, 4, 0, reason);
+		return;
+	}
+	w3cDuelChTo[ch] = tgt;
+	w3cDuelChAt[ch] = GetEngineTimeAsSeconds();
+	LogChannel('W3C', line);
+	W3CDuelSendTo(tgt, 1, ch, 0);
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostAccept(acc : int, ch : int) : void
+{
+	var reason : int;
+	var line : string;
+
+	line = "W3C duel accept from " + IntToString(acc) + " of " + IntToString(ch);
+	if (ch >= 1 && ch <= 5 && w3cDuelWith[acc] == ch)
+		return;  // a second press while the start is on its way
+	if (ch < 1 || ch > 5 || w3cDuelChTo[ch] != acc)
+	{
+		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(13));
+		W3CDuelSendTo(acc, 4, 0, 13);  // the challenge lapsed, was cancelled or never was
+		return;
+	}
+	reason = W3CDuelRefusal(acc, ch, true);
+	if (reason != 0)
+	{
+		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(reason));
+		W3CDuelHostDrop(ch, reason);
+		return;
+	}
+	LogChannel('W3C', line);
+	w3cDuelChTo[ch] = 0;
+	w3cDuelWith[acc] = ch;
+	w3cDuelWith[ch] = acc;
+	w3cDuelLeft[acc] = W3CDuelStartPoints();
+	w3cDuelLeft[ch] = W3CDuelStartPoints();
+	w3cDuelFarAt[acc] = 0.0;
+	w3cDuelFarAt[ch] = 0.0;
+	W3CDuelClearHolds(acc);
+	W3CDuelClearHolds(ch);
+	LogChannel('W3C', "W3C duel host start " + IntToString(ch) + " vs " + IntToString(acc));
+	W3CDuelSendTo(ch, 3, acc, 0);
+	W3CDuelSendTo(acc, 3, ch, 0);
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostCancel(ch : int, tgt : int) : void
+{
+	if (tgt == 0 || w3cDuelChTo[ch] != tgt)
+	{
+		W3CDuelRefuse("W3C duel cancel from " + IntToString(ch) + " refused " + W3CDuelReasonName(13));
+		if (w3cDuelWith[ch] == 0)
+			W3CDuelSendTo(ch, 4, 0, 3);  // not a start on its way: its pending challenge is gone here
+		return;
+	}
+	LogChannel('W3C', "W3C duel cancel from " + IntToString(ch) + " to " + IntToString(tgt));
+	W3CDuelHostDrop(ch, 3);
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostForfeit(id : int, opp : int) : void
+{
+	if (opp == 0 || w3cDuelWith[id] != opp)
+	{
+		W3CDuelRefuse("W3C duel forfeit from " + IntToString(id) + " refused no-duel");
+		if (w3cDuelWith[id] == 0)
+			W3CDuelSendTo(id, 4, 0, 2);  // its duel is gone here: its own end may have been lost
+		return;
+	}
+	W3CDuelHostEnd(id, opp, 2);
+}
+
+// Ends the pending challenge of ch: both players are told (op 4, no winner).
+@addMethod(CR4Game)
+function W3CDuelHostDrop(ch : int, reason : int) : void
+{
+	var tgt : int;
+
+	tgt = w3cDuelChTo[ch];
+	if (tgt == 0)
+		return;
+	w3cDuelChTo[ch] = 0;
+	LogChannel('W3C', "W3C duel challenge dropped " + IntToString(ch) + " to " + IntToString(tgt) + " reason "
+		+ W3CDuelReasonName(reason));
+	W3CDuelSendTo(ch, 4, 0, reason);
+	W3CDuelSendTo(tgt, 4, 0, reason);
+}
+
+// Ends the duel of player id: both are told, the waiting claims are dropped.
+@addMethod(CR4Game)
+function W3CDuelHostEnd(id : int, winner : int, reason : int) : void
+{
+	var other : int;
+
+	other = w3cDuelWith[id];
+	if (other == 0)
+		return;
+	w3cDuelWith[id] = 0;
+	w3cDuelWith[other] = 0;
+	W3CDuelClearHolds(id);
+	W3CDuelClearHolds(other);
+	LogChannel('W3C', "W3C duel host end " + IntToString(id) + " vs " + IntToString(other) + " winner "
+		+ IntToString(winner) + " reason " + W3CDuelReasonName(reason));
+	W3CDuelSendTo(id, 4, winner, reason);
+	W3CDuelSendTo(other, 4, winner, reason);
+}
+
+// Player id is gone (or is us and leaving): its duel and its challenges end.
+@addMethod(CR4Game)
+function W3CDuelHostLeave(id : int, reason : int) : void
+{
+	var c : int;
+
+	W3CDuelHostEnd(id, 0, reason);
+	W3CDuelHostDrop(id, reason);
+	c = W3CDuelIncoming(id);
+	if (c != 0)
+		W3CDuelHostDrop(c, reason);
+}
+
+@addMethod(CR4Game)
+function W3CDuelHostReset() : void
+{
+	var id : int;
+
+	for (id = 0; id < 6; id += 1)
+	{
+		w3cDuelChTo[id] = 0;
+		w3cDuelWith[id] = 0;
+		W3CDuelClearHolds(id);
+	}
+}
+
+@addMethod(CR4Game)
+function W3CDuelClearHolds(id : int) : void
+{
+	w3cDuelHoldAt[id * 2] = 0.0;
+	w3cDuelHoldAt[id * 2 + 1] = 0.0;
+}
+
+// ---- the host: swings and claims ----
+
+// Every new STATE of peer id (W3CPuppetUpdate, right after W3C_PeerSeq(id)), with or without its puppet and in any area:
+// a new melee counter is a swing, noted while it duels, with where it stood. The counter of the first STATE is an old
+// action (-1 until then); a peer that is gone starts anew.
+@addMethod(CR4Game)
+function W3CDuelNotePeer(id : int, present : bool) : void
+{
+	var kind : int;
+	var cnt : int;
+	var prev : int;
+	var pos : Vector;
+	var area : int;
+	var seq : int;
+
+	W3CDuelSize();
+	if (!present)
+	{
+		w3cDuelSwingSeq[id] = -1;
+		return;
+	}
+	kind = (int)W3C_Peer(id, 10);
+	cnt = (int)W3C_Peer(id, 11);
+	prev = w3cDuelSwingSeq[id];
+	w3cDuelSwingSeq[id] = cnt;
+	if (prev < 0 || prev == cnt || kind != 1 || w3cDuelWith[id] == 0)  // the table is empty unless we host
+		return;
+	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+	area = (int)W3C_Peer(id, 5);
+	W3CDuelNoteSwing(id, cnt, pos, area);
+	seq = W3C_PeerSeq(id);  // judging a held claim read other peers: our caller still reads this peer's snapshot
+}
+
+@addMethod(CR4Game)
+function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int) : void
+{
+	var j : int;
+	var h : int;
+	var k : int;
+
+	j = id * 4 + w3cDuelSwNext[id];
+	w3cDuelSwNext[id] = (w3cDuelSwNext[id] + 1) % 4;
+	w3cDuelSwCnt[j] = cnt;
+	w3cDuelSwAt[j] = GetEngineTimeAsSeconds();
+	w3cDuelSwPos[j] = pos;
+	w3cDuelSwArea[j] = area;
+	w3cDuelSwUsed[j] = false;
+	for (h = 0; h < 2; h += 1)  // a claim that came before its swing's STATE
+	{
+		k = id * 2 + h;
+		if (w3cDuelHoldAt[k] > 0.0 && w3cDuelHoldCnt[k] == cnt)
+		{
+			w3cDuelHoldAt[k] = 0.0;
+			W3CDuelJudge(id, w3cDuelHoldVictim[k], j);
+			return;
+		}
+	}
+}
+
+// The noted swing of attacker id with counter cnt that nothing has used yet: its index, -1 none, -2 only a used one.
+@addMethod(CR4Game)
+function W3CDuelFindSwing(id : int, cnt : int, now : float) : int
+{
+	var j : int;
+	var used : bool;
+
+	for (j = id * 4; j < id * 4 + 4; j += 1)
+	{
+		if (w3cDuelSwCnt[j] != cnt || w3cDuelSwAt[j] <= 0.0 || now - w3cDuelSwAt[j] > W3CDuelSwingWindow())
+			continue;
+		if (!w3cDuelSwUsed[j])
+			return j;
+		used = true;
+	}
+	if (used)
+		return -2;
+	return -1;
+}
+
+// The attacker's claim (op 6, or ours as the host): the victim, the swing's counter.
+@addMethod(CR4Game)
+function W3CDuelClaim(from : int, victim : int, cnt : int) : void
+{
+	var j : int;
+	var h : int;
+	var k : int;
+	var now : float;
+	var line : string;
+
+	now = GetEngineTimeAsSeconds();
+	line = "W3C duel claim from " + IntToString(from) + " refused ";
+	if (victim < 1 || victim > 5 || w3cDuelWith[from] != victim)
+	{
+		W3CDuelRefuse(line + "no-duel");
+		return;
+	}
+	j = W3CDuelFindSwing(from, cnt, now);
+	if (j >= 0)
+	{
+		W3CDuelJudge(from, victim, j);
+		return;
+	}
+	for (h = 0; h < 2 && j == -1; h += 1)  // its swing's STATE may still be on its way (-2: the swing was counted already)
+	{
+		k = from * 2 + h;
+		if (w3cDuelHoldAt[k] == 0.0)
+		{
+			w3cDuelHoldCnt[k] = cnt;
+			w3cDuelHoldAt[k] = now;
+			w3cDuelHoldVictim[k] = victim;
+			return;
+		}
+	}
+	W3CDuelRefuse(line + "no-swing");
+}
+
+// The claim against swing j of attacker `from`: one hit per swing; rate, then the reach by the STATEs the host has.
+@addMethod(CR4Game)
+function W3CDuelJudge(from : int, victim : int, j : int) : void
+{
+	var now : float;
+	var swing : Vector;
+	var there : Vector;
+	var line : string;
+
+	now = GetEngineTimeAsSeconds();
+	w3cDuelSwUsed[j] = true;
+	line = "W3C duel claim from " + IntToString(from) + " refused ";
+	if (((W3CDuelBits(from) | W3CDuelBits(victim)) & 8) != 0)
+	{
+		W3CDuelRefuse(line + "down");
+		return;
+	}
+	if (now - w3cDuelHitAt[from] < W3CDuelHitGap() && now >= w3cDuelHitAt[from])
+	{
+		W3CDuelRefuse(line + "rate");
+		return;
+	}
+	swing = w3cDuelSwPos[j];
+	there = W3CDuelPos(victim);
+	if (w3cDuelSwArea[j] == 0 || w3cDuelSwArea[j] != W3CDuelArea(victim) || VecDistance2D(swing, there) > W3CDuelHostReach()
+		|| AbsF(swing.Z - there.Z) > W3CDuelHostHeight())
+	{
+		W3CDuelRefuse(line + "reach");
+		return;
+	}
+	w3cDuelHitAt[from] = now;
+	w3cDuelLeft[victim] -= 1;
+	LogChannel('W3C', "W3C duel claim from " + IntToString(from) + " on " + IntToString(victim) + " swing "
+		+ IntToString(w3cDuelSwCnt[j]) + " accepted, " + IntToString(w3cDuelLeft[victim]) + " left");
+	if (w3cDuelLeft[victim] <= 0)
+		W3CDuelHostEnd(from, from, 1);  // the tenth hit: knock-out, no op 7
+	else
+		W3CDuelSendTo(victim, 7, from, w3cDuelLeft[victim]);
+}
+
+// ---- the host: every frame ----
+
+@addMethod(CR4Game)
+function W3CDuelHostTick(now : float) : void
+{
+	var id : int;
+	var k : int;
+	var tgt : int;
+
+	for (id = 1; id <= 5; id += 1)
+	{
+		tgt = w3cDuelChTo[id];
+		if (tgt != 0 && (!W3CDuelPresent(id) || !W3CDuelPresent(tgt)))
+			W3CDuelHostDrop(id, 4);
+		else if (tgt != 0 && now - w3cDuelChAt[id] > W3CDuelLapse())
+			W3CDuelHostDrop(id, 13);
+		if (w3cDuelWith[id] > id)  // each pair once
+			W3CDuelHostCheck(id, w3cDuelWith[id], now);
+	}
+	for (k = 2; k < 12; k += 1)
+		if (w3cDuelHoldAt[k] > 0.0 && now - w3cDuelHoldAt[k] > W3CDuelClaimHold())
+		{
+			w3cDuelHoldAt[k] = 0.0;
+			W3CDuelRefuse("W3C duel claim from " + IntToString(k / 2) + " refused no-swing");
+		}
+}
+
+// The ends of a running duel that are the host's (design section 4 step 4).
+@addMethod(CR4Game)
+function W3CDuelHostCheck(a : int, b : int, now : float) : void
+{
+	var bits : int;
+	var reason : int;
+	var apart : bool;
+
+	if (!W3CDuelPresent(a) || !W3CDuelPresent(b))
+		reason = 4;
+	else if (W3CDuelArea(a) == 0 || W3CDuelArea(a) != W3CDuelArea(b))
+		reason = 6;
+	else
+	{
+		bits = W3CDuelBits(a) | W3CDuelBits(b);
+		apart = VecDistance(W3CDuelPos(a), W3CDuelPos(b)) > W3CDuelFarDistance();
+		if (!apart)
+			w3cDuelFarAt[a] = 0.0;
+		else if (w3cDuelFarAt[a] == 0.0)
+			w3cDuelFarAt[a] = now;
+		if ((bits & 8) != 0)
+			reason = 10;
+		else if ((bits & 7) != 0)
+			reason = 7;
+		else if (W3CDuelPackRecent(a) || W3CDuelPackRecent(b))
+			reason = 9;
+		else if ((a != W3C_PlayerId() && now - thePlayer.W3CPuppetSeqTime(a) > W3CDuelQuietTime())
+			|| (b != W3C_PlayerId() && now - thePlayer.W3CPuppetSeqTime(b) > W3CDuelQuietTime()))
+			reason = 8;
+		else if (apart && now - w3cDuelFarAt[a] > W3CDuelFarTime())
+			reason = 5;
+	}
+	if (reason != 0)
+		W3CDuelHostEnd(a, 0, reason);
+}
+
+// ---- events ----
+
+// A DUEL event from `from` (w3c_mob.ws): ops 1, 3, 4 and 7 only from the current authority, the host takes ops 1, 2, 5, 6
+// and 8 from members only for its table.
+@addMethod(CR4Game)
+function W3CDuelEvent(from : int, op : int, a : int, b : int) : void
+{
+	var auth : int;
+	var why : string;
+
+	W3CDuelSize();
+	auth = W3CWorldAuthority();
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
+		why = "no-session";
+	else if (auth == 0 && (from == W3C_PlayerId() || !W3CDuelPresent(from) || op == 3 || op == 4 || op == 7))
+		why = "not-member";
+	else if (auth != 0 && (from != auth || op == 2 || op == 5 || op == 6 || op == 8))
+		why = "not-authority";
+	if (why != "")
+	{
+		W3CDuelRefuse("W3C duel op " + IntToString(op) + " refused " + why + " from " + IntToString(from));
+		return;
+	}
+	if (from == auth || from == w3cDuelOpp)
+		w3cDuelHeard = GetEngineTimeAsSeconds();
+	if (auth == 0)
+		W3CDuelHostOp(from, op, a, b);
+	else
+		W3CDuelOwn(op, a, b);
+}
+
+// ---- our own game: what the authority (or we, as the host) told us ----
+
+@addMethod(CR4Game)
+function W3CDuelOwn(op : int, a : int, b : int) : void
+{
+	if (op == 1)
+		W3CDuelIncomingChallenge(a);
+	else if (op == 3)
+		W3CDuelBegin(a);
+	else if (op == 4)
+		W3CDuelOwnEnd(a, b);
+	else if (op == 7)
+		W3CDuelApplyHit(a, b);
+}
+
+// A duel or a challenge begins for us: whose, and when.
+@addMethod(CR4Game)
+function W3CDuelPending() : void
+{
+	w3cDuelAuth = W3CWorldAuthority();
+	w3cDuelMyId = W3C_PlayerId();
+	w3cDuelHeard = GetEngineTimeAsSeconds();
+	w3cDuelPendingAt = w3cDuelHeard;
+}
+
+@addMethod(CR4Game)
+function W3CDuelIncomingChallenge(ch : int) : void
+{
+	if (w3cDuelOpp == 0 && w3cDuelFrom == 0 && w3cDuelTo == ch)
+	{
+		W3CDuelRequest(2, ch);  // crossed challenges: the host starts the duel on the second one, our accept is the same
+		return;
+	}
+	if (w3cDuelOpp != 0 || w3cDuelFrom != 0 || w3cDuelTo != 0)
+		return;
+	w3cDuelFrom = ch;
+	W3CDuelPending();
+	LogChannel('W3C', "W3C duel challenged by " + IntToString(ch));
+	W3CDuelNotice("Player " + IntToString(ch) + " challenges you to a duel");
+}
+
+// Our health to the full ten points, a no-save lock, the opponent's puppet hostile.
+@addMethod(CR4Game)
+function W3CDuelBegin(opp : int) : void
+{
+	if (w3cDuelOpp != 0 || opp < 1 || opp > 5)
+		return;
+	w3cDuelKnocked = false;  // a start right after a duel's knock-out: that one is over
+	w3cDuelFrom = 0;
+	w3cDuelTo = 0;
+	w3cDuelOpp = opp;
+	W3CDuelPending();
+	w3cDuelStartHealth = thePlayer.GetStat(BCS_Vitality);
+	if (!w3cDuelLocked)
+	{
+		CreateNoSaveLock("w3c_duel", w3cDuelLock, true, false);
+		w3cDuelLocked = true;
+	}
+	thePlayer.ForceSetStat(BCS_Vitality, thePlayer.GetStatMax(BCS_Vitality));
+	W3CDuelHostile();
+	LogChannel('W3C', "W3C duel start " + IntToString(W3C_PlayerId()) + " vs " + IntToString(opp));
+	W3CDuelNotice("Duel with Player " + IntToString(opp) + ": start");
+}
+
+// The opponent's puppet is hostile for the duel (it stays invulnerable: the hits are ours); a puppet that respawned
+// meanwhile is made hostile again.
+@addMethod(CR4Game)
+function W3CDuelHostile() : void
+{
+	var puppet : CNewNPC;
+
+	if (w3cDuelOpp == 0)
+		return;
+	puppet = thePlayer.W3CDuelPuppet(w3cDuelOpp);
+	if (puppet && puppet != w3cDuelPuppet)
+	{
+		puppet.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
+		w3cDuelPuppet = puppet;
+	}
+}
+
+// A hit on us (op 7): the health is the duel points left, 10 % of the maximum each. Only the opponent's, only from the
+// authority (W3CDuelEvent); the damage manager is not used, so our dodge, parry and Quen have no say (rule 6).
+@addMethod(CR4Game)
+function W3CDuelApplyHit(attacker : int, left : int) : void
+{
+	var why : string;
+
+	if (w3cDuelOpp == 0)
+		why = "no-duel";
+	else if (attacker != w3cDuelOpp)
+		why = "not-opponent";
+	else if (left < 1 || left >= W3CDuelStartPoints())
+		why = "points";
+	if (why != "")
+	{
+		W3CDuelRefuse("W3C duel op 7 refused " + why + " from " + IntToString(attacker));
+		return;
+	}
+	thePlayer.ForceSetStat(BCS_Vitality, thePlayer.GetStatMax(BCS_Vitality) * (float)left / (float)W3CDuelStartPoints());
+	LogChannel('W3C', "W3C duel hit from " + IntToString(attacker) + ", " + IntToString(left) + " left");
+}
+
+// op 4: the duel ends, or the pending challenge does.
+@addMethod(CR4Game)
+function W3CDuelOwnEnd(winner : int, reason : int) : void
+{
+	if (w3cDuelOpp != 0)
+	{
+		W3CDuelFinish(winner, reason);
+		return;
+	}
+	if (w3cDuelFrom == 0 && w3cDuelTo == 0)
+		return;
+	w3cDuelFrom = 0;
+	w3cDuelTo = 0;
+	LogChannel('W3C', "W3C duel challenge ended " + W3CDuelReasonName(reason));
+	W3CDuelNotice("Duel challenge ended: " + W3CDuelReasonName(reason));
+}
+
+// Every end of our duel: the puppet neutral, then the health and the lock, or (the loser) the knock-out first.
+@addMethod(CR4Game)
+function W3CDuelFinish(winner : int, reason : int) : void
+{
+	var opp : int;
+	var puppet : CNewNPC;
+	var knock : bool;
+
+	opp = w3cDuelOpp;
+	LogChannel('W3C', "W3C duel end " + IntToString(W3C_PlayerId()) + " vs " + IntToString(opp) + " winner "
+		+ IntToString(winner) + " reason " + W3CDuelReasonName(reason));
+	if (winner != 0)
+		W3CDuelNotice("Player " + IntToString(winner) + " wins the duel");
+	else
+		W3CDuelNotice("Duel ended: " + W3CDuelReasonName(reason));
+	puppet = thePlayer.W3CDuelPuppet(opp);
+	if (puppet)
+		thePlayer.W3CDuelNeutralise(opp, puppet);
+	w3cDuelPuppet = NULL;
+	w3cDuelOpp = 0;
+	w3cDuelAuth = 0;
+	knock = reason == 1 && winner != 0 && winner != W3C_PlayerId() && thePlayer.W3CDuelCanKnockOut();
+	if (reason == 1 && winner != W3C_PlayerId() && !knock)
+		LogChannel('W3C', "W3C duel knockout skipped");
+	if (knock)
+	{
+		w3cDuelKnocked = true;  // the health and the lock wait until we are up (W3CDuelKnockDone)
+		LogChannel('W3C', "W3C duel knockout");
+		thePlayer.W3CDuelKnockOut();
+	}
+	else if (thePlayer.W3CDuelIsDown())
+	{
+		w3cDuelKnocked = true;  // down outside the duel (M4): its getting up restores the health and releases the lock
+		LogChannel('W3C', "W3C duel cleanup waits, down");
+	}
+	else
+		W3CDuelCleanup();
+}
+
+// The health back to what it was at the start, and only then the no-save lock.
+@addMethod(CR4Game)
+function W3CDuelCleanup() : void
+{
+	var released : string;
+
+	w3cDuelKnocked = false;
+	if (thePlayer.IsAlive())
+		thePlayer.ForceSetStat(BCS_Vitality, w3cDuelStartHealth);
+	released = "no lock";
+	if (w3cDuelLocked)
+	{
+		ReleaseNoSaveLock(w3cDuelLock);
+		w3cDuelLocked = false;
+		released = "lock released";
+	}
+	LogChannel('W3C', "W3C duel cleanup health " + IntToString(RoundMath(thePlayer.GetStat(BCS_Vitality))) + " " + released);
+}
+
+// W3CHealthTick, when we get up: after a duel's knock-out the start health, in place of M4's 30 %.
+@addMethod(CR4Game)
+function W3CDuelUpHealth(normal : float) : float
+{
+	if (w3cDuelKnocked)
+		return w3cDuelStartHealth;
+	return normal;
+}
+
+// W3CHealthTick, at its end (the mode is as M4 wants it by then): once we are up, the duel's cleanup finishes.
+@addMethod(CR4Game)
+function W3CDuelKnockDone(up : bool) : void
+{
+	if (w3cDuelKnocked && up)
+		W3CDuelCleanup();
+}
+
+// What vanilla's OnDeath checks before it knocks the player out instead of killing it (player.ws:1068, docs/re section 4.4).
+@addMethod(CR4Player)
+function W3CDuelCanKnockOut() : bool
+{
+	var agent : CMovingPhysicalAgentComponent;
+
+	agent = (CMovingPhysicalAgentComponent)GetMovingAgentComponent();
+	if (!agent)
+		return false;
+	return IsAlive() && !IsUsingVehicle() && !IsSwimming() && agent.GetSubmergeDepth() > -0.5;
+}
+
+// The knock-out as M4 does it (T137), also inside the 15 s grace after getting up: W3CHealthTick sees us down.
+@addMethod(CR4Player)
+function W3CDuelKnockOut() : void
+{
+	SetImmortalityMode(AIM_Unconscious, AIC_Fistfight);
+	w3cDownMode = true;
+	Kill('w3c_duel', false);
+}
+
+// ---- the trigger and our swings ----
+
+// The Duel toggle (w3c_menu.ws): by our state, in this order, forfeit, accept, cancel, challenge.
+@addMethod(CR4Game)
+function W3CDuelToggle() : void
+{
+	var target : int;
+
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
+		W3CDuelNotice("Duel: not in a session");
+	else if (w3cDuelOpp != 0)
+		W3CDuelRequest(5, w3cDuelOpp);
+	else if (w3cDuelFrom != 0)
+		W3CDuelRequest(2, w3cDuelFrom);
+	else if (w3cDuelTo != 0)
+		W3CDuelRequest(8, w3cDuelTo);
+	else
+	{
+		target = W3CDuelNearest();
+		if (target == 0)
+			W3CDuelNotice("Duel: no player within " + IntToString((int)W3CDuelRange()) + " m");
+		else
+			W3CDuelRequest(1, target);
+	}
+}
+
+// The nearest present player in our area within W3CDuelRange(), 0 none.
+@addMethod(CR4Game)
+function W3CDuelNearest() : int
+{
+	var id : int;
+	var best : int;
+	var area : int;
+	var dist : float;
+	var d : float;
+	var here : Vector;
+
+	area = W3CDuelArea(W3C_PlayerId());
+	here = thePlayer.GetWorldPosition();
+	dist = W3CDuelRange();
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (id == W3C_PlayerId() || !W3CDuelPresent(id) || area == 0 || W3CDuelArea(id) != area)
+			continue;
+		d = VecDistance(here, W3CDuelPos(id));
+		if (d <= dist)
+		{
+			dist = d;
+			best = id;
+		}
+	}
+	return best;
+}
+
+// Our request as a member goes to the authority; as the host it is the table's own.
+@addMethod(CR4Game)
+function W3CDuelRequest(op : int, a : int) : void
+{
+	var auth : int;
+
+	W3CDuelSize();
+	auth = W3CWorldAuthority();
+	if (op == 1)  // before the host's answer: its refusal comes as op 4 and clears it
+	{
+		w3cDuelTo = a;
+		W3CDuelPending();
+	}
+	if (auth == 0)
+	{
+		W3CDuelHostOp(W3C_PlayerId(), op, a, 0);
+		return;
+	}
+	if (W3C_SendEvent(auth, 6, op, a, 0) == 0)
+	{
+		if (op == 1)
+			w3cDuelTo = 0;
+		W3CDuelNotice("Duel: not now, try again");
+	}
+}
+
+// Our own melee action, kind 1 (W3CActionNote), in a duel: does the swing reach the opponent's puppet? The attacker's game
+// decides that, as the authority does for a monster's swing (design section 2).
+@addMethod(CR4Player)
+function W3CDuelOwnSwing() : void
+{
+	var opp : int;
+	var puppet : CNewNPC;
+	var mine : Vector;
+	var theirs : Vector;
+
+	opp = theGame.W3CDuelOpponent();
+	if (opp == 0)
+		return;
+	puppet = W3CDuelPuppet(opp);
+	if (!puppet)
+		return;
+	mine = GetWorldPosition();
+	theirs = puppet.GetWorldPosition();
+	if (VecDistance2D(mine, theirs) > W3CDuelReach() || AbsF(AngleDistance(GetHeading(), VecHeading(theirs - mine))) > 60.0
+		|| !W3CMobLineClear(mine, theirs))
+		return;
+	theGame.W3CDuelOwnClaim(opp, w3cActionSeq);
+}
+
+// The claim of our swing: to the host, or (we are the host) noted and judged here.
+@addMethod(CR4Game)
+function W3CDuelOwnClaim(victim : int, cnt : int) : void
+{
+	var auth : int;
+
+	W3CDuelSize();
+	auth = W3CWorldAuthority();
+	if (auth == 0)
+	{
+		W3CDuelNoteSwing(W3C_PlayerId(), cnt, thePlayer.GetWorldPosition(), W3CDuelArea(W3C_PlayerId()));
+		W3CDuelClaim(W3C_PlayerId(), victim, cnt);
+	}
+	else if (W3C_SendEvent(auth, 6, 6, victim, cnt) != 0)
+		LogChannel('W3C', "W3C duel claim sent on " + IntToString(victim) + " swing " + IntToString(cnt));
+	else
+		W3CDuelRefuse("W3C duel claim send failed on " + IntToString(victim) + " swing " + IntToString(cnt));
+}
+
+// ---- every frame (W3CPuppetTick, after the peers' STATEs were read) ----
+
+@addMethod(CR4Game)
+function W3CDuelTick(now : float) : void
+{
+	W3CDuelSize();
+	if (W3CDuelHosting())
+	{
+		W3CDuelLocalEnds(now);  // first: a host back from a loading screen ends its own duels before it reads the claims
+		W3CDuelOutbox();
+		W3CDuelHostTick(now);
+	}
+	else
+	{
+		W3CDuelOutboxClear();
+		W3CDuelHostReset();  // not the authority: no duels of anyone's (the new one starts with none)
+		W3CDuelLocalEnds(now);
+	}
+	W3CDuelHostile();
+}
+
+// The ends every game makes itself (design section 4 step 5): the authority changed, we left the session or are in a
+// loading screen, or nothing came from the opponent for W3CDuelHeardTime().
+@addMethod(CR4Game)
+function W3CDuelLocalEnds(now : float) : void
+{
+	var reason : int;
+	var last : float;
+
+	if (w3cDuelOpp == 0 && w3cDuelFrom == 0 && w3cDuelTo == 0)
+		return;
+	if (W3C_Status() != 2 || W3C_PlayerId() != w3cDuelMyId || IsLoadingScreenVideoPlaying()
+		|| W3CWorldAuthority() != w3cDuelAuth)
+		reason = 4;
+	else if (w3cDuelOpp == 0 && now - w3cDuelPendingAt > W3CDuelLapse() + 5.0 && now >= w3cDuelPendingAt)
+		reason = 13;  // the host's op 4 never came
+	else if (w3cDuelOpp != 0)
+	{
+		last = MaxF(w3cDuelHeard, thePlayer.W3CPuppetSeqTime(w3cDuelOpp));
+		if (now - last > W3CDuelHeardTime() && now >= last)
+			reason = 8;
+	}
+	if (reason == 0)
+		return;
+	if (W3CDuelHosting())
+		W3CDuelHostLeave(W3C_PlayerId(), reason);  // the other player is told as well
+	W3CDuelOwnEnd(0, reason);
+}

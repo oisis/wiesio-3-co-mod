@@ -147,6 +147,7 @@ function W3CMobHitMembers(area : int, now : float) : void
 				w3cMobSwingAt[k] = now;  // also when the window has no room: the MOBHIT is dropped, the next swing 2.5 s on
 				if (W3C_SendEvent(id, 4, w3cMobHostId[k], w3cMobHostEnc[slot], dmg) != 0)
 				{
+					theGame.W3CDuelPackHit(id);  // a pack attacks it: a duel of it ends (w3c_duel.ws)
 					swing = "native";  // its own AI attacks: vanilla animates it
 					if (w3cChaseNpc.Contains(npc))
 					{

@@ -137,7 +137,8 @@ One new EVENT kind DUEL (reliable, three ints):
    that, once the player is up and the knock-out's `AIC_Fistfight` mode is back to what M4 wants, so no save can catch
    a duel's health or mode. A puppet that respawns during a duel is made hostile again; after the duel it spawns
    neutral as always. Health lost to anything else during a duel (a fall) is reset with the rest: the duel is one span
-   of time, put back as it was.
+   of time, put back as it was. UNKNOWN: whether a no-save lock id survives loading a save during a duel (a loading
+   screen ends the duel, and the cleanup releases the lock it took).
 
 ## 5. Why melee only (for now)
 

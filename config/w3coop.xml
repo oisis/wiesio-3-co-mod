@@ -6,6 +6,7 @@
 		<VisibleVars>
 			<Var id="Online" displayName="Online" displayType="TOGGLE"/>
 			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
+			<Var id="Duel" displayName="Duel" displayType="TOGGLE"/>
 			<Var id="C0" displayName="Code digit 1" displayType="OPTIONS">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C0" value="0"/></Option>
