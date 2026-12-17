@@ -40,8 +40,8 @@ pfx/drive_c/users/steamuser/
     profile.settings(.bak)    # [Telemetry] ids only
     gamesaves/*.sav + *.png   # saves (Steam Cloud: steam_autocloud.vdf present)
     steam_autocloud.vdf       # => this folder is Steam Cloud synced
-  AppData/Roaming/The Witcher 3/CrashInfo.json   # empty, crash bookkeeping
-  AppData/Local/REDEngine/ReportQueue/           # empty, crash report queue
+  AppData/Roaming/The Witcher 3/CrashInfo.json   # the last crash only, see section 4
+  AppData/Local/REDEngine/ReportQueue/           # one folder per crash, see section 4
   AppData/Local/Programs/CD Projekt Red/REDlauncher/
     config/launcher.ini       # UserGameModsEnabled, ExecutablesLastPlayed
     logs/REDprelauncher.log   # prelauncher argument parsing
@@ -266,13 +266,17 @@ come from the classic REDengine/community and are **U on Remastered** unless not
 |---|---|---|
 | Script log `scriptslog.txt` (`LogChannel(...)` output) | Default: `Documents/The Witcher 3/scriptslog.txt` when started with `-debugscripts`. Remastered adds `[Scripts] DebugScriptsLogDir=` (set to redirect) and `DebugScriptsForceFlush=true` (unbuffered, good for tailing) | String `scriptslog.txt` + settings keys V-local. Default dir U |
 | Engine breadcrumbs | `breadcrumbs.log` (dir U, probably Documents or AppData) | V-local string |
-| Crash info | `AppData/Roaming/The Witcher 3/CrashInfo.json` (exists, 0 bytes) | V-local |
-| Minidump | `Witcher3.dmp` (dir U), sent via `bin/x64_dx12/crashreporter/CrashReporter.exe`; queue `AppData/Local/REDEngine/ReportQueue/` | V-local strings/dirs |
+| Crash info | `AppData/Roaming/The Witcher 3/CrashInfo.json`: only the last crash. `Data.postMortem.{crashVisitId, crashVersion, crashPatch, timeCrash (UTC), sessionLength, isOom, location{locationName, region, X, Y, Z}}`. `crashVisitId` identifies the player: never in a report | VERIFIED 2026-12-17 (Proton prefix, 6 crashes; earlier "0 bytes" was before the first crash) |
+| Crash report queue | `AppData/Local/REDEngine/ReportQueue/Witcher3_<UTC yyyymmdd_hhmmssmmm>/` per crash: `Witcher3.dmp` (0.4 to 1.3 MB), `sysinfo.json` (disks, CPU, RAM, GPU, locale), `version.txt` (Build 5.0.1145604), `integrity.json`, `.ready` and **a copy of the loaded save** (a private file: never in a report). Sent by `bin/x64_dx12/crashreporter/CrashReporter.exe`; entries are kept 7 days ("Storage period is set to 7 days") | VERIFIED 2026-12-17 |
+| GPU crash dumps | `AppData/Local/REDEngine/GPUCrashDumps/Witcher3_<...>/`: exist, empty in all 6 crashes | VERIFIED 2026-12-17 |
+| Crash reporter log | `AppData/Local/REDEngine/CrashReporter.log`: holds the ClientId (from `CrashClientId.txt`) and paths: never in a report | VERIFIED 2026-12-17 |
+| Crash artefacts on Windows | `%LOCALAPPDATA%\REDEngine\ReportQueue`, `%APPDATA%\The Witcher 3\CrashInfo.json`: inferred from the prefix, same layout expected. Check with `dir` after a crash on real Windows | UNKNOWN |
+| Crash times | Crash folder names are UTC, our plugin log uses local time (`client/log.c`). The plugin logs nothing at process exit (DllMain handles ATTACH only), so a crash shows as a log that stops | VERIFIED 2026-12-17 (code) |
 | Prelauncher / launcher | `AppData/Local/Programs/CD Projekt Red/REDlauncher/logs/REDprelauncher.log`, `REDlauncher.log` | V-local |
 | ASI loader | `[GlobalSets] DebugLog=1` in `dinput8.ini` (or `global.ini`) → `dinput8.log` next to the loader. Also has a `CrashDumps` folder option | V-src: [Ultimate-ASI-Loader README](https://github.com/ThirteenAG/Ultimate-ASI-Loader) |
 | Our ASI plugin | Our own file log, e.g. `bin/x64_dx12/witcher3-coop.log` (we control this) | design |
 | WitcherNativeBridge | README says nothing about logs | V-src: [repo](https://github.com/rejuvenate7/WitcherNativeBridge) |
-| Proton | `~/steam-292030.log` with `PROTON_LOG=1` | V-src Proton README |
+| Proton | `${PROTON_LOG_DIR:-$HOME}/steam-292030.log` with `PROTON_LOG=1` (not present on the dev machine unless set); `linux.sh report` appends its last 200 lines | V-src Proton README |
 | Game screenshots | `bin/screenshots/` exists (empty). Exe has `screenshots\take%i\frame0000.png` | V-local |
 
 On Proton, every Windows path above is under `compatdata/292030/pfx/drive_c/users/steamuser/`. Tail the script log from

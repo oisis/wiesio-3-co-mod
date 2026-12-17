@@ -95,9 +95,23 @@ cmd_logs() {
     tail -n 50 -F "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" 2>/dev/null
 }
 
+# The newest crash report folders (name, dump size, dump time) and the last crash's fields. Never the dump, the save
+# copy in the folder, sysinfo.json, CrashReporter.log or crashVisitId.
+crash_sections() {
+    local appdata="$PREFIX/drive_c/users/steamuser/AppData" d dirs=()
+    echo "== crash reports (newest 5, UTC names)"
+    for d in "$appdata"/Local/REDEngine/ReportQueue/Witcher3_*; do [[ -d $d ]] && dirs=("$d" "${dirs[@]}"); done  # newest first
+    for d in "${dirs[@]:0:5}"; do
+        echo "$(basename "$d") $(stat -c '%s bytes, %y' "$d/Witcher3.dmp" 2>/dev/null || echo 'no dump')"
+    done
+    echo "== last crash"
+    grep -aoE '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} ]+)' \
+        "$appdata/Roaming/The Witcher 3/CrashInfo.json" 2>/dev/null || echo "(none)"
+}
+
 # The report: what docs/release-testing.md asks testers to send, in one file.
 cmd_report() {
-    local out names
+    local out names proton_log=${PROTON_LOG_DIR:-$HOME}/steam-$APP_ID.log
     out="$PWD/witcher3-coop-report-$(date +%Y%m%d-%H%M%S).txt"
     # Every relay name the ini ever named (the plugin takes the last line; a BOM may lead) and the plugin logged
     names=$( {
@@ -114,6 +128,8 @@ cmd_report() {
         echo "== witcher3-coop.log (last 3000 lines)"; tail -n 3000 "$BIN/witcher3-coop.log" 2>/dev/null || echo "(none)"
         echo "== scriptslog.txt, the mod's lines and errors (last 3000)"
         grep -aiE 'W3C|error' "$DOCS/scriptslog.txt" 2>/dev/null | tail -n 3000 || echo "(none)"
+        crash_sections
+        if [[ -f $proton_log ]]; then echo "== Proton log (last 200 lines)"; tail -n 200 "$proton_log"; fi
     } | redact "$names" >"$out"
     echo "report: $out"
 }

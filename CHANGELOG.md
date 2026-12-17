@@ -3,6 +3,11 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- The Linux problem report lists the recent crash reports and the last crash's time, place and version. The crash
+  dumps stay on your PC.
+
 ## 0.11.0
 
 - Install 0.11.0 on every PC: the relay accepts one mod version only, and the public relay `w3pvp.oisis.pl` runs

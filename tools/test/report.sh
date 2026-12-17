@@ -37,9 +37,24 @@ printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$lib" >"
 touch "$lib/steamapps/appmanifest_292030.acf"
 fake_logs "$lib/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3" \
     "$lib/steamapps/common/The Witcher 3/bin/x64_dx12"
-(cd "$tmp" && STEAM_ROOT=$lib "$OLDPWD/tools/launch/linux.sh" report >/dev/null)
+# crash artefacts: a report folder with a dump and a copy of the save, CrashInfo.json, a Proton log
+appdata=$lib/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/AppData
+mkdir -p "$appdata/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123" "$appdata/Roaming/The Witcher 3"
+printf 'dump' >"$appdata/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123/Witcher3.dmp"
+printf 'save' >"$appdata/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123/secretsave.sav"
+printf '{\n "Data": {"postMortem": {\n "crashVisitId": "visit-4242",\n "timeCrash": "2026-12-17T10:15:00Z",\n "isOom": false,\n "location": {"locationName": "/home/alice/novigrad"}\n }}}' \
+    >"$appdata/Roaming/The Witcher 3/CrashInfo.json"
+mkdir -p "$tmp/proton"
+printf 'proton line in /home/alice/x\n' >"$tmp/proton/steam-292030.log"
+(cd "$tmp" && STEAM_ROOT=$lib PROTON_LOG_DIR=$tmp/proton "$OLDPWD/tools/launch/linux.sh" report >/dev/null)
 report=$(ls "$tmp"/witcher3-coop-report-*.txt)
 check "$report"
+for want in Witcher3_20261217_101500123 '"timeCrash": "2026-12-17T10:15:00Z"' 'proton line in /home/USER/x'; do
+    grep -qF "$want" "$report" || fail "missing '$want' in $report"
+done
+for leak in visit-4242 secretsave; do
+    ! grep -qF "$leak" "$report" || fail "'$leak' is in $report"
+done
 for leak in /home/alice 'home\alice' "/run/media/$(id -un)/"; do
     ! grep -qF "$leak" "$report" || fail "'$leak' is in $report"
 done
