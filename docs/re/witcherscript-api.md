@@ -778,7 +778,7 @@ In the game (T163 spike `quest_probe`, 1 run, 2026-12-17, fixture white-orchard,
 - In the event the entry's new status is already set: `GetEntryStatus(objective)` read in a wrapped
   `OnQuestObjectiveEvent` gave 1 after `ActivateEntry(obj, JS_Active)` and 2 after `ActivateEntry(obj, JS_Success)`,
   which fires the event again (T164 `quest_host`, VERIFIED 2026-12-17).
-- Title string ids: Q001 "Find Yennefer" 546202, its objective "go with Nilfgaardians" 351665 (Steam 4.04 build).
+- Title string ids: Q001 "Find Yennefer" 546202, its objective "go with Nilfgaardians" 351665 (the supported build, `docs/re/native-bridge.md`).
   `GetLocStringById` returns the text in the game's language and `""` for an id with no string (2147483647; T164
   `quest_member`, VERIFIED).
 
