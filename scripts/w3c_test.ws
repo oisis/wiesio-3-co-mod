@@ -2514,6 +2514,7 @@ function W3CTestHostLeave() : bool
 {
 	var slot : int;
 
+	W3CTestHeal();  // AIM_Invulnerable does not hold against live wolves (T104), ours are back in phase 4
 	if (w3cMobTestPhase == 0)
 	{
 		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
@@ -2526,8 +2527,10 @@ function W3CTestHostLeave() : bool
 	{
 		if (w3cTestTime > 90.0 || (w3cTestTime > 5.0 && W3C_PeerSeq(1) == 0))
 			return W3CTestGhostFail("harness: no takeover while player 1 was here: " + W3CTestMobState());
-		if (w3cTestTime < 20.0 || W3CTestMobUp() != 6 || W3CWorldAuthority() != 1)
+		if (w3cTestTime < 20.0 || W3CTestMobUp() != 6 || W3CWorldAuthority() != 1 || w3cMobOff.Size() == 0 || !w3cMobOff[0]
+			|| W3CTestMobLocal(W3CTestMobEnc()) != 0)
 			return false;
+		w3cMobTestEnc = w3cMobOff[0];
 		LogChannel('W3C', "W3C-TEST-INFO mob takeover at " + FloatToStringPrec(w3cTestTime, 1) + " s");
 		w3cMobTestPhase = 2;
 		w3cTestLeadBase = theGame.w3cLeadNotices;
@@ -2546,6 +2549,10 @@ function W3CTestHostLeave() : bool
 	}
 	if (W3C_Status() != 2)
 		return W3CTestGhostFail("we left the session (status " + IntToString(W3C_Status()) + ")");
+	if (theGame.w3cLeadNotices > w3cTestLeadBase && theGame.w3cPeerShown[1])
+		return W3CTestGhostFail("the lead notice came before 'Player 1 left the session'");
+	if (theGame.w3cLeadNotices > w3cTestLeadBase + 1)
+		return W3CTestGhostFail(IntToString(theGame.w3cLeadNotices - w3cTestLeadBase) + " lead notices");
 	if (w3cMobTestPhase == 4)  // the notice, once the peer is gone (W3CPeerGoneTime), and our own pack back
 	{
 		if (w3cTestTime > W3CPeerGoneTime() + 15.0)
@@ -2559,11 +2566,12 @@ function W3CTestHostLeave() : bool
 		return true;
 	}
 	if (w3cTestTime > 15.0)
-		return W3CTestGhostFail("15 s after the authority left: " + W3CTestMobState() + ", lead " + IntToString(W3CWorldAuthority()));
+		return W3CTestGhostFail("15 s after the authority left: " + W3CTestMobState() + ", lead " + IntToString(W3CWorldAuthority())
+			+ ", encounter on " + W3CTestBool(w3cMobTestEnc.IsEnabled()));
 	for (slot = 0; slot < w3cMobEnc.Size(); slot += 1)
 		if (w3cMobEnc[slot] != 0)
 			return false;
-	if (W3CTestMobUp() != 0 || W3CWorldAuthority() != 0)
+	if (W3CTestMobUp() != 0 || W3CWorldAuthority() != 0 || !w3cMobTestEnc.IsEnabled())
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO released after " + FloatToStringPrec(w3cTestTime, 1) + " s");
 	w3cMobTestPhase = 4;

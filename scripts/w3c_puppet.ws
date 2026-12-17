@@ -1434,6 +1434,8 @@ var w3cLeadNotices : int;  // "you lead" / "Player m leads" notices shown (read 
 function W3CLeadNotice() : void
 {
 	var lead : int;
+	var top : int;
+	var i : int;
 	var text : string;
 
 	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
@@ -1444,12 +1446,16 @@ function W3CLeadNotice() : void
 	if (IsLoadingScreenVideoPlaying() || !GetHud() || w3cPeerShown.Size() != 6)
 		return;  // W3CPeerNotice sizes it, earlier in the same tick
 	lead = W3CWorldAuthority();
-	if (lead == w3cLeadShown)
-		return;
+	if (lead == w3cLeadShown || (lead != 0 && !w3cPeerShown[lead]))
+		return;  // the same, or a peer W3CPeerNotice has not announced yet
+	top = lead;
+	if (top == 0)
+		top = W3C_PlayerId();
+	for (i = 1; i < top; i += 1)
+		if (w3cPeerShown[i] && W3C_PeerSeq(i) == 0)
+			return;  // a peer before the new lead (the old one too) is quiet, not yet gone: the lead may go back to it
 	if (w3cLeadShown != 0 && W3C_PeerSeq(w3cLeadShown) == 0)
 	{
-		if (w3cPeerShown[w3cLeadShown])
-			return;  // quiet, not yet gone
 		if (lead == 0)
 			text = "Co-op: you lead the world now (monsters, time and weather)";
 		else
@@ -1474,6 +1480,8 @@ function W3CPeerNoticeReset(id : int) : void
 	{
 		w3cPeerShown[id] = false;
 		w3cPeerGoneSince[id] = 0.0;
+		if (w3cLeadShown == id)
+			w3cLeadShown = 0;  // we have its id now: nobody left
 		return;
 	}
 	for (id = 1; id <= 5; id += 1)
