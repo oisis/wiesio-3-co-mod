@@ -127,6 +127,8 @@ function W3CMobHitMembers(area : int, now : float) : void
 				if (dmg < 1)
 					break;  // a monster without a weapon's damage does not swing
 				w3cMobSwingAt[k] = now;  // also when the window has no room: the MOBHIT is dropped, the next swing 2.5 s on
+				if (w3cChaseNpc.Contains(npc))
+					W3CMobSwing(npc);  // T135: its AI is stopped, so it bites on our screen only this way
 				if (W3C_SendEvent(id, 4, w3cMobHostId[k], w3cMobHostEnc[slot], dmg) != 0)
 				{
 					w3cMobHitMeSent += 1;
@@ -148,8 +150,8 @@ function W3CMobHitMembers(area : int, now : float) : void
 // AI stopped (ForceAIBehavior, docs/re/witcherscript-api.md section 4.3) and runs at that puppet like a member's puppet
 // runs (the moving agent), stopping at W3CMobChaseStop(); W3CMobHitMembers then lets it hit. It turns to another member
 // 2 m nearer than the one it chases. It gets its AI back (CancelAIBehavior) when no member is within W3CMobChaseEnd(),
-// our player comes within 1 m of the member's distance, it dies, its pack is no longer ours, or a save starts. No attack
-// animation yet (T135).
+// our player comes within 1 m of the member's distance, it dies, its pack is no longer ours, or a save starts. Its bite
+// is W3CMobSwing (T135).
 function W3CMobChaseStart() : float
 {
 	return 15.0;

@@ -486,11 +486,14 @@ Animation names come from the game's `.w2anims` files (bundles, zlib), not from 
 sign and the bomb throw for bombs and crossbow shots (T124). Other sign and crossbow animations: UNKNOWN (another
 template or the player's behaviour graph).
 
-Where the local player's actions start (vanilla, VERIFIED by reading): `CR4Player.OnCombatActionStart()`
-(`r4Player.ws:13047`, an event the behaviour graph sends at the start of each combat action) with `GetCombatAction()`
-(`EBAT_LightAttack`, `EBAT_HeavyAttack`, `EBAT_SpecialAttack_Light/Heavy`, `EBAT_CastSign`, `EBAT_ItemUse`;
-`r4Player.ws:12840`); an item use is a bomb or a crossbow shot by `inv.IsItemBomb` / `IsItemCrossbow` of
-`GetSelectedItemId()`.
+Where the local player's actions start (vanilla, VERIFIED by reading): `PerformCombatAction` (`playerWitcher.ws`,
+`r4Player.ws:10928`) calls `CR4Player.SetCombatAction(action)` when an action was performed (`EBAT_LightAttack`,
+`EBAT_HeavyAttack`, `EBAT_SpecialAttack_Light/Heavy`, `EBAT_CastSign`, `EBAT_ItemUse`); T123 hooks there.
+`OnCombatActionStart()` (`r4Player.ws:13047`) is also called from several states and does not say which action. A
+special attack is set on its press and again on its release; an item use too (press: aim or wind-up, release: the throw
+or shot, `r4Player.ws:10703-10750`; a quick tap sends both, 14084-14088). `OnCombatActionEndComplete` sets
+`EBAT_EMPTY` (13364). An item use is a bomb or a crossbow by `inv.IsItemBomb` / `IsItemCrossbow` of
+`GetSelectedItemId()`. With real input: UNKNOWN (scenarios call `SetCombatAction` directly).
 
 ### 3.4 Making proxies safe
 | Need | API | file:line | Kind |
@@ -572,7 +575,8 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 - VERIFIED: a scripted hit on the local player, `W3DamageAction.Initialize(wolf, thePlayer, NULL, '', EHRT_Light,
   CPS_AttackPower, true, false, false, false)` + `AddDamage(DAMAGE_NAME_PHYSICAL, 163.1)` +
   `theGame.damageMgr.ProcessAction`, took 142.1 of 3500 health: the player's armour applies.
-- UNKNOWN: how a script makes a monster with its AI stopped play an attack (not reached in 5 runs).
+- How a script makes a monster with its AI stopped play an attack: not reached in the T132 spike's 5 runs; T135 below
+  (an animated component's slot animation).
 - VERIFIED (T134, `mobhit_host`): a monster's swing as vanilla fills it from its weapon (`W3Action_Attack.
   FillDataFromWeapon`: `GetTotalWeaponDamage` per `GetWeaponDTNames` type of its `monster_weapon`) is 300 for
   `wolf_lvl1` at the fixture; the one native wolf hit sampled carried 163.1 (T132). Why they differ (attack name,

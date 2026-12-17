@@ -8,7 +8,12 @@ var w3cActionKind : int;  // W3C_ACTION_*: 1 sword, 2 sign, 3 throw or shot; 0 n
 @addField(CR4Player)
 var w3cActionSeq : int;  // 0..255, changes with each action
 
-// Vanilla calls this when a combat action was performed (playerWitcher.ws PerformCombatAction, r4Player.ws:10928).
+@addField(CR4Player)
+var w3cActionAiming : bool;  // an item use was pressed (aim or wind-up); its release throws or shoots
+
+// Vanilla calls this when a combat action was performed (playerWitcher.ws PerformCombatAction, r4Player.ws:10928). A
+// bomb or crossbow use comes twice, on the press (aim) and on the release (the throw or shot; r4Player.ws:10703-10750,
+// also a quick tap: 14084-14088): every second one counts. Any other action puts the pair back in step.
 @wrapMethod(CR4Player)
 function SetCombatAction(action : EBufferActionType)
 {
@@ -27,9 +32,12 @@ function SetCombatAction(action : EBufferActionType)
 	else if (action == EBAT_ItemUse)
 	{
 		item = GetSelectedItemId();
-		if (inv.IsItemBomb(item) || inv.IsItemCrossbow(item))
+		w3cActionAiming = !w3cActionAiming;
+		if (!w3cActionAiming && inv && inv.IsIdValid(item) && (inv.IsItemBomb(item) || inv.IsItemCrossbow(item)))
 			kind = 3;
 	}
+	if (action != EBAT_ItemUse && action != EBAT_EMPTY)
+		w3cActionAiming = false;
 	if (kind == 0)
 		return;
 	w3cActionKind = kind;
@@ -59,7 +67,10 @@ var w3cPuppetActionAt : array<float>;  // per player id: when its puppet last pl
 var w3cPuppetActionCount : array<int>;  // per player id: actions played since its puppet spawned
 
 @addField(CR4Player)
-var w3cPuppetActionLogAt : float;
+var w3cPuppetActionPlayed : array<int>;  // per player id: actions whose animation started (puppet_attack)
+
+@addField(CR4Player)
+var w3cPuppetActionLogAt : array<float>;  // per player id
 
 // Reset when a player id gets a new puppet.
 @addMethod(CR4Player)
@@ -68,6 +79,9 @@ function W3CPuppetActionReset(id : int) : void
 	W3CPuppetActionSize();
 	w3cPuppetActionSeq[id] = -1;
 	w3cPuppetActionCount[id] = 0;
+	w3cPuppetActionPlayed[id] = 0;
+	w3cPuppetActionAt[id] = 0.0;
+	w3cPuppetActionLogAt[id] = 0.0;
 }
 
 @addMethod(CR4Player)
@@ -78,6 +92,8 @@ function W3CPuppetActionSize() : void
 		w3cPuppetActionSeq.PushBack(-1);
 		w3cPuppetActionAt.PushBack(0.0);
 		w3cPuppetActionCount.PushBack(0);
+		w3cPuppetActionPlayed.PushBack(0);
+		w3cPuppetActionLogAt.PushBack(0.0);
 	}
 }
 
@@ -127,9 +143,11 @@ function W3CPuppetActionUpdate(id : int) : void
 	if (comp)
 		ok = comp.PlaySlotAnimationAsync(anim, 'NPC_ANIM_SLOT', animSet);
 	w3cPuppetActionCount[id] += 1;
-	if (w3cPuppetActionCount[id] <= 10 || now - w3cPuppetActionLogAt >= 5.0 || now < w3cPuppetActionLogAt)
+	if (ok)
+		w3cPuppetActionPlayed[id] += 1;
+	if (w3cPuppetActionCount[id] <= 10 || now - w3cPuppetActionLogAt[id] >= 5.0 || now < w3cPuppetActionLogAt[id])
 	{
-		w3cPuppetActionLogAt = now;
+		w3cPuppetActionLogAt[id] = now;
 		played = "no";
 		if (ok)
 			played = "yes";

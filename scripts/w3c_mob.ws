@@ -1001,6 +1001,10 @@ function ProcessAction(act : W3DamageAction)
 	pass = !act || !thePlayer || ((!npc || !npc.HasTag(W3CMobTag())) && (!src || !src.HasTag(W3CMobTag())))
 		|| (thePlayer.W3CMobIsKilling() && npc && npc.HasTag(W3CMobTag()) && (!src || !src.HasTag(W3CMobTag()) || act.attacker == act.victim))
 		|| (thePlayer.W3CMobIsApplying() && act.victim == thePlayer);  // a MOBHIT (w3c_mobhit.ws): the authority's hit on us
+	// a player puppet deals nothing of its own: its attack animations (T124) are display only, hits come as HIT (rule 6);
+	// a damage-over-time tick of an effect a member's EFFECT put on our monster (the puppet its creator) passes
+	if (pass && src && !act.IsDoTDamage() && thePlayer.W3CIsPlayerPuppet(src) && !thePlayer.W3CMobIsPeerHitting())
+		pass = false;
 	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
 	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
 	ours = !pass && act.attacker == thePlayer && !act.IsDoTDamage();
@@ -1023,6 +1027,26 @@ function ProcessAction(act : W3DamageAction)
 function W3CMobIsKilling() : bool
 {
 	return w3cMobKilling;
+}
+
+@addField(CR4Player)
+var w3cMobPeerHitting : bool;  // we apply a member's HIT, its puppet the attacker (W3CMobApplyHit)
+
+@addMethod(CR4Player)
+function W3CMobIsPeerHitting() : bool
+{
+	return w3cMobPeerHitting;
+}
+
+@addMethod(CR4Player)
+function W3CIsPlayerPuppet(a : CActor) : bool
+{
+	var i : int;
+
+	for (i = 1; i < w3cPuppets.Size(); i += 1)
+		if (w3cPuppets[i] && (CActor)w3cPuppets[i] == a)
+			return true;
+	return false;
 }
 
 // A hit of ours on a puppet of the current pack goes to the authority: a HIT with what it deals, when at least 1, and an
@@ -1335,7 +1359,9 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, kind : int, id : 
 	action.Initialize(attacker, npc, theGame, "w3c_hit", EHRT_Light, CPS_Undefined, true, false, false, false);
 	// direct, as Kill: any other type is scaled by the attacker's power stat, 0 for an action built here (T106 run 1)
 	action.AddDamage(theGame.params.DAMAGE_NAME_DIRECT, dmg);
+	w3cMobPeerHitting = true;  // the one action a player puppet may deal (ProcessAction wrap)
 	theGame.damageMgr.ProcessAction(action);
+	w3cMobPeerHitting = false;
 	delete action;
 	w3cMobHitApplied += 1;
 	if (theGame.GetEngineTimeAsSeconds() - w3cMobAppliedLogAt >= W3CMobHitLogGap() || w3cMobHitApplied <= 3

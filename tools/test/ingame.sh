@@ -626,7 +626,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
                 finish 1 "ingame: puppet_attack passed in the script but the puppet did not play action $k (scriptslog.txt)"
         done
         awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
-            $1 == "STATE" && $2 != own { if (int($11 / 65536) % 16 == 2) ok++ } END { exit !(ok >= 5) }' "$RESULTS/fakeclient.log" ||
+            $1 == "STATE" && $2 != own { if (int($11 / 65536) % 16 == 2 && int($11 / 1048576) % 256 != 0) ok++ } END { exit !(ok >= 5) }' "$RESULTS/fakeclient.log" ||
             finish 1 "ingame: puppet_attack passed in the script but the game's STATEs lack our sign cast (fakeclient.log)"
     fi
     # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too

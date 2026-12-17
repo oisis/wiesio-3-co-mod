@@ -2978,7 +2978,7 @@ function W3CTestPlayerDeath() : bool
 }
 
 // puppet_attack (T124): the orbiter (player 2) sends an action every 2 s, kinds 1, 2, 3 in turn: its puppet must play
-// 6 of them (the harness checks all three kinds played). Then our own: a sign cast as vanilla records it must go out
+// 6 of them, started (the harness checks all three kinds played). Then our own: a sign cast as vanilla records it must go out
 // in our STATEs (kind 2, the harness).
 @addMethod(CR4Player)
 function W3CTestPuppetAttack() : bool
@@ -2996,13 +2996,21 @@ function W3CTestPuppetAttack() : bool
 	{
 		if (w3cTestTime > 120.0)
 			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
-		if (w3cPuppetActionCount.Size() < 3 || w3cPuppetActionCount[2] < 6)
+		if (w3cPuppetActionPlayed.Size() < 3 || w3cPuppetActionPlayed[2] < 6)
 			return false;
 		seq = w3cActionSeq;
 		SetCombatAction(EBAT_CastSign);
 		SetCombatAction(EBAT_EMPTY);  // what vanilla sets when the action ends (r4Player.ws:13364)
-		if (w3cActionKind != 2 || w3cActionSeq == seq)
+		if (w3cActionKind != 2 || w3cActionSeq != (seq + 1) % 256)
 			return W3CTestGhostFail("a sign cast is not our last action (kind " + IntToString(w3cActionKind) + ")");
+		// a bomb or crossbow use: its press (aim) does not count, its release does (no bomb selected here: kind stays)
+		SetCombatAction(EBAT_ItemUse);
+		if (w3cActionSeq != (seq + 1) % 256 || !w3cActionAiming)
+			return W3CTestGhostFail("an item use's press counted as an action");
+		SetCombatAction(EBAT_ItemUse);
+		SetCombatAction(EBAT_EMPTY);
+		if (w3cActionAiming)
+			return W3CTestGhostFail("an item use's release did not end the pair");
 		w3cMobTestPhase = 2;  // 5 s more of our STATEs for the harness
 		w3cTestTime = 0.0;
 		return false;
