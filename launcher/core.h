@@ -1,0 +1,76 @@
+/* witcher3-coop launcher: everything except the window. Shared by the Windows window (win.c) and the command-line
+ * build the tests use (cli.c). Install and uninstall do exactly what tools/install.ps1 does, with the same manifest,
+ * so either one can undo the other. */
+#ifndef CORE_H
+#define CORE_H
+
+#include <stddef.h>
+
+#ifndef W3C_VERSION
+#define W3C_VERSION "dev"
+#endif
+#define CORE_APP_ID "292030"
+
+/* Results the window turns into a message the player can act on; details go to the log. */
+enum {
+    CORE_OK,
+    CORE_FAIL,      /* see the log */
+    CORE_DENIED,    /* no write access to the game folder: run as administrator */
+    CORE_RUNNING,   /* the game is running */
+    CORE_RUNTIME,   /* VC++ runtime missing or older than 14.40 */
+    CORE_NEED_WNB,  /* the WitcherNativeBridge archive is missing */
+    CORE_BAD_SHA,   /* an archive is not the pinned one */
+    CORE_DOWNLOAD,  /* the ASI loader download failed */
+    CORE_NO_FILES,  /* our own files (out/) are missing next to the launcher: the zip was not unpacked whole */
+    CORE_BAD_GAME,  /* no bin/x64_dx12/witcher3.exe in the folder */
+};
+
+/* One line of progress or error text per call, UTF-8, no newline. */
+typedef void (*core_log_fn)(const char *line);
+
+/* app_dir: the folder with out/ and vendor/ (the unpacked release). pins: the text of tools/third_party.txt, NULL for
+ * the copy built in. docs: Documents/The Witcher 3, NULL to ask the system. */
+void core_init(const char *app_dir, const char *pins, const char *docs, core_log_fn log);
+
+int core_check_game(const char *dir);
+/* Steam, then GOG, then Epic, as tools/launch/windows.ps1. Returns 1 and the game root. */
+int core_find_game(char *out, size_t cap);
+/* The game in a Steam installation (libraryfolders.vdf, appmanifest), and in a folder of Epic manifests (*.item). */
+int core_steam_game(const char *steam_root, char *out, size_t cap);
+int core_epic_game(const char *manifest_dir, char *out, size_t cap);
+int core_is_steam(const char *game, char *steam_root, size_t cap);
+
+/* PE TimeDateStamp of an exe, and the file version (VS_FIXEDFILEINFO) of a DLL. Return 1 on success. */
+int core_exe_stamp(const char *path, unsigned *stamp);
+int core_dll_version(const char *path, int *major, int *minor);
+
+struct core_status {
+    int exe;           /* 1 the supported build, 0 another build, -1 unreadable */
+    unsigned stamp;
+    int runtime;       /* 1 >= 14.40, 0 missing or older, -1 nothing to check here */
+    int rt_major, rt_minor;
+    int wnb;           /* 1 archive ready, 0 missing, -1 not the pinned file */
+    char installed[32]; /* version of the installed mod, "" not installed, "?" installed, version unknown */
+    int disabled;      /* the game disabled the mod in mods.settings */
+};
+void core_status(const char *game, struct core_status *st);
+
+int core_install(const char *game, int dry);
+int core_uninstall(const char *game, int dry);
+
+/* WitcherNativeBridge: the version and Nexus page from the pins, the archive's place in vendor/. */
+const char *core_wnb_version(void);
+const char *core_wnb_page(void);
+/* Looks in dir for a zip that is the pinned WitcherNativeBridge. Returns 1 and its path, -1 when only zips named like
+ * it with another sha256 were found (another version), 0 when none. */
+int core_wnb_search(const char *dir, char *found, size_t cap);
+/* Copies zip into vendor/ under the pinned name when its sha256 matches. CORE_OK, CORE_BAD_SHA or CORE_FAIL. */
+int core_wnb_import(const char *zip);
+
+/* The anonymised report tools/launch/windows.ps1 report writes, in docs. Returns 1 and its path. */
+int core_report(const char *game, char *out, size_t cap);
+
+/* Steam copy: steam -applaunch; any other: bin/x64_dx12/witcher3.exe. Returns 1 when it started. */
+int core_play(const char *game);
+
+#endif

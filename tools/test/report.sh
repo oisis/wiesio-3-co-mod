@@ -70,3 +70,18 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=
     pwsh -NoProfile -File /w/windows.ps1 report -GameDir /w/game >/dev/null
 grep -q '(none)' "$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)" || fail "windows.ps1: no report without ini and logs"
 echo "PASS report windows.ps1"
+
+# The launcher (out/launcher-cli: the core of Witcher3Coop.exe): --game and --docs
+lc=$tmp/launcher
+fake_logs "$lc/docs" "$lc/game/bin/x64_dx12"
+printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$lc/docs/scriptslog.txt"
+out/launcher-cli --docs "$lc/docs" --game "$lc/game" report >/dev/null
+report=$(ls "$lc/docs"/witcher3-coop-report-*.txt)
+check "$report"
+for leak in 'Alice Smith' 'users/alice'; do  # the Windows rules; /home (Proton) comes with the Linux window
+    ! grep -qF "$leak" "$report" || fail "'$leak' (user) is in $report"
+done
+rm -r "$lc/docs" "$lc/game/bin/x64_dx12/"*
+out/launcher-cli --docs "$lc/docs" --game "$lc/game" report >/dev/null
+grep -q '(none)' "$(ls "$lc/docs"/witcher3-coop-report-*.txt)" || fail "launcher: no report without ini and logs"
+echo "PASS report launcher"

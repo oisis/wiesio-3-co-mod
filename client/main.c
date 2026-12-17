@@ -3,11 +3,9 @@
 
 #include "bridge.h"
 #include "config.h"
+#include "exe_build.h"
 #include "log.h"
 #include "net.h"
-
-/* witcher3.exe 5.0.17.31492; source of truth: docs/re/native-bridge.md */
-#define W3C_EXE_TIMESTAMP 0x6b070671u
 
 static int exe_timestamp(DWORD *out)
 {

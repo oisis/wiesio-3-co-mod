@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Package a release zip for testers: dist/witcher3-coop-<VERSION>.zip + .sha256. Run tools/build.sh first.
 # The zip keeps the repo-relative layout, so tools/install.* and tools/launch/* work from the unpacked folder.
-# Never contains third-party binaries (WitcherNativeBridge, ASI loader).
+# Never contains third-party binaries (WitcherNativeBridge, ASI loader). Witcher3Coop.exe (the Windows launcher) sits at
+# the top: it finds out/ and vendor/ next to itself.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION=$(<VERSION)
-for f in out/witcher3-coop.asi out/relay out/config/w3coop.xml out/scripts; do
+for f in out/witcher3-coop.asi out/relay out/config/w3coop.xml out/scripts out/Witcher3Coop.exe; do
     [[ -e $f ]] || { echo "package: $f missing, run tools/build.sh first" >&2; exit 1; }
 done
 read -r wnb_name wnb_ver _ < <(grep '^wnb ' tools/third_party.txt)
@@ -24,8 +25,9 @@ files = ["LICENSE", "README.md", "docs/howto.md", "docs/testers.md", "docs/relea
          "out/witcher3-coop.asi", "out/relay", "out/config/w3coop.xml"]
 for root, _, names in os.walk("out/scripts"):  # only our scripts: no stray files, no symlinks out of the tree
     files += [p for p in (os.path.join(root, n) for n in names) if p.endswith(".ws") and not os.path.islink(p)]
-readme = ("Put the WitcherNativeBridge download from Nexus Mods (mods/13743) here, named exactly\r\n"
-          f"{os.path.basename(wnb)}\r\nThen run tools\\install.cmd. See docs\\testers.md.\r\n")
+readme = ("Windows: Witcher3Coop.exe puts WitcherNativeBridge here for you (Get WitcherNativeBridge).\r\n"
+          "Linux and Steam Deck: put the WitcherNativeBridge download from Nexus Mods (mods/13743) here, named exactly\r\n"
+          f"{os.path.basename(wnb)}\r\nThen run tools/install.sh. See docs/testers.md.\r\n")
 with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
     def add(path, data, mode):
         i = zipfile.ZipInfo(f"{prefix}/{path}", (2020, 1, 1, 0, 0, 0))
@@ -35,6 +37,7 @@ with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED) as z:
     for f in sorted(files):
         add(f, open(f, "rb").read(), os.stat(f).st_mode & 0o777 | 0o644)
     add("vendor/README.txt", readme, 0o644)
+    add("Witcher3Coop.exe", open("out/Witcher3Coop.exe", "rb").read(), 0o755)
 PY
 (cd dist && sha256sum "$name.zip" >"$name.zip.sha256")
 echo "packaged dist/$name.zip"

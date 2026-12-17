@@ -1,0 +1,153 @@
+/* Level 1: the launcher core's parsers against files made here: Steam's library list and Epic's manifests (a library
+ * on a drive that is gone, a broken manifest), the exe's PE timestamp, a DLL's file version, the built-in pins, the
+ * window's texts. */
+#undef NDEBUG
+#define _DEFAULT_SOURCE
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+#include "core.c"
+#include "sys_posix.c"
+#include "ui.h"
+
+static char g_tmp[256];
+
+static void put_file(const char *rel, const void *data, size_t n)
+{
+    char p[SYS_PATH], dir[SYS_PATH];
+    join(p, g_tmp, rel);
+    snprintf(dir, sizeof dir, "%s", p);
+    for (char *s = dir + strlen(g_tmp) + 1; (s = strchr(s, '/')) != NULL; s++) { /* parents */
+        *s = '\0';
+        sys_mkdir(dir);
+        *s = '/';
+    }
+    assert(write_file(p, data, n));
+}
+
+static void put_text(const char *rel, const char *text) { put_file(rel, text, strlen(text)); }
+
+static void test_steam(void)
+{
+    char out[SYS_PATH], vdf[2048];
+    /* the first library is on a drive that is gone, the second has the manifest but no game, the third has it */
+    snprintf(vdf, sizeof vdf,
+             "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"Q:\\\\SteamLibrary\"\n\t}\n"
+             "\t\"1\"\n\t{\n\t\t\"path\"\t\t\"%s/half\"\n\t}\n\t\"2\"\n\t{\n\t\t\"path\"\t\t\"%s/lib\"\n\t}\n}\n",
+             g_tmp, g_tmp);
+    put_text("steam/steamapps/libraryfolders.vdf", vdf);
+    put_text("half/steamapps/appmanifest_292030.acf", "");
+    char root[SYS_PATH];
+    join(root, g_tmp, "steam");
+    assert(!core_steam_game(root, out, sizeof out));
+    put_text("lib/steamapps/appmanifest_292030.acf", "");
+    put_text("lib/steamapps/common/The Witcher 3/bin/x64_dx12/witcher3.exe", "exe");
+    assert(core_steam_game(root, out, sizeof out));
+    char want[SYS_PATH];
+    snprintf(want, sizeof want, "%s/lib/steamapps/common/The Witcher 3", g_tmp);
+    assert(strcmp(out, want) == 0);
+    assert(!core_steam_game("/nonexistent", out, sizeof out));
+}
+
+static void test_epic(void)
+{
+    char out[SYS_PATH], json[1024], dir[SYS_PATH];
+    join(dir, g_tmp, "epic");
+    put_text("epic/a.item", "{ not json");
+    put_text("epic/b.item", "{\"InstallLocation\": \"Q:\\\\Games\\\\The Witcher 3\"}");
+    put_text("epic/c.txt", "{\"InstallLocation\": \"/x\"}");
+    assert(!core_epic_game(dir, out, sizeof out));
+    char v[64]; /* broken \u escapes: never read past the text */
+    assert(!json_string("{\"k\": \"a\\u1\"}", "k", v, sizeof v) && !json_string("{\"k\": \"\\u 123\"}", "k", v, sizeof v));
+    assert(!json_string("{\"k\": \"\\u12", "k", v, sizeof v));
+    assert(json_string("{\"k\": \"\\ud83d\\ude00\"}", "k", v, sizeof v) && strcmp(v, "\xf0\x9f\x98\x80") == 0);
+    put_text("ep\xc3\xad" "c game/bin/x64_dx12/witcher3.exe", "exe");
+    snprintf(json, sizeof json, "{\n\t\"DisplayName\": \"The Witcher 3\",\n\t\"InstallLocation\" : \"%s\\/ep\\u00edc game\"\n}",
+             g_tmp);
+    put_text("epic/d.item", json);
+    assert(core_epic_game(dir, out, sizeof out));
+    char want[SYS_PATH];
+    snprintf(want, sizeof want, "%s/ep\xc3\xad" "c game", g_tmp);
+    assert(strcmp(out, want) == 0);
+}
+
+static void test_versions(void)
+{
+    unsigned char pe[256] = {'M', 'Z'}, dll[64] = {0};
+    pe[0x3C] = 0x80;
+    memcpy(pe + 0x80, "PE\0\0\x64\x86\x07\x00\x71\x06\x07\x6b", 12);
+    put_file("witcher3.exe", pe, sizeof pe);
+    char p[SYS_PATH];
+    unsigned stamp = 0;
+    assert(core_exe_stamp(join(p, g_tmp, "witcher3.exe"), &stamp) && stamp == W3C_EXE_TIMESTAMP);
+    pe[0x80] = 'X';
+    put_file("bad.exe", pe, sizeof pe);
+    assert(!core_exe_stamp(join(p, g_tmp, "bad.exe"), &stamp));
+    assert(!core_exe_stamp(join(p, g_tmp, "missing.exe"), &stamp));
+
+    memcpy(dll + 16, "\xbd\x04\xef\xfe\x00\x00\x01\x00\x2a\x00\x0e\x00", 12); /* 14.42 */
+    put_file("msvcp140.dll", dll, sizeof dll);
+    int major = 0, minor = 0;
+    assert(core_dll_version(join(p, g_tmp, "msvcp140.dll"), &major, &minor) && major == 14 && minor == 42);
+    assert(runtime_ok(14, 40) && !runtime_ok(14, 38) && runtime_ok(15, 0));
+}
+
+static void test_pins(void)
+{
+    core_init(g_tmp, NULL, g_tmp, NULL);
+    assert(g_pins_bad[0] == '\0' && g_pins >= 2);
+    assert(wnb_pin() != NULL && strncmp(core_wnb_page(), "https://www.nexusmods.com/", 26) == 0);
+    core_init(g_tmp, "a 1 x m d u extra\n", g_tmp, NULL);
+    assert(strstr(g_pins_bad, "bad line") != NULL);
+    core_init(g_tmp, "a 1 x m ../d u\n", g_tmp, NULL);
+    assert(strstr(g_pins_bad, "bad destination") != NULL);
+}
+
+static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
+{
+    static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
+    put_file("u16.txt", u16, sizeof u16);
+    put_text("u8.txt", "\xef\xbb\xbf" "b");
+    char p[SYS_PATH], *t = read_text(join(p, g_tmp, "u16.txt"));
+    assert(t != NULL && strcmp(t, "a\xc4\x85\n\xf0\x9f\x98\x80") == 0); /* a, a-ogonek, newline, U+1F600 */
+    free(t);
+    t = read_text(join(p, g_tmp, "u8.txt"));
+    assert(t != NULL && strcmp(t, "b") == 0);
+    free(t);
+}
+
+static void test_texts(void) /* every language has every text, and the same printf arguments as English */
+{
+    for (int l = 0; l < LANG_COUNT; l++) {
+        for (int t = 0; t < T_COUNT; t++) {
+            assert(UI_TEXT[l][t] != NULL && UI_TEXT[l][t][0] != '\0');
+            const char *a = UI_TEXT[L_EN][t], *b = UI_TEXT[l][t];
+            while ((a = strchr(a, '%')) != NULL) {
+                b = strchr(b, '%');
+                assert(b != NULL && a[1] == b[1]);
+                a += 2, b += 2;
+            }
+            assert(strchr(b, '%') == NULL);
+        }
+    }
+}
+
+int main(void)
+{
+    snprintf(g_tmp, sizeof g_tmp, "%s/launcher_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
+    assert(mkdtemp(g_tmp) != NULL);
+    test_steam();
+    test_epic();
+    test_versions();
+    test_pins();
+    test_read_text();
+    test_texts();
+    char cmd[300];
+    snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
+    assert(system(cmd) == 0);
+    printf("launcher_test ok\n");
+    return 0;
+}

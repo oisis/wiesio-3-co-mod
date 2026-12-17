@@ -56,6 +56,27 @@ for t in shared/*_test.c server/*_test.c client/*_test.c; do
     echo "built out/test/$name"
 done
 
+# The launcher (launcher/): sha256, crc32 and inflate from Zig's standard library, one object per target; the pins
+# (tools/third_party.txt) built in as a C string. The Linux command-line build and launcher_test run in tools/test.sh.
+{
+    echo 'static const char core_pins_builtin[] ='
+    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/    "/' -e 's/$/\\n"/' tools/third_party.txt
+    echo '    ;'
+} >out/obj/pins.h
+"$ZIG" build-obj -OReleaseSmall -fstrip "${WIN[@]}" -femit-bin=out/obj/zigstd-win.obj launcher/zigstd.zig
+"$ZIG" build-obj -OReleaseSmall -fstrip "${LINUX[@]}" -femit-bin=out/obj/zigstd-linux.o launcher/zigstd.zig
+LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
+    out/obj/zigstd-linux.o
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c out/obj/zigstd-linux.o
+WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
+"$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -o out/launcher-cli.exe launcher/cli.c launcher/core.c launcher/sys_win.c \
+    out/obj/zigstd-win.obj "${WIN_LIBS[@]}"
+# -s: no PDB and no build path in the exe we ship
+"$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -s -Wl,--subsystem,windows -o out/Witcher3Coop.exe launcher/win.c launcher/core.c \
+    launcher/sys_win.c launcher/app.rc out/obj/zigstd-win.obj "${WIN_LIBS[@]}" -lcomdlg32 -lgdi32 -luser32
+echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test, out/Witcher3Coop.exe"
+
 if [[ -d scripts ]]; then
     cp -r scripts out/scripts
     find out/scripts -name '*.ws' -exec sed -i "s/@W3C_VERSION@/$VERSION/g" {} +

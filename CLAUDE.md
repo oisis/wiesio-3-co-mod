@@ -12,6 +12,7 @@ witcher3.exe
   │      │ import function W3C_*      int/float/bool/name only (strings unreliable, see docs/re/native-bridge.md)
   ├─ WitcherNativeBridge.asi          third-party, loaded at runtime, never linked
   └─ client/  ASI plugin (C, zig cc)  UDP transport, packet queues, version check
+launcher/  Witcher3Coop.exe (C)       Windows window over a portable core: detect, install, play, report
          │ UDP, binary packets
      server/  relay (C, Docker)       sessions, party, forwarding; no game simulation
 shared/  protocol.h                   the only protocol definition, compiled by client, server and tools
@@ -28,9 +29,9 @@ docs/    re/ (verified facts), testing docs
   | Fact | Source |
   |---|---|
   | Wire protocol (packet types, layout, protocol version) | `shared/protocol.h` |
-  | Supported exe build (PE timestamp, version) | `docs/re/native-bridge.md` + one constant in `client/` |
+  | Supported exe build (PE timestamp, version) | `docs/re/native-bridge.md` + one constant in `client/exe_build.h` |
   | Bridge byte patterns | `tools/re/exe_check.py` |
-  | Pinned third-party binaries (URL, version, sha256) | one manifest (`tools/third_party.txt`) read by `tools/install.sh` and `tools/install.ps1` |
+  | Pinned third-party binaries (URL, version, sha256) | one manifest (`tools/third_party.txt`) read by `tools/install.sh` and `tools/install.ps1`, built into the launcher |
   | Game script API facts | `docs/re/witcherscript-api.md` |
   | Launch, logs, platform facts | `docs/re/runtime-and-platforms.md` |
   | What to test and when | `docs/testing.md` |
@@ -76,7 +77,7 @@ docs/    re/ (verified facts), testing docs
   `builtin` port driver make every player share one address; the relay and the plugin are IPv4 only. Loopback tests
   share the gateway address.
 - `python3 tools/re/exe_check.py <witcher3.exe>`: does the installed build still match the bridge?
-- `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
+- `tools/build.sh`: builds what has sources into `out/` (plugin, relay, fakeclient, launcher `Witcher3Coop.exe` and its CLI, unit tests, `scripts/` with the version stamped in). `ZIG` env var selects the compiler.
 - `tools/test.sh [--net]`: level 0 (build, shellcheck, PowerShell parse) and level 1 (unit tests); `--net` adds level 2.
 - `tools/install.sh [--dry-run] [--uninstall]`: installs ASI loader, WitcherNativeBridge, plugin and scripts into the game dir, tracked in `witcher3-coop.install` (backups as `*.w3c-backup`). `GAME_DIR` env overrides the detected game dir; pins (sha256, url) only in `tools/third_party.txt`, archives in `vendor/`. Windows: `tools\install.cmd` (wraps `install.ps1 [-DryRun] [-Uninstall] [-GameDir <dir>]`), same pins and manifest; tested in the PowerShell container by `tools/test/installer.sh`.
 - `tools/test/ingame.sh <scenario> [timeout_s]`: runs `compile` or `smoke` in the real game (Linux, Steam + Proton); exit 0 PASS, 1 FAIL, 2 timeout or mod not loaded; logs in `test-results/`.
