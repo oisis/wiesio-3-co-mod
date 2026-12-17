@@ -87,10 +87,19 @@ grep -q '^runtime  [0-9]' "$tmp/log" || fail "status: no runtime version from Sy
 cli "${args[@]}" uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
 [[ $(snapshot) == "$before" ]] || fail "uninstall did not restore the game dir"
 
-# the report goes to Documents\The Witcher 3
+# the report goes to Documents\The Witcher 3; crash info from AppData (a dump time in 100 ns steps: as stat %y shows it)
+user=$WINEPREFIX/drive_c/users/$(id -un)
+mkdir -p "$user/AppData/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123" "$user/AppData/Roaming/The Witcher 3"
+dump=$user/AppData/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123/Witcher3.dmp
+printf 'dump' >"$dump" && touch -d '2026-12-17 11:15:00.123456700' "$dump"
+printf '{"Data": {"postMortem": {"crashVisitId": "visit-4242", "timeCrash": "2026-12-17T10:15:00Z", "isOom": true}}}' \
+    >"$user/AppData/Roaming/The Witcher 3/CrashInfo.json"
 cli "${args[@]}" report >"$tmp/log" || fail "report failed: $(cat "$tmp/log")"
-ls "$WINEPREFIX"/drive_c/users/"$(id -un)"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt >/dev/null 2>&1 ||
-    fail "no report in Documents: $(cat "$tmp/log")"
+report=$(ls "$user"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt 2>/dev/null) || fail "no report in Documents: $(cat "$tmp/log")"
+for want in "Witcher3_20261217_101500123 $(stat -c '%s bytes, %y' "$dump")" '"timeCrash": "2026-12-17T10:15:00Z"' '"isOom": true'; do
+    grep -qxF "$want" <(tr -d '\r' <"$report") || fail "missing '$want' in $report"
+done
+! grep -q visit-4242 "$report" || fail "crashVisitId in $report"
 
 # Linux: the native launcher's install writes the dinput8 override into a real prefix's user.reg, and Wine reads it
 sl=$tmp/steam-linux

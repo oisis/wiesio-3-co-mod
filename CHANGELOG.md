@@ -12,6 +12,9 @@ What changed for players in each release. Every player and the relay need the sa
   `out/launcher-cli` does the same from a terminal.
 - `tools/install.sh`, `tools/install.ps1` and `tools/install.cmd` are gone: the launcher is the only installer. It
   uninstalls what they installed.
+- The launcher's problem report (Windows, Linux and Steam Deck) and `tools\launch\windows.cmd report` list the recent
+  crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
+  keeps with each crash stay on your PC.
 
 ## 0.11.0
 

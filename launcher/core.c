@@ -1569,7 +1569,7 @@ static void report_line(FILE *f, const struct names *names, const char *line)
     free(b.p);
 }
 
-enum { ALL, TAIL, MOD_LINES };
+enum { ALL, TAIL, TAIL_200, MOD_LINES };
 
 static void section(FILE *f, const struct names *names, const char *title, const char *path, int which)
 {
@@ -1590,11 +1590,100 @@ static void section(FILE *f, const struct names *names, const char *title, const
             lines[kept++] = lines[i];
         }
     }
-    for (size_t i = which == ALL || kept <= REPORT_TAIL ? 0 : kept - REPORT_TAIL; lines != NULL && i < kept; i++) {
+    size_t last = which == TAIL_200 ? 200 : REPORT_TAIL;
+    for (size_t i = which == ALL || kept <= last ? 0 : kept - last; lines != NULL && i < kept; i++) {
         report_line(f, names, lines[i]);
     }
     free(lines);
     free(text);
+}
+
+/* AppData\Local or Roaming: Windows' own or the Proton prefix's; "" when there is none */
+static void appdata_dir(const char *game, int local, char *out)
+{
+    char pfx[SYS_PATH];
+    if (!sys_appdata(local, out, SYS_PATH)) {
+        out[0] = '\0';
+        if (proton_prefix(game, pfx)) {
+            join(out, pfx, local ? "drive_c/users/steamuser/AppData/Local" : "drive_c/users/steamuser/AppData/Roaming");
+        }
+    }
+}
+
+static void collect_crash(const char *name, int is_dir, void *ctx)
+{
+    if (is_dir && strncmp(name, "Witcher3_", 9) == 0) {
+        collect(name, 0, ctx);
+    }
+}
+
+/* The newest crash report folders (name, dump size and time) and the last crash's fields, as tools/launch/linux.sh
+ * writes them (docs/re/runtime-and-platforms.md, section 4). Never the dump, the copy of the save in the folder,
+ * sysinfo.json, CrashReporter.log or crashVisitId. */
+static void crash_sections(FILE *f, const struct names *names, const char *game)
+{
+    static const char *const keys[] = {"timeCrash", "crashPatch", "crashVersion", "isOom", "sessionLength",
+                                       "locationName", "region"};
+    char local[SYS_PATH], roaming[SYS_PATH], p[SYS_PATH], line[SYS_PATH + 128], when[64];
+    struct names dirs = {.suffix = ""};
+    appdata_dir(game, 1, local);
+    appdata_dir(game, 0, roaming);
+    report_line(f, names, "== crash reports (newest 5, UTC names)");
+    if (local[0] != '\0') {
+        sys_list(join(p, local, "REDEngine/ReportQueue"), collect_crash, &dirs);
+    }
+    if (dirs.n > 1) qsort(dirs.v, dirs.n, sizeof *dirs.v, cmp_str);
+    for (size_t i = dirs.n; i > 0 && i + 5 > dirs.n; i--) { /* names are UTC times: newest last */
+        long long size;
+        snprintf(line, sizeof line, "%s/REDEngine/ReportQueue/%s/Witcher3.dmp", local, dirs.v[i - 1]);
+        if (sys_file_time(line, &size, when, sizeof when)) {
+            snprintf(line, sizeof line, "%s %lld bytes, %s", dirs.v[i - 1], size, when);
+        } else {
+            snprintf(line, sizeof line, "%s no dump", dirs.v[i - 1]);
+        }
+        report_line(f, names, line);
+    }
+    free_names(&dirs);
+
+    /* "key": *("[^"]*"|[^,} ]+) for each key, in file order, within a line (linux.sh's grep -o) */
+    report_line(f, names, "== last crash");
+    char *json = roaming[0] != '\0' ? read_file(join(p, roaming, "The Witcher 3/CrashInfo.json"), NULL) : NULL;
+    int any = 0;
+    for (const char *s = json; s != NULL && *s != '\0'; s++) {
+        for (size_t k = 0; k < sizeof keys / sizeof *keys && *s == '"'; k++) {
+            size_t kl = strlen(keys[k]), vl;
+            if (strncmp(s + 1, keys[k], kl) != 0 || strncmp(s + 1 + kl, "\":", 2) != 0) {
+                continue;
+            }
+            const char *v = s + 3 + kl;
+            while (*v == ' ') {
+                v++;
+            }
+            vl = *v == '"' ? strcspn(v + 1, "\"\n") + 2 : strcspn(v, ",} \r\n");
+            if (vl == 0 || (*v == '"' && v[vl - 1] != '"')) {
+                continue;
+            }
+            snprintf(line, sizeof line, "%.*s", (int)(v + vl - s), s);
+            report_line(f, names, line);
+            any = 1;
+            s = v + vl - 1;
+            break;
+        }
+    }
+    free(json);
+    if (!any) {
+        report_line(f, names, "(none)");
+    }
+
+    /* PROTON_LOG=1 writes it (linux.sh: ${PROTON_LOG_DIR:-$HOME}/steam-292030.log) */
+    const char *dir = getenv("PROTON_LOG_DIR");
+    if (dir == NULL || dir[0] == '\0') {
+        dir = getenv("HOME");
+    }
+    if (proton_prefix(game, p) && dir != NULL &&
+        snprintf(p, sizeof p, "%s/steam-" CORE_APP_ID ".log", dir) < (int)sizeof p && sys_exists(p)) {
+        section(f, names, "Proton log (last 200 lines)", p, TAIL_200);
+    }
 }
 
 int core_report(const char *game, char *out, size_t cap)
@@ -1645,6 +1734,7 @@ int core_report(const char *game, char *out, size_t cap)
     section(f, &names, "dinput8.log", join(p, bin, "dinput8.log"), ALL);
     section(f, &names, "witcher3-coop.log (last 3000 lines)", join(p, bin, "witcher3-coop.log"), TAIL);
     section(f, &names, "scriptslog.txt, the mod's lines and errors (last 3000)", join(p, docs, "scriptslog.txt"), MOD_LINES);
+    crash_sections(f, &names, game);
     free_names(&names);
     int bad = ferror(f);
     if (fclose(f) != 0 || bad) {

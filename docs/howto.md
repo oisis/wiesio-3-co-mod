@@ -316,7 +316,8 @@ game arguments go after `run`. `logs` follows only the first log it finds (the s
 `witcher3-coop-report-<time>.txt` (Linux: in the current folder; Windows: in `Documents\The Witcher 3`, shown in
 Explorer; "Report a problem" in the launcher: in `Documents/The Witcher 3`, on Linux the one in the Proton prefix): the plugin and ASI loader logs, the mod's lines of the script
 log and `mods.settings`, with the relay address, IPv4 addresses and your user name replaced. The session code is never
-logged, and the ini is not included.
+logged, and the ini is not included. The report also lists the game's newest crash report folders and the last crash's
+time, place and version; the crash dumps and the copy of the save that the game keeps with each crash are never in it.
 
 Starting from Steam, GOG Galaxy or the Epic launcher with the usual Play button is not verified on Windows yet.
 Without `-debugscripts` there is no script log either way. If you try it, put `--launcher-skip -debugscripts` in the

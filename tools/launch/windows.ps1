@@ -130,6 +130,29 @@ switch ($Command) {
             Section 'witcher3-coop.log (last 3000 lines)' (Join-Path $bin 'witcher3-coop.log') { param($l) $l | Select-Object -Last 3000 }
             Section "scriptslog.txt, the mod's lines and errors (last 3000)" (Join-Path $docs 'scriptslog.txt') {
                 param($l) $l | Where-Object { $_ -match 'W3C|error' } | Select-Object -Last 3000 }
+            # The newest crash report folders and the last crash's fields, as linux.sh writes them. Never the dump,
+            # the copy of the save in the folder, sysinfo.json, CrashReporter.log or crashVisitId. The Windows folders
+            # are inferred from the Proton prefix (docs/re/runtime-and-platforms.md, section 4).
+            '== crash reports (newest 5, UTC names)'
+            $queue = Join-Path (Join-Path ([Environment]::GetFolderPath('LocalApplicationData', 'DoNotVerify')) 'REDEngine') 'ReportQueue'
+            if (Test-Path $queue) {
+                Get-ChildItem -Path $queue -Directory -Filter 'Witcher3_*' | Sort-Object -Property Name -Descending |
+                    Select-Object -First 5 | ForEach-Object {
+                        $dump = Join-Path $_.FullName 'Witcher3.dmp'
+                        if (Test-Path $dump) {  # the time as GNU stat's %y prints it
+                            $i = Get-Item $dump
+                            $t = $i.LastWriteTime
+                            "$($_.Name) $($i.Length) bytes, $($t.ToString('yyyy-MM-dd HH:mm:ss.fffffff'))00 $($t.ToString('zzz').Replace(':', ''))"
+                        } else { "$($_.Name) no dump" }
+                    }
+            }
+            '== last crash'
+            $crash = Join-Path (Join-Path ([Environment]::GetFolderPath('ApplicationData', 'DoNotVerify')) 'The Witcher 3') 'CrashInfo.json'
+            $fields = if (Test-Path $crash) {
+                Select-String -Path $crash -AllMatches -CaseSensitive -Pattern '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} \r\n]+)' |
+                    ForEach-Object { $_.Matches.Value }
+            }
+            if ($fields) { $fields } else { '(none)' }
         )
         # The user's name only in paths: C:\Users\<name> or C:/Users/<name> (any case, also a renamed profile folder)
         $lines = $lines | ForEach-Object {

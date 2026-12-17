@@ -267,6 +267,30 @@ static int known_folder(REFKNOWNFOLDERID id, const char *sub, char *out, size_t 
 int sys_epic_dir(char *out, size_t cap) { return known_folder(&FOLDERID_ProgramData, "/Epic/EpicGamesLauncher/Data/Manifests", out, cap); }
 int sys_docs_dir(char *out, size_t cap) { return known_folder(&FOLDERID_Documents, "/The Witcher 3", out, cap); }
 int sys_downloads_dir(char *out, size_t cap) { return known_folder(&FOLDERID_Downloads, "", out, cap); }
+int sys_appdata(int local, char *out, size_t cap)
+{
+    return known_folder(local ? &FOLDERID_LocalAppData : &FOLDERID_RoamingAppData, "", out, cap);
+}
+
+int sys_file_time(const char *path, long long *size, char *when, size_t cap)
+{
+    wchar_t p[SYS_PATH];
+    WIN32_FILE_ATTRIBUTE_DATA a;
+    SYSTEMTIME utc, loc;
+    FILETIME back;
+    if (!GetFileAttributesExW(wide(path, p), GetFileExInfoStandard, &a) || !FileTimeToSystemTime(&a.ftLastWriteTime, &utc) ||
+        !SystemTimeToTzSpecificLocalTime(NULL, &utc, &loc) || !SystemTimeToFileTime(&loc, &back)) {
+        return 0;
+    }
+    /* 100 ns ticks; SYSTEMTIME keeps milliseconds, so the offset comes from the time cut to them */
+    long long t = (long long)((ULONGLONG)a.ftLastWriteTime.dwHighDateTime << 32 | a.ftLastWriteTime.dwLowDateTime);
+    long long l = (long long)((ULONGLONG)back.dwHighDateTime << 32 | back.dwLowDateTime);
+    long long off = (l - (t - t % 10000)) / 600000000, abs_off = off < 0 ? -off : off;
+    *size = (long long)a.nFileSizeHigh << 32 | a.nFileSizeLow;
+    return snprintf(when, cap, "%04u-%02u-%02u %02u:%02u:%02u.%07lld00 %c%02lld%02lld", loc.wYear, loc.wMonth, loc.wDay,
+                    loc.wHour, loc.wMinute, loc.wSecond, t % 10000000, off < 0 ? '-' : '+', abs_off / 60,
+                    abs_off % 60) < (int)cap;
+}
 
 int sys_same_dir(const char *a, const char *b)
 {

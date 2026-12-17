@@ -22,6 +22,32 @@ fake_logs() {
     printf '[modWitcher3Coop]\nEnabled=1\n' >"$1/mods.settings"
 }
 
+# $1: AppData/Local, $2: AppData/Roaming. Seven crash folders (the newest has a dump, a copy of the save and
+# sysinfo.json) and CrashInfo.json, as the game writes them (docs/re/runtime-and-platforms.md, section 4)
+fake_crash() {
+    local q=$1/REDEngine/ReportQueue d
+    for d in 20261210 20261211 20261212 20261213 20261214 20261216; do mkdir -p "$q/Witcher3_${d}_090000000"; done
+    mkdir -p "$q/Witcher3_20261217_101500123" "$2/The Witcher 3"
+    printf 'dump' >"$q/Witcher3_20261217_101500123/Witcher3.dmp"
+    printf 'save' >"$q/Witcher3_20261217_101500123/secretsave.sav"
+    printf '{"disk": "sysinfo-secret"}' >"$q/Witcher3_20261217_101500123/sysinfo.json"
+    printf '{\n "Data": {"postMortem": {\n "crashVisitId": "visit-4242",\n "timeCrash": "2026-12-17T10:15:00Z",\n "isOom": false,\n "location": {"locationName": "/home/alice/novigrad"}\n }}}' \
+        >"$2/The Witcher 3/CrashInfo.json"
+}
+
+# $1: report file. The crash sections: the newest five folders, the dump's size, the fields; no dump, save or ids.
+check_crash() {
+    for want in '== crash reports (newest 5, UTC names)' 'Witcher3_20261216_090000000 no dump' 'Witcher3_20261212_090000000' \
+        '"timeCrash": "2026-12-17T10:15:00Z"' '"isOom": false' '"locationName": "'; do
+        grep -qF "$want" "$1" || fail "missing '$want' in $1"
+    done
+    grep -qE '^Witcher3_20261217_101500123 4 bytes, [0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{9} [+-][0-9]{4}$' "$1" ||
+        fail "no dump line in $1"
+    for leak in Witcher3_20261211 Witcher3_20261210 visit-4242 secretsave sysinfo-secret; do
+        ! grep -qF "$leak" "$1" || fail "'$leak' is in $1"
+    done
+}
+
 check() {  # $1: report file
     [[ -f $1 ]] || fail "no report written"
     for want in 'W3C-BUILD 0.7.0' 'Enabled=1' 'relay RELAY -> x.x.x.x' 'relay RELAY not resolved' 'Error in'; do
@@ -59,15 +85,17 @@ mkdir -p "$win/home"
 fake_logs "$win/home/The Witcher 3" "$win/game/bin/x64_dx12"
 printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$win/home/The Witcher 3/scriptslog.txt"
 cp tools/launch/windows.ps1 "$win/"
+fake_crash "$win/home/.local/share" "$win/home/.config"  # .NET's LocalApplicationData and ApplicationData on Linux
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=/w/home -v "$win:/w" -w /w mcr.microsoft.com/powershell \
     pwsh -NoProfile -File /w/windows.ps1 report -GameDir /w/game >/dev/null
 report=$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)
 check "$report"
+check_crash "$report"
 for leak in 'Alice Smith' 'users/alice'; do
     ! grep -qF "$leak" "$report" || fail "'$leak' (Windows user) is in $report"
 done
 # no ini, no logs, no Documents\The Witcher 3 yet (before the game's first start)
-rm -r "$win/home/The Witcher 3" "$win/game/bin/x64_dx12/"*
+rm -r "$win/home/The Witcher 3" "$win/game/bin/x64_dx12/"* "$win/home/.local" "$win/home/.config"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=/w/home -v "$win:/w" -w /w mcr.microsoft.com/powershell \
     pwsh -NoProfile -File /w/windows.ps1 report -GameDir /w/game >/dev/null
 grep -q '(none)' "$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)" || fail "windows.ps1: no report without ini and logs"
@@ -81,13 +109,25 @@ fake_logs "$docs" "$game/bin/x64_dx12"
 mv "$lc.vdf" "$lc/steamapps/libraryfolders.vdf"
 touch "$lc/steamapps/appmanifest_292030.acf" "$game/bin/x64_dx12/witcher3.exe"
 printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$docs/scriptslog.txt"
-STEAM_ROOT=$lc out/launcher-cli report >/dev/null
+fake_crash "$lc/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/AppData/Local" \
+    "$lc/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/AppData/Roaming"
+mkdir -p "$tmp/proton"
+{ seq -f 'old %g' 1 50; seq -f 'proton line %g in /home/alice/x' 1 200; } >"$tmp/proton/steam-292030.log"
+STEAM_ROOT=$lc PROTON_LOG_DIR=$tmp/proton out/launcher-cli report >/dev/null
 report=$(ls "$docs"/witcher3-coop-report-*.txt)
 check "$report"
+check_crash "$report"
+dump="$lc/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/AppData/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123/Witcher3.dmp"
+grep -qxF "Witcher3_20261217_101500123 $(stat -c '%s bytes, %y' "$dump")" "$report" || fail "dump line not as stat %y: $report"
+for want in '"locationName": "/home/USER/novigrad"' '== Proton log (last 200 lines)' 'proton line 1 in /home/USER/x' 'proton line 200 in /home/USER/x'; do
+    grep -qF "$want" "$report" || fail "missing '$want' in $report"
+done
+! grep -q '^old ' "$report" || fail "more than 200 Proton log lines in $report"
 for leak in 'Alice Smith' 'users/alice' /home/alice 'home\alice' "/media/$(id -un)" "/mnt/$(id -un)"; do
     ! grep -qF "$leak" "$report" || fail "'$leak' (user) is in $report"
 done
-rm -r "$docs" "$game/bin/x64_dx12/"{witcher3-coop.*,dinput8.log}
-STEAM_ROOT=$lc out/launcher-cli report >/dev/null
+rm -r "$docs" "$game/bin/x64_dx12/"{witcher3-coop.*,dinput8.log} "$lc/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/AppData"
+STEAM_ROOT=$lc PROTON_LOG_DIR=$tmp/none out/launcher-cli report >/dev/null
+! grep -q 'Proton log' "$(ls "$docs"/witcher3-coop-report-*.txt)" || fail "launcher: a Proton log section without the log"
 grep -q '(none)' "$(ls "$docs"/witcher3-coop-report-*.txt)" || fail "launcher: no report without ini and logs"
 echo "PASS report launcher"

@@ -12,6 +12,7 @@
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "sys.h"
@@ -370,3 +371,18 @@ int sys_runtime_dll(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_gog_game(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_epic_dir(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_docs_dir(char *out, size_t cap) { return (void)out, (void)cap, 0; }
+int sys_appdata(int local, char *out, size_t cap) { return (void)local, (void)out, (void)cap, 0; }
+
+int sys_file_time(const char *path, long long *size, char *when, size_t cap)
+{
+    struct stat st;
+    struct tm tm;
+    char day[32], zone[8];
+    if (stat(path, &st) != 0 || localtime_r(&st.st_mtim.tv_sec, &tm) == NULL) {
+        return 0;
+    }
+    strftime(day, sizeof day, "%Y-%m-%d %H:%M:%S", &tm);
+    strftime(zone, sizeof zone, "%z", &tm);
+    *size = (long long)st.st_size;
+    return snprintf(when, cap, "%s.%09ld %s", day, (long)st.st_mtim.tv_nsec, zone) < (int)cap;
+}
