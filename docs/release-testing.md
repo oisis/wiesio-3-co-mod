@@ -73,14 +73,15 @@ Scenarios for combat, NPCs, quests, dialogs, loot and PvP are added here in the 
 | D6 | Loot is each player's own (from 0.7.0; two machines) | At the wolf pack, both players kill wolves together. Player 1 loots the remains (the lootable bodies) of every wolf first, then player 2 does; then both try the same remains again | Player 2 still finds loot in remains player 1 emptied (their own roll); the second try finds nothing for either player (once each) |
 | D7 | Session notices (from 0.7.0; two machines) | Player 2 joins with a wrong code (one digit off), waits a minute; then joins with the right code. Later player 2 quits to the menu | Wrong code: after a minute "Co-op: nobody else in this session yet…"; right code: "Player 2 is in the session" on player 1's screen; after the quit "Player 2 left the session" about 30 s later |
 | D8 | The host's quest progress (from 0.8.0; two machines, M6 first slice) | Player 1 hosts, player 2 joins, both in White Orchard. Player 1 plays on in the main quest (talks to the innkeeper and the patrons, follows the next objective) until its journal shows at least two updates; player 2 only watches. Then player 2 reaches a new objective of its own (any quest) | Player 2 sees a notice for each of player 1's journal updates, "Co-op: Player 1's quest <title>, new objective: <objective>" (or "updated", "completed", "objective done"), the titles in player 2's own game language; player 2's `scriptslog.txt` has `W3C quest shown`, player 1's `W3C quest sent ... to 1`. Player 2's own journal does not change from player 1's progress, and player 1 sees no notice for player 2's objective. After the session player 2 loads its own save: its quests are where they were |
+| D9 | Who is talking (from 0.9.0; two machines) | Player 1 hosts, player 2 joins, both in White Orchard by the blacksmith's burnt forge (Willi). Player 1 talks to Willi and picks answers until the talk ends; player 2 stands next to player 1 and watches. Then player 2 talks to someone while player 1 watches | Player 2 sees "Co-op: Player 1 is talking to Willi" (the name in player 2's own language) once when player 1's talk starts, and nothing of the talk itself; player 2's journal does not change (no arson contract for player 2 if player 1 took it). The same the other way round. Each watcher's `scriptslog.txt` has `W3C peer <id> scene on: '<name>'` and `scene off` |
 
-## One session for 0.8.0 (two machines)
+## One session for 0.9.0 (two machines)
 
-D1 to D8 in one sitting, about an hour. Back up both `gamesaves` folders first, and turn Steam Cloud off.
+D1 to D9 in one sitting, about an hour. Back up both `gamesaves` folders first, and turn Steam Cloud off.
 
-1. Both machines: install 0.8.0 (A1), start the game, load a save in White Orchard.
+1. Both machines: install 0.9.0 (A1), start the game, load a save in White Orchard.
 2. Player 1 hosts, player 2 joins (B1, B2). Stand 5 m apart: D4 (each player in turn). Then D8 in the village:
-   player 1 follows the main quest for a few minutes while player 2 watches the notices.
+   player 1 follows the main quest for a few minutes while player 2 watches the notices, then D9 at Willi's forge.
 3. Both walk to the wolf pack south-west of the village: D1 for player 2 (a new manual save named for D1 once the
    takeover shows), but do not load the save yet.
 4. Player 2 lets the wolves knock them out once and gets up: the first half of D3. Wait 20 s, save (a new manual save).
@@ -97,7 +98,7 @@ D1 to D8 in one sitting, about an hour. Back up both `gamesaves` folders first, 
 What only two real machines can show. Everything else ran on one machine with the fakeclient. Checked last: a
 failure here becomes a fix in the next sprint.
 
-- The session above (D1 to D8), on two machines with different stores (B7) where possible.
+- The session above (D1 to D9), on two machines with different stores (B7) where possible.
 - A second real client: B1 to B5 between two machines, including the Steam Deck (C1 to C3).
 - NPC identity across machines (T22b): the quest NPC tags (vesemir, prologue_smith) are the same on both
   (`docs/m5-design.md` section 4a).

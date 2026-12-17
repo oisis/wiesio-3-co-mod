@@ -35,7 +35,7 @@ In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
   at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
   through a wall; the bitten player sees the bite on their screen.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.8.0 does not talk to 0.7.0). Keep this away from saves you care about: release scenario D1 in
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.0 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 - Death in a session. A player who dies while in a session is knocked out instead: they lie for about 9 s and get up
@@ -50,6 +50,9 @@ In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story
 - The host's quest progress. The story follows the world authority's game: when its journal changes (a new objective,
   an objective done, a quest completed), the other players get a notice with the quest's and the objective's title in
   their own game language. Their own journal, quests and saves are not changed by it.
+- Conversations. When a player talks to someone (or watches a cutscene), the others get "Player 1 is talking to
+  <name>", the name of the person standing next to that player in their own game. They do not see the conversation
+  itself: it runs in that player's game only.
 
 Not done yet: other NPCs, quests that progress in the other players' saves, dialogs, cutscenes, a knocked-out player shown lying on the others' screens, each sign's and the crossbow's own animation on other
 players' screens, full host migration, PvP. The order is in [ROADMAP.md](ROADMAP.md).
