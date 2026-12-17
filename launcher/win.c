@@ -377,9 +377,9 @@ static void create_children(void)
     g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 258, w, 228);
     SendMessageW(g_log, EM_SETLIMITTEXT, 0, 0); /* past the default 30000 characters */
     child(L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, m, 498, 220, 40);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 150, 30);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 396, 504, 100, 30);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_RELEASES, m + 506, 504, 150, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 140, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 384, 504, 90, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_RELEASES, m + 482, 504, 136, 30); /* up to m + 618, Close at 626 */
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE, m + w - 110, 504, 110, 30);
 }
 
