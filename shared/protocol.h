@@ -51,7 +51,10 @@
  *       0, then 0, 0; MOBHIT, the authority's monster hits `to`: as HIT, the monster's mob id, its encounter, the damage
  *       before `to`'s armour; QUEST, the world authority's journal changed: its quest's title string id 1..INT32_MAX, its
  *       objective's title string id 0..INT32_MAX (0: the quest itself), the status 1..3 (the game's EJournalStatus: active,
- *       success, failed)). A reliable, ordered
+ *       success, failed); DUEL, M7 (docs/m7-design.md section 3): op (enum w3c_duel_op), then per op: CHALLENGE, ACCEPT,
+ *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
+ *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the swing's action counter 0..255; HIT the
+ *       attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
@@ -78,7 +81,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 20
+#define W3C_PROTOCOL_VERSION 21
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -164,7 +167,41 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6 };
+
+/* DUEL ops (arg 0), docs/m7-design.md section 3. */
+enum w3c_duel_op {
+    W3C_DUEL_CHALLENGE = 1,
+    W3C_DUEL_ACCEPT,
+    W3C_DUEL_START,
+    W3C_DUEL_END,
+    W3C_DUEL_FORFEIT,
+    W3C_DUEL_CLAIM,
+    W3C_DUEL_HIT,
+    W3C_DUEL_CANCEL,
+    W3C_DUEL_OP_COUNT
+};
+
+/* Why a duel or a challenge ended (END's arg 2). Append only. */
+enum w3c_duel_reason {
+    W3C_DUEL_KNOCKOUT = 1,
+    W3C_DUEL_FORFEITED,
+    W3C_DUEL_CANCELLED,
+    W3C_DUEL_LEFT,
+    W3C_DUEL_DISTANCE,
+    W3C_DUEL_AREA,
+    W3C_DUEL_MOUNT,
+    W3C_DUEL_QUIET,
+    W3C_DUEL_PACK,
+    W3C_DUEL_DOWN,
+    W3C_DUEL_BUSY,
+    W3C_DUEL_FAR,
+    W3C_DUEL_LAPSED,
+    W3C_DUEL_SELF,
+    W3C_DUEL_REASON_COUNT
+};
+
+#define W3C_DUEL_POINTS 10 /* each player's at the start; a HIT carries what is left, the last one ends the duel */
 
 /* EFFECT codes: what a hit of a member puts on the authority's monster (scripts/w3c_mob.ws maps them to the game's). */
 enum w3c_effect {
@@ -203,8 +240,30 @@ struct w3c_event {
     uint32_t echo, seq, ack;
     uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect;
                         NEST: the nest's encounter, 0, 0; MOBHIT: as HIT; QUEST: quest title id, objective title id
-                        or 0, status 1..3 */
+                        or 0, status 1..3; DUEL: op, then as the layout above */
 };
+
+static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
+{
+    int player = a >= 1 && a <= W3C_MAX_PLAYERS;
+
+    switch (op) {
+    case W3C_DUEL_END:
+        return a <= W3C_MAX_PLAYERS && b >= 1 && b < W3C_DUEL_REASON_COUNT;
+    case W3C_DUEL_CLAIM:
+        return player && b <= 0xff;
+    case W3C_DUEL_HIT:
+        return player && b >= 1 && b < W3C_DUEL_POINTS;
+    case W3C_DUEL_CHALLENGE:
+    case W3C_DUEL_ACCEPT:
+    case W3C_DUEL_START:
+    case W3C_DUEL_FORFEIT:
+    case W3C_DUEL_CANCEL:
+        return player && b == 0;
+    default:
+        return 0;
+    }
+}
 
 static inline int w3c_event_valid(const struct w3c_event *e)
 {
@@ -218,6 +277,8 @@ static inline int w3c_event_valid(const struct w3c_event *e)
         return e->arg[0] != 0 && !e->arg[1] && !e->arg[2];
     if (e->kind == W3C_EVENT_QUEST)
         return e->arg[0] >= 1 && e->arg[0] <= INT32_MAX && e->arg[1] <= INT32_MAX && e->arg[2] >= 1 && e->arg[2] <= 3;
+    if (e->kind == W3C_EVENT_DUEL)
+        return w3c_duel_valid(e->arg[0], e->arg[1], e->arg[2]);
     return 0;
 }
 

@@ -401,7 +401,7 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = 6);                     /* unknown kind */
+    EVENT_BAD(body[1] = W3C_EVENT_DUEL + 1);      /* unknown kind */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
     EVENT_BAD(w3c_put_u32(body + 20, 0));       /* encounter 0 */
@@ -443,6 +443,37 @@ int main(void)
     EVENT_BAD(w3c_put_u32(body + 20, 0x80000000u)); /* objective id past INT32_MAX */
     EVENT_BAD(w3c_put_u32(body + 24, 0));           /* inactive */
     EVENT_BAD(w3c_put_u32(body + 24, 4));           /* unknown status */
+    /* DUEL: an op, then per op a player and a value in range (docs/m7-design.md section 3) */
+    {
+        static const struct {
+            uint32_t op, a, b;
+        } good[] = {
+            {W3C_DUEL_CHALLENGE, 1, 0}, {W3C_DUEL_ACCEPT, W3C_MAX_PLAYERS, 0}, {W3C_DUEL_START, 2, 0},
+            {W3C_DUEL_END, 0, W3C_DUEL_KNOCKOUT}, {W3C_DUEL_END, W3C_MAX_PLAYERS, W3C_DUEL_REASON_COUNT - 1},
+            {W3C_DUEL_FORFEIT, 3, 0}, {W3C_DUEL_CLAIM, 4, 0}, {W3C_DUEL_CLAIM, 4, 255}, {W3C_DUEL_HIT, 5, 1},
+            {W3C_DUEL_HIT, 5, W3C_DUEL_POINTS - 1}, {W3C_DUEL_CANCEL, 1, 0},
+        };
+        static const struct {
+            uint32_t op, a, b;
+        } bad[] = {
+            {0, 1, 0}, {W3C_DUEL_OP_COUNT, 1, 0},                                      /* unknown op */
+            {W3C_DUEL_CHALLENGE, 0, 0}, {W3C_DUEL_ACCEPT, W3C_MAX_PLAYERS + 1, 0}, /* no such player */
+            {W3C_DUEL_START, 2, 1}, {W3C_DUEL_FORFEIT, 2, 1}, {W3C_DUEL_CANCEL, 2, 1}, /* a value where 0 belongs */
+            {W3C_DUEL_END, W3C_MAX_PLAYERS + 1, W3C_DUEL_KNOCKOUT}, {W3C_DUEL_END, 1, 0},
+            {W3C_DUEL_END, 1, W3C_DUEL_REASON_COUNT},                                  /* winner, reason */
+            {W3C_DUEL_CLAIM, 0, 1}, {W3C_DUEL_CLAIM, 1, 256},                          /* victim, counter */
+            {W3C_DUEL_HIT, 0, 1}, {W3C_DUEL_HIT, 1, 0}, {W3C_DUEL_HIT, 1, W3C_DUEL_POINTS}, /* attacker, points */
+        };
+        for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+            p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_DUEL, .echo = 1, .seq = 1, .arg = {good[i].op, good[i].a, good[i].b}};
+            body_roundtrip(&p);
+        }
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_DUEL, .echo = 1, .seq = 1, .arg = {bad[i].op, bad[i].a, bad[i].b}};
+            ev.event.to = 9;
+            EVENT_BAD((void)0);
+        }
+    }
     p.event = (struct w3c_event){.to = 4, .kind = W3C_EVENT_ACK, .echo = 1, .ack = 0xFFFFFFFFu};
     body_roundtrip(&p);
     ev.event.to = 9;

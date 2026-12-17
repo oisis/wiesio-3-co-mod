@@ -85,7 +85,10 @@ One new EVENT kind DUEL (reliable, three ints):
   (T170); a player who never gets them is caught by the ends of section 4 (`quiet`, `left`).
 - The victim applies op 7 itself, outside the damage manager: its health is set to its share of the duel points
   (`ForceSetStat(BCS_Vitality, ...)`, 10 % of the maximum per point), and a hit reaction plays if the game allows one
-  by script (which call: found at implementation). Armour, dodge, parry and Quen do not change it.
+  by script (which call: found at implementation). Decided: if no call plays one without the damage manager, the hit
+  shows as the health bar dropping and the attacker's swing animation, and nothing more; a reaction that needs the
+  damage manager would bring back the victim's dodge, parry and Quen, which rule 6 keeps out. Armour, dodge, parry and
+  Quen do not change it.
 - Reasons for op 4 and for refusals (logged like HIT refusals, first three, then once per 5 s): `knockout`, `forfeit`,
   `cancel`, `left`, `distance`, `area`, `mount` (mounted, swimming or sailing), `quiet` (no STATE for 2 s: a loading
   screen), `pack` (a monster pack attacks), `down` (knocked out outside the duel), `busy` (in a duel, or a challenge
@@ -159,7 +162,9 @@ duel point. Signs come after the first duel is played on two machines, reusing t
 
 - Unit: `w3c_event_valid` for the new kind, each op's bounds (section 3); the relay is not touched (an EVENT is
   forwarded as today).
-- Game with fakeclients (Sprints 63-64; the fakeclient sends DUEL ops by option, as it sends NEST and QUEST today):
+- Game with fakeclients (Sprint 64). Sprint 63 builds the protocol and the fakeclient's `--duel-at S OP ARG2 ARG3`
+  (any DUEL op to the peer it orbits, at S seconds of its STATE clock, so a test can time a claim before or after the
+  STATE of a swing: `--attack 1 --attack-every E` puts action n at n * E s):
   - `duel_host`: the game is the host and the referee. Refusals of a challenge (`far`, `self`), a cancel and a lapse;
     then the fakeclient challenges and the script accepts (toggle). The fakeclient claims hits: accepted ones, a claim
     sent before its STATE (held, then accepted), the same counter twice (`no-swing` the second time), a counter never

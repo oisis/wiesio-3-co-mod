@@ -932,8 +932,10 @@ int main(void)
 
         /* send refusals */
         const uint32_t zero_mob_first[3] = {0, 6, 7};
-        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT, EFFECT, NEST, MOBHIT and QUEST */
-        assert(session_event_send(&s, 3, 6, arg, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* an ACK is the channel's own */
+        assert(session_event_send(&s, 3, W3C_EVENT_DUEL + 1, arg, 1) == 0); /* unknown kind */
+        const uint32_t duel_bad[3] = {W3C_DUEL_HIT, 2, W3C_DUEL_POINTS};
+        assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel_bad, 1) == 0);
         const uint32_t quest_inactive[3] = {5, 6, 0};
         assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest_inactive, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_MOBHIT, zero_mob_first, 1) == 0); /* as HIT: mob 0 is invalid */
@@ -953,7 +955,9 @@ int main(void)
         assert(session_event_send(&s, 3, W3C_EVENT_MOBHIT, arg, 1) == 1);
         const uint32_t quest[3] = {1077, 0, 2};
         assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest, 1) == 1);
-        for (int i = 4; i < W3C_REL_WINDOW; i++)
+        const uint32_t duel[3] = {W3C_DUEL_CLAIM, 3, 255};
+        assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel, 1) == 1);
+        for (int i = 5; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 1);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
@@ -962,6 +966,7 @@ int main(void)
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2 && out.kind == W3C_EVENT_NEST); /* one packet per call, oldest unsent first */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 3 && out.kind == W3C_EVENT_MOBHIT);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 4 && out.kind == W3C_EVENT_QUEST && out.arg[2] == 2);
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 5 && out.kind == W3C_EVENT_DUEL && out.arg[2] == 255);
 
         /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
          * read and nothing is lost */
