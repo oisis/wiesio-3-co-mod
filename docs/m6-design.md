@@ -35,15 +35,18 @@ Their own story stays where it was, and they keep what they earned in combat (XP
 ### 2. First slice: members see the host's quest progress
 
 The host sends a short QUEST event when its journal changes (`CR4ScriptedHud.OnQuestEvent` and
-`OnQuestObjectiveEvent`, wrapped): the entry's `GetUniqueScriptTag()` (a name, safe over the bridge) and its status.
-A member shows it as a notice ("Host's quest: <title> updated"). It never writes it to its own journal. The title
-comes from the member's own journal entry with that tag when it has one; otherwise the notice shows the tag.
+`OnQuestObjectiveEvent`, wrapped): the quest's and the objective's title string ids (`GetTitleStringId()`, ints)
+and the status. A member shows it as a notice ("Co-op: Player 1's quest <title>, new objective: <objective>"), the
+titles from `GetLocStringById` in its own language. It never writes it to its own journal.
 
-- It adds one reliable event kind, so the protocol and the VERSION change; the relay is not touched.
-- Testable on one machine: the fakeclient sends QUEST events, and an objective activated in memory on the fixture
-  save fires `OnQuestObjectiveEvent` at once (T163, `docs/re` §6.2; loading the save fires no `OnQuestEvent`).
-- A member's own journal titles the quest only when it has the quest active (`GetEntryByTag` gives NULL for
-  inactive entries, T163); otherwise the notice shows the tag, which is the quest's English base name.
+- Built in T164 (protocol 19). Title ids, not the entry's tag: a tag is a name, which an EVENT (three ints) cannot
+  carry, and a member could title it only from its own journal with that quest active (`GetEntryByTag` gives NULL
+  for inactive entries, T163). The ids are game data, the same on every machine of one game version (INFERRED; part
+  of the owner's final acceptance).
+- One reliable event kind, so the protocol and the VERSION change; the relay is not touched.
+- Tested on one machine: an objective activated in memory on the fixture save fires `OnQuestObjectiveEvent` at once
+  (T163, `docs/re` §6.2; loading the save fires no `OnQuestEvent`), so the game as host sends a QUEST; the fakeclient
+  as host sends one to the game (`quest_host`, `quest_member`).
 - Next, by risk: dialog scenes for the party (§7: the host's choice reaches members who stand in the scene) and the
   quest NPCs by tag for that, then join-in-progress.
 

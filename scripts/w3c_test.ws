@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
@@ -1264,6 +1264,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_nonhost')
 	{
 		if (!W3CTestMobNonhost())
+			return;
+	}
+	else if (scenario == 'quest_host' || scenario == 'quest_member')
+	{
+		if (!W3CTestQuest(scenario == 'quest_host'))
 			return;
 	}
 	else if (scenario == 'host_leave')
@@ -2552,6 +2557,98 @@ function W3CTestMobHitHost() : bool
 		}
 	}
 	return false;
+}
+
+// Activates, in memory only (no save is written in a test), the first inactive objective of the tracked quest: the game
+// fires OnQuestObjectiveEvent in the same call (T163).
+@addMethod(CR4Player)
+function W3CTestQuestActivate() : bool
+{
+	var jm : CWitcherJournalManager;
+	var phases : array<CJournalBase>;
+	var goals : array<CJournalBase>;
+	var obj : CJournalBase;
+	var q : CJournalQuest;
+	var i : int;
+	var j : int;
+
+	jm = theGame.GetJournalManager();
+	q = jm.GetTrackedQuest();
+	if (!q)
+		return false;
+	jm.GetAllChildren(q, phases);  // quest -> phase -> objective
+	for (i = 0; i < phases.Size() && !obj; i += 1)
+	{
+		goals.Clear();
+		jm.GetAllChildren(phases[i], goals);
+		for (j = 0; j < goals.Size() && !obj; j += 1)
+			if ((CJournalQuestObjective)goals[j] && jm.GetEntryStatus(goals[j]) == JS_Inactive)
+				obj = goals[j];
+	}
+	if (!obj)
+		return false;
+	LogChannel('W3C', "W3C-TEST-INFO activating objective '" + obj.baseName + "' of '" + q.baseName + "', title ids "
+		+ IntToString(q.GetTitleStringId()) + " " + IntToString(((CJournalQuestObjective)obj).GetTitleStringId()));
+	jm.ActivateEntry(obj, JS_Active, true, false);
+	return true;
+}
+
+// quest_host (T164): we lead (player 1), the orbiter is player 2. An objective activated here goes out as one QUEST to
+// it (the harness checks it arrived); its own QUEST (--quest) is refused, as it does not lead.
+// quest_member: the orbiter leads (EARLY, player 1) and sends one QUEST (--quest): we show it. An objective activated
+// here goes nowhere: a member's journal does not lead.
+@addMethod(CR4Player)
+function W3CTestQuest(host : bool) : bool
+{
+	var peer : int;
+	var lead : int;
+
+	peer = 1;  // the orbiter, who leads
+	lead = 1;
+	if (host)
+	{
+		peer = 2;
+		lead = 0;
+	}
+	if (w3cMobTestPhase == 0)  // joined: the harness starts the orbiter (quest_host; in quest_member it is here already)
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(W3C_Status()));
+		if (W3C_Status() != 2)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("harness: player " + IntToString(peer) + " never came, or the lead is "
+				+ IntToString(W3CWorldAuthority()));
+		if (W3C_Status() != 2 || W3C_PeerSeq(peer) == 0 || W3CWorldAuthority() != lead)
+			return false;
+		if (!W3CTestQuestActivate())
+			return W3CTestGhostFail("no inactive objective in the tracked quest");
+		if (host && w3cQuestSent != 1)
+			return W3CTestGhostFail(IntToString(w3cQuestSent) + " QUEST sent for the objective, expected 1");
+		if (!host && w3cQuestSent != 0)
+			return W3CTestGhostFail("a member sent its own journal change");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime > 90.0)
+		return W3CTestGhostFail("the orbiter's QUEST: refused " + IntToString(w3cQuestRefused) + ", shown "
+			+ IntToString(w3cQuestShown) + " in 90 s");
+	if (host && w3cQuestShown != 0)
+		return W3CTestGhostFail("the authority showed a member's QUEST");
+	if (!host && w3cQuestRefused != 0)
+		return W3CTestGhostFail("the leader's QUEST was refused");
+	if ((host && w3cQuestRefused == 0) || (!host && w3cQuestShown == 0))
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()));
+	return true;
 }
 
 @addField(CR4Player)

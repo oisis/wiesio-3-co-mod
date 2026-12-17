@@ -161,8 +161,8 @@ Packet sizes (payload after the 20-byte header):
 |---|---|---|---|---|
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
-| MOBS | – | – | 284 (v14..v18; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12..v18) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
+| MOBS | – | – | 284 (v14..v19; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12..v19) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg; v19: kind 5 QUEST), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
@@ -285,6 +285,16 @@ knock-out. A modified client can report any health or none, as it can any positi
 animation on that player's puppet when the counter changes, at most one per 0.4 s per puppet, and not while the puppet
 rides, swims, sails or is knocked out. Nothing decides a hit from it: hits stay HIT and MOBHIT EVENTs (rule 6). A
 modified client can make its puppet swing, cast or throw at that rate on the others' screens, as it can walk anywhere.
+
+**QUEST (EVENT kind 5, protocol 19, T164).** The world authority's journal changes go to every member as (quest title
+string id, objective title string id or 0, status 1..3); `w3c_event_valid` drops other values. A member shows it as a
+notice only when it comes from the world authority (`not-authority`, also while it is the authority itself) and both
+ids have a localized string in its game (`unknown-title`); refusals and shown notices are logged the first three, then
+once per 5 s. The authority sends no QUEST for an objective without a title (it would read as the quest's status). A member
+never writes it into its journal, its facts or its save (`docs/m6-design.md`, `docs/re/witcherscript-api.md` 6.2a), and
+nothing else reads it. Known limits: a modified authority can show any of the game's localized strings in a member's
+notices, as often as EVENTs go (one every 20 ms); a QUEST the reliable window has no room for is dropped (a notice is
+lost, nothing else).
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

@@ -199,7 +199,7 @@ static void on_event(struct w3c_session *s, const struct w3c_packet *p, uint32_t
 int session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms)
 {
     struct w3c_event e = {.kind = kind, .arg = {arg[0], arg[1], arg[2]}};
-    if (s->status != W3C_JOINED || (kind != W3C_EVENT_HIT && kind != W3C_EVENT_EFFECT && kind != W3C_EVENT_NEST && kind != W3C_EVENT_MOBHIT) || !w3c_event_valid(&e) || !session_peer_alive(s, to, now_ms))
+    if (s->status != W3C_JOINED || (kind != W3C_EVENT_HIT && kind != W3C_EVENT_EFFECT && kind != W3C_EVENT_NEST && kind != W3C_EVENT_MOBHIT && kind != W3C_EVENT_QUEST) || !w3c_event_valid(&e) || !session_peer_alive(s, to, now_ms))
         return 0;
     struct w3c_rel_peer *r = event_peer(s, to);
     return r && w3c_rel_send(r, kind, arg);

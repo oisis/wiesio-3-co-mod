@@ -26,6 +26,9 @@ General rules seen in code (VERIFIED):
   reading an added field through `theGame.` failed once (T99; but see the next bullets: such reads often compile).
 - `any` cannot be a variable name (`var any : bool;` disables the mod with a compile error, T55, 2026-12-14).
 - `state` cannot be a variable name either (keyword of `state X in Y`; compile error, T57, 2026-12-15).
+- `quest` (keyword of `quest function`) and `name` (a type) as names: a parameter `quest : CJournalQuest` and a
+  `var quest : string` plus a `var name : string` disabled the mod; renamed together, it compiled (T164, 2026-12-17;
+  which one alone breaks it is UNKNOWN). No vanilla file names a variable `quest`, `goal`, `entry` or `name`.
 - A field of a call's result does not compile: `npc.GetWorldPosition().Z` disabled the mod (T159, 2026-12-17; no
   vanilla file does it). Assign the result to a variable first (`pos = npc.GetWorldPosition(); pos.Z`).
 - Reading another class's added field is not always an error: `theGame.w3cLeadNotices` and `theGame.w3cPeerShown[1]`

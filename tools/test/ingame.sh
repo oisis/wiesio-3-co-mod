@@ -35,6 +35,7 @@ RELAY_ARGS=()  # extra relay arguments
 NO_RELAY=""  # relay= value of a relay that does not answer: a port where nothing listens, or a name that never resolves
 RESTART=""   # the relay container restarts when the script asks for it
 UPDATE=""    # the relay is replaced by one at our version when the script asks for it
+QUEST_IDS=""  # quest_member: the title ids of the orbiter's QUEST, as the script must show them
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
@@ -148,6 +149,11 @@ case $SCENARIO in
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 10 --effect 1 --seconds 86400) ;;
     # T158: player 1 (the authority) sends the pack, then quits at 110 s of its orbit (~75 s of the script's clock, after
     # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave; the notice after the 30 s of W3CPeerGoneTime)
+    # T164: quest_host, we lead and the orbiter's QUEST is refused; quest_member, the orbiter leads and its QUEST is shown
+    # (the title ids are those quest_host sends from the fixture: Q001's and its objective "go with Nilfgaardians")
+    quest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 1 0 1 20 --seconds 86400) ;;
+    quest_member) FIXTURE=white-orchard RELAY=1 EARLY=1 QUEST_IDS="546202 351665" ORBIT=(--orbit 3 --orbit-speed 0.8 --follow
+        --world 43200 1 --quest 546202 351665 1 20 --seconds 86400) ;;
     host_leave) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
         --leave-at 110 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
@@ -434,6 +440,22 @@ check_nest_shared() {
         END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
+# quest_host: our one QUEST reached the orbiter with the ids we sent, and its own was refused as it does not lead.
+# quest_member: the leader's QUEST was shown with its ids, and our own journal change was not sent.
+check_quest() {
+    if [[ $SCENARIO == quest_host ]]; then
+        local sent
+        sent=$(grep -oE 'W3C quest sent [0-9]+ [0-9]+ 1 to 1[[:space:]]*$' "$SLOG" | awk '{ print $4, $5 }')
+        [[ $(grep -c . <<<"$sent") == 1 && -n $sent ]] || { echo "not exactly one 'W3C quest sent ... 1 to 1'"; return 1; }
+        grep -q 'W3C quest refused not-authority 1 from 2, 1 refused' "$SLOG" || { echo "the orbiter's QUEST was not refused as not-authority"; return 1; }
+        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if ($2 == 1 && $4 == q && $5 == o && $6 == 1) ok++ }
+            END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one QUEST ($sent)"; return 1; }
+        return 0
+    fi
+    grep -q "W3C quest shown $QUEST_IDS 1 from 1: " "$SLOG" || { echo "no 'W3C quest shown $QUEST_IDS 1 from 1'"; return 1; }
+    ! grep -q 'W3C quest sent' "$SLOG" || { echo "a member sent its own journal change"; return 1; }
+}
+
 # mobhit_chase: as mobhit_host, a chase started and the chaser bit with its animation; mobhit_chase_ghoul: of a ghoul.
 # mobhit_host: at least 2 MOBHITs (kind 4) from us reached the orbiter, each for a mob of the wolf pack with damage.
 # mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour), and the
@@ -609,6 +631,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == mob_host_nest ]] && ! msg=$(check_mob_host_nest); then
         finish 1 "ingame: mob_host_nest passed in the script but the recording has $msg"
+    fi
+    if [[ $SCENARIO == quest_* ]] && ! msg=$(check_quest); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mobhit_* ]] && ! msg=$(check_mobhit); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"

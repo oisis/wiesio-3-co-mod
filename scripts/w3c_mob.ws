@@ -1192,7 +1192,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 }
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
-// NEST (3, T129).
+// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1215,6 +1215,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CNestEvent(hosting, area, from, id);  // NEST: its one argument, the nest's encounter (w3c_nest.ws)
 		else if (kind == 4)
 			W3CMobHitMe(hosting, from, id, enc, value);  // MOBHIT: the authority's monster hit us (w3c_mobhit.ws)
+		else if (kind == 5)
+			W3CQuestEvent(from, id, enc, value);  // QUEST: the authority's journal changed (w3c_quest.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();
