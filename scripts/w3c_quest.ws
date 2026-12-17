@@ -15,6 +15,12 @@ var w3cQuestRefused : int;
 @addField(CR4Player)
 var w3cQuestLogAt : float;
 
+@addField(CR4Player)
+var w3cQuestQueueAt : float;  // start of the 5 s window of queued notices
+
+@addField(CR4Player)
+var w3cQuestQueued : int;
+
 // The game fires these when the journal changes (a quest or one of its objectives), with the new status already set
 // (vanilla's OnQuestUpdate reads JS_Success in the same event, hud.ws:1261).
 @wrapMethod(CR4ScriptedHud)
@@ -42,6 +48,7 @@ function W3CQuestSend(journalQuest : CJournalQuest, objective : CJournalQuestObj
 	var objId : int;
 	var id : int;
 	var sent : int;
+	var members : int;
 
 	if (!journalQuest || W3C_Status() != 2 || W3C_PlayerId() == 0 || W3CWorldAuthority() != 0)
 		return;
@@ -56,8 +63,14 @@ function W3CQuestSend(journalQuest : CJournalQuest, objective : CJournalQuestObj
 	if (title <= 0 || (objective && objId <= 0) || status < 1 || status > 3)
 		return;  // an objective without a title would read as the quest's own status on members
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
-		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3C_SendEvent(id, 5, title, objId, status) != 0)
-			sent += 1;
+		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0)
+		{
+			members += 1;
+			if (W3C_SendEvent(id, 5, title, objId, status) != 0)
+				sent += 1;
+		}
+	if (members == 0)
+		return;  // alone in the session: nobody to tell, nothing to log
 	w3cQuestSent += sent;
 	LogChannel('W3C', "W3C quest sent " + IntToString(title) + " " + IntToString(objId) + " " + IntToString(status) + " to "
 		+ IntToString(sent));
@@ -115,5 +128,13 @@ function W3CQuestEvent(from : int, title : int, objId : int, status : int) : voi
 		LogChannel('W3C', "W3C quest shown " + IntToString(title) + " " + IntToString(objId) + " " + IntToString(status)
 			+ " from " + IntToString(from) + ": " + text);
 	}
-	theGame.GetGuiManager().ShowNotification(text);
+	// A new quest comes as several QUESTs in one frame (the quest, its first objective): queued, or each would replace
+	// the one before; at most 4 in 5 s, so a flood cannot fill the queue (later ones replace the shown notice)
+	if (now - w3cQuestQueueAt >= 5.0)
+	{
+		w3cQuestQueueAt = now;
+		w3cQuestQueued = 0;
+	}
+	w3cQuestQueued += 1;
+	theGame.GetGuiManager().ShowNotification(text, 0, w3cQuestQueued <= 4);
 }

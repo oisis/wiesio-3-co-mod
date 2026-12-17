@@ -290,7 +290,10 @@ modified client can make its puppet swing, cast or throw at that rate on the oth
 string id, objective title string id or 0, status 1..3); `w3c_event_valid` drops other values. A member shows it as a
 notice only when it comes from the world authority (`not-authority`, also while it is the authority itself) and both
 ids have a localized string in its game (`unknown-title`); refusals and shown notices are logged the first three, then
-once per 5 s. The authority sends no QUEST for an objective without a title (it would read as the quest's status). A member
+once per 5 s. The authority sends no QUEST for an objective without a title (it would read as the quest's status).
+Notices are queued (a new quest comes as the quest and its first objective in one frame), at most 4 in 5 s; later
+ones replace the one shown, so a flood cannot grow the queue. A QUEST that arrives before the authority's first STATE
+with its world (right after a join or a lead change) is refused as `not-authority`: that notice is lost. A member
 never writes it into its journal, its facts or its save (`docs/m6-design.md`, `docs/re/witcherscript-api.md` 6.2a), and
 nothing else reads it. Known limits: a modified authority can show any of the game's localized strings in a member's
 notices, as often as EVENTs go (one every 20 ms); a QUEST the reliable window has no room for is dropped (a notice is
