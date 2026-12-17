@@ -82,6 +82,8 @@ function W3CMobCode(npc : CNewNPC) : int
 {
 	if (StrFindFirst(npc.GetReadableName(), "wolf_lvl1") >= 0)
 		return 1;
+	if (StrFindFirst(npc.GetReadableName(), "ghoul_lvl1") >= 0)  // T126: White Orchard's ghoul nests (docs/re, T125)
+		return 2;
 	return 0;
 }
 
@@ -89,6 +91,8 @@ function W3CMobTemplate(code : int) : string
 {
 	if (code == 1)
 		return "characters\npc_entities\monsters\wolf_lvl1.w2ent";
+	if (code == 2)
+		return "characters\npc_entities\monsters\ghoul_lvl1.w2ent";
 	return "";
 }
 
