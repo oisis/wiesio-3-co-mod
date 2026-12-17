@@ -168,7 +168,12 @@ if steam_cli install >"$tmp/log" 2>&1; then fail "install with msvcp140 14.38 di
 msvcp 42
 steam_cli status | grep -qx 'runtime  14.42 ok' || fail "status: runtime in the prefix: $(steam_cli status)"
 printf '[modWitcher3Coop]\nEnabled=false\n' >"$pfx/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings"
+printf 'WINE REGISTRY Version 2\n' >"$pfx/user.reg"
+steam_cli status | grep -qx 'override not set' || fail "status: override: $(steam_cli status)"
 steam_cli install >"$tmp/log" || fail "install into the Steam copy failed: $(cat "$tmp/log")"
 grep -q 'warning: the game has disabled the mod' "$tmp/log" || fail "mods.settings in the prefix not read: $(cat "$tmp/log")"
+grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "install did not set the dinput8 override"
+steam_cli status | grep -qx 'override set' || fail "status: override after install: $(steam_cli status)"
 steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
+grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "uninstall removed the dinput8 override"
 echo "launcher ok"

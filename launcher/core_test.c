@@ -121,6 +121,48 @@ static void test_prefix(void) /* Proton's prefix next to a Steam library's game 
            strcmp(p, strcat(want, "/drive_c/windows/system32/msvcp140.dll")) == 0);
 }
 
+/* user.reg as wineserver writes it: the section with a time line, without the section, with another value, set */
+static void test_override(void)
+{
+    static const char head[] = "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\Fonts] 1797543052\n#time=1dd8e\n\"a\"=\"b\"\n\n";
+    static const char sect[] = "[Software\\\\Wine\\\\DllOverrides] 1797543052\n#time=1dd8e\n\"*msvcp140\"=\"native,builtin\"\n\n";
+    static const char set[] = "\"dinput8\"=\"native,builtin\"";
+    char pfx[SYS_PATH], p[SYS_PATH], text[600];
+    join(pfx, g_tmp, "lib/steamapps/compatdata/292030/pfx");
+    join(p, pfx, "user.reg");
+    assert(override_state(pfx) == -1); /* no user.reg yet */
+
+    snprintf(text, sizeof text, "%s%s[Software\\\\Wine\\\\X] 1\n", head, sect);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text);
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    char *got = read_file(p, NULL), want[700];
+    snprintf(want, sizeof want, "%s[Software\\\\Wine\\\\DllOverrides] 1797543052\n#time=1dd8e\n%s\n\"*msvcp140\"=\"native,builtin\"\n\n[Software\\\\Wine\\\\X] 1\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+    got = read_file(join(text, pfx, "user.reg.w3c-backup"), NULL);
+    assert(got != NULL && strstr(got, set) == NULL);
+    free(got);
+    assert(set_override(pfx) == CORE_OK && override_state(pfx) == 1); /* again: replaced in place, not added twice */
+    got = read_file(p, NULL);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", head); /* no section: a new one at the end */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s\n[Software\\\\Wine\\\\DllOverrides]\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    snprintf(text, sizeof text, "%s[Software\\\\Wine\\\\DllOverrides] 1\n\"dinput8\"=\"builtin\"\n", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* another value, no time line, at the end */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s[Software\\\\Wine\\\\DllOverrides] 1\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+}
+
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
 {
     static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
@@ -159,6 +201,7 @@ int main(void)
     test_versions();
     test_pins();
     test_prefix();
+    test_override();
     test_read_text();
     test_texts();
     char cmd[300];

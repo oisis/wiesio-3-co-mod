@@ -52,6 +52,7 @@ struct core_status {
     int wnb;           /* 1 archive ready, 0 missing, -1 not the pinned file */
     char installed[32]; /* version of the installed mod, "" not installed, "?" installed, version unknown */
     int disabled;      /* the game disabled the mod in mods.settings */
+    int override;      /* dinput8 override in the Proton prefix: 1 set, 0 not set, -1 no prefix (Windows, Heroic) */
 };
 void core_status(const char *game, struct core_status *st);
 

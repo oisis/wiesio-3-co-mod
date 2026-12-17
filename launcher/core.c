@@ -494,6 +494,102 @@ static int runtime_dll(const char *game, char *out)
            (proton_prefix(game, pfx) && join(out, pfx, "drive_c/windows/system32/msvcp140.dll")[0] != '\0');
 }
 
+/* ---- the dinput8 override in the Proton prefix (tools/launch/linux.sh setup did it with protontricks): Wine loads
+ * the ASI loader's dinput8.dll only with it. Written into user.reg directly, as wineserver itself writes it; VERIFIED
+ * with wine 11.23 (docs/re/runtime-and-platforms.md). */
+
+#define OVR_SECTION "[Software\\\\Wine\\\\DllOverrides]"
+#define OVR_KEY "\"dinput8\"="
+#define OVR_LINE OVR_KEY "\"native,builtin\""
+
+/* where the section's lines start and end in reg, or NULL; a header is followed by a space and a time or ends */
+static const char *ovr_section(const char *reg, const char **end)
+{
+    for (const char *l = reg; l != NULL && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+        size_t n = strlen(OVR_SECTION);
+        if (strncmp(l, OVR_SECTION, n) == 0 && (l[n] == ' ' || l[n] == '\n' || l[n] == '\r' || l[n] == '\0')) {
+            const char *body = strchr(l, '\n') ? strchr(l, '\n') + 1 : l + strlen(l);
+            for (*end = body; **end && **end != '['; *end = strchr(*end, '\n') ? strchr(*end, '\n') + 1 : *end + strlen(*end)) {
+            }
+            return body;
+        }
+    }
+    return NULL;
+}
+
+/* the "dinput8"= line of the section, or NULL */
+static const char *ovr_line(const char *body, const char *end)
+{
+    for (const char *l = body; l < end; l = strchr(l, '\n') + 1) {
+        if (strncmp(l, OVR_KEY, strlen(OVR_KEY)) == 0) {
+            return l;
+        }
+        if (strchr(l, '\n') == NULL) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* -1 no Proton prefix (or no user.reg yet), 0 not set, 1 set */
+static int override_state(const char *pfx)
+{
+    char p[SYS_PATH];
+    char *reg = read_file(join(p, pfx, "user.reg"), NULL);
+    const char *end, *body = reg ? ovr_section(reg, &end) : NULL, *line = body ? ovr_line(body, end) : NULL;
+    int state = reg == NULL ? -1 : line != NULL && strncmp(line, OVR_LINE, strlen(OVR_LINE)) == 0;
+    free(reg);
+    return state;
+}
+
+/* sets "dinput8"="native,builtin" in user.reg: in the section (in place of another value) or in a new section;
+ * the old file stays as user.reg.w3c-backup */
+static int set_override(const char *pfx)
+{
+    char p[SYS_PATH], tmp[SYS_PATH + 16], backup[SYS_PATH + 16];
+    size_t n;
+    char *reg = read_file(join(p, pfx, "user.reg"), &n);
+    if (reg == NULL) {
+        return fail(CORE_FAIL, "cannot read %s", p);
+    }
+    const char *end, *body = ovr_section(reg, &end), *line = body ? ovr_line(body, end) : NULL;
+    size_t at = n, cut = 0; /* insert at, replacing cut bytes */
+    const char *add = n && reg[n - 1] != '\n' ? "\n\n" OVR_SECTION "\n" OVR_LINE "\n" : "\n" OVR_SECTION "\n" OVR_LINE "\n";
+    if (line != NULL) {
+        at = (size_t)(line - reg);
+        cut = strcspn(line, "\n");
+        add = OVR_LINE;
+    } else if (body != NULL) {
+        at = (size_t)(body - reg);
+        if (reg[at] == '#') { /* #time= */
+            at += strcspn(reg + at, "\n") + (reg[at + strcspn(reg + at, "\n")] == '\n');
+        }
+        add = OVR_LINE "\n";
+    }
+    size_t len = strlen(add);
+    char *out = malloc(n - cut + len);
+    int r = CORE_OK;
+    if (out == NULL) {
+        r = fail(CORE_FAIL, "out of memory");
+    } else {
+        memcpy(out, reg, at);
+        memcpy(out + at, add, len);
+        memcpy(out + at + len, reg + at + cut, n - at - cut);
+        snprintf(tmp, sizeof tmp, "%s.w3c-tmp", p);
+        snprintf(backup, sizeof backup, "%s.w3c-backup", p);
+        r = !sys_copy(p, backup)                   ? fs_fail("backup", p)
+            : !write_file(tmp, out, n - cut + len) ? fs_fail("write", tmp)
+            : !sys_rename(tmp, p)                  ? fs_fail("rename", tmp)
+                                                   : CORE_OK;
+        if (sys_exists(tmp)) {
+            sys_remove(tmp);
+        }
+    }
+    free(out);
+    free(reg);
+    return r;
+}
+
 /* ---- game folder */
 
 int core_check_game(const char *dir)
@@ -779,6 +875,7 @@ void core_status(const char *game, struct core_status *st)
     st->wnb = w && sys_exists(pin_zip(p, w)) ? (sha_matches(p, w->sha) ? 1 : -1) : 0;
     installed_version(game, st->installed, sizeof st->installed);
     st->disabled = mod_disabled(join(p, docs_dir(game), "mods.settings"));
+    st->override = proton_prefix(game, p) ? override_state(p) : -1;
 }
 
 /* ---- install and uninstall (tools/install.ps1) */
@@ -1114,6 +1211,12 @@ int core_install(const char *game, int dry)
         say("verify runtime msvcp140 %d.%d", major, minor);
     }
 
+    char pfx[SYS_PATH];
+    int ovr = proton_prefix(g_game, pfx) ? override_state(pfx) : -1;
+    if (ovr == 0 && sys_prefix_busy(pfx)) { /* wineserver rewrites user.reg when it stops */
+        return fail(CORE_RUNNING, "Wine still runs in %s, close the game, wait a moment and try again", pfx);
+    }
+
     if (g_pins_bad[0] != '\0') {
         return fail(CORE_FAIL, "%s", g_pins_bad);
     }
@@ -1199,6 +1302,17 @@ int core_install(const char *game, int dry)
         if (!game_exists(logs[i]) && (r = add_manifest(logs[i])) != CORE_OK) {
             return r;
         }
+    }
+    if (ovr == 0) {
+        say("set dinput8 override in %s/user.reg", pfx);
+        if (!g_dry && (r = set_override(pfx)) != CORE_OK) {
+            return r;
+        }
+    } else if (ovr == 1) {
+        info("dinput8 override already set in %s", pfx);
+    } else if (!sys_runtime_dll(p, sizeof p)) { /* not Windows */
+        info("warning: no Proton prefix next to the game: start the game once from Steam, close it and install again "
+             "(another launcher: set WINEDLLOVERRIDES=dinput8=n,b for the game)");
     }
     /* The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled. */
     if (mod_disabled(join(p, docs_dir(g_game), "mods.settings"))) {

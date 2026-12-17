@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Level 1: the launcher's Windows build (out/launcher-cli.exe, the core of Witcher3Coop.exe) under wine: the game found
 # in Steam, then GOG, then Epic, each with a candidate on a drive that is gone listed first (two tester bugs were
-# exactly that); an install and uninstall in folders with non-ASCII names; a report in Documents. Skipped without wine.
+# exactly that); an install and uninstall in folders with non-ASCII names; a report in Documents; the Linux build's
+# dinput8 override read back by Wine. Skipped without wine.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -88,4 +89,17 @@ cli "${args[@]}" uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/lo
 cli "${args[@]}" report >"$tmp/log" || fail "report failed: $(cat "$tmp/log")"
 ls "$WINEPREFIX"/drive_c/users/"$(id -un)"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt >/dev/null 2>&1 ||
     fail "no report in Documents: $(cat "$tmp/log")"
+
+# Linux: the native launcher's install writes the dinput8 override into a real prefix's user.reg, and Wine reads it
+sl=$tmp/steam-linux
+mkgame "$sl/steamapps/common/The Witcher 3"
+mkdir -p "$sl/steamapps/compatdata/292030"
+ln -s "$WINEPREFIX" "$sl/steamapps/compatdata/292030/pfx"
+touch "$sl/steamapps/appmanifest_292030.acf"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$sl" >"$sl/steamapps/libraryfolders.vdf"
+wineserver -w
+STEAM_ROOT=$sl out/launcher-cli --app "$repo" --pins "$repo/pins.txt" install >"$tmp/log" ||
+    fail "Linux install into a Wine prefix failed: $(cat "$tmp/log")"
+wine reg query 'HKCU\Software\Wine\DllOverrides' /v dinput8 2>/dev/null | grep -q 'native,builtin' ||
+    fail "Wine does not read the dinput8 override the launcher wrote"
 echo "launcher-wine ok"
