@@ -536,6 +536,22 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 - Parry/dodge is decided attacker-side in `TestParryAndCounter` using the victim's local state. In PvP the
   victim's own `PerformParryCheck` (`playerWitcher.ws:10767`) has to be evaluated on the victim's machine.
 
+### 4.3 A monster against a player puppet (T132 spike, 2026-12-17, 5 runs, White Orchard wolves)
+- VERIFIED: `wolf.SetAttitude(puppet, AIA_Hostile)` takes (`GetAttitude` reads 2) on a puppet whose group is
+  `friendly_to_player`; `NoticeActor(puppet)` compiles and runs. `IsMonster()` is false for `wolf_lvl1`: no wolf
+  matched it (run 1).
+- VERIFIED: a wolf's hit on an invulnerable puppet goes through `W3DamageManager.ProcessAction` with the wolf as
+  attacker; before processing it carried `RendingDamage=163.1` (`wolf_lvl1`, fixture level), not DoT.
+- VERIFIED: the native AI hardly ever picks the puppet: 1 hit in 150 s with every wolf hostile to it, neutral to us and
+  told to notice it, us (and the puppet following us) teleported 3 m from a wolf every 20 s; `GetTarget()` of a wolf
+  never read the puppet or us. Vanilla's `CBehTreeCombatTargetSelectionTask` scores only noticed actors, by distance,
+  and its definition defaults `targetOnlyPlayer = true` (`btTaskCombatTargetSelection.ws`); which wolves' trees set
+  it false: UNKNOWN. So the authority's monsters cannot be relied on to attack a member's puppet.
+- VERIFIED: a scripted hit on the local player, `W3DamageAction.Initialize(wolf, thePlayer, NULL, '', EHRT_Light,
+  CPS_AttackPower, true, false, false, false)` + `AddDamage(DAMAGE_NAME_PHYSICAL, 163.1)` +
+  `theGame.damageMgr.ProcessAction`, took 142.1 of 3500 health: the player's armour applies.
+- UNKNOWN: how a script makes a monster with its AI stopped play an attack (not reached in 5 runs).
+
 ---
 
 ## 5. NPCs / AI
