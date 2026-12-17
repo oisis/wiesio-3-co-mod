@@ -9,27 +9,28 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
 
 ## Design
 
-- Exposure: Traefik's UDP entryPoint `w3pvp` (40100/udp) -> `IngressRouteUDP` -> ClusterIP Service -> relay pod. The
-  cluster's Service is NodePort with range 80-32767, so 40100 cannot be a nodePort: the entryPoint is published with
-  `hostPort: 40100` on the Traefik DaemonSet (`apps/traefik` in `iac-ovh`), not on the relay pod. The relay pod has no
-  hostPort.
-- Source IP: through Traefik's UDP proxy every player arrives from the Traefik pod's IP (one source port per player
-  session). `--max-per-ip` cannot work, so `relay.maxPerIp` defaults to 256 (= `MAX_MEMBERS`, i.e. off). A member is
-  keyed by address + port and the JOIN cookie covers address + port, so players still stay distinct; the per-member
-  rate limits still apply. Real client IPs are not visible in the relay log.
-- Session timeout: Traefik keeps a UDP session (client address:port -> its own backend socket) for `udp.timeout`
-  (default 3s) after the last packet; the next packet after that gets a new backend source port, i.e. a new member.
-  The entryPoint sets `udp.timeout=10s`: the plugin pings every second and the relay drops a member after 10 s of
-  silence (`TIMEOUT_MS`), so the two end together.
-- Traefik (v3.7) cannot pass the client address to a UDP backend: it has no PROXY protocol for UDP (traefik/traefik
-  issue 8613; PR 12224, unmerged, only receives it). The JOIN cookie still proves the player owns their address,
-  because Traefik sends the CHALLENGE back to the client's real address.
-- A NetworkPolicy confines the pod: ingress only UDP 40100 from the `traefik` namespace, egress only UDP to it (the
-  replies). Needs a CNI that enforces policies.
+- Exposure: a dedicated Traefik instance (Argo app `traefik-w3pvp` in `iac-ovh`, same namespace) with one UDP
+  entryPoint `w3pvp` (40100/udp) -> `IngressRouteUDP` (`spec.ingressClassName: w3pvp`) -> ClusterIP Service -> relay
+  pod. The cluster's Service is NodePort with range 80-32767, so 40100 cannot be a nodePort: that Traefik publishes it
+  with `hostPort: 40100`, without a Service. The relay pod has no hostPort. Strategy `Recreate` (hostPort, one node).
+- Why not the shared Traefik: Traefik's UDP proxy holds buffers and goroutines per client address:port until the
+  session times out, so a flood from random source ports costs memory in Traefik. It must not take the HTTPS sites
+  down; the dedicated instance (128Mi, 500m CPU) fails alone. The shared Traefik (empty ingressClass) skips resources
+  of class `w3pvp`, the dedicated one serves only that class in this namespace.
+- Source IP: through the proxy every player arrives from the Traefik pod's IP (one source port per player session),
+  so `--max-per-ip` cannot work: `relay.maxPerIp` defaults to 256 (= `MAX_MEMBERS`, i.e. off). One address can fill
+  all 256 member slots; a host-level connection limit (iptables connlimit/hashlimit on the node) is a known
+  follow-up. A member is keyed by address + port and the JOIN cookie covers address + port, so players stay distinct
+  and the per-member rate limits still apply. Real client IPs are not visible in the relay log.
+- Session timeout: Traefik keeps a UDP session (client port -> backend socket) for `udp.timeout` (default 3s) after
+  the last packet; the dedicated instance sets 10s. After it expires the next packet gets a new backend source port,
+  i.e. a new member on the relay (a re-join).
+- A NetworkPolicy confines the pod: ingress only UDP 40100 and egress only UDP, both only to and from the pods of
+  the dedicated Traefik (`networkPolicy.traefikPodLabels`). Needs a CNI that enforces policies.
 - Hardening mirrors `RELAY_HARDENING` (`tools/test/relay.sh`): read-only root fs, all caps dropped, uid 65534,
   64Mi memory limit; plus a 500m CPU limit so a flood cannot starve the shared node. `--pids-limit=16` has no pod
   field (kubelet `podPidsLimit`).
-- Strategy `Recreate`; the image tag defaults to the chart's `appVersion`, which equals `VERSION`.
+- The image tag defaults to the chart's `appVersion`, which equals `VERSION`.
 
 ## Release
 
@@ -57,7 +58,7 @@ ssh oisis-ovh kubectl -n witcher3-coop logs deploy/witcher3-coop-relay      # ex
 
 ```bash
 ssh oisis-ovh kubectl -n witcher3-coop get ingressrouteudp,svc,networkpolicy
-ssh oisis-ovh kubectl -n traefik logs ds/traefik | head      # the w3pvp entryPoint starts without errors
+ssh oisis-ovh kubectl -n witcher3-coop logs deploy/traefik-w3pvp | head      # no errors, entryPoint w3pvp
 ```
 
 From outside: a real client with `witcher3-coop.ini` pointing at `<public IPv4>:40100`; the relay log shows a member

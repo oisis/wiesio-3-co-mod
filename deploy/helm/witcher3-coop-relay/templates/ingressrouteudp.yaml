@@ -8,6 +8,7 @@ metadata:
 spec:
   entryPoints:
     - {{ .Values.traefik.entryPoint }}
+  ingressClassName: {{ .Values.traefik.ingressClass }}
   routes:
     - services:
         - name: {{ .Release.Name }}

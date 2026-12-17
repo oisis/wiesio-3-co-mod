@@ -14,17 +14,17 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress:
     - from:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.traefikNamespace }}
+              {{- toYaml .Values.networkPolicy.traefikPodLabels | nindent 14 }}
       ports:
         - protocol: UDP
           port: {{ .Values.relay.port }}
   egress:
     - to:
-        - namespaceSelector:
+        - podSelector:
             matchLabels:
-              kubernetes.io/metadata.name: {{ .Values.networkPolicy.traefikNamespace }}
+              {{- toYaml .Values.networkPolicy.traefikPodLabels | nindent 14 }}
       ports:
         - protocol: UDP
 {{- end }}
