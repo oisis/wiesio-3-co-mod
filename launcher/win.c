@@ -45,10 +45,16 @@ static wchar_t *wide(const char *utf8)
 
 static void log_line(const char *line)
 {
-    int end = GetWindowTextLengthW(g_log);
-    SendMessageW(g_log, EM_SETSEL, end, end);
-    SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)wide(line));
-    SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
+    for (const char *s = line; s != NULL;) { /* the edit box breaks lines at \r\n only */
+        const char *nl = strchr(s, '\n');
+        char part[2048];
+        snprintf(part, sizeof part, "%.*s", nl ? (int)(nl - s) : (int)strlen(s), s);
+        int end = GetWindowTextLengthW(g_log);
+        SendMessageW(g_log, EM_SETSEL, end, end);
+        SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)wide(part));
+        SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
+        s = nl ? nl + 1 : NULL;
+    }
     MSG msg; /* keep the window painted during long steps; g_busy keeps the buttons from running twice */
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -157,9 +163,13 @@ static void show_result(int r)
     };
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
-            wchar_t exe[MAX_PATH], args[SYS_PATH + 16];
+            wchar_t exe[MAX_PATH], args[SYS_PATH + 16], *dir = wide(game_dir());
+            size_t n = wcslen(dir);
+            while (n > 0 && (dir[n - 1] == L'\\' || dir[n - 1] == L'/')) { /* \" would escape the quote */
+                dir[--n] = 0;
+            }
             GetModuleFileNameW(NULL, exe, MAX_PATH);
-            swprintf(args, SYS_PATH + 16, L"--game \"%ls\"", wide(game_dir()));
+            swprintf(args, SYS_PATH + 16, L"--game \"%ls\"", dir);
             if ((INT_PTR)ShellExecuteW(g_window, L"runas", exe, args, NULL, SW_SHOWNORMAL) > 32) {
                 DestroyWindow(g_window);
             }
@@ -366,12 +376,12 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_COMMAND:
         if (LOWORD(wp) == ID_LANG && HIWORD(wp) == CBN_SELCHANGE) {
             int l = (int)SendMessageW(GetDlgItem(w, ID_LANG), CB_GETCURSEL, 0, 0);
-            if (l >= 0 && l < LANG_COUNT) {
+            if (l >= 0 && l < LANG_COUNT && !g_busy) {
                 g_lang = l;
                 T = UI_TEXT[l];
                 set_texts();
             }
-        } else if (LOWORD(wp) == ID_FOLDER && HIWORD(wp) == EN_KILLFOCUS) {
+        } else if (LOWORD(wp) == ID_FOLDER && HIWORD(wp) == EN_KILLFOCUS && !g_busy) {
             refresh();
         } else if (HIWORD(wp) == BN_CLICKED) {
             command(LOWORD(wp));

@@ -623,8 +623,12 @@ int core_epic_game(const char *manifest_dir, char *out, size_t cap)
 int core_find_game(char *out, size_t cap)
 {
     char dir[SYS_PATH];
-    return (sys_steam_root(dir, sizeof dir) && core_steam_game(dir, out, cap)) || sys_gog_game(out, cap) ||
-           (sys_epic_dir(dir, sizeof dir) && core_epic_game(dir, out, cap));
+    if ((sys_steam_root(dir, sizeof dir) && core_steam_game(dir, out, cap)) || sys_gog_game(out, cap) ||
+        (sys_epic_dir(dir, sizeof dir) && core_epic_game(dir, out, cap))) {
+        return 1;
+    }
+    out[0] = '\0'; /* not a candidate that failed the check */
+    return 0;
 }
 
 int core_is_steam(const char *game, char *steam_root, size_t cap)
@@ -890,7 +894,7 @@ struct entries {
 
 static void collect_any(const char *name, int is_dir, void *ctx)
 {
-    struct entries *e = ctx;
+    struct entries *e = ctx; /* a directory link counts as a file here: copying it fails loudly, never walks out */
     collect(name, 0, is_dir ? &e->dirs : &e->files);
 }
 
@@ -1395,6 +1399,9 @@ int core_report(const char *game, char *out, size_t cap)
 {
     char bin[SYS_PATH], p[SYS_PATH], line[SYS_PATH + 64], stamp[32], utc[32];
     const char *docs = docs_dir();
+    if (docs[0] == '\0') {
+        return fail(0, "no Documents folder for the report");
+    }
     join(bin, game, BIN);
     time_t now = time(NULL);
     strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", localtime(&now));
