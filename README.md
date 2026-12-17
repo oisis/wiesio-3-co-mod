@@ -87,6 +87,7 @@ The mod supports one game build, listed in [docs/re/native-bridge.md](docs/re/na
 
 ```
 client/    ASI plugin (C): UDP transport, session, exe check, bridge to the scripts
+launcher/  Witcher3Coop.exe (Windows): find the game, get WitcherNativeBridge, install, play, report
 scripts/   WitcherScript, our own code only (installed as mods/modWitcher3Coop)
 server/    relay server and its Dockerfile
 shared/    network protocol, the one definition used by client, server and tools
@@ -106,6 +107,7 @@ Each release has two files, built by GitHub Actions from a `v*` tag on `main` (t
 The zip has the same folder layout as this repository, so the scripts work from the unpacked folder:
 
 ```
+Witcher3Coop.exe          the Windows launcher: install, play, report in one window
 out/witcher3-coop.asi     the plugin
 out/scripts/              the WitcherScript files
 out/config/w3coop.xml     the Co-op page of the options menu

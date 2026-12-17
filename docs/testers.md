@@ -29,7 +29,15 @@ sha256sum -c witcher3-coop-<version>.zip.sha256
 (Get-FileHash witcher3-coop-<version>.zip).Hash -eq (Get-Content witcher3-coop-<version>.zip.sha256).Split(' ')[0]
 ```
 
-Unpack the zip. Then download "Witcher Native Bridge API - Remastered" from
+Unpack the zip.
+
+**Windows:** double-click `Witcher3Coop.exe` in the unpacked folder and follow its window. It does steps 2, 3 and 5 of
+this page: it finds the game, helps you get WitcherNativeBridge (it opens the Nexus Mods page and picks the zip up from
+your Downloads folder), installs, starts the game and writes the problem report. If Windows SmartScreen says it
+protected your PC, choose "More info", then "Run anyway": the launcher is not signed. Then go on with
+[4. Play together](#4-play-together). The scripts below still work on Windows too.
+
+**Linux and Steam Deck:** download "Witcher Native Bridge API - Remastered" from
 [Nexus Mods](https://www.nexusmods.com/witcher3/mods/13743) (it needs a free Nexus account) in the version and under
 the file name that `vendor/README.txt` in the unpacked folder gives, and save it there without unpacking. The installer
 checks its sha256.
@@ -40,7 +48,7 @@ Close the game. In the unpacked folder:
 
 | Linux | Steam Deck (Desktop Mode) | Windows |
 |---|---|---|
-| `tools/install.sh` | `tools/install.sh` | double-click `tools\install.cmd` |
+| `tools/install.sh` | `tools/install.sh` | `Witcher3Coop.exe`, Install / Update (or double-click `tools\install.cmd`) |
 
 The installer backs up every game file it replaces. If it stops, it names what is missing: usually the VC++ runtime.
 On Linux and the Deck that is `protontricks 292030 -q vcrun2022` from a desktop terminal; on Windows, install
@@ -48,13 +56,13 @@ On Linux and the Deck that is `protontricks 292030 -q vcrun2022` from a desktop 
 does not, give it the game folder, the one with `bin\x64_dx12\witcher3.exe`: `tools\install.cmd -GameDir "D:\Games\The Witcher 3"`,
 and the same `-GameDir` to `tools\launch\windows.cmd run`.
 
-To remove the mod later: `tools/install.sh --uninstall` or `tools\install.cmd -Uninstall`.
+To remove the mod later: `tools/install.sh --uninstall`, or Uninstall in `Witcher3Coop.exe` (`tools\install.cmd -Uninstall`).
 
 ## 3. Launch
 
 | Linux | Steam Deck | Windows |
 |---|---|---|
-| once: `tools/launch/linux.sh setup`, then every time: `tools/launch/linux.sh run` (Steam must be running) | Desktop Mode: as on Linux. Game Mode (not tried yet): run `setup` once in Desktop Mode, then set the game's launch options to `--launcher-skip -debugscripts` | double-click `tools\launch\windows.cmd` |
+| once: `tools/launch/linux.sh setup`, then every time: `tools/launch/linux.sh run` (Steam must be running) | Desktop Mode: as on Linux. Game Mode (not tried yet): run `setup` once in Desktop Mode, then set the game's launch options to `--launcher-skip -debugscripts` | `Witcher3Coop.exe`, Play (or double-click `tools\launch\windows.cmd`) |
 
 The first start after an install takes longer while the game compiles the scripts. The game connects to the public
 relay `w3pvp.oisis.pl` by itself: you need no `witcher3-coop.ini`.
@@ -73,7 +81,7 @@ and the Status section of [README.md](../README.md#status).
 
 ## 5. Report a problem
 
-Right after the problem, run `tools/launch/linux.sh report` (Linux, Deck) or `tools\launch\windows.cmd report`
-(Windows). It writes `witcher3-coop-report-<time>.txt` with the mod's logs, with addresses and your user name
+Right after the problem, run `tools/launch/linux.sh report` (Linux, Deck) or press "Report a problem" in
+`Witcher3Coop.exe` (Windows; `tools\launch\windows.cmd report` does the same). It writes `witcher3-coop-report-<time>.txt` with the mod's logs, with addresses and your user name
 removed. Send that file with a few lines: what you did, what you expected, what happened, and the other players'
 numbers. Common problems and their fixes: [howto.md, Troubleshooting](howto.md#troubleshooting).

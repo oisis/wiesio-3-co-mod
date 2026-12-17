@@ -210,6 +210,16 @@ missing.
 
 ### Install on Windows
 
+The easy way: double-click `Witcher3Coop.exe` in the unpacked release. Its window finds the game (Steam, GOG, Epic, or
+the folder you pick with Browse), shows what is missing, helps you get WitcherNativeBridge from Nexus Mods (it opens the
+page and takes the zip from your Downloads folder or the file you choose, checking its sha256), and has Install /
+Update, Uninstall, Play and "Report a problem". It installs exactly what `tools\install.ps1` installs, with the same
+backups and the same `witcher3-coop.install` manifest, so either one can uninstall the other. A game folder under
+`Program Files` (GOG's and Epic's defaults) needs administrator rights: the launcher offers to restart itself as
+administrator. The window is in English or Polish (Polish on a Polish Windows).
+
+The scripts below do the same from a command prompt.
+
 Use the unpacked release, or copy the repository folder with `out\` and `vendor\` to the PC (see [On Windows](#on-windows)). Put the
 WitcherNativeBridge zip at `vendor\wnb-2.0.2.zip` (the name from [What you need](#what-you-need)).
 
@@ -303,6 +313,8 @@ to `--launcher-skip -debugscripts`. That this loads the mod in Game Mode is not 
 [runtime-and-platforms.md, section 6](re/runtime-and-platforms.md#6-steam-deck-specifics).
 
 ### Launch on Windows
+
+Play in `Witcher3Coop.exe` starts the game the same way as the script below.
 
 Double-click `tools\launch\windows.cmd`. For a Steam copy it starts the game through `steam.exe -applaunch 292030
 --launcher-skip -debugscripts`. For any other copy it starts `bin\x64_dx12\witcher3.exe -debugscripts` directly. Windows

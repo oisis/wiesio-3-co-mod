@@ -3,6 +3,13 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Windows: `Witcher3Coop.exe`, one window for everything. It finds the game in Steam, GOG or Epic (or the folder you
+  pick), shows whether the game version, the VC++ runtime, WitcherNativeBridge and the mod are in order, helps you get
+  WitcherNativeBridge from Nexus Mods, installs, uninstalls, starts the game and writes the problem report. English and
+  Polish. The scripts in `tools\` still work and install the same files.
+
 ## 0.10.0
 
 - Protocol 21: 0.10.0 and 0.9.1 do not talk to each other. Install 0.10.0 on every PC; the public relay
