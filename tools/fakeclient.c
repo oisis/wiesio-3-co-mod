@@ -364,12 +364,15 @@ int main(int argc, char **argv)
                 return usage();
         } else if (!strcmp(argv[i], "--duel-at") && i + 4 < argc && duels < 16) {
             char *end[4];
+            unsigned long v[3];
             duel[duels].at = strtod(argv[i + 1], &end[0]);
             for (int k = 0; k < 3; k++)
-                duel[duels].arg[k] = (uint32_t)strtoul(argv[i + 2 + k], &end[k + 1], 10);
+                v[k] = strtoul(argv[i + 2 + k], &end[k + 1], 10);
             for (int k = 0; k < 4; k++)
-                if (*argv[i + 1 + k] == '\0' || *argv[i + 1 + k] == '-' || *end[k] != '\0')
+                if (*argv[i + 1 + k] == '\0' || *argv[i + 1 + k] == '-' || *end[k] != '\0' || (k && v[k - 1] > UINT32_MAX))
                     return usage();
+            for (int k = 0; k < 3; k++)
+                duel[duels].arg[k] = (uint32_t)v[k];
             i += 4;
             if (!(duel[duels].at >= 0) || !isfinite(duel[duels].at) || (duels && duel[duels].at < duel[duels - 1].at) ||
                 !w3c_duel_valid(duel[duels].arg[0], duel[duels].arg[1], duel[duels].arg[2]))
