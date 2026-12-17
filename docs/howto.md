@@ -414,7 +414,7 @@ Status messages you may see:
 | Co-op: no relay, set relay= in witcher3-coop.ini | the options page cannot go online without a relay |
 | Co-op: set all 16 code digits (not all 0) or turn on New session | Online was turned on without a full code |
 | Player n is in the session (, in <place>) | another player is in your session, in your area or in the place named |
-| Player n left the session | that player went offline, quit the game or lost the connection |
+| Player n left the session | no word from that player for 30 s: went offline, quit the game or lost the connection (a shorter loading screen says nothing) |
 | Co-op: nobody else in this session yet. Everyone needs the same code and relay | a minute in the session alone: if the others are online too, someone has another code or another `relay=` |
 
 ### The session code

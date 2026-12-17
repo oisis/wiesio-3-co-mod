@@ -86,7 +86,8 @@ switch ($Command) {
             $names += Select-String -Path $log -Pattern '(config relay=|relay )([A-Za-z0-9.-]+\.[A-Za-z0-9.-]+)( ->|:| not resolved)' |
                 ForEach-Object { $_.Matches[0].Groups[2].Value }
         }
-        $names = @($names | Where-Object { $_ -and $_ -notmatch "^$ipv4$" } | Sort-Object -Unique)
+        $names = @($names | Where-Object { $_ -and $_ -notmatch "^$ipv4$" } | Sort-Object -Unique |
+            Sort-Object -Property Length -Descending)  # longest first: one may hold another
         function Section([string]$title, [string]$path, [scriptblock]$filter) {
             "== $title"
             if (Test-Path $path) { & $filter (Get-Content -Path $path) } else { '(none)' }
@@ -104,12 +105,13 @@ switch ($Command) {
             Section "scriptslog.txt, the mod's lines and errors (last 3000)" (Join-Path $docs 'scriptslog.txt') {
                 param($l) $l | Where-Object { $_ -match 'W3C|error' } | Select-Object -Last 3000 }
         )
-        # The user's name only in paths: C:\Users\<name> (any case, also a renamed profile folder)
+        # The user's name only in paths: C:\Users\<name> or C:/Users/<name> (any case, also a renamed profile folder)
         $lines = $lines | ForEach-Object {
             $s = $_
             foreach ($n in $names) { $s = $s -replace [regex]::Escape($n), 'RELAY' }  # first, any case (-replace)
-            $s -replace $ipv4, 'x.x.x.x' -replace '(?i)\\Users\\[^\\]+', '\Users\USER'
+            $s -replace $ipv4, 'x.x.x.x' -replace '(?i)([\\/])Users([\\/])[^\\/"]+', '$1Users$2USER'
         }
+        New-Item -ItemType Directory -Force -Path $docs | Out-Null  # before the game's first start
         Set-Content -Path $out -Value $lines -Encoding UTF8
         "report: $out"
         if ($env:OS -eq 'Windows_NT') { Start-Process explorer.exe "/select,`"$out`"" }

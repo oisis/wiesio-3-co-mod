@@ -307,8 +307,8 @@ function W3CTestGhostLeave() : bool
 		LogChannel('W3C', "W3C-TEST PASS ghost_leave");
 		return true;
 	}
-	else if (w3cGhostPhase == 3 && now - w3cGhostUpTime > 15.0)
-		return W3CTestGhostFail("no 'left the session' 15 s after the puppet went");
+	else if (w3cGhostPhase == 3 && now - w3cGhostUpTime > W3CPeerGoneTime() + 15.0)
+		return W3CTestGhostFail("no 'left the session' in time after the puppet went");
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail("no result within 180 s");
 	return false;

@@ -1398,6 +1398,9 @@ function W3CPuppetAreaNotice(id : int, from : int, to : int, area : int) : void
 var w3cPeerShown : array<bool>;
 
 @addField(CR4Game)
+var w3cPeerGoneSince : array<float>;  // engine time a shown peer went quiet, 0 = not quiet
+
+@addField(CR4Game)
 var w3cAloneSince : float;
 
 @addField(CR4Game)
@@ -1411,19 +1414,32 @@ function W3CNetAloneTime() : float
 	return 60.0;
 }
 
+// A shown peer quiet this long left (a load or fast travel keeps it quiet longer than the plugin's 10 s peer timeout).
+function W3CPeerGoneTime() : float
+{
+	return 30.0;
+}
+
 // A session switch (W3CNetNoticeReset) starts anew, so does our own id (we may take a former peer's): nothing is said.
 @addMethod(CR4Game)
 function W3CPeerNoticeReset(id : int) : void
 {
 	if (w3cPeerShown.Size() != 6)
+	{
 		w3cPeerShown.Resize(6);
+		w3cPeerGoneSince.Resize(6);
+	}
 	if (id > 0)
 	{
 		w3cPeerShown[id] = false;
+		w3cPeerGoneSince[id] = 0.0;
 		return;
 	}
 	for (id = 1; id <= 5; id += 1)
+	{
 		w3cPeerShown[id] = false;
+		w3cPeerGoneSince[id] = 0.0;
+	}
 	w3cAloneSince = 0.0;
 	w3cAloneShown = false;
 }
@@ -1437,36 +1453,47 @@ function W3CPeerNotice(id : int, present : bool, area : int) : void
 	var peerArea : int;
 
 	if (w3cPeerShown.Size() != 6)
+	{
 		w3cPeerShown.Resize(6);
+		w3cPeerGoneSince.Resize(6);
+	}
 	if (W3C_Status() != 2 || W3C_PlayerId() == 0)  // offline or re-joining: peers we lose say nothing
 	{
 		w3cPeerShown[id] = false;
+		w3cPeerGoneSince[id] = 0.0;
 		w3cAloneSince = 0.0;
 		w3cAloneShown = false;
 		return;
 	}
 	if (IsLoadingScreenVideoPlaying() || !GetHud())
 		return;
-	if (present != w3cPeerShown[id])
+	if (present == w3cPeerShown[id])
 	{
-		w3cPeerShown[id] = present;
-		if (present)
-		{
-			LogChannel('W3C', "W3C peer in session " + IntToString(id));
-			text = "Player " + IntToString(id) + " is in the session";
-			peerArea = (int)W3C_Peer(id, 5);
-			where = W3CAreaDisplayName(peerArea);
-			if (peerArea != 0 && peerArea != area && where != "")
-				text += ", in " + where;
-		}
-		else
-		{
-			LogChannel('W3C', "W3C peer left session " + IntToString(id));
-			text = "Player " + IntToString(id) + " left the session";
-			w3cPeerLeftNotices += 1;
-		}
-		GetGuiManager().ShowNotification(text);  // not in w3cNetNotices: those count status notices (tests)
+		w3cPeerGoneSince[id] = 0.0;  // back within W3CPeerGoneTime(): nothing said
+		return;
 	}
+	if (!present && w3cPeerGoneSince[id] == 0.0)
+		w3cPeerGoneSince[id] = GetEngineTimeAsSeconds();
+	if (!present && GetEngineTimeAsSeconds() - w3cPeerGoneSince[id] < W3CPeerGoneTime())
+		return;  // its loading screen (no STATE for longer than the peer timeout) is not leaving
+	w3cPeerGoneSince[id] = 0.0;
+	w3cPeerShown[id] = present;
+	if (present)
+	{
+		LogChannel('W3C', "W3C peer in session " + IntToString(id));
+		text = "Player " + IntToString(id) + " is in the session";
+		peerArea = (int)W3C_Peer(id, 5);
+		where = W3CAreaDisplayName(peerArea);
+		if (peerArea != 0 && peerArea != area && where != "")
+			text += ", in " + where;
+	}
+	else
+	{
+		LogChannel('W3C', "W3C peer left session " + IntToString(id));
+		text = "Player " + IntToString(id) + " left the session";
+		w3cPeerLeftNotices += 1;
+	}
+	GetGuiManager().ShowNotification(text);  // not in w3cNetNotices: those count status notices (tests)
 }
 
 // After every peer's W3CPeerNotice: the hint once a minute alone in a session since we joined it.

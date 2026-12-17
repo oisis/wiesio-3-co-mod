@@ -103,7 +103,8 @@ cmd_report() {
     names=$( {
         sed '1s/^\xEF\xBB\xBF//' "$BIN/witcher3-coop.ini" 2>/dev/null | sed -nE 's/^[[:space:]]*relay[[:space:]]*=[[:space:]]*([A-Za-z0-9.-]+).*/\1/p' || true
         sed -nE 's/.*(config relay=|relay )([A-Za-z0-9.-]+[.][A-Za-z0-9.-]+)( ->|:| not resolved).*/\2/p' "$BIN/witcher3-coop.log" 2>/dev/null || true
-    } | sort -u)  # no ini or no log yet: fewer names, still a report
+    } | sort -u | awk '{ print length, $0 }' | sort -rn | cut -d' ' -f2-)  # longest first: one may hold another
+    # no ini or no log yet: fewer names, still a report
     {
         echo "witcher3-coop report $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "os: $(uname -sr), launcher: linux.sh"
@@ -118,7 +119,7 @@ cmd_report() {
 }
 
 # $1: relay names, one a line ([A-Za-z0-9.-] only: the plugin takes no other). They, any IPv4 address and the user's
-# name in paths (/home/<user>, Proton's Z:\home\<user>, a library under /run/media/<user>) go.
+# name in paths (/home/<user>, Proton's Z:\home\<user>, a library under /run/media/<user>) go. Longest names first.
 redact() {
     local script="" name user re='[0-9]{1,3}(\.[0-9]{1,3}){3}'
     while read -r name; do  # first and in any case: a name may hold a dotted quad (1.2.3.4.nip.io)
@@ -127,7 +128,7 @@ redact() {
     done <<<"${1:-}"
     script+="s/$re/x.x.x.x/g; s#([\\/])home[\\/][^\\/ ]+#\\1home\\1USER#g"
     user=$(id -un 2>/dev/null || true)
-    ((${#user} >= 3)) && script+="; s#/$user/#/USER/#g"
+    [[ -n $user ]] && script+="; s#([\\/])${user//./\\.}([\\/])#\\1USER\\2#g"  # a whole path component only
     sed -E "$script"
 }
 
