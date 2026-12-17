@@ -299,6 +299,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	var now : float;
 	var area : int;
 	var flags : int;
+	var saving : bool;
 
 	theGame.W3CNetNotify(W3C_Status());
 	area = W3CAreaCode(theGame.GetCommonMapManager().GetCurrentArea());
@@ -339,7 +340,10 @@ timer function W3CNetTick(dt : float, id : int) : void
 		if (IsSwimming())  // actor.ws:6764, true in the Swimming state (docs/re/witcherscript-api.md section 1.7)
 			flags = 2;  // W3C_STATE_SWIMMING, shared/protocol.h
 	}
-	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags, W3CTimeOfDay(), W3CWeatherCode(GetWeatherConditionName()));
+	saving = w3cMobSaveAt > 0.0;
+	flags += W3CHealthTick(saving);  // T139: before the STATE, which carries W3C_STATE_DOWN
+	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags + W3CHealthFlags(), W3CTimeOfDay(),
+		W3CWeatherCode(GetWeatherConditionName()));
 	W3CLookTick();
 	W3CPuppetTick(area);
 	W3CWorldTick(area);

@@ -662,11 +662,15 @@ float net_peer_field(int id, int field)
     case 5:
         return (float)st->state.area;
     case 6:
-        return (float)(st->state.flags & (W3C_STATE_MOUNTED | W3C_STATE_SWIMMING | W3C_STATE_SAILING)); /* known bits: a float keeps 24 */
+        return (float)(st->state.flags & (W3C_STATE_MOUNTED | W3C_STATE_SWIMMING | W3C_STATE_SAILING | W3C_STATE_DOWN)); /* known bits */
     case 7:
         return (float)st->state.time; /* at most W3C_DAY_SECONDS: exact in a float */
     case 8:
         return st->state.weather < 256 ? (float)st->state.weather : 0.0f; /* a code past any table: unknown */
+    case 9: { /* health in percent, -1 = unknown */
+        uint32_t h = (st->state.flags & W3C_STATE_HEALTH_MASK) >> W3C_STATE_HEALTH_SHIFT;
+        return h >= 1 && h <= 101 ? (float)(h - 1) : -1.0f;
+    }
     default:
         return 0.0f;
     }

@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'peer_health' || scenario == 'player_death'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
@@ -1275,6 +1275,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_host_nest')
 	{
 		if (!W3CTestMobHostNest())
+			return;
+	}
+	else if (scenario == 'player_death')
+	{
+		if (!W3CTestPlayerDeath())
+			return;
+	}
+	else if (scenario == 'peer_health')
+	{
+		if (!W3CTestPeerHealth())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -2850,4 +2860,105 @@ function W3CTestLiveHostMob() : CNewNPC
 			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0)
 				return w3cMobHostNpc[k];
 	return NULL;
+}
+
+// peer_health (T138): we stand at half health; the orbiter (player 2) sends 40 %: its puppet must show 40 %, and our
+// STATEs carry our half (the harness reads them in fakeclient.log).
+@addMethod(CR4Player)
+function W3CTestPeerHealth() : bool
+{
+	if (w3cMobTestPhase == 0)
+	{
+		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * 0.5);
+		LogChannel('W3C', "W3C-TEST-INFO health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " of "
+			+ FloatToStringPrec(GetStatMax(BCS_Vitality), 1));
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("the orbiter's puppet does not show 40 % in 120 s");
+		if (w3cPuppetHealth.Size() < 3 || w3cPuppetHealth[2] != 40)
+			return false;
+		w3cMobTestPhase = 2;  // 5 s more of our STATEs for the harness
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 5.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS peer_health");
+	return true;
+}
+
+// player_death (T139): in a session (the orbiter is player 2) we are killed: we must go down (no death screen), get up
+// within 20 s at 30 % health with no menu open, and our STATEs must carry W3C_STATE_DOWN meanwhile (the harness).
+@addMethod(CR4Player)
+function W3CTestPlayerDeath() : bool
+{
+	var menu : bool;
+	var alive : bool;
+	var pct : float;
+
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // in the session, the mode on, 3 s more
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("no session or no down mode in 120 s");
+		if (!theGame.GetEntityByTag(W3CPuppetTag(2)) || !w3cDownMode)
+		{
+			w3cMobTestNext = w3cTestTime;
+			return false;
+		}
+		if (w3cTestTime - w3cMobTestNext < 3.0)
+			return false;
+		Kill('W3C test', false);
+		LogChannel('W3C', "W3C-TEST-INFO killed");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // down within 2 s
+	{
+		if (w3cDown)
+		{
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+		}
+		else if (w3cTestTime > 2.0)
+			return W3CTestGhostFail("not down 2 s after the kill, state " + NameToString(GetCurrentStateName()));
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // up within 20 s
+	{
+		if (w3cDown)
+		{
+			if (w3cTestTime > 20.0)
+				return W3CTestGhostFail("still down 20 s after the kill");
+			return false;
+		}
+		pct = 100.0 * GetStat(BCS_Vitality) / GetStatMax(BCS_Vitality);
+		menu = theGame.GetGuiManager().IsAnyMenu();
+		alive = IsAlive();
+		if (!alive || menu || pct < 28.0 || pct > 32.0)
+			return W3CTestGhostFail("up but alive " + W3CTestBool(alive) + ", menu " + W3CTestBool(menu) + ", health "
+				+ FloatToStringPrec(pct, 1) + " %");
+		LogChannel('W3C', "W3C-TEST-INFO up after " + FloatToStringPrec(w3cTestTime, 1) + " s at "
+			+ FloatToStringPrec(pct, 1) + " %");
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 3.0)  // our STATEs after the getting up reach the orbiter
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS player_death");
+	return true;
 }

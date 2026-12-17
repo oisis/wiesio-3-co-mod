@@ -30,7 +30,7 @@
  *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
  *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
- *       (W3C_STATE_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
+ *       (W3C_STATE_*; bits 8..15 health, W3C_STATE_HEALTH_SHIFT), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
  *       weather code (1 + the index into the weather table of scripts/w3c_world.ws; 0 = unknown). Floats are IEEE-754
  *       bits, little-endian. A mounted player sends the horse's position, heading and speed, a sailing one its boat's.
  *       Then u32 echo[5], little-endian: for player id 1..5, the first 4 bytes (as a u32) of the instance the sender last
@@ -76,7 +76,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 16
+#define W3C_PROTOCOL_VERSION 17
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -118,6 +118,9 @@
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
 #define W3C_STATE_SAILING 4u  /* in a boat (the puppet stands at its helm); not with MOUNTED or SWIMMING */
+#define W3C_STATE_DOWN 8u     /* knocked out (a death in a session, T139); the player gets up again */
+#define W3C_STATE_HEALTH_SHIFT 8 /* bits 8..15: health in percent + 1 (1..101); 0 = unknown, above 101 = unknown */
+#define W3C_STATE_HEALTH_MASK 0xff00u
 
 enum w3c_type {
     W3C_JOIN = 1,

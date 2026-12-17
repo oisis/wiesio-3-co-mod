@@ -607,6 +607,7 @@ function W3CMobSaving(saving : bool) : void
 	{
 		w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
 		W3CMobChaseReleaseAll("save");
+		W3CDownModeOff();  // immortalityFlags is saved: a save made in a session must die as vanilla's alone
 	}
 	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
 		if (w3cMobOff[slot] && (!saving || !w3cNestBlown.Contains(w3cMobEnc[slot])))  // a blown nest's is saved off

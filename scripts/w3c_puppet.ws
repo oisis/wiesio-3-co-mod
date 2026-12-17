@@ -514,6 +514,7 @@ function W3CPuppetStoreTarget(id : int, now : float) : void
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
+	W3CPuppetHealthUpdate(id);  // T138
 }
 
 // 2D distance from the puppet to the peer's latest position, -1 without a puppet.
@@ -1318,6 +1319,8 @@ function W3CPuppetSpawn(id : int, now : float) : void
 		return;
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
 	w3cPuppetClock[id] = 0.0;  // the id may be another player now
+	if (w3cPuppetHealth.Size() > id)
+		w3cPuppetHealth[id] = -1;  // a new puppet takes the peer's health at once
 	w3cPuppetClockDist[id] = 0.0;
 	w3cPuppetClockSent[id] = 0.0;
 	w3cPuppetStoreTime[id] = 0.0;

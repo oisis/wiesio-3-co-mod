@@ -159,10 +159,10 @@ Packet sizes (payload after the 20-byte header):
 
 | Type | v8 | v9 | v10 | Layout v10 |
 |---|---|---|---|---|
-| STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
+| STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
-| MOBS | – | – | 284 (v14..v16; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12..v16) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
+| MOBS | – | – | 284 (v14..v17; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12..v17) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
@@ -272,6 +272,13 @@ docs/re/witcherscript-api.md); a MOBHIT the reliable window has no room for is d
 2.5 s later). The chase and the hits follow the position a member reports in its STATE: a modified member can dodge
 every MOBHIT, or pull a monster off the authority's player (up to 20 m from where the member claims to be), as
 section 1 accepts for spoofed positions; the authority's player gets it back by stepping near.
+
+**Health and down in STATE (protocol 17, T138, T139).** Each player reports only its own health (flags bits 8..15,
+percent + 1; 0 or above 101 = unknown) and whether it is knocked out (`W3C_STATE_DOWN`), as it reports its own
+position. A receiver only keeps it per peer (the player puppet has no health stat and no damage path), and no one
+decides a hit, a death or a revive from it. Rule 6 is unchanged:
+the authority decides monsters' hits on members (MOBHIT), each player's own game applies them and decides its own
+knock-out. A modified client can report any health or none, as it can any position (section 1).
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

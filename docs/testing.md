@@ -42,6 +42,7 @@ Areas and their level 4 scenarios (`smoke` always):
 | player puppets on foot (`scripts/w3c_puppet.ws`, `scripts/w3c_net.ws`) | `ghost`, `ghost_run`, `ghost_sprint`, `ghost_wall`, `ghost_skew_slow`, `ghost_skew_fast`, `ghost_toggle`, `ghost_transitions`, `ghost_bump` |
 | horse, swimming, boat | `ghost_horse`, `ghost_gallop`, `ghost_swim`, `ghost_boat`, `ghost_boat_land` |
 | looks (equipment, `scripts/w3c_core.ws` look code) | `ghost_look` |
+| players' health and death (`scripts/w3c_health.ws`, STATE health and down bits) | `peer_health`, `player_death` |
 | world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
 | monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130); monsters hurt members: `mobhit_host`, `mobhit_chase`, `mobhit_chase_ghoul`, `mobhit_client` (T134, T134b, `scripts/w3c_mobhit.ws`) |
 

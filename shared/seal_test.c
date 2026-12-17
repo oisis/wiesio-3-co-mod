@@ -45,12 +45,12 @@ int main(void)
      * independent pure-Python XChaCha20-Poly1305 (RFC draft-irtf-cfrg-xchacha) over
      *   body = struct.pack("<5f4I5I", 1.5, -2.25, 100.0, 90.0, 3.5, 5, 1, 43201, 3,
      *           0, 0x11223344, 0, 0xAABBCCDD, 0)
-     *   ad = struct.pack("<HBBQ", 16, 5, 3, routing)
+     *   ad = struct.pack("<HBBQ", 17, 5, 3, routing)
      * and the result is nonce || ciphertext || mac. */
     static const char sealed_hex[] =
         "101112131415161718191a1b1c1d1e1f0700000000000000eb3aef7e883cedb957af3c044dd4a043301909a970cab85871c72d9a48659d897c"
-        "14040a10e154af3cc5b7556f0b45447f29ef40ddd1d12dcb82eabeccad2873559641f184c49215";
-    assert(W3C_PROTOCOL_VERSION == 16);
+        "14040a10e154af3cc5b7556f0b45447f29ef40ddd1d12d7528f1cb5ce4664ccdc48d1ca9c9b113";
+    assert(W3C_PROTOCOL_VERSION == 17);
     struct w3c_keys k, other;
     w3c_derive_keys(&k, 0x0123456789ABCDEFull);
     w3c_derive_keys(&other, 1);

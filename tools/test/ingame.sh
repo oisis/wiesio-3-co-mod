@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, peer_health, player_death. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -67,6 +67,10 @@ case $SCENARIO in
     ghost_gallop) FIXTURE=white-orchard RELAY=1 CLOCK=1 ORBIT=(--orbit 16 --orbit-speed "${GHOST_GALLOP_SPEED:-6.0}" --mounted --seconds 150) ;;
     # a swimming peer circling the player, who swims in the fixture's river (the script moves the player there, T38)
     ghost_swim) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --swimming --seconds 90) ;;
+    # T139: the orbiter is there so we are in a session; we are killed and get up
+    player_death) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --seconds 300) ;;
+    # T138: the orbiter sends 40 % health; we stand at half
+    peer_health) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --health 40 --seconds 300) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
     # a sailing peer orbiting the player on land: no boat, the puppet stays on foot
@@ -601,8 +605,18 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"
     fi
+    # T139: 5 or more of the game's STATEs carry W3C_STATE_DOWN (8), then later ones without it
+    if [[ $SCENARIO == player_death ]] && ! awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
+            $1 == "STATE" && $2 != own { if (int($11 % 256 / 8) % 2) down++; else if (down) up++ } END { exit !(down >= 5 && up >= 5) }' "$RESULTS/fakeclient.log"; then
+        finish 1 "ingame: player_death passed in the script but the game's STATEs lack W3C_STATE_DOWN, or it did not clear (fakeclient.log)"
+    fi
+    # T138: 20 or more of the game's STATEs carry a health of 40..70 % (we stood at half; it regenerates slowly)
+    if [[ $SCENARIO == peer_health ]] && ! awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
+            $1 == "STATE" && $2 != own { h = int($11 / 256) - 1; if (h >= 40 && h <= 70) ok++ } END { exit !(ok >= 20) }' "$RESULTS/fakeclient.log"; then
+        finish 1 "ingame: peer_health passed in the script but the game's STATEs lack a health of 40..70 % (fakeclient.log)"
+    fi
     # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too
-    if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then
+    if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 % 256 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: ghost_swim passed in the script but the game's STATEs lack W3C_STATE_SWIMMING (fakeclient.log)"
     fi
     if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
