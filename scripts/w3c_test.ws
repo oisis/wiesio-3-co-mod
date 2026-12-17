@@ -2622,7 +2622,8 @@ function W3CTestQuestComplete() : bool
 }
 
 // quest_host (T164): we lead (player 1), the orbiter is player 2. An objective activated here, then done, and another
-// quest completed go out as QUESTs to it (the harness checks they arrived); its own two QUESTs (--quest) are refused, as it does not lead.
+// quest completed go out as QUESTs to it (the harness checks they arrived); its own two QUESTs (--quest) are refused,
+// as it does not lead.
 // quest_member: the orbiter leads (EARLY, player 1) and sends two QUESTs (--quest): the first, for a title no game has,
 // is refused, the second shown. An objective activated here goes nowhere: a member's journal does not lead.
 @addMethod(CR4Player)
@@ -2667,8 +2668,8 @@ function W3CTestQuest(host : bool) : bool
 				return W3CTestGhostFail(IntToString(w3cQuestSent) + " QUEST sent after the objective was done, expected 2");
 			if (!W3CTestQuestComplete())
 				return W3CTestGhostFail("no other active quest to complete");
-			if (w3cQuestSent < 3)
-				return W3CTestGhostFail("no QUEST after a quest was completed");
+			if (w3cQuestSent < 4)  // its open objective closes first (one QUEST), then the quest itself (objective 0)
+				return W3CTestGhostFail(IntToString(w3cQuestSent - 2) + " QUEST after a quest was completed, expected 2");
 		}
 		if (!host && w3cQuestSent != 0)
 			return W3CTestGhostFail("a member sent its own journal change");
