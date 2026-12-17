@@ -3,14 +3,20 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## 0.10.0
+## 0.11.0
 
-- Protocol 21: 0.10.0 and 0.9.1 do not talk to each other. Install 0.10.0 on every PC; the public relay
-  `w3pvp.oisis.pl` runs 0.10.0.
+- Install 0.11.0 on every PC: the relay accepts one mod version only, and the public relay `w3pvp.oisis.pl` runs
+  0.11.0.
 - Duels between two players (melee attacks only). Stand within 10 m of another player in the same area and turn on
   **Duel** on the Co-op options page: that challenges the nearest player, who accepts the same way. Ten hits knock the
   loser out; both get back the health they had at the start, and nobody can save during a duel. The host referees
   every hit. Turning **Duel** on again during a duel gives it up.
+
+## 0.10.0
+
+- Protocol 21: 0.10.0 and 0.9.1 do not talk to each other. Install 0.10.0 on every PC; the public relay
+  `w3pvp.oisis.pl` runs 0.10.0.
+- The network protocol can carry duel messages. Duels themselves are not in the game yet.
 - The zip has `docs/testers.md`, one page from the download to a session on the public relay, and
   `docs/release-testing.md` with the scenarios to try.
 

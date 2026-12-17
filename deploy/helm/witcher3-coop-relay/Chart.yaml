@@ -2,5 +2,5 @@ apiVersion: v2
 name: witcher3-coop-relay
 description: UDP relay of the witcher3-coop mod (one replica, one UDP port, no game simulation)
 type: application
-version: 0.10.0
-appVersion: "0.10.0" # keep equal to /VERSION; the image tag defaults to it
+version: 0.11.0
+appVersion: "0.11.0" # keep equal to /VERSION; the image tag defaults to it
