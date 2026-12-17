@@ -369,7 +369,7 @@ int main(int argc, char **argv)
             for (int k = 0; k < 3; k++)
                 v[k] = strtoul(argv[i + 2 + k], &end[k + 1], 10);
             for (int k = 0; k < 4; k++)
-                if (*argv[i + 1 + k] == '\0' || *argv[i + 1 + k] == '-' || *end[k] != '\0' || (k && v[k - 1] > UINT32_MAX))
+                if (!isdigit((unsigned char)*argv[i + 1 + k]) || *end[k] != '\0' || (k && v[k - 1] > UINT32_MAX)) /* no sign, no space */
                     return usage();
             for (int k = 0; k < 3; k++)
                 duel[duels].arg[k] = (uint32_t)v[k];
