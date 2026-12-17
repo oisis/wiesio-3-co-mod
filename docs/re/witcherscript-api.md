@@ -567,6 +567,26 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 
 ---
 
+### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
+
+- VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when
+  `WillBeUnconscious()` (`actor.ws:266`: the pure immortality flags are only "unconscious" bits, `> 0 && < 256`), the
+  player is not on a vehicle, not swimming and not under water (`GetSubmergeDepth() > -0.5`); otherwise it dies:
+  `SetAlive(false)`, `Death` event, fade out and the death screen after `DEATH_SCREEN_OPEN_DELAY`. `CR4Player.OnDeath`
+  (`r4Player.ws:1698`) takes the no-save lock `player_death` either way; `OnRevived` releases it.
+- VERIFIED (`player/states/unconscious.ws`): the `Unconscious` state plays the unconscious animation, fades out and in,
+  waits ~9 s and goes back (`GotoStateAuto`); leaving it calls `Revive()`.
+- VERIFIED (run 2, `SetImmortalityMode(AIM_Unconscious, AIC_Fistfight)`, then `Kill('...', false)`): state
+  `Unconscious`, `IsAlive()` false, health 0 at once; after 8.5 s state `Exploration`, alive, health back to full
+  (3500 of 3500), no menu open (no death screen), no reload.
+- VERIFIED (run 1): the White Orchard fixture's player has the lock bit of channel `AIC_Default` set (flags 16777216),
+  so `SetImmortalityMode(..., AIC_Default)` without `lockMode` does nothing there (mode stayed 0) and `Kill` killed
+  for real (death screen; the test tick stopped). `immortalityFlags` is a `saved var` (`actor.ws:87`): a mode left on
+  goes into the save.
+- Vanilla uses `AIC_Fistfight` for the fist-fight minigame (`r4Player.ws:4015`, `npc.ws:1798`) and clears it with
+  `AIM_None` at its end; any channel can be cleared by vanilla code that uses it.
+- UNKNOWN: a death on a horse or boat or in water in a session (vanilla's real death path; T139 leaves it vanilla).
+
 ## 5. NPCs / AI
 
 | Topic | API | file:line | Kind / status |

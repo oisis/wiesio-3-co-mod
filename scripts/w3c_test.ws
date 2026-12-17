@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1257,7 +1257,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestNestShared())
 			return;
 	}
-	else if (scenario == 'mobhit_chase')
+	else if (scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul')
 	{
 		if (!W3CTestMobChase())
 			return;
@@ -2777,12 +2777,15 @@ function W3CTestMobChase() : bool
 	if (w3cMobTestPhase == 0)
 	{
 		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
-		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		if (theGame.W3CTestWorldScenario() == 'mobhit_chase_ghoul')  // the nest's ghouls (template 2), the M4 exit
+			Teleport(W3CTestNestPos() + Vector(12.0, 0.0, 1.0, 0.0));
+		else
+			Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
 		w3cTestTime = 0.0;
 		w3cMobTestPhase = 1;
 		return false;
 	}
-	if (w3cMobTestPhase == 1)  // by a live wolf of our pack (it roams 40-70 m from its spot, T132)
+	if (w3cMobTestPhase == 1)  // by a live monster of our pack (a wolf roams 40-70 m from its spot, T132)
 	{
 		if (w3cTestTime > 120.0)
 			return W3CTestGhostFail("no wolf of our pack within 6 m in 120 s");
@@ -2798,6 +2801,7 @@ function W3CTestMobChase() : bool
 			Teleport(wolf.GetWorldPosition() + Vector(3.0, 0.0, 0.5, 0.0));
 			return false;
 		}
+		LogChannel('W3C', "W3C-TEST-INFO chase test by template " + IntToString(W3CMobCode(wolf)));
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the orbiter circles where we stand now
 		w3cMobTestPhase = 2;
 		w3cTestTime = 0.0;
@@ -2819,7 +2823,7 @@ function W3CTestMobChase() : bool
 	{
 		if (w3cTestTime < 3.0)
 			return false;
-		LogChannel('W3C', "W3C-TEST PASS mobhit_chase");
+		LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 		return true;
 	}
 	if (w3cMobHitMeSent - (int)w3cMobTestNext >= 2 && w3cChaseNpc.Size() > 0)

@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_client. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -84,7 +84,8 @@ case $SCENARIO in
     # of us, so wolves facing us face it: MOBHITs go to it
     mobhit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --seconds 86400) ;;
     # T134b: we stand by a wolf, the orbiter (player 2) circles that spot 1 m out and stays when we step 25 m away
-    mobhit_chase) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.2 --seconds 86400) ;;
+    # mobhit_chase_ghoul: the same at the ghoul nest (template 2)
+    mobhit_chase|mobhit_chase_ghoul) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.2 --seconds 86400) ;;
     # T134: the orbiter is the authority with the wolf pack (mob_client); 120 s into its orbit a MOBHIT for no such mob
     # (refused), then 300 damage from mob 1
     mobhit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
@@ -418,14 +419,17 @@ check_nest_shared() {
         END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
-# mobhit_chase: as mobhit_host, and a chase started.
+# mobhit_chase: as mobhit_host, and a chase started; mobhit_chase_ghoul: of a ghoul.
 # mobhit_host: at least 2 MOBHITs (kind 4) from us reached the orbiter, each for a mob of the wolf pack with damage.
 # mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour).
 check_mobhit() {
-    if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase ]]; then
+    if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase* ]]; then
         grep -q 'W3C mobhit sent ' "$SLOG" || { echo "no 'W3C mobhit sent' in scriptslog.txt"; return 1; }
         [[ $SCENARIO == mobhit_host ]] || grep -q 'W3C mob chase [0-9]* to 2 at ' "$SLOG" || { echo "no chase of the orbiter"; return 1; }
-        awk '$1 == "EVENT" && $3 == 4 { n++; if ($2 == 1 && $4 >= 1 && $4 <= 65535 && $5 == 2091581588 && $6 >= 1) ok++ }
+        [[ $SCENARIO != mobhit_chase_ghoul ]] || grep -qw 'chase test by template 2' "$SLOG" || { echo "the chase test did not start by a ghoul"; return 1; }
+        local enc=2091581588  # the wolf pack; the nest's ghouls in mobhit_chase_ghoul
+        [[ $SCENARIO != mobhit_chase_ghoul ]] || enc=2855447953  # -1439519343, printed unsigned
+        awk -v enc="$enc" '$1 == "EVENT" && $3 == 4 { n++; if ($2 == 1 && $4 >= 1 && $4 <= 65535 && $5 == enc && $6 >= 1) ok++ }
             END { exit !(n >= 2 && ok == n) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get 2 valid MOBHITs"; return 1; }
         return 0
     fi
@@ -582,7 +586,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == mob_host_nest ]] && ! msg=$(check_mob_host_nest); then
         finish 1 "ingame: mob_host_nest passed in the script but the recording has $msg"
     fi
-    if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase || $SCENARIO == mobhit_client ]] && ! msg=$(check_mobhit); then
+    if [[ $SCENARIO == mobhit_* ]] && ! msg=$(check_mobhit); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then
