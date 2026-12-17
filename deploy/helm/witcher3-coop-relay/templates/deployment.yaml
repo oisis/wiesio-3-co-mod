@@ -9,7 +9,7 @@ metadata:
 spec:
   replicas: 1 # the relay keeps sessions in memory and owns one UDP port
   strategy:
-    type: Recreate # a rolling update would start a second pod on the same hostPort
+    type: Recreate # one replica, the relay keeps its sessions in memory
   selector:
     matchLabels:
       app.kubernetes.io/name: {{ .Chart.Name }}
@@ -44,10 +44,6 @@ spec:
             - name: udp
               containerPort: {{ .Values.relay.port }}
               protocol: UDP
-              {{- if .Values.hostPort.enabled }}
-              hostPort: {{ .Values.relay.port }}
-              hostIP: {{ .Values.hostPort.hostIP | quote }}
-              {{- end }}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

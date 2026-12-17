@@ -5,14 +5,15 @@ image:
 
 relay:
   port: 40100 # UDP, IPv4 only
-  maxPerIp: 8 # members per source address; needs the players' real source IP (see hostPort below)
+  # members per source address. Behind Traefik's UDP proxy every player arrives from the Traefik pod, so a per-IP limit
+  # cannot work: 256 = MAX_MEMBERS (server/relay.c) disables it. The per-member rate limits still apply.
+  maxPerIp: 256
   modVersion: "" # --mod-version X.Y.Z; empty = the relay's built-in version
 
-# hostPort publishes UDP on the node's IPv4 address through the CNI portmap plugin (no kube-proxy SNAT, so the
-# player's source IP reaches the relay). A Service of type NodePort/LoadBalancer needs externalTrafficPolicy: Local.
-hostPort:
-  enabled: true
-  hostIP: "0.0.0.0"
+# The relay is reached through Traefik's UDP entryPoint (IngressRouteUDP -> ClusterIP Service). The entryPoint
+# (UDP, hostPort on the Traefik DaemonSet) is defined in Traefik's own values, not here.
+traefik:
+  entryPoint: w3pvp
 
 # RELAY_HARDENING in tools/test/relay.sh: --memory=64m. --pids-limit=16 has no pod-level field (kubelet podPidsLimit).
 # The CPU limit keeps a flood from starving the other workloads on the shared node.
@@ -24,7 +25,7 @@ nodeSelector: {}
 tolerations: []
 
 # An exploited parser must not reach other pods, the apiserver/kubelet or the metadata service: the relay only
-# receives UDP on its port and replies to players over UDP. Needs a CNI that enforces policies (k3s: kube-router).
+# receives UDP from Traefik and replies to it. Needs a CNI that enforces policies (k3s: kube-router).
 networkPolicy:
   enabled: true
-  nodeIP: "" # the node's public IP, excluded from egress too; environment-specific, empty = omitted
+  traefikNamespace: traefik

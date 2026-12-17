@@ -9,19 +9,31 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
 
 ## Design
 
-- `hostPort` UDP 40100 (CNI portmap, no SNAT): the player's source IP survives, which `--max-per-ip` needs.
-  NodePort is impossible (k3s `--service-node-port-range 80-32767`); Traefik/Ingress is rejected (UDP through a
-  proxy loses the client IP).
-- A NetworkPolicy confines the pod (see `values.yaml`).
+- Exposure: Traefik's UDP entryPoint `w3pvp` (40100/udp) -> `IngressRouteUDP` -> ClusterIP Service -> relay pod. The
+  cluster's Service is NodePort with range 80-32767, so 40100 cannot be a nodePort: the entryPoint is published with
+  `hostPort: 40100` on the Traefik DaemonSet (`apps/traefik` in `iac-ovh`), not on the relay pod. The relay pod has no
+  hostPort.
+- Source IP: through Traefik's UDP proxy every player arrives from the Traefik pod's IP (one source port per player
+  session). `--max-per-ip` cannot work, so `relay.maxPerIp` defaults to 256 (= `MAX_MEMBERS`, i.e. off). A member is
+  keyed by address + port and the JOIN cookie covers address + port, so players still stay distinct; the per-member
+  rate limits still apply. Real client IPs are not visible in the relay log.
+- Session timeout: Traefik keeps a UDP session (client address:port -> its own backend socket) for `udp.timeout`
+  (default 3s) after the last packet; the next packet after that gets a new backend source port, i.e. a new member.
+  The entryPoint sets `udp.timeout=10s`: the plugin pings every second and the relay drops a member after 10 s of
+  silence (`TIMEOUT_MS`), so the two end together.
+- Traefik (v3.7) cannot pass the client address to a UDP backend: it has no PROXY protocol for UDP (traefik/traefik
+  issue 8613; PR 12224, unmerged, only receives it). The JOIN cookie still proves the player owns their address,
+  because Traefik sends the CHALLENGE back to the client's real address.
+- A NetworkPolicy confines the pod: ingress only UDP 40100 from the `traefik` namespace, egress only UDP to it (the
+  replies). Needs a CNI that enforces policies.
 - Hardening mirrors `RELAY_HARDENING` (`tools/test/relay.sh`): read-only root fs, all caps dropped, uid 65534,
   64Mi memory limit; plus a 500m CPU limit so a flood cannot starve the shared node. `--pids-limit=16` has no pod
   field (kubelet `podPidsLimit`).
-- Strategy `Recreate`: a second pod cannot bind the port, so a release has a few seconds of downtime.
-- The image tag defaults to the chart's `appVersion`, which equals `VERSION`.
+- Strategy `Recreate`; the image tag defaults to the chart's `appVersion`, which equals `VERSION`.
 
 ## Release
 
-1. Bump `VERSION` and `deploy/helm/witcher3-coop-relay/Chart.yaml` (`version` and `appVersion`, same value); merge to `main`.
+1. Bump `VERSION` and `deploy/helm/witcher3-coop-relay/Chart.yaml` (`appVersion` = `VERSION`; chart `version` for any chart change); merge to `main`.
 2. Tag `v<VERSION>` on `main`. CI (`.github/workflows/build.yml`, job `image`) builds the image from the release zip
    and pushes `ghcr.io/oisis/witcher3-coop-relay:<VERSION>` (no `latest`).
 3. In `iac-ovh`: copy the chart over `charts/witcher3-coop-relay/` (same as kickabout) and set `chart_version` of
@@ -35,8 +47,6 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
 - OVH Network Firewall: allow UDP 40100 inbound. This is the gate: hostPort traffic is DNATed in PREROUTING and
   forwarded, so ufw (INPUT) does not see it and no ufw rule is needed. If an outside client cannot reach the relay,
   check `sudo iptables -t nat -S CNI-HOSTPORT-DNAT` and `sudo iptables -S FORWARD` on the node.
-- NetworkPolicy (on by default): ingress only UDP 40100, egress only UDP to public addresses. Set
-  `networkPolicy.nodeIP` (node's public IP) in the environment values.
 
 ## Verify
 
@@ -45,8 +55,13 @@ ssh oisis-ovh kubectl -n witcher3-coop get pods,deploy
 ssh oisis-ovh kubectl -n witcher3-coop logs deploy/witcher3-coop-relay      # expect a "listening" line
 ```
 
-From outside: a real client with `witcher3-coop.ini` pointing at `<public IPv4>:40100`; the relay log's member line
-must show the PC's address, not the node's or a gateway. (`nc -u -z` is inconclusive for UDP; `out/fakeclient` talks to
+```bash
+ssh oisis-ovh kubectl -n witcher3-coop get ingressrouteudp,svc,networkpolicy
+ssh oisis-ovh kubectl -n traefik logs ds/traefik | head      # the w3pvp entryPoint starts without errors
+```
+
+From outside: a real client with `witcher3-coop.ini` pointing at `<public IPv4>:40100`; the relay log shows a member
+joining from the Traefik pod's address (expected, see Design). (`nc -u -z` is inconclusive for UDP; `out/fakeclient` talks to
 127.0.0.1 only, so it proves the port mapping on the host, not the firewall.)
 
 ## Rollback
