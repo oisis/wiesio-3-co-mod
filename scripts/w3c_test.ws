@@ -2802,7 +2802,10 @@ function W3CTestMobChase() : bool
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
 		w3cMobTestNext = w3cTestTime + 5.0;
-		wolf = W3CTestLiveHostMob();
+		if (theGame.W3CTestWorldScenario() == 'mobhit_chase_ghoul')
+			wolf = W3CTestLiveHostMob(2);  // a ghoul of the nest, not a wolf
+		else
+			wolf = W3CTestLiveHostMob(1);
 		if (!wolf)
 			return false;
 		d = VecDistance(wolf.GetWorldPosition(), GetWorldPosition());
@@ -2848,16 +2851,18 @@ function W3CTestMobChase() : bool
 	return false;
 }
 
-// The first live monster of the packs we host (live records only: past a slot's count are stale handles).
+// The first live monster of the packs we host (live records only: past a slot's count are stale handles), of template
+// `code` (0: any).
 @addMethod(CR4Player)
-function W3CTestLiveHostMob() : CNewNPC
+function W3CTestLiveHostMob(optional code : int) : CNewNPC
 {
 	var slot : int;
 	var k : int;
 
 	for (slot = 0; slot < W3CMobSlots(); slot += 1)
 		for (k = slot * W3CMobMax(); k < slot * W3CMobMax() + w3cMobHostCount[slot]; k += 1)
-			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0)
+			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0
+				&& (code == 0 || W3CMobCode(w3cMobHostNpc[k]) == code))
 				return w3cMobHostNpc[k];
 	return NULL;
 }
@@ -2959,6 +2964,8 @@ function W3CTestPlayerDeath() : bool
 	}
 	if (w3cTestTime < 3.0)  // our STATEs after the getting up reach the orbiter
 		return false;
+	if (w3cDownMode)
+		return W3CTestGhostFail("the knock-out mode is on 3 s after getting up (a second death then must be vanilla's)");
 	LogChannel('W3C', "W3C-TEST PASS player_death");
 	return true;
 }

@@ -586,6 +586,10 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 - Vanilla uses `AIC_Fistfight` for the fist-fight minigame (`r4Player.ws:4015`, `npc.ws:1798`) and clears it with
   `AIM_None` at its end; any channel can be cleared by vanilla code that uses it.
 - UNKNOWN: a death on a horse or boat or in water in a session (vanilla's real death path; T139 leaves it vanilla).
+- UNKNOWN: a `Kill()` from a kill zone or a fall in a session: with the mode on it knocks out too (and
+  `IsImmuneToInstantKill`, `actor.ws:4025`); the player gets up where it fell, so a zone that kills again may loop.
+  Leaving the session ends it (the mode goes off once the player is up). T139 keeps the mode off for 15 s after
+  getting up, so a second death that soon is vanilla's (death screen, reload): no loop.
 - VERIFIED (T138, `peer_health`): a player puppet (our `CNewNPC` of the player's look) has `GetStatMax` 0 for both
   `BCS_Vitality` and `BCS_Essence`: there is no health to set on it.
 - VERIFIED (T139, `player_death`, AIM_Unconscious on `AIC_Fistfight` in a session): killed, down at once, up after

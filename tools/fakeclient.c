@@ -307,7 +307,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--health") && i + 1 < argc) {
             char *end;
             long pct = strtol(argv[++i], &end, 10);
-            if (*end || pct < 0 || pct > 100)
+            if (*argv[i] == '\0' || *end || pct < 0 || pct > 100)
                 return usage();
             health = (uint32_t)pct + 1;
         } else if (!strcmp(argv[i], "--event-send") && i + 3 < argc) {

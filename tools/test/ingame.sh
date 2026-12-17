@@ -612,7 +612,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     # T138: 20 or more of the game's STATEs carry a health of 40..70 % (we stood at half; it regenerates slowly)
     if [[ $SCENARIO == peer_health ]] && ! awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
-            $1 == "STATE" && $2 != own { h = int($11 / 256) - 1; if (h >= 40 && h <= 70) ok++ } END { exit !(ok >= 20) }' "$RESULTS/fakeclient.log"; then
+            $1 == "STATE" && $2 != own { h = int($11 / 256) % 256 - 1; if (h >= 40 && h <= 70) ok++ } END { exit !(ok >= 20) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: peer_health passed in the script but the game's STATEs lack a health of 40..70 % (fakeclient.log)"
     fi
     # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too

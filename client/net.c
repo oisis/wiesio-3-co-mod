@@ -645,7 +645,7 @@ int net_peer_seq(int id)
 float net_peer_field(int id, int field)
 {
     if (id < 1 || id > W3C_MAX_PLAYERS || !peer_snapshot[id].present) {
-        return 0.0f;
+        return field == 9 ? -1.0f : 0.0f; /* field 9: -1 = unknown */
     }
     const struct w3c_packet *st = &peer_snapshot[id].state;
     switch (field) {

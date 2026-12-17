@@ -16,7 +16,9 @@ function W3CHealthFlags() : int
 	max = GetStatMax(BCS_Vitality);
 	if (max <= 0.0)
 		return 0;  // unknown
-	pct = Clamp(RoundF(100.0 * GetStat(BCS_Vitality) / max), 0, 100);
+	pct = Clamp(RoundMath(100.0 * GetStat(BCS_Vitality) / max), 0, 100);  // RoundF truncates (docs/re section 1.9)
+	if (pct == 0 && GetStat(BCS_Vitality) > 0.0)
+		pct = 1;  // alive: never 0 %
 	return (pct + 1) * 256;
 }
 
@@ -36,7 +38,12 @@ function W3CPuppetHealthUpdate(id : int) : void
 	while (w3cPuppetHealth.Size() < 6)
 		w3cPuppetHealth.PushBack(-1);
 	pct = (int)W3C_Peer(id, 9);  // -1 unknown; W3C_Peer reads the state of the W3C_PeerSeq call before it
-	if (!w3cPuppets[id] || pct < 0 || pct == w3cPuppetHealth[id])
+	if (!w3cPuppets[id] || pct < 0)
+	{
+		w3cPuppetHealth[id] = -1;  // gone or unknown: no stale percent
+		return;
+	}
+	if (pct == w3cPuppetHealth[id])
 		return;
 	if (w3cPuppetHealth[id] < 0 || theGame.GetEngineTimeAsSeconds() - w3cPuppetHealthLogAt >= W3CHealthLogGap())
 	{
@@ -56,6 +63,16 @@ function W3CHealthUpPercent() : float
 	return 30.0;
 }
 
+// After getting up the mode stays off this long: a death that soon is vanilla's (death screen, reload), so a place that
+// kills again at once (a kill zone, a fall, water) cannot loop the player down and up for ever.
+function W3CHealthUpGrace() : float
+{
+	return 15.0;
+}
+
+@addField(CR4Player)
+var w3cUpAt : float;  // engine time we last got up, 0 none
+
 @addField(CR4Player)
 var w3cDownMode : bool;  // we put AIM_Unconscious on AIC_Fistfight
 
@@ -71,17 +88,21 @@ function W3CHealthTick(saving : bool) : int
 {
 	var want : bool;
 	var channels : array<EActorImmortalityChannel>;
+	var now : float;
 
-	want = W3C_PlayerId() != 0 && !saving && !IsFistFightMinigameEnabled();
+	now = theGame.GetEngineTimeAsSeconds();
+	want = W3C_PlayerId() != 0 && !saving && !IsFistFightMinigameEnabled()
+		&& (w3cUpAt == 0.0 || now - w3cUpAt >= W3CHealthUpGrace() || now < w3cUpAt);
 	channels = GetImmortalityModeChannels(AIM_Unconscious);
-	if (want && !w3cDown && !channels.Contains(AIC_Fistfight))
+	if (want)
 	{
-		SetImmortalityMode(AIM_Unconscious, AIC_Fistfight);
+		if (!channels.Contains(AIC_Fistfight))
+			SetImmortalityMode(AIM_Unconscious, AIC_Fistfight);
 		if (!w3cDownMode)
 			LogChannel('W3C', "W3C down mode on");
-		w3cDownMode = true;
+		w3cDownMode = true;  // also when the channel was on already (a save that kept it, T139 review)
 	}
-	else if (!want && !IsFistFightMinigameEnabled())
+	else
 		W3CDownModeOff();
 	// not a lost fist fight (vanilla knocks out and restores it by its own rules); a guard's knock-out in a session gets up at 30 % too
 	if (!w3cDown && w3cDownMode && !IsFistFightMinigameEnabled() && !IsAlive() && GetCurrentStateName() == 'Unconscious')
@@ -93,6 +114,7 @@ function W3CHealthTick(saving : bool) : int
 	else if (w3cDown && IsAlive() && GetCurrentStateName() != 'Unconscious')
 	{
 		w3cDown = false;
+		w3cUpAt = now;
 		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0);
 		LogChannel('W3C', "W3C up at " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " of "
 			+ FloatToStringPrec(GetStatMax(BCS_Vitality), 1));
@@ -102,11 +124,26 @@ function W3CHealthTick(saving : bool) : int
 	return 0;
 }
 
-// Takes our mode off (outside a session, a save starting); not while we are down: the Unconscious state needs it.
+// Takes the mode off (outside a session, a save starting), by the channel itself, not our field (w3cDownMode is not
+// saved, immortalityFlags is): also a mode a save kept. Not during the fist-fight minigame (vanilla's own) and not while
+// the player is down or dead (the Unconscious state needs it; a save cannot start then, vanilla's player_death lock).
 @addMethod(CR4Player)
 function W3CDownModeOff() : void
 {
-	if (!w3cDownMode || w3cDown)
+	var channels : array<EActorImmortalityChannel>;
+
+	if (IsFistFightMinigameEnabled())
+	{
+		w3cDownMode = false;  // the minigame's mode now, vanilla takes it off
+		return;
+	}
+	channels = GetImmortalityModeChannels(AIM_Unconscious);
+	if (!channels.Contains(AIC_Fistfight))
+	{
+		w3cDownMode = false;
+		return;
+	}
+	if (!IsAlive() || GetCurrentStateName() == 'Unconscious')
 		return;
 	SetImmortalityMode(AIM_None, AIC_Fistfight);
 	w3cDownMode = false;

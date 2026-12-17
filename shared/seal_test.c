@@ -41,7 +41,7 @@ int main(void)
     assert_key(0x0123456789ABCDEFull, "74b4882d12bc567d708c608b1639f6d958a1132a894ab55382f5f5a87dbf5ffa", 0x1561f545cd0f961full);
     assert_key(1, "6c24d2089b63c4bf8f248de5ec752ffc6f703461ef6b08607c141fa23b8ca5f5", 0x3f09ab93aedbf771ull);
 
-    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 16. Computed with an
+    /* One sealed STATE: key of the code above, instance 0x10..0x1f, counter 7, player 3, protocol 17. Computed with an
      * independent pure-Python XChaCha20-Poly1305 (RFC draft-irtf-cfrg-xchacha) over
      *   body = struct.pack("<5f4I5I", 1.5, -2.25, 100.0, 90.0, 3.5, 5, 1, 43201, 3,
      *           0, 0x11223344, 0, 0xAABBCCDD, 0)

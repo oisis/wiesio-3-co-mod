@@ -1348,6 +1348,8 @@ function W3CPuppetDespawn(id : int) : void
 	module = W3CPuppetOneliners();
 	if (module)
 		module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
+	if (w3cPuppetHealth.Size() > id)
+		w3cPuppetHealth[id] = -1;
 	W3CPuppetPin(id, false);
 	W3CPuppetDropHorse(id);
 	W3CPuppetDropBoat(id);

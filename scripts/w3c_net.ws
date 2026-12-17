@@ -355,6 +355,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 function OnSpawned(spawnData : SEntitySpawnData) : void
 {
 	wrappedMethod(spawnData);
+	W3CDownModeOff();  // T139: a save that kept our knock-out mode dies as vanilla's again, co-op on or off
 	// also when rejected or unreachable (the tick tells the player), and off with a relay (the options page can join)
 	if (W3C_Status() != 0 || W3C_NetReady() == 1)
 		AddTimer('W3CNetTick', 0.f, true);
