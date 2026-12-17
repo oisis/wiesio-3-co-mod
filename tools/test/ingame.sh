@@ -150,9 +150,10 @@ case $SCENARIO in
     # T158: player 1 (the authority) sends the pack, then quits at 110 s of its orbit (~75 s of the script's clock, after
     # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave; the notice after the 30 s of W3CPeerGoneTime)
     # T168: by Willi; dialog_host, we talk to him and the orbiter records our STATEs; dialog_member, the orbiter's STATEs
-    # carry W3C_STATE_SCENE (16) from 20 to 25 s and from 27 to 50 s (the second talk within 10 s: no notice)
+    # carry W3C_STATE_SCENE (16) from 20 to 25 s, 27 to 40 s (within 10 s of the first: no notice) and 45 to 55 s (a notice)
     dialog_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --seconds 86400) ;;
-    dialog_member) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --flags-at 20 16 --flags-at 25 0 --flags-at 27 16 --flags-at 50 0
+    dialog_member) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --flags-at 20 16 --flags-at 25 0 --flags-at 27 16 --flags-at 40 0
+        --flags-at 45 16 --flags-at 55 0
         --seconds 86400) ;;
     # T164: quest_host, we lead and the orbiter's QUEST is refused; quest_member, the orbiter leads and its QUEST is shown
     # (the title ids are those quest_host sends from the fixture: Q001's and its objective "go with Nilfgaardians")
@@ -446,8 +447,8 @@ check_nest_shared() {
 }
 
 # dialog_host: 20 or more of our STATEs at the orbiter carry W3C_STATE_SCENE (16), and 10 or more after them do not.
-# dialog_member: the orbiter's scene bit was shown with Willi's name, once (its second talk came within 10 s), and the
-# off logged once.
+# dialog_member: the orbiter's three talks: the first and third shown with Willi's name, the second (within 10 s of the
+# first) not; an off logged after each shown one.
 check_dialog() {
     if [[ $SCENARIO == dialog_host ]]; then
         awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
@@ -458,8 +459,8 @@ check_dialog() {
     local npc
     npc=$(sed -n "s/.*W3C-TEST-INFO by '\(.*\)'\r\{0,1\}\$/\1/p" "$SLOG" | head -1)
     [[ -n $npc ]] || { echo "no NPC name"; return 1; }
-    [[ $(grep -Fc "W3C peer 2 scene on: '$npc'" "$SLOG") == 1 ]] || { echo "not exactly one 'W3C peer 2 scene on: '$npc''"; return 1; }
-    [[ $(grep -c 'W3C peer 2 scene off' "$SLOG") == 1 ]] || { echo "not exactly one 'W3C peer 2 scene off' (the second talk within 10 s logs nothing)"; return 1; }
+    [[ $(grep -Fc "W3C peer 2 scene on: '$npc'" "$SLOG") == 2 ]] || { echo "not exactly two 'W3C peer 2 scene on: '$npc'' (three talks, the second within 10 s)"; return 1; }
+    [[ $(grep -c 'W3C peer 2 scene off' "$SLOG") == 2 ]] || { echo "not exactly two 'W3C peer 2 scene off'"; return 1; }
 }
 
 # quest_host: our QUESTs (the objective active, then done) reached the orbiter with the ids we sent, and its own were

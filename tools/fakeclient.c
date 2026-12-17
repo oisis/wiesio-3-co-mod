@@ -268,8 +268,8 @@ int main(int argc, char **argv)
     long orbit_to_at[4]; /* --orbit-to, up to 4 in rising seconds: from that second of the orbit on, that radius */
     double alt_speed = 0, alt_period = 0; /* --orbit-speed-alt V S: every S seconds it switches between both speeds */
     int orbit_tos = 0;
-    long flags_at[4];      /* --flags-at, up to 4 in rising seconds: from that second of its clock on, those flags */
-    uint32_t flags_to[4];
+    long flags_at[6];      /* --flags-at, up to 6 in rising seconds: from that second of its clock on, those flags */
+    uint32_t flags_to[6];
     int flags_ats = 0;
     long world_time = -1, world_weather = 0; /* --world: time of day in game seconds at the first STATE, weather code */
     long away_from = 0, away_to = 0, away_area = 0; /* --area-away: orbit seconds [from, to) in another area */
@@ -455,7 +455,7 @@ int main(int argc, char **argv)
             if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || !(alt_speed > 0) || !isfinite(alt_speed)
                 || !(alt_period >= 0.1) || !isfinite(alt_period))
                 return usage();
-        } else if (!strcmp(argv[i], "--flags-at") && i + 2 < argc && flags_ats < 4) {
+        } else if (!strcmp(argv[i], "--flags-at") && i + 2 < argc && flags_ats < 6) {
             char *end1, *end2;
             long at = strtol(argv[++i], &end1, 10);
             long f = strtol(argv[++i], &end2, 10);

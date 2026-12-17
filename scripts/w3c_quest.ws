@@ -195,7 +195,7 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 	}
 	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud())
 		return;  // the edge waits: a notice now would be lost, and the NPCs may not be there yet
-	inScene = present && W3C_PeerSeq(id) != 0 && (((int)W3C_Peer(id, 6)) & 16) != 0;
+	inScene = present && (((int)W3C_Peer(id, 6)) & 16) != 0;
 	if (inScene == w3cSceneOn[id])
 		return;
 	w3cSceneOn[id] = inScene;
