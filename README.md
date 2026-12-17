@@ -35,7 +35,7 @@ In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
   at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
   through a wall; the bitten player sees the bite on their screen.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.0 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.9.1 does not talk to 0.8.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 - Death in a session. A player who dies while in a session is knocked out instead: they lie for about 9 s and get up

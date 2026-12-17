@@ -177,6 +177,8 @@ static void parse_line(struct w3c_config *c, char *line)
 void config_init(struct w3c_config *c)
 {
     memset(c, 0, sizeof *c);
+    strcpy(c->relay, W3C_DEFAULT_RELAY);
+    c->relay_state = W3C_CFG_OK;
     c->port = W3C_DEFAULT_PORT;
 }
 

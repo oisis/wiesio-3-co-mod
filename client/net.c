@@ -467,10 +467,6 @@ void net_start(const struct w3c_config *c)
         log_line("net off: bad session");
         return;
     }
-    if (c->relay_state != W3C_CFG_OK) {
-        log_line("net off: no config");
-        return;
-    }
     session_id = c->session_state == W3C_CFG_OK ? c->session : 0;
     if (session_id != 0) {
         w3c_derive_keys(&keys, session_id);

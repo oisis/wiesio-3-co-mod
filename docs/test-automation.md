@@ -71,7 +71,7 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C-TEST FAIL <scenario>: <reason>` | scripts in test mode | scenario failed |
 | `config test=<name>` | plugin, `bin/x64_dx12/witcher3-coop.log` | test control file read, scenario `<name>` active |
 | `config test invalid` | plugin, same log | a `test=` value is not 1..31 chars of `[a-z0-9_-]`; no scenario runs |
-| `net off: no config` / `net off: bad relay\|port\|session` | plugin, same log | network disabled (no ini or no `relay=`, or a bad key); no thread started |
+| `net off: bad relay\|port\|session` | plugin, same log | network disabled (a bad key); no thread started |
 | `config relay=<name>:<port> session=<first 4 hex digits>...` | plugin, same log | network enabled with these settings; `<name>` is the `relay=` value, an IPv4 literal or a host name; the digits are the top 16 bits of the routing id derived from the code, never the code (nor the key) |
 | `relay <name> -> <a.b.c.d>` | plugin, same log | the network thread resolved `relay=` (a literal too) and sends there; again when the address changed (while unreachable the name is looked up at once and every 30 s). Every relay scenario needs `relay localhost -> 127.0.0.1` |
 | `relay <name> -> <a.b.c.d> rejected` | plugin, same log | the name resolved to 0.0.0.0/8, multicast or broadcast (a blocking resolver's answer); counts as not resolved |
