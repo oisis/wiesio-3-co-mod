@@ -47,7 +47,7 @@ titles from `GetLocStringById` in its own language. It never writes it to its ow
 - Tested on one machine: an objective activated in memory on the fixture save fires `OnQuestObjectiveEvent` at once
   (T163, `docs/re` §6.2; loading the save fires no `OnQuestEvent`), so the game as host sends a QUEST; the fakeclient
   as host sends one to the game (`quest_host`, `quest_member`).
-- Next, by risk: dialogs (2a), then the quest NPCs by tag, then join-in-progress.
+- Next, by risk: dialogs (2a), then join-in-progress (2b). Quest NPCs by tag are not needed (2b).
 
 ### 2a. Dialogs: members see that a player is talking, and to whom (T166 decided, T168)
 
@@ -64,6 +64,18 @@ carry. So:
   there is none (a cutscene, or another story point). Nothing else changes in the member's game.
 - Later, if the owner wants more: a "join the conversation" spectator view, or the choice's index; both need a check
   on two machines first (the same scene, the same choices).
+
+### 2b. Join in progress, and why no quest NPCs by tag (T170, T171)
+
+- A member that comes while the authority leads, or every member when a new player becomes the authority (the host
+  left), gets the authority's tracked quest and its highlighted objective once, as a QUEST with status 1, 3 s after
+  the authority first sees it: the member has the authority's STATE by then, so the QUEST is not refused as
+  `not-authority` (§2). The member shows it as the usual notice ("Player 1's quest X, new objective: Y"; " updated"
+  when no objective is highlighted). No protocol change. Tested by `quest_host` (the snapshot reaches the orbiter
+  before the other QUESTs).
+- Quest NPCs by tag (ROADMAP M5, T154) are not built: nothing in M6 needs an NPC's identity across machines. Quest
+  progress travels as title ids (§2); a dialog's NPC is named from the member's own world (2a); members never play
+  the host's scenes. They come back only with proposal 3, if a mirrored quest needs an NPC moved on members.
 
 ### 3. Later, only if a quest needs it: shared facts by a per-quest list
 

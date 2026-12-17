@@ -99,13 +99,16 @@ content without desync reports.
 
 Goal: the party plays the host's story together (`docs/m6-design.md`).
 - Quests move in the host's game only; members' saves get no quest facts, journal changes or quest rewards.
-- Members see the host's quest progress (journal events as notices), then dialog scenes with the host's choices.
-- Quest NPCs by tag (T154), join-in-progress later.
+- Members see the host's quest progress (journal events as notices; 0.8.0), who is talking to whom (0.9.0; the
+  host's choices are not injected into members' scenes, `docs/m6-design.md` 2a), and the host's tracked quest when
+  they join or the host changes (T170).
+- Quest NPCs by tag: not needed for M6 (`docs/m6-design.md` 2b).
 - Later, per quest and only if needed: the quest's facts mirrored to members at the same point of it.
 
-Spikes: the journal events on a fixture save, then injecting remote dialog choices.
+Status: built and tested on one machine (fakeclient); the two-machine exit is the owner's final acceptance (D8–D10,
+`docs/release-testing.md`). Spikes done: the journal events (T163), dialogs by script (T166).
 Exit: on two machines, a party plays a White Orchard quest through on the host's save; the member sees each journal
-update and the dialogs, and the member's own save gets no quest changes (facts, journal, quest rewards).
+update and who is talking, and the member's own save gets no quest changes (facts, journal, quest rewards).
 
 ### M7: PvP
 
