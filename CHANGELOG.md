@@ -5,6 +5,13 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
+- The launcher's problem report (Windows, Linux and Steam Deck) and `tools\launch\windows.cmd report` list the recent
+  crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
+  keeps with each crash stay on your PC.
+
+## 0.11.1
+
+- Every player and the relay need 0.11.1: the relay refuses 0.11.0. The public relay `w3pvp.oisis.pl` runs 0.11.1.
 - Linux and Steam Deck: `Witcher3Coop` is the same launcher window as on Windows (GTK 3, English or Polish). It finds
   the Steam copy and its Proton prefix, helps you get WitcherNativeBridge, installs, uninstalls, starts the game through
   Steam and writes the problem report. The install also sets the dinput8 override in the prefix, so
@@ -12,9 +19,6 @@ What changed for players in each release. Every player and the relay need the sa
   `out/launcher-cli` does the same from a terminal.
 - `tools/install.sh`, `tools/install.ps1` and `tools/install.cmd` are gone: the launcher is the only installer. It
   uninstalls what they installed.
-- The launcher's problem report (Windows, Linux and Steam Deck) and `tools\launch\windows.cmd report` list the recent
-  crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
-  keeps with each crash stay on your PC.
 
 ## 0.11.0
 
