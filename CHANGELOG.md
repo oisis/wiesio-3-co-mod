@@ -1,0 +1,37 @@
+# Changelog
+
+What changed for players in each release. Every player and the relay need the same version. Install and setup are in
+[docs/howto.md](docs/howto.md).
+
+## 0.9.1
+
+- The game connects to the public relay `w3pvp.oisis.pl` when `witcher3-coop.ini` has no `relay=` line, so most
+  players need no ini at all. Set `relay=` to use your own relay.
+- If networking is off, the options page now says so and points to `witcher3-coop.log`. It used to ask for a relay.
+- For self-hosting, the relay is published as the image `ghcr.io/oisis/witcher3-coop-relay`, with a Helm chart in
+  `deploy/`.
+
+## 0.9.0
+
+Protocol 20. It does not talk to 0.7.0.
+
+- Members see the host's quest progress as journal notices: a new quest, a new objective, a quest completed or failed.
+  Their own saves get no quest changes.
+- A player who joins a running session gets the host's tracked quest.
+- When someone is in a conversation or a cutscene, the others see "Player N is talking to" and the NPC's name.
+- Notices tell you who is in the session, who left and who leads after the host quits. Members let go of the host's
+  monsters at once.
+- The launch scripts write one report file for bug reports, with addresses and your user name removed.
+
+## 0.7.0
+
+Protocol 18. It does not talk to 0.2.0.
+
+- Monsters attack every player. A host's wolf or nest ghoul that is nearer another player chases and bites that player,
+  never through a wall.
+- Other players see your sword swings, the Yrden sign and bomb throws.
+- Dying in a session knocks you out instead: you get up after about 9 s with 30 % health.
+- Every player sees a wolf's knockdown, burning, bleeding and poison. Bombs thrown at another player's copy of a monster
+  reach the host.
+- A nest blown up by one player is gone for everyone, and its ghouls are shared.
+- Each player gets their own loot from a monster killed together.

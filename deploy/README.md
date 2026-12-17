@@ -34,7 +34,9 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
 
 ## Release
 
-1. Bump `VERSION` and `deploy/helm/witcher3-coop-relay/Chart.yaml` (`appVersion` = `VERSION`; chart `version` for any chart change); merge to `main`.
+1. Bump `VERSION` and `deploy/helm/witcher3-coop-relay/Chart.yaml` (`appVersion` = `VERSION`; chart `version` for any chart change)
+   and add a `## <VERSION>` section to `CHANGELOG.md` (what changed for players; the release page shows it, and the
+   release job fails without it); merge to `main`.
 2. Tag `v<VERSION>` on `main`. CI (`.github/workflows/build.yml`, job `image`) builds the image from the release zip
    and pushes `ghcr.io/oisis/witcher3-coop-relay:<VERSION>` (no `latest`).
 3. In `iac-ovh`: copy the chart over `charts/witcher3-coop-relay/` (same as kickabout) and set `chart_version` of
