@@ -3,8 +3,9 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.11.1
 
+- Every player and the relay need 0.11.1: the relay refuses 0.11.0. The public relay `w3pvp.oisis.pl` runs 0.11.1.
 - Linux and Steam Deck: `Witcher3Coop` is the same launcher window as on Windows (GTK 3, English or Polish). It finds
   the Steam copy and its Proton prefix, helps you get WitcherNativeBridge, installs, uninstalls, starts the game through
   Steam and writes the problem report. The install also sets the dinput8 override in the prefix, so
