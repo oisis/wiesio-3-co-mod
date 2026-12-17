@@ -452,13 +452,46 @@ void core_init(const char *app_dir, const char *pins, const char *docs, core_log
     parse_pins(pins ? pins : core_pins_builtin);
 }
 
-static const char *docs_dir(void)
+/* The Proton prefix of a Steam copy on Linux: <library>/steamapps/compatdata/292030/pfx for the game folder
+ * <library>/steamapps/common/The Witcher 3. Returns 0 for any other folder (Windows, Heroic, Lutris). */
+static int proton_prefix(const char *game, char *out)
+{
+    char p[SYS_PATH];
+    snprintf(p, sizeof p, "%s", game);
+    for (int up = 0; up < 2; up++) { /* the game folder's name, then common */
+        size_t n = strlen(p);
+        while (n > 1 && p[n - 1] == '/') {
+            p[--n] = '\0';
+        }
+        char *slash = strrchr(p, '/');
+        if (slash == NULL || (up == 1 && strcmp(slash + 1, "common") != 0)) {
+            return 0;
+        }
+        *slash = '\0';
+    }
+    return snprintf(out, SYS_PATH, "%s/compatdata/" CORE_APP_ID "/pfx", p) < SYS_PATH && sys_is_dir(out);
+}
+
+/* Documents/The Witcher 3: --docs, Windows' own, or the Proton prefix's; "" when there is none */
+static const char *docs_dir(const char *game)
 {
     static char dir[SYS_PATH];
+    char pfx[SYS_PATH];
     if (g_docs[0] != '\0') {
         return g_docs;
     }
-    return sys_docs_dir(dir, sizeof dir) ? dir : "";
+    if (sys_docs_dir(dir, sizeof dir)) {
+        return dir;
+    }
+    return proton_prefix(game, pfx) ? join(dir, pfx, "drive_c/users/steamuser/Documents/The Witcher 3") : "";
+}
+
+/* msvcp140.dll the game loads: Windows' own or the Proton prefix's. Returns 0 when there is none to check. */
+static int runtime_dll(const char *game, char *out)
+{
+    char pfx[SYS_PATH];
+    return sys_runtime_dll(out, SYS_PATH) ||
+           (proton_prefix(game, pfx) && join(out, pfx, "drive_c/windows/system32/msvcp140.dll")[0] != '\0');
 }
 
 /* ---- game folder */
@@ -739,13 +772,13 @@ void core_status(const char *game, struct core_status *st)
     memset(st, 0, sizeof *st);
     st->exe = core_exe_stamp(join(p, game, BIN "/witcher3.exe"), &st->stamp) ? st->stamp == W3C_EXE_TIMESTAMP : -1;
     st->runtime = -1;
-    if (sys_runtime_dll(p, sizeof p)) {
+    if (runtime_dll(game, p)) {
         st->runtime = core_dll_version(p, &st->rt_major, &st->rt_minor) && runtime_ok(st->rt_major, st->rt_minor);
     }
     const struct pin *w = wnb_pin();
     st->wnb = w && sys_exists(pin_zip(p, w)) ? (sha_matches(p, w->sha) ? 1 : -1) : 0;
     installed_version(game, st->installed, sizeof st->installed);
-    st->disabled = mod_disabled(join(p, docs_dir(), "mods.settings"));
+    st->disabled = mod_disabled(join(p, docs_dir(game), "mods.settings"));
 }
 
 /* ---- install and uninstall (tools/install.ps1) */
@@ -1062,9 +1095,11 @@ int core_install(const char *game, int dry)
     char p[SYS_PATH], q[SYS_PATH];
 
     /* WitcherNativeBridge 2.0.2 is built with MSVC 14.40 and crashes on an older VC++ runtime (docs/re/native-bridge.md) */
-    const char *fix = "\nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe";
-    if (!sys_runtime_dll(p, sizeof p)) {
-        info("skip runtime check (not Windows)");
+    const char *fix = sys_runtime_dll(p, sizeof p)
+                          ? "\nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe"
+                          : "\nfix: protontricks " CORE_APP_ID " -q vcrun2022";
+    if (!runtime_dll(g_game, p)) {
+        info("skip runtime check (no Proton prefix next to the game)");
     } else {
         int major, minor;
         if (!sys_exists(p)) {
@@ -1166,7 +1201,7 @@ int core_install(const char *game, int dry)
         }
     }
     /* The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled. */
-    if (mod_disabled(join(p, docs_dir(), "mods.settings"))) {
+    if (mod_disabled(join(p, docs_dir(g_game), "mods.settings"))) {
         info("warning: the game has disabled the mod in '%s'; delete that section (or the file) to re-enable it", p);
     }
     return CORE_OK;
@@ -1379,16 +1414,22 @@ static void report_line(FILE *f, const struct names *names, const char *line)
     }
     a.n = 0;
     put(&a, "", 0);
-    for (const char *s = b.p ? b.p : ""; *s != '\0';) { /* ([\\/])Users([\\/])[^\\/"]+, any case */
-        size_t user = (*s == '\\' || *s == '/') && ieq_n(s + 1, "users", 5) && (s[6] == '\\' || s[6] == '/')
-                          ? strcspn(s + 7, "\\/\"")
-                          : 0;
+    /* ([\\/])(Users|home)([\\/])[^\\/"]+, any case, and the user's name as a whole path component (a library under
+     * /run/media/<user>) */
+    const char *me = sys_user_name();
+    size_t me_len = strlen(me);
+    for (const char *s = b.p ? b.p : ""; *s != '\0';) {
+        int sep = *s == '\\' || *s == '/';
+        size_t word = sep && ieq_n(s + 1, "users", 5) ? 5 : sep && ieq_n(s + 1, "home", 4) ? 4 : 0;
+        size_t user = word && (s[1 + word] == '\\' || s[1 + word] == '/') ? strcspn(s + 2 + word, "\\/\"") : 0;
         if (user > 0) {
-            put(&a, s, 1);
-            put(&a, "Users", 5);
-            put(&a, s + 6, 1);
+            put(&a, s, 2 + word);
             put(&a, "USER", 4);
-            s += 7 + user;
+            s += 2 + word + user;
+        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && (s[1 + me_len] == '\\' || s[1 + me_len] == '/')) {
+            put(&a, s, 1);
+            put(&a, "USER", 4);
+            s += 1 + me_len;
         } else {
             put(&a, s++, 1);
         }
@@ -1429,7 +1470,7 @@ static void section(FILE *f, const struct names *names, const char *title, const
 int core_report(const char *game, char *out, size_t cap)
 {
     char bin[SYS_PATH], p[SYS_PATH], line[SYS_PATH + 64], stamp[32], utc[32];
-    const char *docs = docs_dir();
+    const char *docs = docs_dir(game);
     if (docs[0] == '\0') {
         return fail(0, "no Documents folder for the report");
     }
@@ -1487,7 +1528,7 @@ int core_play(const char *game)
 {
     char root[SYS_PATH], exe[SYS_PATH], bin[SYS_PATH];
     if (core_is_steam(game, root, sizeof root)) {
-        return sys_start(join(exe, root, "steam.exe"), "-applaunch " CORE_APP_ID " --launcher-skip -debugscripts", NULL);
+        return sys_start_steam(root, "-applaunch " CORE_APP_ID " --launcher-skip -debugscripts");
     }
     /* The exe takes no --launcher-* flags, those belong to REDprelauncher. */
     return sys_start(join(exe, game, BIN "/witcher3.exe"), "-debugscripts", join(bin, game, BIN));

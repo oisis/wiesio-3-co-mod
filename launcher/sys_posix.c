@@ -1,13 +1,17 @@
-/* sys.h on Linux. Phase 1 needs the file calls only (the command-line build the tests run); the store, download and
- * launch calls answer "none" until the Linux window (Phase 2) brings Steam, Proton and curl. */
+/* sys.h on Linux and the Steam Deck: Steam with Proton (tools/launch/linux.sh), curl for downloads, xdg-open for
+ * pages and folders. The game's Windows side (runtime, Documents) lives in the Proton prefix, which core.c finds. */
 #define _DEFAULT_SOURCE
 #include <dirent.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <pwd.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include "sys.h"
@@ -102,15 +106,225 @@ const char *sys_os_name(void)
     return name;
 }
 
-/* Phase 2 */
-int sys_download(const char *url, const char *dest) { return (void)url, (void)dest, g_err = 0; }
+static const char *home(void)
+{
+    const char *h = getenv("HOME");
+    struct passwd *pw = h && h[0] ? NULL : getpwuid(getuid());
+    return h && h[0] ? h : pw ? pw->pw_dir : "";
+}
+
+const char *sys_user_name(void)
+{
+    struct passwd *pw = getpwuid(getuid());
+    const char *u = pw ? pw->pw_name : getenv("USER");
+    return u ? u : "";
+}
+
+/* Runs argv[0] from PATH, in dir (NULL: here). wait: until it exits, then 1 for exit code 0; otherwise detached (its
+ * own session, never a zombie of ours), 1 once it started. */
+static int spawn(char *const argv[], const char *dir, int wait)
+{
+    int fds[2];
+    if (pipe(fds) != 0) {
+        return 0;
+    }
+    fcntl(fds[1], F_SETFD, FD_CLOEXEC); /* closed by a successful exec: the parent reads 0 bytes */
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fds[0]);
+        if (!wait && (setsid() < 0 || fork() != 0)) {
+            _exit(0);
+        }
+        if (dir == NULL || chdir(dir) == 0) {
+            execvp(argv[0], argv);
+        }
+        char e = 1;
+        (void)!write(fds[1], &e, 1);
+        _exit(127);
+    }
+    close(fds[1]);
+    char e;
+    ssize_t failed = pid > 0 ? read(fds[0], &e, 1) : 1;
+    close(fds[0]);
+    int status = 0;
+    if (pid > 0) {
+        waitpid(pid, &status, 0);
+    }
+    return failed == 0 && (!wait || (WIFEXITED(status) && WEXITSTATUS(status) == 0));
+}
+
+int sys_download(const char *url, const char *dest)
+{
+    FILE *f = sys_fopen(dest, "wb"); /* a denied folder shows here, not as a curl error */
+    if (f == NULL) {
+        return 0;
+    }
+    fclose(f);
+    char *argv[] = {"curl", "-fsSL", "--proto", "=https", "-o", (char *)dest, (char *)url, NULL};
+    return spawn(argv, NULL, 1);
+}
+
+/* the process list as Proton shows it: argv[0] is the Windows path; the main thread is renamed, so comm will not do */
+static int read_proc(const char *pid, const char *what, char *out, size_t cap)
+{
+    char p[64];
+    snprintf(p, sizeof p, "/proc/%s/%s", pid, what);
+    int fd = open(p, O_RDONLY | O_CLOEXEC);
+    ssize_t n = fd >= 0 ? read(fd, out, cap - 1) : -1;
+    if (fd >= 0) {
+        close(fd);
+    }
+    out[n > 0 ? n : 0] = '\0';
+    return n > 0 ? (int)n : 0;
+}
+
+/* calls fn for each process; stops at the first fn that returns 1 */
+static int any_process(int (*fn)(const char *pid, const void *arg), const void *arg)
+{
+    DIR *d = opendir("/proc");
+    struct dirent *e;
+    int found = 0;
+    while (d != NULL && !found && (e = readdir(d)) != NULL) {
+        found = e->d_name[0] >= '1' && e->d_name[0] <= '9' && fn(e->d_name, arg);
+    }
+    if (d != NULL) {
+        closedir(d);
+    }
+    return found;
+}
+
+static int is_game(const char *pid, const void *arg)
+{
+    (void)arg;
+    char cmd[4096];
+    read_proc(pid, "cmdline", cmd, sizeof cmd);
+    const char *base = cmd;
+    for (const char *c = cmd; *c; c++) {
+        if (*c == '/' || *c == '\\') {
+            base = c + 1;
+        }
+    }
+    return strcasecmp(base, "witcher3.exe") == 0;
+}
+
+int sys_game_running(void) { return any_process(is_game, NULL); }
+
+static int serves_prefix(const char *pid, const void *prefix)
+{
+    char comm[64], env[65536];
+    if (!read_proc(pid, "comm", comm, sizeof comm) || strcmp(comm, "wineserver\n") != 0) {
+        return 0;
+    }
+    int n = read_proc(pid, "environ", env, sizeof env);
+    for (const char *v = env; v < env + n; v += strlen(v) + 1) {
+        if (strncmp(v, "WINEPREFIX=", 11) == 0) {
+            return sys_same_dir(v + 11, prefix);
+        }
+    }
+    return 0;
+}
+
+int sys_prefix_busy(const char *prefix) { return any_process(serves_prefix, prefix); }
+
+int sys_steam_root(char *out, size_t cap)
+{
+    static const char *const dirs[] = {".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"};
+    const char *env = getenv("STEAM_ROOT");
+    if (env != NULL && env[0] != '\0') {
+        return snprintf(out, cap, "%s", env) < (int)cap;
+    }
+    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+        char vdf[SYS_PATH];
+        snprintf(out, cap, "%s/%s", home(), dirs[i]);
+        snprintf(vdf, sizeof vdf, "%s/steamapps/libraryfolders.vdf", out);
+        if (sys_exists(vdf)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* XDG_DOWNLOAD_DIR from user-dirs.dirs ("$HOME/Pobrane" on a Polish desktop), else ~/Downloads */
+int sys_downloads_dir(char *out, size_t cap)
+{
+    char conf[SYS_PATH], line[SYS_PATH];
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    if (xdg != NULL && xdg[0] != '\0') {
+        snprintf(conf, sizeof conf, "%s/user-dirs.dirs", xdg);
+    } else {
+        snprintf(conf, sizeof conf, "%s/.config/user-dirs.dirs", home());
+    }
+    snprintf(out, cap, "%s/Downloads", home());
+    FILE *f = fopen(conf, "r");
+    while (f != NULL && fgets(line, sizeof line, f) != NULL) {
+        char *v = strncmp(line, "XDG_DOWNLOAD_DIR=\"", 18) == 0 ? line + 18 : NULL, *end = v ? strchr(v, '"') : NULL;
+        if (end != NULL) {
+            *end = '\0';
+            if (strncmp(v, "$HOME/", 6) == 0) {
+                snprintf(out, cap, "%s/%s", home(), v + 6);
+            } else if (v[0] == '/') {
+                snprintf(out, cap, "%s", v);
+            }
+        }
+    }
+    if (f != NULL) {
+        fclose(f);
+    }
+    return sys_is_dir(out);
+}
+
+/* lead, then args split at spaces (ours never need quoting) */
+static int start_words(char *const lead[], const char *args, const char *dir)
+{
+    char buf[1024], *argv[24];
+    int n = 0;
+    for (; lead[n] != NULL; n++) {
+        argv[n] = lead[n];
+    }
+    snprintf(buf, sizeof buf, "%s", args);
+    for (char *w = strtok(buf, " "); w != NULL && n < 23; w = strtok(NULL, " ")) {
+        argv[n++] = w;
+    }
+    argv[n] = NULL;
+    return spawn(argv, dir, 0);
+}
+
+int sys_start(const char *program, const char *args, const char *dir)
+{
+    char *lead[] = {(char *)program, NULL};
+    return start_words(lead, args, dir);
+}
+
+int sys_start_steam(const char *steam_root, const char *args)
+{
+    (void)steam_root; /* the steam command knows where it lives */
+    char *steam[] = {"steam", NULL}, *info[] = {"flatpak", "info", "com.valvesoftware.Steam", NULL},
+         *flat[] = {"flatpak", "run", "com.valvesoftware.Steam", NULL};
+    return start_words(steam, args, NULL) || (spawn(info, NULL, 1) && start_words(flat, args, NULL));
+}
+
+void sys_open_url(const char *url)
+{
+    char *argv[] = {"xdg-open", (char *)url, NULL};
+    if (strncmp(url, "https://", 8) == 0) {
+        spawn(argv, NULL, 0);
+    }
+}
+
+void sys_show_file(const char *path)
+{
+    char dir[SYS_PATH];
+    snprintf(dir, sizeof dir, "%s", path);
+    char *slash = strrchr(dir, '/');
+    if (slash != NULL && slash > dir) {
+        *slash = '\0';
+    }
+    char *argv[] = {"xdg-open", dir, NULL};
+    spawn(argv, NULL, 0);
+}
+
+/* the game's Windows side is in the Proton prefix (core.c); GOG and Epic are Windows stores */
 int sys_runtime_dll(char *out, size_t cap) { return (void)out, (void)cap, 0; }
-int sys_game_running(void) { return 0; }
-int sys_steam_root(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_gog_game(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_epic_dir(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_docs_dir(char *out, size_t cap) { return (void)out, (void)cap, 0; }
-int sys_downloads_dir(char *out, size_t cap) { return (void)out, (void)cap, 0; }
-int sys_start(const char *program, const char *args, const char *dir) { return (void)program, (void)args, (void)dir, 0; }
-void sys_open_url(const char *url) { (void)url; }
-void sys_show_file(const char *path) { (void)path; }

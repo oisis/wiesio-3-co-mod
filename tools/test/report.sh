@@ -71,17 +71,21 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=
 grep -q '(none)' "$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)" || fail "windows.ps1: no report without ini and logs"
 echo "PASS report windows.ps1"
 
-# The launcher (out/launcher-cli: the core of Witcher3Coop.exe): --game and --docs
+# The launcher (out/launcher-cli, the core of both windows): a fake Steam root as for linux.sh, Documents in the prefix
 lc=$tmp/launcher
-fake_logs "$lc/docs" "$lc/game/bin/x64_dx12"
-printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$lc/docs/scriptslog.txt"
-out/launcher-cli --docs "$lc/docs" --game "$lc/game" report >/dev/null
-report=$(ls "$lc/docs"/witcher3-coop-report-*.txt)
+game="$lc/steamapps/common/The Witcher 3" docs="$lc/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$lc" >"$lc.vdf"
+fake_logs "$docs" "$game/bin/x64_dx12"
+mv "$lc.vdf" "$lc/steamapps/libraryfolders.vdf"
+touch "$lc/steamapps/appmanifest_292030.acf" "$game/bin/x64_dx12/witcher3.exe"
+printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$docs/scriptslog.txt"
+STEAM_ROOT=$lc out/launcher-cli report >/dev/null
+report=$(ls "$docs"/witcher3-coop-report-*.txt)
 check "$report"
-for leak in 'Alice Smith' 'users/alice'; do  # the Windows rules; /home (Proton) comes with the Linux window
+for leak in 'Alice Smith' 'users/alice' /home/alice 'home\alice' "/run/media/$(id -un)/"; do
     ! grep -qF "$leak" "$report" || fail "'$leak' (user) is in $report"
 done
-rm -r "$lc/docs" "$lc/game/bin/x64_dx12/"*
-out/launcher-cli --docs "$lc/docs" --game "$lc/game" report >/dev/null
-grep -q '(none)' "$(ls "$lc/docs"/witcher3-coop-report-*.txt)" || fail "launcher: no report without ini and logs"
+rm -r "$docs" "$game/bin/x64_dx12/"{witcher3-coop.*,dinput8.log}
+STEAM_ROOT=$lc out/launcher-cli report >/dev/null
+grep -q '(none)' "$(ls "$docs"/witcher3-coop-report-*.txt)" || fail "launcher: no report without ini and logs"
 echo "PASS report launcher"

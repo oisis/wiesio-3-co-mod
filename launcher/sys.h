@@ -41,8 +41,13 @@ int sys_docs_dir(char *out, size_t cap);
 int sys_downloads_dir(char *out, size_t cap);
 /* Starts program with args (one string, already quoted) in dir (NULL: inherit). Returns 1 when it started. */
 int sys_start(const char *program, const char *args, const char *dir);
+/* Steam (in steam_root on Windows; steam or its flatpak on Linux) with args. Returns 1 when it started. */
+int sys_start_steam(const char *steam_root, const char *args);
+/* 1 while a Wine server runs for that prefix (it rewrites user.reg when it stops) */
+int sys_prefix_busy(const char *prefix);
 void sys_open_url(const char *url);
 void sys_show_file(const char *path); /* the folder, with the file selected */
 const char *sys_os_name(void);
+const char *sys_user_name(void); /* "" where the report needs no extra rule (Windows: the Users folder) */
 
 #endif

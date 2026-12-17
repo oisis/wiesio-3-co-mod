@@ -106,6 +106,21 @@ static void test_pins(void)
     assert(strstr(g_pins_bad, "bad destination") != NULL);
 }
 
+static void test_prefix(void) /* Proton's prefix next to a Steam library's game folder; none for other folders */
+{
+    char game[SYS_PATH], p[SYS_PATH], want[SYS_PATH];
+    put_text("lib/steamapps/common/The Witcher 3/x", "");
+    put_text("lib/steamapps/compatdata/292030/pfx/x", "");
+    put_text("heroic/The Witcher 3/x", "");
+    snprintf(want, sizeof want, "%s/lib/steamapps/compatdata/292030/pfx", g_tmp);
+    assert(proton_prefix(join(game, g_tmp, "lib/steamapps/common/The Witcher 3"), p) && strcmp(p, want) == 0);
+    assert(proton_prefix(join(game, g_tmp, "lib/steamapps/common/The Witcher 3//"), p) && strcmp(p, want) == 0);
+    assert(!proton_prefix(join(game, g_tmp, "heroic/The Witcher 3"), p));
+    assert(!proton_prefix("The Witcher 3", p));
+    assert(runtime_dll(join(game, g_tmp, "lib/steamapps/common/The Witcher 3"), p) &&
+           strcmp(p, strcat(want, "/drive_c/windows/system32/msvcp140.dll")) == 0);
+}
+
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
 {
     static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
@@ -143,6 +158,7 @@ int main(void)
     test_epic();
     test_versions();
     test_pins();
+    test_prefix();
     test_read_text();
     test_texts();
     char cmd[300];

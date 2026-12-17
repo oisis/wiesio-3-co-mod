@@ -148,4 +148,27 @@ if cli wnb-import "$tmp/downloads/WitcherNativeBridge-old.zip" >"$tmp/log" 2>&1;
 cli wnb-import "$tmp/bridge-copy.zip" >"$tmp/log" || fail "wnb-import failed: $(cat "$tmp/log")"
 cmp -s "$tmp/bridge.zip" "$repo/vendor/bridge-2.0.zip" || fail "wnb-import did not copy the bridge"
 cli status | grep -qx 'wnb      2.0 ready' || fail "status after wnb-import"
+
+# Linux: the game found through Steam (STEAM_ROOT), the VC++ runtime and mods.settings in its Proton prefix
+st=$tmp/steam sgame="$tmp/steam/steamapps/common/The Witcher 3" pfx=$tmp/steam/steamapps/compatdata/292030/pfx
+mkdir -p "$sgame/bin/x64_dx12" "$pfx/drive_c/windows/system32" "$pfx/drive_c/users/steamuser/Documents/The Witcher 3"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$st" >"$st/steamapps/libraryfolders.vdf"
+touch "$st/steamapps/appmanifest_292030.acf"
+echo exe >"$sgame/bin/x64_dx12/witcher3.exe"
+steam_cli() { STEAM_ROOT=$st out/launcher-cli --app "$repo" --pins "$repo/tools/third_party.txt" "$@"; }
+msvcp() {  # $1: minor version of a fake msvcp140.dll 14.x
+    python3 -I -c 'import struct, sys; sys.stdout.buffer.write(bytes(16) + struct.pack("<IIII", 0xFEEF04BD, 0x10000, 14 << 16 | int(sys.argv[1]), 0))' "$1" \
+        >"$pfx/drive_c/windows/system32/msvcp140.dll"
+}
+steam_cli find | grep -qxF "game     $sgame" || fail "find through STEAM_ROOT: $(steam_cli find)"
+if steam_cli install >"$tmp/log" 2>&1; then fail "install without a VC++ runtime in the prefix did not abort"; fi
+grep -q 'protontricks 292030 -q vcrun2022' "$tmp/log" || fail "no protontricks hint: $(cat "$tmp/log")"
+msvcp 38
+if steam_cli install >"$tmp/log" 2>&1; then fail "install with msvcp140 14.38 did not abort"; fi
+msvcp 42
+steam_cli status | grep -qx 'runtime  14.42 ok' || fail "status: runtime in the prefix: $(steam_cli status)"
+printf '[modWitcher3Coop]\nEnabled=false\n' >"$pfx/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings"
+steam_cli install >"$tmp/log" || fail "install into the Steam copy failed: $(cat "$tmp/log")"
+grep -q 'warning: the game has disabled the mod' "$tmp/log" || fail "mods.settings in the prefix not read: $(cat "$tmp/log")"
+steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
 echo "launcher ok"

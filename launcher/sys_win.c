@@ -291,6 +291,15 @@ int sys_start(const char *program, const char *args, const char *dir)
     return (INT_PTR)ShellExecuteW(NULL, L"open", wide(program, p), a, dir ? wide(dir, d) : NULL, SW_SHOWNORMAL) > 32;
 }
 
+int sys_start_steam(const char *steam_root, const char *args)
+{
+    char exe[SYS_PATH];
+    return snprintf(exe, sizeof exe, "%s/steam.exe", steam_root) < (int)sizeof exe && sys_start(exe, args, NULL);
+}
+
+int sys_prefix_busy(const char *prefix) { return (void)prefix, 0; }
+const char *sys_user_name(void) { return ""; }
+
 void sys_open_url(const char *url)
 {
     wchar_t u[SYS_PATH];
