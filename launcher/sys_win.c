@@ -6,6 +6,7 @@
 #include <tlhelp32.h>
 #include <winhttp.h>
 
+#include <errno.h>
 #include <string.h>
 #include <wchar.h>
 
@@ -55,6 +56,9 @@ FILE *sys_fopen(const char *path, const char *mode)
     MultiByteToWideChar(CP_UTF8, 0, mode, -1, m, 8);
     FILE *f = _wfopen(wide(path, p), m);
     ok(f != NULL);
+    if (f == NULL && errno == EACCES) { /* the CRT documents errno, not the last error */
+        g_err = ERROR_ACCESS_DENIED;
+    }
     return f;
 }
 
@@ -140,8 +144,8 @@ int sys_download(const char *url, const char *dest)
     c.dwHostNameLength = 256;
     c.lpszUrlPath = path;
     c.dwUrlPathLength = SYS_PATH;
-    MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH);
-    if (!WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
+    g_err = 0; /* a failed download is not a denied write unless writing the file says so */
+    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0 || !WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
         return 0;
     }
     HINTERNET s = WinHttpOpen(L"witcher3-coop-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,

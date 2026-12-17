@@ -106,6 +106,19 @@ static void test_pins(void)
     assert(strstr(g_pins_bad, "bad destination") != NULL);
 }
 
+static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
+{
+    static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
+    put_file("u16.txt", u16, sizeof u16);
+    put_text("u8.txt", "\xef\xbb\xbf" "b");
+    char p[SYS_PATH], *t = read_text(join(p, g_tmp, "u16.txt"));
+    assert(t != NULL && strcmp(t, "a\xc4\x85\n\xf0\x9f\x98\x80") == 0); /* a, a-ogonek, newline, U+1F600 */
+    free(t);
+    t = read_text(join(p, g_tmp, "u8.txt"));
+    assert(t != NULL && strcmp(t, "b") == 0);
+    free(t);
+}
+
 static void test_texts(void) /* every language has every text, and the same printf arguments as English */
 {
     for (int l = 0; l < LANG_COUNT; l++) {
@@ -130,6 +143,7 @@ int main(void)
     test_epic();
     test_versions();
     test_pins();
+    test_read_text();
     test_texts();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);

@@ -25,7 +25,7 @@ static const char *const *T = UI_TEXT[L_EN];
 static int g_lang;
 static HWND g_window, g_folder, g_log;
 static HFONT g_font;
-static int g_dpi = 96, g_busy;
+static int g_dpi = 96, g_busy, g_elevated; /* g_elevated: restarted as administrator */
 static int g_state[S_COUNT];
 static struct core_status g_st;
 static int g_game_ok;
@@ -57,6 +57,10 @@ static void log_line(const char *line)
     }
     MSG msg; /* keep the window painted during long steps; g_busy keeps the buttons from running twice */
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
+        if (msg.message == WM_QUIT) { /* for the main loop */
+            PostQuitMessage((int)msg.wParam);
+            break;
+        }
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
@@ -105,6 +109,7 @@ static void refresh(void)
         set_status(i, NEUTRAL, "");
     }
     if (!g_game_ok) {
+        memset(&g_st, 0, sizeof g_st);
         set_status(S_GAME, BAD, T[T_GAME_NONE]);
     } else {
         set_status(S_GAME, GOOD, core_is_steam(game, steam, sizeof steam) ? T[T_GAME_STEAM] : T[T_GAME_OTHER]);
@@ -131,11 +136,13 @@ static void refresh(void)
             set_status(S_MOD, GOOD, text);
         }
     }
-    EnableWindow(GetDlgItem(g_window, ID_GET_VC), g_game_ok && g_st.runtime == 0);
-    EnableWindow(GetDlgItem(g_window, ID_INSTALL), g_game_ok);
-    EnableWindow(GetDlgItem(g_window, ID_UNINSTALL), g_game_ok && g_st.installed[0] != '\0');
-    EnableWindow(GetDlgItem(g_window, ID_PLAY), g_game_ok);
-    EnableWindow(GetDlgItem(g_window, ID_REPORT), g_game_ok);
+    if (!g_busy) {
+        EnableWindow(GetDlgItem(g_window, ID_GET_VC), g_game_ok && g_st.runtime == 0);
+        EnableWindow(GetDlgItem(g_window, ID_INSTALL), g_game_ok);
+        EnableWindow(GetDlgItem(g_window, ID_UNINSTALL), g_game_ok && g_st.installed[0] != '\0');
+        EnableWindow(GetDlgItem(g_window, ID_PLAY), g_game_ok);
+        EnableWindow(GetDlgItem(g_window, ID_REPORT), g_game_ok);
+    }
     InvalidateRect(g_window, NULL, TRUE);
 }
 
@@ -163,13 +170,13 @@ static void show_result(int r)
     };
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
-            wchar_t exe[SYS_PATH], args[SYS_PATH + 16], *dir = wide(game_dir());
+            wchar_t exe[SYS_PATH], args[SYS_PATH + 32], *dir = wide(game_dir());
             size_t n = wcslen(dir);
             while (n > 0 && (dir[n - 1] == L'\\' || dir[n - 1] == L'/')) { /* \" would escape the quote */
                 dir[--n] = 0;
             }
             GetModuleFileNameW(NULL, exe, SYS_PATH);
-            swprintf(args, SYS_PATH + 16, L"--game \"%ls\"", dir);
+            swprintf(args, SYS_PATH + 32, L"--elevated --game \"%ls\"", dir);
             if ((INT_PTR)ShellExecuteW(g_window, L"runas", exe, args, NULL, SW_SHOWNORMAL) > 32) {
                 DestroyWindow(g_window);
             }
@@ -243,6 +250,10 @@ static void get_wnb(void)
             return;
         }
         r = have ? core_wnb_search(downloads, zip, sizeof zip) : 0;
+        if (r < 0) {
+            snprintf(text, sizeof text, T[T_WNB_OTHER], core_wnb_version());
+            message(text, MB_OK | MB_ICONWARNING);
+        }
     }
     if (r != 1 && !pick_zip(zip, sizeof zip)) {
         return;
@@ -280,6 +291,10 @@ static void uninstall(void)
 static void play(void)
 {
     char text[512];
+    if (g_elevated) { /* the game, its saves and Steam belong to the player, not to the administrator */
+        message(T[T_PLAY_ELEVATED], MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     refresh(); /* the folder as it is now */
     if (g_st.installed[0] == '\0') {
         message(T[T_NOT_INSTALLED], MB_OK | MB_ICONINFORMATION);
@@ -369,6 +384,7 @@ static void create_children(void)
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_INSTALL, m + 2 * (bw + 8), 192, bw, 32);
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_UNINSTALL, m + 3 * (bw + 8), 192, bw, 32);
     g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 236, w, 250);
+    SendMessageW(g_log, EM_SETLIMITTEXT, 0, 0); /* past the default 30000 characters */
     child(L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, m, 498, 220, 40);
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 150, 30);
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 396, 504, 100, 30);
@@ -425,7 +441,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     g_lang = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_POLISH ? L_PL : L_EN;
     T = UI_TEXT[g_lang];
 
-    /* the release folder is the one this exe is in; --game <dir> comes from the elevated restart */
+    /* the release folder is the one this exe is in; --elevated --game <dir> come from the elevated restart */
     wchar_t exe[SYS_PATH];
     char app[SYS_PATH] = ".", game[SYS_PATH] = "";
     DWORD len = GetModuleFileNameW(NULL, exe, SYS_PATH);
@@ -438,10 +454,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
     int argc;
     wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    for (int i = 1; argv != NULL && i + 1 < argc; i++) {
-        if (wcscmp(argv[i], L"--game") == 0) {
+    for (int i = 1; argv != NULL && i < argc; i++) {
+        if (i + 1 < argc && wcscmp(argv[i], L"--game") == 0) {
             WideCharToMultiByte(CP_UTF8, 0, argv[i + 1], -1, game, sizeof game, NULL, NULL);
         }
+        g_elevated |= wcscmp(argv[i], L"--elevated") == 0;
     }
     LocalFree(argv);
     core_init(app, NULL, NULL, log_line);

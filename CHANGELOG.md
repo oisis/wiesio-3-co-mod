@@ -5,10 +5,10 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
-- Windows: `Witcher3Coop.exe`, one window for everything. It finds the game in Steam, GOG or Epic (or the folder you
-  pick), shows whether the game version, the VC++ runtime, WitcherNativeBridge and the mod are in order, helps you get
-  WitcherNativeBridge from Nexus Mods, installs, uninstalls, starts the game and writes the problem report. English and
-  Polish. The scripts in `tools\` still work and install the same files.
+- Windows: `Witcher3Coop.exe` does the whole setup in one window, in English or Polish. It finds the game in Steam, GOG
+  or Epic (or the folder you pick), shows whether the game version, the VC++ runtime, WitcherNativeBridge and the mod
+  are in order, helps you get WitcherNativeBridge from Nexus Mods, installs, uninstalls, starts the game and writes the
+  problem report. The scripts in `tools\` still work and install the same files.
 
 ## 0.10.0
 

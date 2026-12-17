@@ -103,7 +103,7 @@ const char *sys_os_name(void)
 }
 
 /* Phase 2 */
-int sys_download(const char *url, const char *dest) { return (void)url, (void)dest, 0; }
+int sys_download(const char *url, const char *dest) { return (void)url, (void)dest, g_err = 0; }
 int sys_runtime_dll(char *out, size_t cap) { return (void)out, (void)cap, 0; }
 int sys_game_running(void) { return 0; }
 int sys_steam_root(char *out, size_t cap) { return (void)out, (void)cap, 0; }

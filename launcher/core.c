@@ -829,10 +829,20 @@ static int remove_install(void)
     return result;
 }
 
+/* join() turns a path too long into "", and "" plus ".w3c-tmp" would name a file in the working directory: every
+ * path the install builds is the game or release folder plus at most 600 bytes */
+static int paths_fit(const char *dir)
+{
+    return strlen(dir) + 600 < SYS_PATH && strlen(g_app) + 600 < SYS_PATH;
+}
+
 static int begin(const char *game, int dry)
 {
     g_dry = dry;
     snprintf(g_game, sizeof g_game, "%s", game ? game : "");
+    if (!paths_fit(g_game)) {
+        return fail(CORE_FAIL, "folder path too long: %s", g_game);
+    }
     if (!core_check_game(g_game)) {
         return fail(CORE_BAD_GAME, "no bin/x64_dx12/witcher3.exe in '%s'", g_game);
     }
@@ -1200,6 +1210,9 @@ int core_wnb_import(const char *zip)
     if (w == NULL) {
         return fail(CORE_FAIL, "no WitcherNativeBridge in the pins");
     }
+    if (!paths_fit("")) {
+        return fail(CORE_FAIL, "folder path too long: %s", g_app);
+    }
     if (!sha_matches(zip, w->sha)) {
         return fail(CORE_BAD_SHA, "%s is not WitcherNativeBridge %s (sha256 differs)", zip, w->version);
     }
@@ -1460,7 +1473,8 @@ int core_report(const char *game, char *out, size_t cap)
     section(f, &names, "witcher3-coop.log (last 3000 lines)", join(p, bin, "witcher3-coop.log"), TAIL);
     section(f, &names, "scriptslog.txt, the mod's lines and errors (last 3000)", join(p, docs, "scriptslog.txt"), MOD_LINES);
     free_names(&names);
-    if (fclose(f) != 0) {
+    int bad = ferror(f);
+    if (fclose(f) != 0 || bad) {
         fs_fail("write", out);
         return 0;
     }

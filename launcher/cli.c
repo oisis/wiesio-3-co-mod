@@ -75,7 +75,9 @@ int main(int argc, char **argv)
             return usage();
         }
     }
-    if (cmd == NULL) {
+    char known[64];
+    snprintf(known, sizeof known, " %s ", cmd ? cmd : "");
+    if (strstr(" find status install uninstall report wnb-search wnb-import play ", known) == NULL) {
         return usage();
     }
     sys_init();

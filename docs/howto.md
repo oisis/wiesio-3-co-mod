@@ -210,7 +210,7 @@ missing.
 
 ### Install on Windows
 
-The easy way: double-click `Witcher3Coop.exe` in the unpacked release. Its window finds the game (Steam, GOG, Epic, or
+The simplest way is to double-click `Witcher3Coop.exe` in the unpacked release. Its window finds the game (Steam, GOG, Epic, or
 the folder you pick with Browse), shows what is missing, helps you get WitcherNativeBridge from Nexus Mods (it opens the
 page and takes the zip from your Downloads folder or the file you choose, checking its sha256), and has Install /
 Update, Uninstall, Play and "Report a problem". It installs exactly what `tools\install.ps1` installs, with the same

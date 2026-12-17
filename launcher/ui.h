@@ -15,6 +15,7 @@ enum {
     T_GET_WNB, T_GET_VC, T_INSTALL, T_UNINSTALL, T_PLAY, T_REPORT, T_HELP, T_CLOSE,
     T_WNB_HOWTO, T_WNB_PICK, T_WNB_OTHER, T_VC_HOWTO,
     T_INSTALLED, T_UNINSTALLED, T_CONFIRM_UNINSTALL, T_NOT_INSTALLED, T_OLD_INSTALLED, T_STARTING, T_PLAY_FAIL,
+    T_PLAY_ELEVATED,
     T_REPORT_DONE, T_REPORT_FAIL,
     T_ERR_FAIL, T_ERR_DENIED, T_ERR_RUNNING, T_ERR_RUNTIME, T_ERR_WNB, T_ERR_SHA, T_ERR_DOWNLOAD, T_ERR_FILES,
     T_ERR_GAME,
@@ -70,6 +71,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_STARTING] = "Starting the game. The first start after an install takes longer: the game compiles the "
                        "scripts.",
         [T_PLAY_FAIL] = "The game could not be started.",
+        [T_PLAY_ELEVATED] = "This window runs as administrator, and so would the game. Close it, start "
+                            "Witcher3Coop.exe again the usual way and press Play there.",
         [T_REPORT_DONE] = "Report written: %s\nSend this file with a few lines: what you did, what you expected, "
                           "what happened.",
         [T_REPORT_FAIL] = "The report could not be written.",
@@ -146,6 +149,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
                             "razem. Uruchomić grę mimo to?",
         [T_STARTING] = "Uruchamiam grę. Pierwsze uruchomienie po instalacji trwa dłużej: gra kompiluje skrypty.",
         [T_PLAY_FAIL] = "Nie udało się uruchomić gry.",
+        [T_PLAY_ELEVATED] = "To okno działa jako administrator, więc gra też by tak działała. Zamknij je, uruchom "
+                            "Witcher3Coop.exe ponownie zwyczajnie i tam kliknij Graj.",
         [T_REPORT_DONE] = "Raport zapisany: %s\nWyślij ten plik z kilkoma zdaniami: co robiłeś, czego się "
                           "spodziewałeś, co się stało.",
         [T_REPORT_FAIL] = "Nie udało się zapisać raportu.",
