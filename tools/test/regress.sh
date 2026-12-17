@@ -29,7 +29,7 @@ main() {
     git worktree add --quiet --detach "$tree" "$sha"
     mkdir -p test-results
     ln -s "$root/test-results" "$tree/test-results"  # results stay with the working tree
-    [[ -d vendor ]] && ln -s "$root/vendor" "$tree/vendor"  # pinned archives (gitignored) for install.sh
+    [[ -d vendor ]] && ln -s "$root/vendor" "$tree/vendor"  # pinned archives (gitignored) for the install
 
     scenarios=("$@")
     if ((${#scenarios[@]} == 0)); then
@@ -42,7 +42,11 @@ main() {
 
     echo "regress: commit ${sha:0:7}, ${#scenarios[@]} scenarios"
     "$tree/tools/build.sh" >/dev/null
-    "$tree/tools/install.sh" >/dev/null
+    if [[ -x $tree/tools/install.sh ]]; then  # a commit before the launcher took over the install (0.10.1)
+        "$tree/tools/install.sh" >/dev/null
+    else
+        (cd "$tree" && out/launcher-cli install >/dev/null)
+    fi
     failed=0
     rm -f test-results/regress.stop
     for sc in "${scenarios[@]}"; do

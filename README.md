@@ -87,7 +87,7 @@ The mod supports one game build, listed in [docs/re/native-bridge.md](docs/re/na
 
 ```
 client/    ASI plugin (C): UDP transport, session, exe check, bridge to the scripts
-launcher/  Witcher3Coop.exe (Windows): find the game, get WitcherNativeBridge, install, play, report
+launcher/  Witcher3Coop.exe (Windows), Witcher3Coop (Linux): find the game, get WitcherNativeBridge, install, play, report
 scripts/   WitcherScript, our own code only (installed as mods/modWitcher3Coop)
 server/    relay server and its Dockerfile
 shared/    network protocol, the one definition used by client, server and tools
@@ -108,13 +108,13 @@ The zip has the same folder layout as this repository, so the scripts work from 
 
 ```
 Witcher3Coop.exe          the Windows launcher: install, play, report in one window
+Witcher3Coop              the same for Linux and Steam Deck (GTK 3)
 out/witcher3-coop.asi     the plugin
 out/scripts/              the WitcherScript files
 out/config/w3coop.xml     the Co-op page of the options menu
 out/relay                 the relay server (Linux), for server/Dockerfile
+out/launcher-cli          the launcher on the Linux command line (status, install, uninstall, report)
 server/Dockerfile         builds the relay image from out/
-tools/install.cmd         install on Windows (install.ps1 does the work)
-tools/install.sh          install on Linux and Steam Deck
 tools/third_party.txt     pinned versions and checksums of the third-party files
 tools/launch/             launch scripts for Windows and Linux
 vendor/README.txt         where to put WitcherNativeBridge

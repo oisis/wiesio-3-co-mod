@@ -1,5 +1,6 @@
-/* witcher3-coop launcher core: see core.h. Install, uninstall and the report follow tools/install.ps1 and
- * tools/launch/windows.ps1 line by line; a change there must be made here too until Phase 2 retires the scripts. */
+/* witcher3-coop launcher core: see core.h. The only install implementation (tools/install.sh and install.ps1 were
+ * retired after 0.10.1; their manifest format stays). Detection and the report follow tools/launch/windows.ps1 and
+ * linux.sh, which still launch and report from a terminal: a change to detection or the report goes into both. */
 #include "core.h"
 
 #include <stdarg.h>
@@ -361,7 +362,7 @@ static struct pin g_pin[MAX_PINS];
 static int g_pins;
 static char g_pins_bad[600]; /* why the pins cannot be used, "" when they can */
 
-/* a game-dir path from the manifest or the pins: relative, '/' only, no '.' or '..' segment (install.ps1 Test-Rel) */
+/* a game-dir path from the manifest or the pins: relative, '/' only, no '.' or '..' segment */
 static int test_rel(const char *rel)
 {
     if (rel == NULL || rel[0] == '\0' || rel[0] == '/' || strchr(rel, '\\') != NULL ||
@@ -494,7 +495,7 @@ static int runtime_dll(const char *game, char *out)
            (proton_prefix(game, pfx) && join(out, pfx, "drive_c/windows/system32/msvcp140.dll")[0] != '\0');
 }
 
-/* ---- the dinput8 override in the Proton prefix (tools/launch/linux.sh setup did it with protontricks): Wine loads
+/* ---- the dinput8 override in the Proton prefix (linux.sh setup did it with protontricks up to 0.10.1): Wine loads
  * the ASI loader's dinput8.dll only with it. Written into user.reg directly, as wineserver itself writes it; VERIFIED
  * with wine 11.23 (docs/re/runtime-and-platforms.md). */
 
@@ -801,7 +802,7 @@ int core_exe_stamp(const char *path, unsigned *stamp)
     return ok;
 }
 
-/* VS_FIXEDFILEINFO (signature 0xFEEF04BD) dwFileVersionMS, as tools/install.sh reads it */
+/* VS_FIXEDFILEINFO (signature 0xFEEF04BD) dwFileVersionMS, the version resource's fixed part */
 int core_dll_version(const char *path, int *major, int *minor)
 {
     size_t n;
@@ -878,7 +879,7 @@ void core_status(const char *game, struct core_status *st)
     st->override = proton_prefix(game, p) ? override_state(p) : -1;
 }
 
-/* ---- install and uninstall (tools/install.ps1) */
+/* ---- install and uninstall */
 
 static char g_game[SYS_PATH];
 

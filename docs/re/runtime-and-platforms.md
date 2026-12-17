@@ -95,11 +95,12 @@ Every ASI-on-Proton guide relies on this, and WitcherOnline troubleshooting cove
 |---|---|---|---|
 | Launch-option env `WINEDLLOVERRIDES="dinput8=n,b"` | In launch options or exported by the wrapper | Yes. Proton keeps user overrides and appends its own | Remove the option |
 | Prefix registry | `protontricks -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' 292030` | Yes. Persists across launches, independent of how the game is started (Steam, protontricks, a copied prefix). Survives Proton updates in practice (U for this prefix: re-check after a Proton update) | `... reg delete "HKCU\Software\Wine\DllOverrides" /v dinput8 /f` |
-| Edit `user.reg` by hand | Add `"dinput8"="native,builtin"` under `[Software\\Wine\\DllOverrides]` | Works only while wineserver is stopped. Wine rewrites the file on exit | Fragile. Prefer `reg add` |
+| Edit `user.reg` | Add `"dinput8"="native,builtin"` under `[Software\\Wine\\DllOverrides]`, or append that section with the line when it is missing | VERIFIED (wine 11.23, scratch prefix, 2026-12-17): with wineserver stopped, both an added line and a new section without a time stamp are read by `wine reg query` and kept when wineserver rewrites the file. Works only while that prefix's wineserver is stopped: it rewrites the file on exit. The launcher does this on install (it refuses while the game or a wineserver with that `WINEPREFIX` runs), so nothing needs protontricks | Restore `user.reg.w3c-backup`, which the launcher keeps |
 | `winmm.dll` / `version.dll` loader name | Same override with that DLL name | Fallback if dinput8 conflicts (V-src: [WitcherOnline troubleshooting](https://rejuvenate.gitbook.io/witcheronline/guides/troubleshooting)) | Same |
 
-**Most robust and reversible:** the prefix registry override via `protontricks -c ... reg add`. It is idempotent and
-easy to undo, and it does not depend on the launch path. Combine it with one wrapper-script launch option for args and env.
+**Most robust and reversible:** the prefix registry override. The launcher writes it into `user.reg` itself (no
+protontricks on the Deck); `protontricks -c ... reg add` does the same by hand. It is idempotent and does not depend
+on the launch path. Combine it with one wrapper-script launch option for args and env.
 
 **Steam launch options storage.** They live in `~/.local/share/Steam/userdata/<steamid3>/config/localconfig.vdf` →
 `UserLocalConfigStore > Software > Valve > Steam > apps > 292030 > LaunchOptions` (V-local: file present; the key is absent
@@ -148,7 +149,7 @@ confirm that `dinput8.dll` loads as native (V-src: [Proton README](https://githu
   - GOG copy is DRM-free and runs directly.
 - GOG Galaxy: Manage installation → Configure → custom arguments (community, U for the current Galaxy build).
   Epic: Library → game → Manage → launch arguments.
-- Finding the install folder (`tools/launch/windows.ps1`, also used by `install.ps1`), in this order:
+- Finding the install folder (`tools/launch/windows.ps1`, and the launcher the same way), in this order:
   - Steam: `HKCU\Software\Valve\Steam\SteamPath`, then `steamapps\libraryfolders.vdf` and `appmanifest_292030.acf`.
   - GOG: one subkey per game under `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` (`HKLM\SOFTWARE\GOG.com\Games` on 32-bit
     Windows), install folder in the value `path` (some titles spell it `Path`; PowerShell property names ignore case),
@@ -321,7 +322,7 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 
 | Platform | Primary | Fallback |
 |---|---|---|
-| Linux Steam (dev) | One-time: `protontricks -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' 292030`. `tools/launch/linux.sh setup` (prefix override `dinput8=native,builtin` via protontricks), then `tools/launch/linux.sh run` (`steam -applaunch 292030 --launcher-skip -debugscripts`) | Launch option `WINEDLLOVERRIDES="dinput8=n,b" %command% --launcher-skip -debugscripts`, then `steam -applaunch 292030` |
+| Linux Steam (dev) | Install with the launcher (`Witcher3Coop` or `out/launcher-cli install`): it sets the prefix override `dinput8=native,builtin` in `user.reg`. Then Play or `tools/launch/linux.sh run` (`steam -applaunch 292030 --launcher-skip -debugscripts`) | Launch option `WINEDLLOVERRIDES="dinput8=n,b" %command% --launcher-skip -debugscripts`, then `steam -applaunch 292030` |
 | Linux, 2nd instance / GOG | `umu-run` with a **separate** prefix (copy of the Steam prefix or a fresh one), `WINEDLLOVERRIDES=dinput8=n,b`, exe `bin/x64_dx12/witcher3.exe` + args | Heroic with per-game env and args |
 | Steam Deck | Same as Linux Steam (registry override + launch option), deploy over SSH/rsync, test in Game Mode | Desktop Mode + the same launch option |
 | Windows Steam | Drop the files in. `steam.exe -applaunch 292030 --launcher-skip -debugscripts`, or Steam launch options `--launcher-skip -debugscripts` | Run `bin\x64_dx12\witcher3.exe -debugscripts` directly with Steam running (+ dev-only `steam_appid.txt` if it relaunches) |
@@ -333,7 +334,7 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
 1. ~~Does REDprelauncher forward unknown args with `--launcher-skip`?~~ **Answered (V-local, 2026-12-13)**: yes, see §1.1.
 2. ~~Do loose mods load with `--launcher-skip`?~~ **Answered (V-local, 2026-12-13)**: yes. `mods.settings` was not
    created by a launch with one loose mod. Compiling changed scripts rewrites `content/content0/x64.final.redscripts`
-   in the game dir (a game-managed cache, not tracked by `tools/install.sh`).
+   in the game dir (a game-managed cache, not tracked by the install).
 3. ~~Where is `scriptslog.txt` written?~~ **Answered (V-local, 2026-12-13)**: `Documents/The Witcher 3/scriptslog.txt` in
    the prefix, with `-debugscripts` and an empty `DebugScriptsLogDir`; lines look like `[W3C] W3C-BUILD 0.1.0`.
 4. Does `-verifyscriptsandexit` compile all mods and exit with a usable exit code or log? Does `-forcescriptcompilation` work?
@@ -355,7 +356,7 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
    `WitcherNativeBridge.asi` removed, `import function W3C_Ping` does not resolve; the game writes
    `[modwitcher3coop] Enabled=false` to `Documents/The Witcher 3/mods.settings`, logs nothing about it in
    `scriptslog.txt`, and runs vanilla (intro movie, no crash, no dialog seen). The entry stays after the cause is
-   fixed: the mod remains off until the section is deleted. `tools/install.sh` warns about it.
+   fixed: the mod remains off until the section is deleted. The launcher warns about it.
    Bisecting a compile error (V-local, 2026-12-13, T18): the game writes `Enabled=false` into `mods.settings` about 15 s
    after a Steam launch, so one check is: install one script variant as our mod, launch, wait 60 s for `mods.settings`,
    kill. Only one candidate mod per launch: with several broken mods the disabled list was not a reliable signal, and a

@@ -1,6 +1,6 @@
-/* witcher3-coop launcher: everything except the window. Shared by the Windows window (win.c) and the command-line
- * build the tests use (cli.c). Install and uninstall do exactly what tools/install.ps1 does, with the same manifest,
- * so either one can undo the other. */
+/* witcher3-coop launcher: everything except the window. Shared by the Windows window (win.c), the Linux window
+ * (gtk.c) and the command line (cli.c). Install and uninstall keep the manifest format of the retired
+ * tools/install.sh and install.ps1, so an install made by them is undone here. */
 #ifndef CORE_H
 #define CORE_H
 

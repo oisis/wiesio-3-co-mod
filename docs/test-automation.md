@@ -18,8 +18,8 @@ built together with the first code that needs it. Facts about the game runtime c
 
 One-time setup:
 1. The Witcher 3 Remastered installed through Steam (app 292030), started once without mods so the Proton prefix exists.
-2. `tools/launch/linux.sh setup`: adds a `dinput8=native,builtin` override to the game's Proton prefix.
-3. Mod installed with `tools/install.sh`: ASI loader, WitcherNativeBridge, our plugin, our scripts.
+2. Mod installed with `out/launcher-cli install`: ASI loader, WitcherNativeBridge, our plugin, our scripts, and the
+   `dinput8=native,builtin` override in the game's Proton prefix.
 4. **Steam Cloud off for The Witcher 3** (Steam → game properties → General). Otherwise Cloud can overwrite
    fixture saves in `Documents/The Witcher 3/gamesaves`.
 5. Fixture saves in `~/.local/share/witcher3-coop/fixtures/` (not in the repo: saves are large and personal).

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Level 1: the launcher's install and uninstall (out/launcher-cli, the core Witcher3Coop.exe uses) against a fake
-# release (fake pins, archives and out/) and a fake game dir that already has a dinput8.dll of its own: the cases of
-# tools/test/installer.sh, plus install.ps1 undoing the launcher's install and the other way round (one manifest).
+# Level 1: the launcher's install and uninstall (out/launcher-cli, the core both windows use) against a fake release
+# (fake pins, archives and out/) and a fake game dir that already has a dinput8.dll of its own; then a Steam copy on
+# Linux with its Proton prefix (runtime, mods.settings, the dinput8 override, a running game or Wine).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
@@ -11,7 +11,6 @@ export W3C_PROC=$tmp/proc  # the launcher's process list: a game running on this
 mkdir "$W3C_PROC"
 repo=$tmp/repo game=$tmp/game docs=$tmp/docs
 mkdir -p "$repo/tools" "$repo/vendor" "$repo/out/scripts/sub" "$game/bin/x64_dx12" "$game/mods/modOther" "$docs"
-cp tools/install.ps1 "$repo/tools/"
 # the loader deflated, the bridge stored: both ways a zip member can be
 python3 -I - "$repo/vendor" <<'EOF'
 import sys, zipfile
@@ -38,10 +37,6 @@ echo other >"$game/mods/modOther/x.ws"
 
 snapshot() { (cd "$game" && find . -printf '%y %p\n' | sort && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
 cli() { out/launcher-cli --app "$repo" --pins "$repo/tools/third_party.txt" --docs "$docs" --game "$game" "$@"; }
-ps1() {
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$tmp:/w" mcr.microsoft.com/powershell \
-        pwsh -NoProfile -File /w/repo/tools/install.ps1 -GameDir /w/game "$@"
-}
 fail() { echo "FAIL launcher: $*"; exit 1; }
 
 before=$(snapshot)
@@ -72,14 +67,6 @@ cli --dry-run install >"$tmp/log" || fail "dry run after install failed"
 cli uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
 [[ $(snapshot) == "$before" ]] || fail "uninstall did not restore the game dir: $(diff <(echo "$before") <(snapshot))"
 
-# one manifest: install.ps1 undoes the launcher's install, the launcher undoes install.ps1's
-cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
-ps1 -Uninstall >"$tmp/log" || fail "install.ps1 -Uninstall failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$before" ]] || fail "install.ps1 did not undo the launcher's install"
-ps1 >"$tmp/log" || fail "install.ps1 failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$installed" ]] || fail "install.ps1 and the launcher install differently: $(diff <(echo "$installed") <(snapshot))"
-cli uninstall >"$tmp/log" || fail "uninstall of install.ps1's install failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$before" ]] || fail "the launcher did not undo install.ps1's install"
 
 dll=$game/bin/x64_dx12/dinput8.dll
 # a manifest line outside the game dir: uninstall refuses and touches nothing

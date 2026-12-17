@@ -12,7 +12,7 @@ zig-out/
 compile_commands.json
 .cache/
 
-# Third-party binaries fetched by tools/install.sh (pinned + sha256, never committed)
+# Third-party binaries fetched by the launcher (pinned + sha256, never committed)
 vendor/
 *.asi
 *.dll

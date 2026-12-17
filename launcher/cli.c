@@ -113,7 +113,7 @@ int main(int argc, char **argv)
         if (st.runtime < 0) {
             printf("runtime  not checked\n");
         } else {
-            printf("runtime  %d.%d %s\n", st.rt_major, st.rt_minor, st.runtime ? "ok" : "too old");
+            printf("runtime  %d.%d %s\n", st.rt_major, st.rt_minor, st.runtime ? "ok" : "missing or too old");
         }
         printf("wnb      %s %s\n", core_wnb_version(), st.wnb == 1 ? "ready" : st.wnb == 0 ? "missing" : "wrong file");
         printf("page     %s\n", core_wnb_page());
