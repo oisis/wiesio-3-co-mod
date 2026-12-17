@@ -4064,8 +4064,9 @@ function W3CTestDuelMember() : bool
 				+ ", authority " + IntToString(W3CWorldAuthority()));
 		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
 			return false;
-		if (theGame.W3CDuelOpponent() != 0)
-			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead)");
+		if (theGame.W3CDuelOpponent() != 0 || theGame.w3cDuelRefused > 0)
+			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead), refusals "
+				+ IntToString(theGame.w3cDuelRefused));
 		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
 		theGame.W3CDuelToggle();
 		if (theGame.W3CDuelTarget() != 1)
@@ -4080,6 +4081,12 @@ function W3CTestDuelMember() : bool
 		if (w3cTestTime > 200.0)
 			return W3CTestGhostFail("no start from the host in 200 s, our challenge target "
 				+ IntToString(theGame.W3CDuelTarget()));
+		if (theGame.W3CDuelOpponent() == 0 && theGame.W3CDuelTarget() == 0)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO duel challenge again");  // ours lapsed locally
+			theGame.W3CDuelToggle();
+			return false;
+		}
 		if (theGame.W3CDuelOpponent() != 1)
 			return false;
 		if (!theGame.W3CDuelLocked())
@@ -4165,8 +4172,9 @@ function W3CTestDuelAttack() : bool
 				+ ", authority " + IntToString(W3CWorldAuthority()));
 		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
 			return false;
-		if (theGame.W3CDuelOpponent() != 0)
-			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead)");
+		if (theGame.W3CDuelOpponent() != 0 || theGame.w3cDuelRefused > 0)
+			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead), refusals "
+				+ IntToString(theGame.w3cDuelRefused));
 		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
 		theGame.W3CDuelToggle();  // we challenge it: a start is taken only from a player we asked or who asked us
 		if (theGame.W3CDuelTarget() != 1)
@@ -4179,6 +4187,12 @@ function W3CTestDuelAttack() : bool
 	{
 		if (w3cTestTime > 250.0)
 			return W3CTestGhostFail("no start from the host in 250 s");
+		if (theGame.W3CDuelOpponent() == 0 && theGame.W3CDuelTarget() == 0)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO duel challenge again");  // ours lapsed locally
+			theGame.W3CDuelToggle();
+			return false;
+		}
 		if (theGame.W3CDuelOpponent() != 1)
 		{
 			ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * 0.6);  // 60 % before the start: the end must give it back

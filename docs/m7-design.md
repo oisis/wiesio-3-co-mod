@@ -130,7 +130,8 @@ One new EVENT kind DUEL (reliable, three ints):
    monster), no STATE from either for 10 s (a loading screen, or the options menu: the game is paused there, so its player timers
    stop and no STATE goes out while a player forfeits or accepts with the Duel toggle; a visit over 10 s ends the duel
    without a winner), or a monster pack attacking either (the pack is the host's
-   world, and both fight it). A host that was in a loading screen itself ends its own duels first, before it reads the
+   world, and both fight it). A host that was paused itself (the options menu stops its timers for over 10 s) or was in a loading screen ends its own
+   duels first (no winner, `quiet`), before it reads the
    claims queued meanwhile.
 5. Every game also ends its own duel, and drops a pending challenge, without waiting for the host: when the world
    authority changes (the host left, or a lower id joined), when it leaves the session or joins another one, when it

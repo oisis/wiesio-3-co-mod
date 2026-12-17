@@ -134,6 +134,9 @@ var w3cDuelStartHealth : float;
 var w3cDuelMyId : int;  // our player id when the duel or challenge began: a new session may give us another
 
 @addField(CR4Game)
+var w3cDuelTickAt : float;  // the previous W3CDuelTick (0 none)
+
+@addField(CR4Game)
 var w3cDuelEndedAt : float;  // when our last duel ended (0 none)
 
 @addField(CR4Game)
@@ -442,7 +445,7 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 	}
 	if (!w3cDuelOutTo.Contains(to) && W3C_SendEvent(to, 6, op, a, b) != 0)  // behind an earlier entry of the peer: its order
 		return;
-	if (!W3CDuelOutPeerRoom(to) || (w3cDuelOutTo.Size() >= 16 && !W3CDuelOutMakeRoom(op)))
+	if (!W3CDuelOutPeerRoom(to, op) || (w3cDuelOutTo.Size() >= 16 && !W3CDuelOutMakeRoom(op)))
 		return;
 	w3cDuelOutTo.PushBack(to);
 	w3cDuelOutOp.PushBack(op);
@@ -459,46 +462,40 @@ function W3CDuelOutErase(i : int) : void
 	w3cDuelOutB.Erase(i);
 }
 
-// At most 4 entries per peer (5 players: 4 peers x 4 = 16), so one peer cannot fill the outbox. When its 4 are queued:
-// its oldest op 7, else its oldest op 1, else its oldest op 4 that is not its newest op 4 goes; never an op 3. False
-// when nothing can go.
+// A peer holds at most 4 queued op 1 and op 7 entries (5 players: 4 peers x 4 = 16), so one peer cannot fill the outbox.
+// Op 3 and op 4 are always queued: not counted, never evicted by anything here. A new op 7 evicts only an older op 7
+// of the peer, else it is refused (false); a new op 1 evicts an older op 7, else an older op 1, else it is refused.
 @addMethod(CR4Game)
-function W3CDuelOutPeerRoom(to : int) : bool
+function W3CDuelOutPeerRoom(to : int, op : int) : bool
 {
 	var i : int;
 	var count : int;
-	var newest4 : int;
-	var op : int;
+	var evict : int;
 
-	newest4 = -1;
+	if (op == 3 || op == 4)
+		return true;
 	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-		if (w3cDuelOutTo[i] == to)
-		{
+		if (w3cDuelOutTo[i] == to && (w3cDuelOutOp[i] == 1 || w3cDuelOutOp[i] == 7))
 			count += 1;
-			if (w3cDuelOutOp[i] == 4)
-				newest4 = i;
-		}
 	if (count < 4)
 		return true;
-	for (op = 7; op >= 1; op -= 6)  // 7, then 1
+	for (evict = 7; evict >= 1; evict -= 6)  // an older 7, then (only for an op 1) an older 1
+	{
+		if (op == 7 && evict == 1)
+			return false;
 		for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-			if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == op)
+			if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == evict)
 			{
 				W3CDuelOutErase(i);
 				return true;
 			}
-	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-		if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == 4 && i != newest4)
-		{
-			W3CDuelOutErase(i);
-			return true;
-		}
+	}
 	return false;
 }
 
-// The outbox is full (a window that stays full): a hit (op 7) is the cheapest loss, the next one corrects the health;
-// else a new op 7 is not queued; else the oldest challenge or cancel notice goes (the host's lapse and the member's own
-// lapse end it). A start (3) or an end (4) is never dropped: false when nothing can go and the new entry is one of them.
+// The last guard, the outbox is full (16: a window that stays full): a hit (op 7) is the cheapest loss, the next one
+// corrects the health; else a new op 7 is not queued; else the oldest challenge notice goes (the host's lapse and the
+// member's own lapse end it). A start (3) or an end (4) is never evicted: false when nothing can go.
 @addMethod(CR4Game)
 function W3CDuelOutMakeRoom(op : int) : bool
 {
@@ -1161,6 +1158,8 @@ function W3CDuelOwnEnd(winner : int, reason : int) : void
 		else
 			w3cDuelFrom = 0;  // the refusal of our accept
 	}
+	else if (w3cDuelFrom != 0 && w3cDuelTo != 0)
+		w3cDuelFrom = 0;  // the host ends the incoming challenge first (our own goes on until its own end)
 	else
 	{
 		w3cDuelFrom = 0;
@@ -1275,21 +1274,27 @@ function W3CDuelToggle() : void
 {
 	var target : int;
 	var ago : float;
+	var wait : int;
 
+	W3CDuelSize();
+	W3CDuelPauseCheck(GetEngineTimeAsSeconds());
 	ago = GetEngineTimeAsSeconds() - w3cDuelEndedAt;
 	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
 		W3CDuelNotice("Duel: not in a session");
-	else if (w3cDuelOpp == 0 && w3cDuelEndedAt > 0.0 && ago >= 0.0 && ago < W3CDuelToggleGuard())
-	{
-		LogChannel('W3C', "W3C duel toggle ignored, ended " + IntToString(RoundMath(ago)) + " s ago");
-		W3CDuelNotice("Duel ended " + IntToString(RoundMath(ago)) + " s ago: turn Duel on again to challenge");
-	}
 	else if (w3cDuelOpp != 0)
 		W3CDuelRequest(5, w3cDuelOpp);
 	else if (w3cDuelFrom != 0)
 		W3CDuelRequest(2, w3cDuelFrom);
 	else if (w3cDuelTo != 0)
 		W3CDuelRequest(8, w3cDuelTo);
+	else if (w3cDuelEndedAt > 0.0 && ago >= 0.0 && ago < W3CDuelToggleGuard())  // only a NEW challenge waits
+	{
+		wait = (int)(W3CDuelToggleGuard() - ago);
+		if ((float)wait < W3CDuelToggleGuard() - ago)
+			wait += 1;  // rounded up
+		LogChannel('W3C', "W3C duel toggle ignored, ended " + IntToString(RoundMath(ago)) + " s ago");
+		W3CDuelNotice("Duel: wait " + IntToString(wait) + " s to challenge again");
+	}
 	else
 	{
 		target = W3CDuelNearest();
@@ -1423,6 +1428,7 @@ function W3CDuelOwnClaim(victim : int, cnt : int) : void
 function W3CDuelTick(now : float) : void
 {
 	W3CDuelSize();
+	W3CDuelPauseCheck(now);
 	if (W3CDuelHosting())
 	{
 		W3CDuelLocalEnds(now);  // first: a host back from a loading screen ends its own duels before it reads the claims
@@ -1436,6 +1442,26 @@ function W3CDuelTick(now : float) : void
 		W3CDuelLocalEnds(now);
 	}
 	W3CDuelHostile();
+}
+
+// The referee's own pause: menus stop the player's timers, so no tick (and no STATE of ours) for a while. The duels the
+// host itself is in end without a winner and the partner is told, before this tick reads any claim, and before a Duel
+// toggle read on closing the menu is handled (W3CDuelToggle checks it too: the menu timer may run first).
+@addMethod(CR4Game)
+function W3CDuelPauseCheck(now : float) : void
+{
+	var gap : float;
+	var own : int;
+
+	gap = now - w3cDuelTickAt;
+	if (w3cDuelTickAt > 0.0 && gap > W3CDuelQuietTime() && W3CDuelHosting())
+	{
+		own = W3C_PlayerId();
+		if (w3cDuelWith[own] != 0)
+			LogChannel('W3C', "W3C duel host paused " + IntToString(RoundMath(gap)) + " s: ending its own duel");
+		W3CDuelHostEnd(own, 0, 8);
+	}
+	w3cDuelTickAt = now;
 }
 
 // The ends every game makes itself (design section 4 step 5): the authority changed, we left the session or are in a
@@ -1461,11 +1487,6 @@ function W3CDuelLocalEnds(now : float) : void
 	}
 	if (reason == 0)
 		return;
-	// a loading screen with the session and the authority as they were: tell the authority, best effort, so that it ends
-	// the duel for the other player now (our own reconnect or a left session cannot)
-	if (w3cDuelOpp != 0 && w3cDuelAuth != 0 && IsLoadingScreenVideoPlaying() && W3C_Status() == 2
-		&& W3C_PlayerId() == w3cDuelMyId && W3CWorldAuthority() == w3cDuelAuth)
-		W3C_SendEvent(w3cDuelAuth, 6, 5, w3cDuelOpp, 0);
 	if (W3CDuelHosting())
 		W3CDuelHostLeave(W3C_PlayerId(), reason);  // the other player is told as well
 	W3CDuelOwnEnd(0, reason);

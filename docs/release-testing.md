@@ -110,6 +110,8 @@ failure here becomes a fix in the next sprint.
   Not covered by the duel scenarios, checked by hand in D11:
   - open the Options Co-op page during a duel for under 10 s and turn on Duel to forfeit: the duel ends by forfeit and no new
     challenge follows when the menu closes (a visit over 10 s ends it as `quiet`, no winner);
+  - open Options for over 10 s during a duel: it ends (`quiet`, no winner); close the menu and turn Duel on at once: no new
+    challenge, the notice "Duel: wait N s to challenge again"; after 15 s from the end Duel challenges again;
   - a challenge to a player more than 10 m away is refused (`far`);
   - the host leaves (or a lower id joins) during a duel: the member's duel ends at once, health and lock back;
   - the other player's game is paused or stuck for 10 s (no STATE): the duel ends (`quiet`);
