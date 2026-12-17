@@ -931,8 +931,9 @@ int main(void)
         assert(session_event_next(&s, &item) && item.ev.seq == 2);
 
         /* send refusals */
-        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT and EFFECT */
-        assert(session_event_send(&s, 3, 3, arg, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_ACK, arg, 1) == 0); /* only HIT, EFFECT and NEST */
+        assert(session_event_send(&s, 3, 4, arg, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_NEST, arg, 1) == 0); /* a NEST carries its encounter only */
         const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_COUNT}, no_effect[3] = {5, 6, 0}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, bad_effect, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, no_effect, 1) == 0);
@@ -943,13 +944,15 @@ int main(void)
         assert(session_event_send(&s, 9, W3C_EVENT_HIT, arg, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* not alive */
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, effect, 1) == 1);
-        for (int i = 1; i < W3C_REL_WINDOW; i++)
+        const uint32_t nest[3] = {0xA9330891u, 0, 0};
+        assert(session_event_send(&s, 3, W3C_EVENT_NEST, nest, 1) == 1);
+        for (int i = 2; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 1);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
         assert(out.arg[2] == W3C_EFFECT_BURNING);
         assert(out.to == 3 && out.echo == peer_prefix);
-        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2); /* one packet per call, oldest unsent first */
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 2 && out.kind == W3C_EVENT_NEST); /* one packet per call, oldest unsent first */
 
         /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
          * read and nothing is lost */

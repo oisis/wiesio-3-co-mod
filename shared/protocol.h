@@ -47,7 +47,8 @@
  *     EVENT body, 28 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
  *       receiver's instance prefix as the sender has it bound, not 0), u32 seq (0 for ACK), u32 ack (the next seq expected from
  *       `to`, cumulative), u32 arg[3] (HIT: mob id 1..0xffff, encounter not 0, damage 0..INT32_MAX; EFFECT: mob id
- *       1..0xffff, encounter not 0, effect 1..W3C_EFFECT_COUNT - 1, enum w3c_effect). A reliable, ordered
+ *       1..0xffff, encounter not 0, effect 1..W3C_EFFECT_COUNT - 1, enum w3c_effect; NEST: the blown nest's encounter, not
+ *       0, then 0, 0). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
@@ -74,7 +75,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 14
+#define W3C_PROTOCOL_VERSION 15
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -146,7 +147,7 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3 };
 
 /* EFFECT codes: what a hit of a member puts on the authority's monster (scripts/w3c_mob.ws maps them to the game's). */
 enum w3c_effect {
@@ -183,7 +184,8 @@ struct w3c_mobs {
 struct w3c_event {
     uint8_t to, kind;
     uint32_t echo, seq, ack;
-    uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect */
+    uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect;
+                        NEST: the nest's encounter, 0, 0 */
 };
 
 static inline int w3c_event_valid(const struct w3c_event *e)
@@ -194,6 +196,8 @@ static inline int w3c_event_valid(const struct w3c_event *e)
         return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] <= INT32_MAX;
     if (e->kind == W3C_EVENT_EFFECT)
         return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] >= 1 && e->arg[2] < W3C_EFFECT_COUNT;
+    if (e->kind == W3C_EVENT_NEST)
+        return e->arg[0] != 0 && !e->arg[1] && !e->arg[2];
     return 0;
 }
 
