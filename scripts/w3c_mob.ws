@@ -1002,8 +1002,10 @@ function ProcessAction(act : W3DamageAction)
 		|| (thePlayer.W3CMobIsKilling() && npc && npc.HasTag(W3CMobTag()) && (!src || !src.HasTag(W3CMobTag()) || act.attacker == act.victim))
 		|| (thePlayer.W3CMobIsApplying() && act.victim == thePlayer);  // a MOBHIT (w3c_mobhit.ws): the authority's hit on us
 	// a player puppet deals nothing of its own: its attack animations (T124) are display only, hits come as HIT (rule 6);
-	// a damage-over-time tick of an effect a member's EFFECT put on our monster (the puppet its creator) passes
-	if (pass && src && !act.IsDoTDamage() && thePlayer.W3CIsPlayerPuppet(src) && !thePlayer.W3CMobIsPeerHitting())
+	// a damage-over-time tick of an effect a member's EFFECT put on our monster (the puppet its creator) passes. Nor does
+	// a monster we chase at a member (its AI is stopped): its bite (T135) is display, the hit is the MOBHIT.
+	if (pass && src && thePlayer && !act.IsDoTDamage() && ((thePlayer.W3CIsPlayerPuppet(src)
+		&& !thePlayer.W3CMobIsPeerHitting()) || thePlayer.W3CMobIsChasing(src)))
 		pass = false;
 	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
 	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
@@ -1036,6 +1038,17 @@ var w3cMobPeerHitting : bool;  // we apply a member's HIT, its puppet the attack
 function W3CMobIsPeerHitting() : bool
 {
 	return w3cMobPeerHitting;
+}
+
+@addMethod(CR4Player)
+function W3CMobIsChasing(a : CActor) : bool
+{
+	var i : int;
+
+	for (i = 0; i < w3cChaseNpc.Size(); i += 1)
+		if (w3cChaseNpc[i] && (CActor)w3cChaseNpc[i] == a)
+			return true;
+	return false;
 }
 
 @addMethod(CR4Player)

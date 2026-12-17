@@ -492,8 +492,11 @@ Where the local player's actions start (vanilla, VERIFIED by reading): `PerformC
 `OnCombatActionStart()` (`r4Player.ws:13047`) is also called from several states and does not say which action. A
 special attack is set on its press and again on its release; an item use too (press: aim or wind-up, release: the throw
 or shot, `r4Player.ws:10703-10750`; a quick tap sends both, 14084-14088). `OnCombatActionEndComplete` sets
-`EBAT_EMPTY` (13364). An item use is a bomb or a crossbow by `inv.IsItemBomb` / `IsItemCrossbow` of
-`GetSelectedItemId()`. With real input: UNKNOWN (scenarios call `SetCombatAction` directly).
+`EBAT_EMPTY` (13364), also between an item use's press and release (UNKNOWN when). So T123 counts swings and signs
+there, and throws and shots where they leave: `CR4Player.BombThrowRelease` (r4Player.ws:14651; vanilla aborts it with
+`throwStage` `TS_Stop` when a friendly is in the way, else `TS_End`) and `RangedWeapon.OnWeaponShootStart`
+(rangedWeapon.ws:106; the aim state calls it once the button is up, 1435). With real input: UNKNOWN (scenarios call
+`SetCombatAction` directly; the throw and shot hooks are not reached by any scenario).
 
 ### 3.4 Making proxies safe
 | Need | API | file:line | Kind |

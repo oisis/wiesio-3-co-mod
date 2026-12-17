@@ -2998,19 +2998,20 @@ function W3CTestPuppetAttack() : bool
 			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
 		if (w3cPuppetActionPlayed.Size() < 3 || w3cPuppetActionPlayed[2] < 6)
 			return false;
+		// vanilla's records as PerformCombatAction makes them (no real input in a scenario): a swing, a special attack's
+		// press and release (one swing), an item use (counts where the bomb or bolt leaves, not here), then a sign
 		seq = w3cActionSeq;
+		SetCombatAction(EBAT_LightAttack);
+		SetCombatAction(EBAT_SpecialAttack_Light);
+		SetCombatAction(EBAT_SpecialAttack_Light);
+		SetCombatAction(EBAT_ItemUse);
+		if (w3cActionKind != 1 || w3cActionSeq != (seq + 2) % 256)
+			return W3CTestGhostFail("a swing and a special attack are not 2 sword actions (counter +"
+				+ IntToString((w3cActionSeq - seq + 256) % 256) + ")");
 		SetCombatAction(EBAT_CastSign);
 		SetCombatAction(EBAT_EMPTY);  // what vanilla sets when the action ends (r4Player.ws:13364)
-		if (w3cActionKind != 2 || w3cActionSeq != (seq + 1) % 256)
+		if (w3cActionKind != 2 || w3cActionSeq != (seq + 3) % 256)
 			return W3CTestGhostFail("a sign cast is not our last action (kind " + IntToString(w3cActionKind) + ")");
-		// a bomb or crossbow use: its press (aim) does not count, its release does (no bomb selected here: kind stays)
-		SetCombatAction(EBAT_ItemUse);
-		if (w3cActionSeq != (seq + 1) % 256 || !w3cActionAiming)
-			return W3CTestGhostFail("an item use's press counted as an action");
-		SetCombatAction(EBAT_ItemUse);
-		SetCombatAction(EBAT_EMPTY);
-		if (w3cActionAiming)
-			return W3CTestGhostFail("an item use's release did not end the pair");
 		w3cMobTestPhase = 2;  // 5 s more of our STATEs for the harness
 		w3cTestTime = 0.0;
 		return false;

@@ -8,17 +8,19 @@ var w3cActionKind : int;  // W3C_ACTION_*: 1 sword, 2 sign, 3 throw or shot; 0 n
 @addField(CR4Player)
 var w3cActionSeq : int;  // 0..255, changes with each action
 
-@addField(CR4Player)
-var w3cActionAiming : bool;  // an item use was pressed (aim or wind-up); its release throws or shoots
+@addMethod(CR4Player)
+function W3CActionNote(kind : int) : void
+{
+	w3cActionKind = kind;
+	w3cActionSeq = (w3cActionSeq + 1) % 256;
+}
 
-// Vanilla calls this when a combat action was performed (playerWitcher.ws PerformCombatAction, r4Player.ws:10928). A
-// bomb or crossbow use comes twice, on the press (aim) and on the release (the throw or shot; r4Player.ws:10703-10750,
-// also a quick tap: 14084-14088): every second one counts. Any other action puts the pair back in step.
+// Vanilla calls this when a combat action was performed (playerWitcher.ws PerformCombatAction, r4Player.ws:10928): a
+// swing or a sign. A bomb or crossbow use is set on its press (aim) too, so throws and shots count where they leave.
 @wrapMethod(CR4Player)
 function SetCombatAction(action : EBufferActionType)
 {
 	var kind : int;
-	var item : SItemUniqueId;
 	var prev : EBufferActionType;
 
 	prev = GetCombatAction();
@@ -29,19 +31,27 @@ function SetCombatAction(action : EBufferActionType)
 		kind = 1;  // a special attack is set on its press and again on its release (PerformCombatAction): one swing
 	else if (action == EBAT_CastSign)
 		kind = 2;
-	else if (action == EBAT_ItemUse)
-	{
-		item = GetSelectedItemId();
-		w3cActionAiming = !w3cActionAiming;
-		if (!w3cActionAiming && inv && inv.IsIdValid(item) && (inv.IsItemBomb(item) || inv.IsItemCrossbow(item)))
-			kind = 3;
-	}
-	if (action != EBAT_ItemUse && action != EBAT_EMPTY)
-		w3cActionAiming = false;
-	if (kind == 0)
-		return;
-	w3cActionKind = kind;
-	w3cActionSeq = (w3cActionSeq + 1) % 256;
+	if (kind != 0)
+		W3CActionNote(kind);
+}
+
+// A bomb leaves on the release unless vanilla aborts it (a friendly in the way: BombThrowAbort sets TS_Stop,
+// r4Player.ws:14651).
+@wrapMethod(CR4Player)
+function BombThrowRelease()
+{
+	wrappedMethod();
+	if (GetBehaviorVariable('throwStage') == (float)(int)TS_End)
+		W3CActionNote(3);
+}
+
+// The crossbow's shot (the aim state calls it once the button is up, rangedWeapon.ws:1435).
+@wrapMethod(RangedWeapon)
+function OnWeaponShootStart()
+{
+	wrappedMethod();
+	if (isPlayer && ownerPlayer == thePlayer)
+		thePlayer.W3CActionNote(3);
 }
 
 // Our last action for STATE, in the flags' bits 16..27.
@@ -119,8 +129,10 @@ function W3CPuppetActionUpdate(id : int) : void
 	if (seq == w3cPuppetActionSeq[id])
 		return;
 	now = theGame.GetEngineTimeAsSeconds();
-	// mounted, swimming, sailing or knocked out (W3C_STATE_* bits 0..3): no pose of its own to swing from
-	if (w3cPuppetActionSeq[id] < 0 || kind < 1 || kind > 3 || (((int)W3C_Peer(id, 6)) & 15) != 0)
+	// mounted, swimming, sailing or knocked out (W3C_STATE_* bits 0..3), or its horse or boat not gone yet (synced after
+	// this STATE): no pose of its own to swing from
+	if (w3cPuppetActionSeq[id] < 0 || kind < 1 || kind > 3 || (((int)W3C_Peer(id, 6)) & 15) != 0
+		|| (w3cPuppetHorse.Size() > id && w3cPuppetHorse[id]) || (w3cPuppetBoat.Size() > id && w3cPuppetBoat[id]))
 	{
 		w3cPuppetActionSeq[id] = seq;
 		return;

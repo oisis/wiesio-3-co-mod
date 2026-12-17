@@ -424,7 +424,7 @@ check_nest_shared() {
         END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
-# mobhit_chase: as mobhit_host, and a chase started; mobhit_chase_ghoul: of a ghoul.
+# mobhit_chase: as mobhit_host, a chase started and the chaser bit with its animation; mobhit_chase_ghoul: of a ghoul.
 # mobhit_host: at least 2 MOBHITs (kind 4) from us reached the orbiter, each for a mob of the wolf pack with damage.
 # mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour), and the
 # wolf that bit played its bite on our screen (T135).
@@ -432,6 +432,8 @@ check_mobhit() {
     if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase* ]]; then
         grep -q 'W3C mobhit sent ' "$SLOG" || { echo "no 'W3C mobhit sent' in scriptslog.txt"; return 1; }
         [[ $SCENARIO == mobhit_host ]] || grep -q 'W3C mob chase [0-9]* to 2 at ' "$SLOG" || { echo "no chase of the orbiter"; return 1; }
+        # T135: a chasing monster (its AI stopped) plays its bite on our screen
+        [[ $SCENARIO == mobhit_host ]] || grep -q 'W3C mobhit sent .* sent, swing yes' "$SLOG" || { echo "the chasing monster did not play its bite"; return 1; }
         [[ $SCENARIO != mobhit_chase_ghoul ]] || grep -qw 'chase test by template 2' "$SLOG" || { echo "the chase test did not start by a ghoul"; return 1; }
         local enc=2091581588  # the wolf pack; the nest's ghouls in mobhit_chase_ghoul
         [[ $SCENARIO != mobhit_chase_ghoul ]] || enc=2855447953  # -1439519343, printed unsigned

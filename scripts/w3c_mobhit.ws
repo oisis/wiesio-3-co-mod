@@ -94,6 +94,7 @@ function W3CMobHitMembers(area : int, now : float) : void
 	var pos : Vector;
 	var at : Vector;
 	var dmg : int;
+	var swing : string;
 
 	while (w3cMobSwingAt.Size() < W3CMobSlots() * W3CMobMax())
 	{
@@ -127,16 +128,21 @@ function W3CMobHitMembers(area : int, now : float) : void
 				if (dmg < 1)
 					break;  // a monster without a weapon's damage does not swing
 				w3cMobSwingAt[k] = now;  // also when the window has no room: the MOBHIT is dropped, the next swing 2.5 s on
-				if (w3cChaseNpc.Contains(npc))
-					W3CMobSwing(npc);  // T135: its AI is stopped, so it bites on our screen only this way
 				if (W3C_SendEvent(id, 4, w3cMobHostId[k], w3cMobHostEnc[slot], dmg) != 0)
 				{
+					swing = "native";  // its own AI attacks: vanilla animates it
+					if (w3cChaseNpc.Contains(npc))
+					{
+						swing = "no";  // T135: its AI is stopped, so it bites on our screen only this way
+						if (W3CMobSwing(npc))
+							swing = "yes";
+					}
 					w3cMobHitMeSent += 1;
 					if (w3cMobHitMeSent <= 3 || now - w3cMobHitMeLogAt >= W3CMobHitLogGap())
 					{
 						w3cMobHitMeLogAt = now;
 						LogChannel('W3C', "W3C mobhit sent " + IntToString(dmg) + " to " + IntToString(id) + " mob "
-							+ IntToString(w3cMobHostId[k]) + ", " + IntToString(w3cMobHitMeSent) + " sent");
+							+ IntToString(w3cMobHostId[k]) + ", " + IntToString(w3cMobHitMeSent) + " sent, swing " + swing);
 					}
 				}
 				break;  // one member per swing
