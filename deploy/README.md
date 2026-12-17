@@ -9,24 +9,25 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
 
 ## Design
 
-- Exposure: a dedicated Traefik instance (Argo app `traefik-w3pvp` in `iac-ovh`, same namespace) with one UDP
-  entryPoint `w3pvp` (40100/udp) -> `IngressRouteUDP` (`spec.ingressClassName: w3pvp`) -> ClusterIP Service -> relay
-  pod. The cluster's Service is NodePort with range 80-32767, so 40100 cannot be a nodePort: that Traefik publishes it
-  with `hostPort: 40100`, without a Service. The relay pod has no hostPort. Strategy `Recreate` (hostPort, one node).
-- Why not the shared Traefik: Traefik's UDP proxy holds buffers and goroutines per client address:port until the
-  session times out, so a flood from random source ports costs memory in Traefik. It must not take the HTTPS sites
-  down; the dedicated instance (128Mi, 500m CPU) fails alone. The shared Traefik (empty ingressClass) skips resources
-  of class `w3pvp`, the dedicated one serves only that class in this namespace.
+- Exposure: the cluster's shared Traefik (Argo app `traefik` in `iac-ovh`, namespace `traefik`) has a UDP
+  entryPoint `w3pvp` (40100/udp) -> `IngressRouteUDP` -> ClusterIP Service -> relay pod. The cluster's Service is
+  NodePort with range 80-32767, so 40100 cannot be a nodePort: Traefik publishes it with `hostPort: 40100`, outside its
+  Service. Two pods cannot hold the hostPort on the one node, so the Traefik DaemonSet rolls with `maxSurge: 0,
+  maxUnavailable: 1` (a few seconds without ingress per rollout). The relay pod has no hostPort.
+- Traefik's UDP proxy holds 2 x 64 KiB buffers per client address:port until the session times out, so a flood
+  from random source ports costs Traefik memory and could take the HTTPS sites down with it. Traefik's memory limit
+  went from 64Mi to 160Mi for this, and the short `udp.timeout` bounds how long a session pins memory. The router and
+  service show in the Traefik dashboard under UDP.
 - Source IP: through the proxy every player arrives from the Traefik pod's IP (one source port per player session),
   so `--max-per-ip` cannot work: `relay.maxPerIp` defaults to 256 (= `MAX_MEMBERS`, i.e. off). One address can fill
   all 256 member slots; a host-level connection limit (iptables connlimit/hashlimit on the node) is a known
   follow-up. A member is keyed by address + port and the JOIN cookie covers address + port, so players stay distinct
   and the per-member rate limits still apply. Real client IPs are not visible in the relay log.
 - Session timeout: Traefik keeps a UDP session (client port -> backend socket) for `udp.timeout` (default 3s) after
-  the last packet; the dedicated instance sets 10s. After it expires the next packet gets a new backend source port,
+  the last packet; the `w3pvp` entryPoint sets 10s. After it expires the next packet gets a new backend source port,
   i.e. a new member on the relay (a re-join).
 - A NetworkPolicy confines the pod: ingress only UDP 40100 and egress only UDP, both only to and from the pods of
-  the dedicated Traefik (`networkPolicy.traefikPodLabels`). Needs a CNI that enforces policies.
+  Traefik (`networkPolicy.traefikNamespace` and `networkPolicy.traefikPodLabels`). Needs a CNI that enforces policies.
 - Hardening mirrors `RELAY_HARDENING` (`tools/test/relay.sh`): read-only root fs, all caps dropped, uid 65534,
   64Mi memory limit; plus a 500m CPU limit so a flood cannot starve the shared node. `--pids-limit=16` has no pod
   field (kubelet `podPidsLimit`).
@@ -60,7 +61,7 @@ ssh oisis-ovh kubectl -n witcher3-coop logs deploy/witcher3-coop-relay      # ex
 
 ```bash
 ssh oisis-ovh kubectl -n witcher3-coop get ingressrouteudp,svc,networkpolicy
-ssh oisis-ovh kubectl -n witcher3-coop logs deploy/traefik-w3pvp | head      # no errors, entryPoint w3pvp
+ssh oisis-ovh kubectl -n traefik logs ds/traefik | grep -i w3pvp            # no errors for entryPoint w3pvp
 ```
 
 From outside: a real client with `witcher3-coop.ini` pointing at `<public IPv4>:40100`; the relay log shows a member

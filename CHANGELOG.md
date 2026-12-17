@@ -3,6 +3,14 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## 0.10.0
+
+- Protocol 21: 0.10.0 and 0.9.1 do not talk to each other. Install 0.10.0 on every PC; the public relay
+  `w3pvp.oisis.pl` runs 0.10.0.
+- The network protocol can carry duel messages. Duels themselves are not in the game yet.
+- The zip has `docs/testers.md`, one page from the download to a session on the public relay, and
+  `docs/release-testing.md` with the scenarios to try.
+
 ## 0.9.1
 
 - The game connects to the public relay `w3pvp.oisis.pl` when `witcher3-coop.ini` has no `relay=` line, so most

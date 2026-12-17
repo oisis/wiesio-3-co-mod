@@ -10,11 +10,11 @@ relay:
   maxPerIp: 256
   modVersion: "" # --mod-version X.Y.Z; empty = the relay's built-in version
 
-# The relay is reached through a dedicated Traefik instance (release traefik-w3pvp, same namespace) with a UDP
-# entryPoint: IngressRouteUDP -> ClusterIP Service. The entryPoint (UDP, hostPort) lives in that Traefik's values.
+# The relay is reached through the cluster's Traefik with a UDP entryPoint: IngressRouteUDP -> ClusterIP Service. The
+# entryPoint (UDP, hostPort) lives in that Traefik's values.
 traefik:
   entryPoint: w3pvp
-  ingressClass: w3pvp # that Traefik serves only IngressRouteUDPs of this class; the shared Traefik skips them
+  ingressClass: "" # set when the Traefik that has the entryPoint only serves one class
 
 # RELAY_HARDENING in tools/test/relay.sh: --memory=64m. --pids-limit=16 has no pod-level field (kubelet podPidsLimit).
 # The CPU limit keeps a flood from starving the other workloads on the shared node.
@@ -29,7 +29,8 @@ tolerations: []
 # receives UDP from that Traefik and replies to it. Needs a CNI that enforces policies (k3s: kube-router).
 networkPolicy:
   enabled: true
-  # labels of the dedicated Traefik's pods (release traefik-w3pvp in this namespace, as rendered by the traefik chart)
+  # the Traefik pods that forward to the relay: their namespace and labels (as rendered by the traefik chart)
+  traefikNamespace: traefik
   traefikPodLabels:
     app.kubernetes.io/name: traefik
-    app.kubernetes.io/instance: traefik-w3pvp-witcher3-coop
+    app.kubernetes.io/instance: traefik-traefik
