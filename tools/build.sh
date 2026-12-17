@@ -42,7 +42,7 @@ fi
 if ((${#server[@]})); then
     # public-facing: position-independent (ASLR) static binary with stack canaries and zeroed locals; zig cc links
     # -pie statically (it refuses -static-pie). musl's static-pie start never applies RELRO: .got stays writable.
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -fPIE -pie -fstack-protector-strong -ftrivial-auto-var-init=zero \
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" -fPIE -pie -fstack-protector-strong -ftrivial-auto-var-init=zero -s \
         -o out/relay "${server[@]}"
     echo "built out/relay"
 fi
