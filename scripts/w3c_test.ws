@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'peer_health' || scenario == 'player_death'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
@@ -1285,6 +1285,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'peer_health')
 	{
 		if (!W3CTestPeerHealth())
+			return;
+	}
+	else if (scenario == 'puppet_attack')
+	{
+		if (!W3CTestPuppetAttack())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -2969,5 +2974,41 @@ function W3CTestPlayerDeath() : bool
 	if (channels.Contains(AIC_Fistfight))
 		return W3CTestGhostFail("the knock-out mode is on 3 s after getting up (a second death then must be vanilla's)");
 	LogChannel('W3C', "W3C-TEST PASS player_death");
+	return true;
+}
+
+// puppet_attack (T124): the orbiter (player 2) sends an action every 2 s, kinds 1, 2, 3 in turn: its puppet must play
+// 6 of them (the harness checks all three kinds played). Then our own: a sign cast as vanilla records it must go out
+// in our STATEs (kind 2, the harness).
+@addMethod(CR4Player)
+function W3CTestPuppetAttack() : bool
+{
+	var seq : int;
+
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
+		if (w3cPuppetActionCount.Size() < 3 || w3cPuppetActionCount[2] < 6)
+			return false;
+		seq = w3cActionSeq;
+		SetCombatAction(EBAT_CastSign);
+		SetCombatAction(EBAT_EMPTY);  // what vanilla sets when the action ends (r4Player.ws:13364)
+		if (w3cActionKind != 2 || w3cActionSeq == seq)
+			return W3CTestGhostFail("a sign cast is not our last action (kind " + IntToString(w3cActionKind) + ")");
+		w3cMobTestPhase = 2;  // 5 s more of our STATEs for the harness
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 5.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS puppet_attack");
 	return true;
 }

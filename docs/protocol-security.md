@@ -159,7 +159,7 @@ Packet sizes (payload after the 20-byte header):
 
 | Type | v8 | v9 | v10 | Layout v10 |
 |---|---|---|---|---|
-| STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
+| STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14..v17; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
 | EVENT | – | – | 80 (v12..v17) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
@@ -279,6 +279,12 @@ position. A receiver only keeps it per peer (the player puppet has no health sta
 decides a hit, a death or a revive from it. Rule 6 is unchanged:
 the authority decides monsters' hits on members (MOBHIT), each player's own game applies them and decides its own
 knock-out. A modified client can report any health or none, as it can any position (section 1).
+
+**Actions in STATE (protocol 18, T123, T124).** Each player reports the kind of its own last combat action (flags bits
+16..19: sword, sign, throw or shot) and a counter that changes with each (bits 20..27). A receiver only plays an
+animation on that player's puppet when the counter changes, at most one per 0.4 s per puppet, and not while the puppet
+rides, swims, sails or is knocked out. Nothing decides a hit from it: hits stay HIT and MOBHIT EVENTs (rule 6). A
+modified client can make its puppet swing, cast or throw at that rate on the others' screens, as it can walk anywhere.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

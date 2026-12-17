@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, peer_health, player_death. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -71,6 +71,7 @@ case $SCENARIO in
     player_death) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --seconds 300) ;;
     # T138: the orbiter sends 40 % health; we stand at half
     peer_health) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --health 40 --seconds 300) ;;
+    puppet_attack) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --attack 0 --seconds 300) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
     # a sailing peer orbiting the player on land: no boat, the puppet stays on foot
@@ -614,6 +615,17 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == peer_health ]] && ! awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
             $1 == "STATE" && $2 != own { h = int($11 / 256) % 256 - 1; if (h >= 40 && h <= 70) ok++ } END { exit !(ok >= 20) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: peer_health passed in the script but the game's STATEs lack a health of 40..70 % (fakeclient.log)"
+    fi
+    # T124: the orbiter's puppet played each kind (1 sword, 2 sign, 3 throw), and 5 or more of the game's STATEs carry
+    # our sign cast (kind 2 in flags bits 16..19)
+    if [[ $SCENARIO == puppet_attack ]]; then
+        for k in 1 2 3; do
+            grep -q "W3C puppet 2 action $k played yes" "$SLOG" ||
+                finish 1 "ingame: puppet_attack passed in the script but the puppet did not play action $k (scriptslog.txt)"
+        done
+        awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
+            $1 == "STATE" && $2 != own { if (int($11 / 65536) % 16 == 2) ok++ } END { exit !(ok >= 5) }' "$RESULTS/fakeclient.log" ||
+            finish 1 "ingame: puppet_attack passed in the script but the game's STATEs lack our sign cast (fakeclient.log)"
     fi
     # the orbiter sends its own swimming bit; the game's STATEs (every one after the player swims) must carry it too
     if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 % 256 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then

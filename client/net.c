@@ -645,7 +645,7 @@ int net_peer_seq(int id)
 float net_peer_field(int id, int field)
 {
     if (id < 1 || id > W3C_MAX_PLAYERS || !peer_snapshot[id].present) {
-        return field == 9 ? -1.0f : 0.0f; /* field 9: -1 = unknown */
+        return field == 9 ? -1.0f : 0.0f; /* field 9: -1 = unknown; 10, 11: no action */
     }
     const struct w3c_packet *st = &peer_snapshot[id].state;
     switch (field) {
@@ -671,6 +671,10 @@ float net_peer_field(int id, int field)
         uint32_t h = (st->state.flags & W3C_STATE_HEALTH_MASK) >> W3C_STATE_HEALTH_SHIFT;
         return h >= 1 && h <= 101 ? (float)(h - 1) : -1.0f;
     }
+    case 10: /* the last action's kind (W3C_ACTION_*, 0..15; scripts ignore unknown kinds) */
+        return (float)((st->state.flags & W3C_STATE_ACTION_MASK) >> W3C_STATE_ACTION_SHIFT);
+    case 11: /* the action counter, 0..255 */
+        return (float)((st->state.flags & W3C_STATE_ACTION_SEQ_MASK) >> W3C_STATE_ACTION_SEQ_SHIFT);
     default:
         return 0.0f;
     }

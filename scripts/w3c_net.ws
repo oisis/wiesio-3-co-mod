@@ -342,7 +342,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	}
 	saving = w3cMobSaveAt > 0.0;
 	flags += W3CHealthTick(saving);  // T139: before the STATE, which carries W3C_STATE_DOWN
-	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags + W3CHealthFlags(), W3CTimeOfDay(),
+	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags + W3CHealthFlags() + W3CActionFlags(), W3CTimeOfDay(),
 		W3CWeatherCode(GetWeatherConditionName()));
 	W3CLookTick();
 	W3CPuppetTick(area);

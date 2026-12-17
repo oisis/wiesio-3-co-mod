@@ -141,7 +141,8 @@ int main(void)
     p.state.yaw = -179.5f;
     p.state.speed = 5.5f;
     p.state.area = 0xDEADBEEFu;
-    p.state.flags = W3C_STATE_MOUNTED | W3C_STATE_DOWN | (51u << W3C_STATE_HEALTH_SHIFT); /* down, 50 % */
+    p.state.flags = W3C_STATE_MOUNTED | W3C_STATE_DOWN | (51u << W3C_STATE_HEALTH_SHIFT) /* down, 50 % */
+        | (W3C_ACTION_THROW << W3C_STATE_ACTION_SHIFT) | (0xA5u << W3C_STATE_ACTION_SEQ_SHIFT); /* throw, counter 0xA5 */
     p.state.time = W3C_DAY_SECONDS;
     p.state.weather = 0xA1B2C3D4u;
     for (int i = 0; i < W3C_MAX_PLAYERS; i++)
@@ -157,7 +158,7 @@ int main(void)
     {
         uint8_t body[W3C_BODY_MAX];
         w3c_body_put(&p, body);
-        assert(body[20] == 0xEF && body[23] == 0xDE && body[24] == (W3C_STATE_MOUNTED | W3C_STATE_DOWN) && body[25] == 51 && body[28] == 0x80 && body[30] == 0x01);
+        assert(body[20] == 0xEF && body[23] == 0xDE && body[24] == (W3C_STATE_MOUNTED | W3C_STATE_DOWN) && body[25] == 51 && body[26] == 0x53 && body[27] == 0x0A && body[28] == 0x80 && body[30] == 0x01);
         assert(body[32] == 0xD4 && body[35] == 0xA1);
         assert(body[36] == 0x04 && body[39] == 0x01 && body[52] == 0x14 && body[55] == 0x05); /* echo[0], echo[4] */
     }
