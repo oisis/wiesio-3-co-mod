@@ -61,8 +61,13 @@ static void log_line(const char *line)
     pump();
 }
 
-static int waiting(void) /* sys_download waits: the window goes on, Cancel stops it */
+static int waiting(void) /* sys_download waits: the window goes on, Close turns into Cancel and stops it */
 {
+    HWND close = GetDlgItem(g_window, ID_CLOSE);
+    if (!g_cancel && !IsWindowEnabled(close)) {
+        SetWindowTextW(close, wide(T[T_CANCEL]));
+        EnableWindow(close, TRUE);
+    }
     pump();
     return g_cancel;
 }
@@ -180,9 +185,9 @@ static void busy(int on)
     g_busy = on;
     g_cancel = 0;
     for (size_t i = 0; i < sizeof ids / sizeof *ids; i++) {
-        EnableWindow(GetDlgItem(g_window, ids[i]), !on || ids[i] == ID_CLOSE); /* Close cancels while busy */
+        EnableWindow(GetDlgItem(g_window, ids[i]), !on); /* Close comes back as Cancel while a download runs (waiting) */
     }
-    SetWindowTextW(GetDlgItem(g_window, ID_CLOSE), wide(T[on ? T_CANCEL : T_CLOSE]));
+    SetWindowTextW(GetDlgItem(g_window, ID_CLOSE), wide(T[T_CLOSE]));
     if (!on) {
         refresh();
     }
@@ -315,7 +320,10 @@ static void report(void)
 static void command(int id)
 {
     if (g_busy) {
-        g_cancel |= id == ID_CLOSE;
+        if (id == ID_CLOSE) { /* Cancel: taken, once */
+            g_cancel = 1;
+            EnableWindow(GetDlgItem(g_window, ID_CLOSE), FALSE);
+        }
         return;
     }
     switch (id) {

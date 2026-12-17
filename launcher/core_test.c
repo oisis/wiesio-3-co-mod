@@ -256,7 +256,8 @@ static void test_ui_status(void) /* the status lines both windows show */
     assert(state[S_RELAY] == BAD && strcmp(text[S_RELAY], want) == 0);
     ui_status(T, 0, 0, &st, 1, state, text); /* 0.0.1: older */
     assert(state[S_RELAY] == NEUTRAL && strstr(text[S_RELAY], "relay 0.0.1: the relay is older") != NULL);
-    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING);
+    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING &&
+           ui_error(CORE_CANCELLED) == 0); /* a cancel needs no dialog */
 }
 
 int main(void)

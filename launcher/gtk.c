@@ -42,8 +42,12 @@ static void pump(void)
     }
 }
 
-static int waiting(void) /* sys_download waits: the window goes on, Cancel stops it */
+static int waiting(void) /* sys_download waits: the window goes on, Close turns into Cancel and stops it */
 {
+    if (!g_cancel && !gtk_widget_get_sensitive(g_button[B_CLOSE])) {
+        gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[T_CANCEL]);
+        gtk_widget_set_sensitive(g_button[B_CLOSE], TRUE);
+    }
     pump();
     return g_cancel;
 }
@@ -144,9 +148,9 @@ static void busy(int on)
     g_busy = on;
     g_cancel = 0;
     for (int i = 0; i < B_COUNT; i++) {
-        gtk_widget_set_sensitive(g_button[i], !on || i == B_CLOSE); /* Close cancels while busy */
+        gtk_widget_set_sensitive(g_button[i], !on); /* Close comes back as Cancel while a download runs (waiting) */
     }
-    gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[on ? T_CANCEL : T_CLOSE]);
+    gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[T_CLOSE]);
     for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
         gtk_widget_set_sensitive(others[i], !on);
     }
@@ -278,7 +282,10 @@ static void clicked(GtkWidget *w, gpointer id)
 {
     (void)w;
     if (g_busy) {
-        g_cancel |= GPOINTER_TO_INT(id) == B_CLOSE;
+        if (GPOINTER_TO_INT(id) == B_CLOSE) { /* Cancel: taken, once */
+            g_cancel = 1;
+            gtk_widget_set_sensitive(g_button[B_CLOSE], FALSE);
+        }
         return;
     }
     switch (GPOINTER_TO_INT(id)) {

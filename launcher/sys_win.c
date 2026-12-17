@@ -153,6 +153,8 @@ struct download {
     int good, err;
 };
 
+static int stopped(struct download *d) { return InterlockedCompareExchange(&d->stop, 0, 0) != 0; }
+
 static DWORD WINAPI download_run(void *arg)
 {
     struct download *d = arg;
@@ -171,9 +173,9 @@ static DWORD WINAPI download_run(void *arg)
                                            WINHTTP_FLAG_SECURE)
                       : NULL;
     DWORD status = 0, size = sizeof status;
-    int good = !d->stop && r != NULL &&
-               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && !d->stop &&
-               WinHttpReceiveResponse(r, NULL) && !d->stop &&
+    int good = !stopped(d) && r != NULL &&
+               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && !stopped(d) &&
+               WinHttpReceiveResponse(r, NULL) && !stopped(d) &&
                WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                                    &status, &size, WINHTTP_NO_HEADER_INDEX) &&
                status == 200;
@@ -183,7 +185,7 @@ static DWORD WINAPI download_run(void *arg)
     for (;;) {
         char buf[65536];
         DWORD got = 0;
-        if (!good || d->stop || !WinHttpReadData(r, buf, sizeof buf, &got)) {
+        if (!good || stopped(d) || !WinHttpReadData(r, buf, sizeof buf, &got)) {
             good = 0;
             break;
         }
@@ -231,7 +233,7 @@ int sys_download(const char *url, const char *dest)
     while (t != NULL && WaitForSingleObject(t, g_wait ? 50 : 1000) == WAIT_TIMEOUT) {
         int cancel = g_wait != NULL && g_wait(); /* the window goes on until the worker has stopped */
         int late = GetTickCount64() - start > 180000;
-        if (!d.stop && (late || cancel)) {
+        if (!stopped(&d) && (late || cancel)) {
             g_cancelled = !late;
             InterlockedExchange(&d.stop, 1);
         }
@@ -239,8 +241,11 @@ int sys_download(const char *url, const char *dest)
     if (t != NULL) {
         CloseHandle(t);
     }
+    if (!stopped(&d) && g_wait != NULL && g_wait()) { /* a Cancel that came as the worker finished */
+        g_cancelled = 1;
+    }
     g_err = d.err;
-    return t != NULL && d.good && !d.stop;
+    return t != NULL && d.good && !stopped(&d) && !g_cancelled;
 }
 
 int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms)

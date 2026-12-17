@@ -231,7 +231,11 @@ int sys_download(const char *url, const char *dest)
     fclose(f);
     char *argv[] = {"curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
                     "--max-time", "180", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
-    return spawn(argv, NULL, 2) && !g_cancelled; /* curl may have finished just as the player cancelled */
+    int good = spawn(argv, NULL, 2);
+    if (!g_cancelled && g_wait != NULL && g_wait()) { /* a Cancel that came as curl finished */
+        g_cancelled = 1;
+    }
+    return good && !g_cancelled;
 }
 
 /* /proc, or W3C_PROC: the tests' own process list, so a game running on the test machine changes nothing */
