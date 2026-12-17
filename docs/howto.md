@@ -442,6 +442,14 @@ and how much traffic flows, and they can disconnect a player. Anyone who knows t
 traffic recorded earlier, so start a **New session** when someone leaves the group. The details are in
 [docs/protocol-security.md](protocol-security.md).
 
+### Duels (in development)
+
+- To duel, stand within 10 m of another player in the same area and turn on **Duel** on the Co-op options page (it turns
+  itself off again). That challenges the nearest player, who sees "Player n challenges you to a duel" and accepts by
+  turning on **Duel** too; turned on during a duel it forfeits, and with your own challenge waiting it cancels it. Ten
+  hits on one player end the duel: the loser is knocked out, gets up with the health it had at the start, and nobody
+  can save until then (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
+
 ### Monsters (in development)
 
 While the authority is near a pack of common wolves, the other players near it see the authority's wolves in place of

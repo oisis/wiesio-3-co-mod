@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -178,6 +178,38 @@ case $SCENARIO in
         --leave-at 110 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
+    # T176b duels (docs/m7-design.md section 7; scripts/w3c_test.ws has each timeline). Clocks are the fakeclient's, in wall
+    # seconds from its first STATE; the game's engine runs ~0.6 of them. duel_host: we are player 1, the orbiter (player 2)
+    # swings every 0.25 s (swing n at 0.25 n s, counter n & 255) and sends: 6 self-challenge, 10 challenge, 14 cancel, 18
+    # challenge (left to lapse), 98 challenge (the script accepts); claims 0.1 s after the swings at 102, 104, 108, 110 (hits),
+    # 105.9 for the swing at 106 (before its STATE: held, then a hit), 110.6 the counter of 110 again (no-swing), 112.6 counter 66
+    # (never seen: no-swing), 114.1, 116.1, 118.1 (hits), 129.1 for a swing from 9 m (--orbit-to 9 at 128 s, 2 at 131 s: reach),
+    # 142.1 (hit), 142.35 the next swing (rate), 144.1 (the tenth hit: the duel ends), 156.1 (no-duel). The refused claims are
+    # 12 s or more apart: refusals are logged for the first three, then 5 s of engine time apart.
+    duel_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 1 --attack-every 0.25
+        --orbit-to 9 128 --orbit-to 2 131
+        --duel-at 6 1 2 0 --duel-at 10 1 1 0 --duel-at 14 8 1 0 --duel-at 18 1 1 0 --duel-at 98 1 1 0
+        --duel-at 102.1 6 1 152 --duel-at 104.1 6 1 160 --duel-at 105.9 6 1 168 --duel-at 108.1 6 1 176 --duel-at 110.1 6 1 184
+        --duel-at 110.6 6 1 184 --duel-at 112.6 6 1 66 --duel-at 114.1 6 1 200 --duel-at 116.1 6 1 208 --duel-at 118.1 6 1 216
+        --duel-at 129.1 6 1 4 --duel-at 142.1 6 1 56 --duel-at 142.35 6 1 57 --duel-at 144.1 6 1 64 --duel-at 156.1 6 1 112
+        --seconds 400) ;;
+    # T176b: the orbiter is the host (player 1); we challenge it (the script), it starts at 80 s, hits us down to 9, 7, 5, 3
+    # points at 86, 92, 98, 104 s and ends the duel as the winner at 112 s. The second fakeclient (player 3) sends an op 7
+    # naming player 1 every 6 s of its clock from 20 s on: dropped (not-authority)
+    duel_member) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --follow --world 43200 1
+        --duel-at 80 3 1 0 --duel-at 86 7 1 9 --duel-at 92 7 1 7 --duel-at 98 7 1 5 --duel-at 104 7 1 3 --duel-at 112 4 1 1
+        --seconds 86400)
+        SECOND=(--orbit 3 --orbit-speed 0.5 --follow --orbit-peer 2 --duel-at 20 7 1 1 --duel-at 26 7 1 1 --duel-at 32 7 1 1
+        --duel-at 38 7 1 1 --duel-at 44 7 1 1 --duel-at 50 7 1 1 --duel-at 56 7 1 1 --duel-at 62 7 1 1 --seconds 86400) ;;
+    # T176b: the orbiter is the host (player 1); it starts the duel at 80 s and ends it without a winner at 140 s (reason
+    # distance); between them the script swings six times at its puppet and each swing that reaches is claimed to it
+    duel_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
+        --duel-at 80 3 1 0 --duel-at 140 4 0 5 --seconds 86400) ;;
+    # T176b: we are player 1; player 2 (swings every 1 s: swing n at n s) challenges 3 at 30 s, player 3 accepts at 36 s of its
+    # clock (it starts a few seconds after player 2); claims 0.1 s after the swings at 52, 54, 56 s; player 3 forfeits at 70 s
+    duel_referee) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1.5 --orbit-speed 0.3 --orbit-peer 1 --attack 1 --attack-every 1
+        --duel-at 30 1 3 0 --duel-at 52.1 6 3 52 --duel-at 54.1 6 3 54 --duel-at 56.1 6 3 56 --seconds 400)
+        SECOND=(--orbit 2 --orbit-speed 0.3 --orbit-peer 1 --duel-at 36 2 2 0 --duel-at 70 5 2 0 --seconds 400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -687,6 +719,94 @@ check_mob_hit_host() {
         END { if (!n) { print "no MOBS record of mob " id " with the knockdown bit"; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
+# duel_*: the host's table and the knock-out in scriptslog.txt, what each fakeclient received (EVENT <from> <kind> <op> <a1> <a2>
+# lines, kind 6 = DUEL) in fakeclient.log and fakeclient2.log. Each line below: the exact sequence, so an extra or a missing one fails.
+duel_events() {  # <log> <from>: the DUEL events from player <from> as op:a1:a2;
+    awk -v from="$2" '$1 == "EVENT" && $2 == from && $3 == 6 { printf "%s:%s:%s;", $4, $5, $6 }' "$1"
+}
+duel_log() {  # <ERE> <field>...: the matches of ERE in scriptslog.txt (commas dropped), the given fields of each, as a:b;
+    local re=$1
+    shift
+    grep -oE "$re" "$SLOG" | awk -v fields="$*" 'BEGIN { n = split(fields, f, " ") } { gsub(/,/, ""); for (i = 1; i <= n; i++) printf "%s%s", $(f[i]), i < n ? ":" : ";" }'
+}
+check_duel() {
+    local ev
+    case $SCENARIO in
+    duel_host)
+        grep -qE 'W3C duel challenge from 2 to 2 refused self, 1 refused([[:space:]]|$)' "$SLOG" || { echo "no self-challenge refused as the first refusal"; return 1; }
+        [[ $(grep -cE 'W3C duel challenge from 2 to 1([[:space:]]|$)' "$SLOG") == 3 ]] || { echo "not exactly three challenges from 2 to 1"; return 1; }
+        [[ $(grep -cE 'W3C duel cancel from 2 to 1([[:space:]]|$)' "$SLOG") == 1 ]] || { echo "not exactly one cancel from 2"; return 1; }
+        grep -qE 'W3C duel challenge dropped 2 to 1 reason cancel([[:space:]]|$)' "$SLOG" || { echo "the cancelled challenge was not dropped as cancel"; return 1; }
+        grep -qE 'W3C duel challenge dropped 2 to 1 reason lapsed([[:space:]]|$)' "$SLOG" || { echo "the unanswered challenge did not lapse"; return 1; }
+        [[ $(grep -cE 'W3C duel challenge ended (cancel|lapsed)([[:space:]]|$)' "$SLOG") == 2 ]] || { echo "we were not told of both ends (cancel, lapsed)"; return 1; }
+        grep -qE 'W3C duel accept from 1 of 2([[:space:]]|$)' "$SLOG" || { echo "no accept from 1 of 2"; return 1; }
+        grep -qE 'W3C duel host start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "the host did not start the duel 2 vs 1"; return 1; }
+        grep -qE 'W3C duel start 1 vs 2([[:space:]]|$)' "$SLOG" || { echo "our own start is not logged"; return 1; }
+        # the hits in order: counter:points left; the 3rd is the claim sent before its swing's STATE (held, then judged)
+        ev=$(duel_log 'W3C duel claim from 2 on 1 swing [0-9]+ accepted, [0-9]+ left' 9 11)
+        [[ $ev == "152:9;160:8;168:7;176:6;184:5;200:4;208:3;216:2;56:1;64:0;" ]] || { echo "the accepted hits are $ev, expected swings 152 160 168 176 184 200 208 216 56 64 with 9..0 left"; return 1; }
+        ev=$(duel_log 'W3C duel hit from 2, [0-9]+ left' 6)
+        [[ $ev == "9;8;7;6;5;4;3;2;1;" ]] || { echo "our health was set by hits $ev, expected 9 to 1 points left"; return 1; }
+        # refusals: the repeated counter and the counter never seen (no-swing, 2nd and 3rd), reach, rate, then after the end no-duel
+        grep -qE 'W3C duel claim from 2 refused no-swing, 2 refused([[:space:]]|$)' "$SLOG" || { echo "no no-swing refusal for the repeated counter (2 refused)"; return 1; }
+        grep -qE 'W3C duel claim from 2 refused no-swing, 3 refused([[:space:]]|$)' "$SLOG" || { echo "no no-swing refusal for the counter never seen (3 refused)"; return 1; }
+        grep -qE 'W3C duel claim from 2 refused reach, 4 refused([[:space:]]|$)' "$SLOG" || { echo "no reach refusal (4 refused)"; return 1; }
+        grep -qE 'W3C duel claim from 2 refused rate, 5 refused([[:space:]]|$)' "$SLOG" || { echo "no rate refusal (5 refused)"; return 1; }
+        grep -qE 'W3C duel claim from 2 refused no-duel, 6 refused([[:space:]]|$)' "$SLOG" || { echo "no no-duel refusal after the end (6 refused)"; return 1; }
+        grep -qE 'W3C duel host end 2 vs 1 winner 2 reason knockout([[:space:]]|$)' "$SLOG" || { echo "the host did not end the duel as a knockout won by 2"; return 1; }
+        grep -qE 'W3C duel end 1 vs 2 winner 2 reason knockout([[:space:]]|$)' "$SLOG" || { echo "our own end is not logged"; return 1; }
+        [[ $(grep -c 'W3C duel knockout[[:space:]]*$' "$SLOG") == 1 ]] || { echo "not exactly one knockout of ours"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        # the orbiter got: its self-challenge refused (op 4, reason 14), the cancel (3), the lapse (13), the start, the end (winner 2, knockout)
+        ev=$(duel_events "$RESULTS/fakeclient.log" 1)
+        [[ $ev == "4:0:14;4:0:3;4:0:13;3:1:0;4:2:1;" ]] || { echo "the orbiter got the DUELs $ev from us, expected 4:0:14;4:0:3;4:0:13;3:1:0;4:2:1;"; return 1; }
+        ;;
+    duel_member)
+        [[ $(duel_events "$RESULTS/fakeclient.log" 2) == "1:1:0;" ]] || { echo "the host did not get exactly our challenge of player 1 (1:1:0;), got $(duel_events "$RESULTS/fakeclient.log" 2)"; return 1; }
+        grep -qE 'W3C duel start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "no start 2 vs 1"; return 1; }
+        ev=$(duel_log 'W3C duel hit from [0-9]+, [0-9]+ left' 5 6)
+        [[ $ev == "1:9;1:7;1:5;1:3;" ]] || { echo "the hits applied to us are $ev, expected exactly 1:9;1:7;1:5;1:3; (an op 7 from player 3 got through?)"; return 1; }
+        grep -qE 'W3C duel op 7 refused not-authority from 3, 1 refused([[:space:]]|$)' "$SLOG" || { echo "player 3's op 7 was not refused as not-authority"; return 1; }
+        ! grep -E 'W3C duel op [0-9]+ refused' "$SLOG" | grep -vqE 'not-authority from 3,' || { echo "a DUEL op was refused for another reason or from another player"; return 1; }
+        grep -qE 'W3C duel end 2 vs 1 winner 1 reason knockout([[:space:]]|$)' "$SLOG" || { echo "no end with the host winning by knockout"; return 1; }
+        [[ $(grep -c 'W3C duel knockout[[:space:]]*$' "$SLOG") == 1 ]] || { echo "not exactly one knockout of ours"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        grep -q '^ACK 3$' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient is not player 3"; return 1; }
+        ;;
+    duel_attack)
+        grep -qE 'W3C duel start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "no start 2 vs 1"; return 1; }
+        grep -qE 'W3C duel end 2 vs 1 winner 0 reason distance([[:space:]]|$)' "$SLOG" || { echo "no end without a winner (distance)"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        ! grep -q 'W3C duel claim send failed' "$SLOG" || { echo "a claim could not be sent"; return 1; }
+        local sent got swung c
+        sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+' "$SLOG" | awk '{ printf "%s;", $8 }')
+        got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
+        [[ -n $sent && $(tr -cd ';' <<<"$sent" | wc -c) -ge 3 ]] || { echo "fewer than 3 claims sent ($sent): the swings did not reach the host's puppet"; return 1; }
+        [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }
+        swung=$(grep -oE 'W3C-TEST-INFO duel swing [0-9]+ counter [0-9]+' "$SLOG" | awk '{ printf "%s;", $6 }')
+        for c in $(tr ';' ' ' <<<"$sent"); do
+            [[ $swung == *";$c;"* || $swung == "$c;"* ]] || { echo "claim counter $c is none of our swings' counters ($swung)"; return 1; }
+        done
+        ;;
+    duel_referee)
+        grep -q '^ACK 2$' "$RESULTS/fakeclient.log" || { echo "the first fakeclient is not player 2"; return 1; }
+        grep -q '^ACK 3$' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient is not player 3"; return 1; }
+        grep -qE 'W3C duel challenge from 2 to 3([[:space:]]|$)' "$SLOG" || { echo "no challenge from 2 to 3"; return 1; }
+        grep -qE 'W3C duel accept from 3 of 2([[:space:]]|$)' "$SLOG" || { echo "no accept from 3 of 2"; return 1; }
+        grep -qE 'W3C duel host start 2 vs 3([[:space:]]|$)' "$SLOG" || { echo "the host did not start the duel 2 vs 3"; return 1; }
+        ev=$(duel_log 'W3C duel claim from 2 on 3 swing [0-9]+ accepted, [0-9]+ left' 9 11)
+        [[ $ev == "52:9;54:8;56:7;" ]] || { echo "the accepted hits are $ev, expected 52:9;54:8;56:7;"; return 1; }
+        grep -qE 'W3C duel host end 3 vs 2 winner 2 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "no end by player 3's forfeit, won by 2"; return 1; }
+        ! grep -qE 'W3C duel (start|end|hit|knockout|cleanup)' "$SLOG" || { echo "the referee took part in the duel (a 'W3C duel start|end|hit|knockout|cleanup' line)"; return 1; }
+        # what each got: the victim the challenge, the start, the three hits, the end; the attacker only the start and the end
+        ev=$(duel_events "$RESULTS/fakeclient2.log" 1)
+        [[ $ev == "1:2:0;3:2:0;7:2:9;7:2:8;7:2:7;4:2:2;" ]] || { echo "player 3 got the DUELs $ev, expected 1:2:0;3:2:0;7:2:9;7:2:8;7:2:7;4:2:2;"; return 1; }
+        ev=$(duel_events "$RESULTS/fakeclient.log" 1)
+        [[ $ev == "3:3:0;4:2:2;" ]] || { echo "player 2 got the DUELs $ev, expected 3:3:0;4:2:2; (no hit: it is the attacker)"; return 1; }
+        ;;
+    esac
+}
+
 check_send_state() {
     local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
@@ -766,6 +886,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mobhit_* ]] && ! msg=$(check_mobhit); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == duel_* ]] && ! msg=$(check_duel); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then

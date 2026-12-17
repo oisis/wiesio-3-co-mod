@@ -10,7 +10,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
-		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
+		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
+		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee';
 }
 
 @addField(CR4Game)
@@ -1344,6 +1345,26 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_wall')
 	{
 		if (!W3CTestMobWall())
+			return;
+	}
+	else if (scenario == 'duel_host')
+	{
+		if (!W3CTestDuelHost())
+			return;
+	}
+	else if (scenario == 'duel_member')
+	{
+		if (!W3CTestDuelMember())
+			return;
+	}
+	else if (scenario == 'duel_attack')
+	{
+		if (!W3CTestDuelAttack())
+			return;
+	}
+	else if (scenario == 'duel_referee')
+	{
+		if (!W3CTestDuelReferee())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -3791,5 +3812,489 @@ function W3CTestPuppetAttack() : bool
 	if (w3cTestTime < 5.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS puppet_attack");
+	return true;
+}
+
+// ---- M7 duels (T176b, docs/m7-design.md section 7; the harness checks the log, tools/test/ingame.sh check_duel) ----
+
+@addField(CR4Player)
+var w3cDuelTestAtt : EAIAttitude;  // the opponent's puppet's attitude before the duel (neutral)
+
+@addField(CR4Player)
+var w3cDuelTestEdges : int;  // duel_host: challenges from player 2 seen (a challenge is pending, then it is not)
+
+@addField(CR4Player)
+var w3cDuelTestSeen : bool;  // duel_host: a challenge from player 2 was pending at the last tick
+
+@addField(CR4Player)
+var w3cDuelTestDown : bool;  // we were knocked out after the duel's end
+
+@addField(CR4Player)
+var w3cDuelTestStep : int;  // duel_member: hits applied to us so far (0..4)
+
+@addField(CR4Player)
+var w3cDuelTestSeq : int;  // duel_attack: our action counter before the last swing
+
+@addField(CR4Player)
+var w3cDuelTestSwung : int;  // duel_attack: tries that swung (our action counter moved)
+
+@addField(CR4Player)
+var w3cDuelTestAimed : bool;  // duel_attack: placed in front of the puppet, the swing next
+
+// Our health in percent after `step` hits of duel_member's 9, 7, 5, 3 points left: 100, 90, 70, 50, 30.
+function W3CTestDuelPct(step : int) : float
+{
+	if (step == 0)
+		return 100.0;
+	return 110.0 - 20.0 * (float)step;
+}
+
+// What a duel leaves behind once we are up and the settings are back: the start health, no no-save lock, the opponent's
+// puppet as before the duel. "" when all of it holds, else what does not.
+@addMethod(CR4Player)
+function W3CTestDuelLeft(opp : int) : string
+{
+	var puppet : CNewNPC;
+
+	if (theGame.W3CDuelLocked())
+		return "the duel's no-save lock is still held";
+	if (AbsF(GetStat(BCS_Vitality) - theGame.W3CDuelHealthAtStart()) > GetStatMax(BCS_Vitality) * 0.03)
+		return "health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the start health "
+			+ FloatToStringPrec(theGame.W3CDuelHealthAtStart(), 1);
+	puppet = W3CDuelPuppet(opp);
+	if (puppet && GetAttitudeBetween(puppet, this) != w3cDuelTestAtt)
+		return "the opponent's puppet is not neutral again";
+	return "";
+}
+
+// The opponent's puppet must be hostile while the duel runs: asked once, a second after the start.
+@addMethod(CR4Player)
+function W3CTestDuelHostile(opp : int) : string
+{
+	var puppet : CNewNPC;
+
+	puppet = W3CDuelPuppet(opp);
+	if (!puppet)
+		return "the opponent's puppet is gone";
+	if (GetAttitudeBetween(puppet, this) != AIA_Hostile)
+		return "the opponent's puppet is not hostile in the duel";
+	return "";
+}
+
+// After a duel's knock-out: 0 waiting, 1 down and up again with everything back, 2 failed (the FAIL is logged).
+// w3cTestTime counts from the duel's end.
+@addMethod(CR4Player)
+function W3CTestDuelUp(opp : int) : int
+{
+	var left : string;
+
+	if (w3cDown)
+		w3cDuelTestDown = true;
+	if (!w3cDuelTestDown)
+	{
+		if (w3cTestTime > 10.0)
+		{
+			W3CTestGhostFail("not knocked out 10 s after the duel's end");
+			return 2;
+		}
+		return 0;
+	}
+	if (w3cDown || !IsAlive())
+	{
+		if (w3cTestTime > 70.0)
+		{
+			W3CTestGhostFail("still down 70 s after the duel's end");
+			return 2;
+		}
+		return 0;
+	}
+	left = W3CTestDuelLeft(opp);
+	if (left != "")
+	{
+		W3CTestGhostFail("up again, but " + left);
+		return 2;
+	}
+	LogChannel('W3C', "W3C-TEST-INFO duel up after " + FloatToStringPrec(w3cTestTime, 1) + " s at "
+		+ FloatToStringPrec(100.0 * GetStat(BCS_Vitality) / GetStatMax(BCS_Vitality), 1) + " %");
+	return 1;
+}
+
+// duel_host (T176b): we are player 1, the host and the referee; the orbiter (player 2) challenges us in four ways, the
+// script accepts the third challenge, and the orbiter's hit claims (timed against its own swings, E = 0.25 s) take us
+// from ten duel points to a knock-out. Everything it sends is judged by us (the harness reads the log). The orbiter's
+// clock (--duel-at S, wall seconds from its first STATE; ~0.6 engine seconds per wall second here):
+//    6 self-challenge (refused self)   10 challenge, 14 cancel   18 challenge, left unanswered (lapses after 30 s)
+//   98 challenge: the script accepts at once (the duel starts at ~98 s)
+//  102.1 .. 118.1 claims on the swings at 102, 104, 106 (sent 0.1 s BEFORE its STATE: held), 108, 110: accepted;
+//  110.6 the counter of 110 again (no-swing); 112.6 a counter never seen (no-swing, after the hold's 0.5 s);
+//  114.1, 116.1, 118.1 accepted; 129.1 a swing from 9 m away (--orbit-to 9 at 128 s, back to 2 at 131 s: reach);
+//  142.1 accepted, 142.35 the next swing 0.25 s later (rate), 144.1 the tenth accepted hit: the duel ends, we are knocked out;
+//  156.1 a claim after the end (no-duel). Refusals are logged for the first three, then 5 s of engine time apart: the
+//  refused claims are 12 s or more apart.
+@addMethod(CR4Player)
+function W3CTestDuelHost() : bool
+{
+	var challenger : bool;
+	var msg : string;
+	var up : int;
+
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the first to join, and the orbiter's puppet is up
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2))
+			return false;
+		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(2), this);
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // challenges from player 2: the first is cancelled, the second lapses, the third we accept
+	{
+		if (w3cTestTime > 300.0)
+			return W3CTestGhostFail("only " + IntToString(w3cDuelTestEdges) + " challenges from player 2 in 300 s");
+		challenger = theGame.W3CDuelChallenger() == 2;
+		if (challenger && !w3cDuelTestSeen)
+		{
+			w3cDuelTestEdges += 1;
+			LogChannel('W3C', "W3C-TEST-INFO duel challenge " + IntToString(w3cDuelTestEdges) + " from 2 at "
+				+ FloatToStringPrec(w3cTestTime, 1) + " s");
+		}
+		w3cDuelTestSeen = challenger;
+		if (!challenger || w3cDuelTestEdges < 3)
+			return false;
+		theGame.W3CDuelToggle();  // accepts it
+		if (theGame.W3CDuelOpponent() != 2 || !theGame.W3CDuelLocked())
+			return W3CTestGhostFail("the accept did not start the duel: opponent " + IntToString(theGame.W3CDuelOpponent())
+				+ ", locked " + W3CTestBool(theGame.W3CDuelLocked()));
+		if (theGame.W3CDuelPointsOf(1) != 10 || theGame.W3CDuelPointsOf(2) != 10)
+			return W3CTestGhostFail("the host's table has " + IntToString(theGame.W3CDuelPointsOf(1)) + " and "
+				+ IntToString(theGame.W3CDuelPointsOf(2)) + " points at the start, expected 10 each");
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		w3cMobTestTries = 0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the duel runs until the tenth hit
+	{
+		if (w3cMobTestTries == 0 && w3cTestTime >= 1.0)
+		{
+			msg = W3CTestDuelHostile(2);
+			if (msg != "")
+				return W3CTestGhostFail(msg);
+			w3cMobTestTries = 1;
+		}
+		if (theGame.W3CDuelOpponent() == 2)
+		{
+			if (w3cTestTime > 300.0)
+				return W3CTestGhostFail("the duel is still on 300 s after its start, points left " + IntToString(theGame.W3CDuelPointsOf(1)));
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO duel over after " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // knocked out, up again with the start health
+	{
+		up = W3CTestDuelUp(2);
+		if (up == 2)
+			return true;
+		if (up == 1)
+		{
+			w3cMobTestPhase = 5;
+			w3cTestTime = 0.0;
+		}
+		return false;
+	}
+	// the orbiter's last claim, after the end, is the sixth refusal: self, two no-swing, reach, rate, no-duel
+	if (theGame.w3cDuelRefused < 6)
+	{
+		if (w3cTestTime > 250.0)
+			return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals 250 s after getting up, expected 6");
+		return false;
+	}
+	LogChannel('W3C', "W3C-TEST PASS duel_host");
+	return true;
+}
+
+// duel_member (T176b): the orbiter is the host (player 1, EARLY); we are player 2. We challenge it with the toggle once
+// its puppet is up, then it sends (its clock): 80 start, 86 / 92 / 98 / 104 a hit leaving 9 / 7 / 5 / 3 points, 112 the end
+// (it wins, knockout). Our health must follow the points (10 % of the maximum each) and nothing else: the second
+// fakeclient (player 3, started after our challenge) sends an op 7 naming player 1 every 6 s of its clock from 20 s on,
+// which we must drop (the harness reads the refusals and the hits in the log). After the end we are knocked out, get up
+// with the start health, and nothing is left (lock, puppet).
+@addMethod(CR4Player)
+function W3CTestDuelMember() : bool
+{
+	var pct : float;
+	var msg : string;
+	var up : int;
+
+	if (w3cMobTestPhase == 0)  // joined under player 1 and its puppet is up: challenge it
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 2 under authority 1 with its puppet in 120 s: id " + IntToString(W3C_PlayerId())
+				+ ", authority " + IntToString(W3CWorldAuthority()));
+		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
+			return false;
+		if (theGame.W3CDuelOpponent() != 0)
+			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead)");
+		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
+		theGame.W3CDuelToggle();
+		if (theGame.W3CDuelTarget() != 1)
+			return W3CTestGhostFail("the toggle did not challenge player 1, target " + IntToString(theGame.W3CDuelTarget()));
+		LogChannel('W3C', "W3C-TEST-INFO start second peer");  // player 3, only now: the toggle picks the nearest player
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the host's start: full health, the no-save lock
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("no start from the host in 200 s, our challenge target "
+				+ IntToString(theGame.W3CDuelTarget()));
+		if (theGame.W3CDuelOpponent() != 1)
+			return false;
+		if (!theGame.W3CDuelLocked())
+			return W3CTestGhostFail("the duel started without the no-save lock");
+		LogChannel('W3C', "W3C-TEST-INFO duel started at " + FloatToStringPrec(100.0 * GetStat(BCS_Vitality) / GetStatMax(BCS_Vitality), 1) + " %");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		w3cMobTestTries = 0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // the hits: our health on the steps, never anywhere else
+	{
+		if (w3cMobTestTries == 0 && w3cTestTime >= 1.0)
+		{
+			msg = W3CTestDuelHostile(1);
+			if (msg != "")
+				return W3CTestGhostFail(msg);
+			w3cMobTestTries = 1;
+		}
+		if (theGame.W3CDuelOpponent() == 0)
+		{
+			if (w3cDuelTestStep != 4)
+				return W3CTestGhostFail("the duel ended after " + IntToString(w3cDuelTestStep) + " of 4 hits");
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+			return false;
+		}
+		if (w3cTestTime > 250.0)
+			return W3CTestGhostFail("the duel is still on 250 s after its start, " + IntToString(w3cDuelTestStep) + " hits");
+		pct = 100.0 * GetStat(BCS_Vitality) / GetStatMax(BCS_Vitality);
+		if (AbsF(pct - W3CTestDuelPct(w3cDuelTestStep)) <= 4.0)
+			return false;
+		if (w3cDuelTestStep < 4 && AbsF(pct - W3CTestDuelPct(w3cDuelTestStep + 1)) <= 4.0)
+		{
+			w3cDuelTestStep += 1;
+			LogChannel('W3C', "W3C-TEST-INFO duel hit " + IntToString(w3cDuelTestStep) + ": health " + FloatToStringPrec(pct, 1) + " %");
+			return false;
+		}
+		return W3CTestGhostFail("health " + FloatToStringPrec(pct, 1) + " % after " + IntToString(w3cDuelTestStep)
+			+ " hits is not " + FloatToStringPrec(W3CTestDuelPct(w3cDuelTestStep), 0) + " or the next step");
+	}
+	if (w3cMobTestPhase == 3)  // knocked out, up again with the start health
+	{
+		up = W3CTestDuelUp(1);
+		if (up == 2)
+			return true;
+		if (up == 1)
+		{
+			w3cMobTestPhase = 4;
+			w3cTestTime = 0.0;
+		}
+		return false;
+	}
+	// player 3's op 7 (8 of them over 60 s of its clock) were refused: at least three by now
+	if (theGame.w3cDuelRefused < 3)
+	{
+		if (w3cTestTime > 150.0)
+			return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals 150 s after getting up (the second fakeclient's op 7), expected 3 or more");
+		return false;
+	}
+	LogChannel('W3C', "W3C-TEST PASS duel_member");
+	return true;
+}
+
+// duel_attack (T176b): the orbiter is the host (player 1, EARLY). Its clock: 80 start, 140 the end (no winner, `distance`).
+// From the start we try up to ten swings, 2 s apart, at its puppet: teleported 1.4 m from it along our own heading,
+// so that we face it, SetupCombatAction(EBAT_LightAttack, BS_Pressed); at least three must swing
+// (the puppet is attackable in a duel, else vanilla AllowAttack refuses them all). Each swing that reaches is a
+// claim to the orbiter (op 6 with our action counter; the harness compares the counters it got with ours). The end
+// without a winner is no knock-out: health, lock and puppet back at once.
+@addMethod(CR4Player)
+function W3CTestDuelAttack() : bool
+{
+	var puppet : CNewNPC;
+	var msg : string;
+
+	if (w3cMobTestPhase == 0)  // joined under player 1 and its puppet is up
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 2 under authority 1 with its puppet in 120 s: id " + IntToString(W3C_PlayerId())
+				+ ", authority " + IntToString(W3CWorldAuthority()));
+		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
+			return false;
+		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the host's start
+	{
+		if (w3cTestTime > 250.0)
+			return W3CTestGhostFail("no start from the host in 250 s");
+		if (theGame.W3CDuelOpponent() != 1)
+			return false;
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		w3cMobTestNext = 2.0;
+		w3cMobTestTries = 0;
+		w3cDuelTestSwung = 0;
+		w3cDuelTestAimed = false;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // up to ten tries 2 s apart, each judged at the next; five that swung are enough
+	{
+		if (theGame.W3CDuelOpponent() != 1)
+			return W3CTestGhostFail("the duel ended after " + IntToString(w3cMobTestTries) + " tries");
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		if (w3cDuelTestAimed)  // placed: the swing, the frame after the teleport took
+		{
+			puppet = W3CDuelPuppet(1);
+			if (!puppet)
+				return W3CTestGhostFail("the host's puppet is gone");
+			LogChannel('W3C', "W3C-TEST-INFO duel try " + IntToString(w3cMobTestTries) + " in state "
+				+ NameToString(GetCurrentStateName()) + ", dist " + FloatToStringPrec(VecDistance2D(GetWorldPosition(),
+				puppet.GetWorldPosition()), 2) + ", angle " + FloatToStringPrec(AbsF(AngleDistance(GetHeading(),
+				VecHeading(puppet.GetWorldPosition() - GetWorldPosition()))), 1));
+			w3cDuelTestAimed = false;
+			w3cDuelTestSeq = w3cActionSeq;
+			w3cMobTestNext = w3cTestTime + 1.5;
+			SetupCombatAction(EBAT_LightAttack, BS_Pressed);
+			return false;
+		}
+		// a try swings only when vanilla lets it (after a few swings the hostile puppet no longer holds the player in a
+		// combat state, and a try from Exploration may only draw the fists): counted by our action counter
+		if (w3cMobTestTries > 0 && w3cActionSeq != w3cDuelTestSeq)
+		{
+			w3cDuelTestSwung += 1;
+			LogChannel('W3C', "W3C-TEST-INFO duel swing " + IntToString(w3cDuelTestSwung) + " counter " + IntToString(w3cActionSeq));
+		}
+		if (w3cMobTestTries >= 10 || w3cDuelTestSwung >= 5)
+		{
+			if (w3cDuelTestSwung < 3)
+				return W3CTestGhostFail("only " + IntToString(w3cDuelTestSwung) + " of " + IntToString(w3cMobTestTries)
+					+ " tries swung");
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+			return false;
+		}
+		puppet = W3CDuelPuppet(1);
+		if (!puppet)
+			return W3CTestGhostFail("the host's puppet is gone");
+		// 1.4 m behind it along our own heading, so we face it: in a combat state the player keeps its heading through a
+		// teleport (the rotation given is not taken), and the teleport takes a frame (T176b runs)
+		TeleportWithRotation(puppet.GetWorldPosition() - VecFromHeading(GetHeading()) * 1.4, GetWorldRotation());
+		w3cDuelTestAimed = true;
+		w3cMobTestTries += 1;
+		w3cMobTestNext = w3cTestTime + 0.5;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the host's end
+	{
+		if (theGame.W3CDuelOpponent() == 1)
+		{
+			if (w3cTestTime > 200.0)
+				return W3CTestGhostFail("the host's end did not come in 200 s");
+			return false;
+		}
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 1.0)  // the puppet's attitude changes a frame later
+		return false;
+	if (w3cDown || !IsAlive())
+		return W3CTestGhostFail("knocked out by an end without a winner");
+	msg = W3CTestDuelLeft(1);
+	if (msg != "")
+		return W3CTestGhostFail(msg);
+	LogChannel('W3C', "W3C-TEST PASS duel_attack");
+	return true;
+}
+
+// duel_referee (T176b): we are player 1, the host; two orbiters (players 2 and 3) duel. Player 2 challenges 3 (30 s of its
+// clock), player 3 accepts (36 s of its clock), player 2 claims three hits on 3 (swings at 52, 54, 56 s), player 3 forfeits
+// (70 s). We are not in it: no duel, no lock, no health change of ours; the host's table has them (points 7 for player 3
+// after the claims, the duel gone after the forfeit). The harness reads the log and what each orbiter received.
+@addMethod(CR4Player)
+function W3CTestDuelReferee() : bool
+{
+	if (w3cMobTestPhase >= 2 && (theGame.W3CDuelOpponent() != 0 || theGame.W3CDuelLocked()))
+		return W3CTestGhostFail("the referee is in the duel: opponent " + IntToString(theGame.W3CDuelOpponent()));
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		LogChannel('W3C', "W3C-TEST-INFO start second peer");  // player 3, once the orbiter (player 2) orbits
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("players 2 and 3 are not both here in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || W3C_PeerSeq(2) == 0 || W3C_PeerSeq(3) == 0)
+			return false;
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // the duel of 2 and 3 starts
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("no duel of players 2 and 3 in 200 s, the challenge of 2 is to "
+				+ IntToString(theGame.W3CDuelHostChallenge(2)));
+		if (theGame.W3CDuelHostWith(2) != 3)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO duel of 2 and 3 started at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // three hits on player 3
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("player 3 has " + IntToString(theGame.W3CDuelPointsOf(3)) + " points 120 s after the start, expected 7");
+		if (theGame.W3CDuelPointsOf(3) != 7)
+			return false;
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // the forfeit
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("the duel of 2 and 3 is still on 120 s after the hits");
+		if (theGame.W3CDuelHostWith(2) != 0)
+			return false;
+		w3cMobTestPhase = 5;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 3.0)  // a late duplicate would show in the log the harness reads
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS duel_referee");
 	return true;
 }
