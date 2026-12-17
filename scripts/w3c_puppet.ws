@@ -1451,9 +1451,9 @@ function W3CLeadNotice() : void
 	top = lead;
 	if (top == 0)
 		top = W3C_PlayerId();
-	for (i = 1; i < top; i += 1)
-		if (w3cPeerShown[i] && W3C_PeerSeq(i) == 0)
-			return;  // a peer before the new lead (the old one too) is quiet, not yet gone: the lead may go back to it
+	for (i = 1; i <= 5; i += 1)
+		if ((i < top || i == w3cLeadShown) && w3cPeerShown[i] && W3C_PeerSeq(i) == 0)
+			return;  // the old lead or a peer before the new one is quiet, not yet gone: the lead may go back to it
 	if (w3cLeadShown != 0 && W3C_PeerSeq(w3cLeadShown) == 0)
 	{
 		if (lead == 0)
@@ -1480,8 +1480,8 @@ function W3CPeerNoticeReset(id : int) : void
 	{
 		w3cPeerShown[id] = false;
 		w3cPeerGoneSince[id] = 0.0;
-		if (w3cLeadShown == id)
-			w3cLeadShown = 0;  // we have its id now: nobody left
+		if (w3cLeadShown >= id)
+			w3cLeadShown = 0;  // a lead has a lower id than ours: with our new id, nobody left
 		return;
 	}
 	for (id = 1; id <= 5; id += 1)

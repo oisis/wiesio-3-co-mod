@@ -2532,8 +2532,10 @@ function W3CTestHostLeave() : bool
 			return false;
 		w3cMobTestEnc = w3cMobOff[0];
 		LogChannel('W3C', "W3C-TEST-INFO mob takeover at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		if (theGame.w3cLeadNotices != 0)
+			return W3CTestGhostFail("a lead notice while player 1 was here");
 		w3cMobTestPhase = 2;
-		w3cTestLeadBase = theGame.w3cLeadNotices;
+		w3cTestLeadBase = 0;
 		return false;
 	}
 	if (w3cMobTestPhase == 2)  // player 1 quits

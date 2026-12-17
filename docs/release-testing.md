@@ -79,7 +79,8 @@ D1 to D7 in one sitting, about 45 minutes. Back up both `gamesaves` folders firs
 
 1. Both machines: install 0.7.0 (A1), start the game, load a save in White Orchard.
 2. Player 1 hosts, player 2 joins (B1, B2). Stand 5 m apart: D4 (each player in turn).
-3. Both walk to the wolf pack south-west of the village: D1 for player 2, but do not load the save yet.
+3. Both walk to the wolf pack south-west of the village: D1 for player 2 (a new manual save named for D1 once the
+   takeover shows), but do not load the save yet.
 4. Player 2 lets the wolves knock them out once and gets up: the first half of D3. Wait 20 s, save (a new manual save).
 5. Both kill the wolves and loot them (D6), then walk north to the Hengestone ghoul nest: D2.
 6. At another wolf pack (or the same one after a reload): D5 (player 1 quits). Player 2 then tries D7 with player 1
