@@ -242,7 +242,12 @@ case ${RELAY_TARGET:-local} in
         timeout 20 out/fakeclient --host "$relay_ip" --port "$relay_port" --session "0x$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" \
             --seconds 0 >test-results/ovh-probe.log 2>&1 || probe_rc=$?
         if [[ $probe_rc == 3 ]]; then
-            echo "ingame: the public relay runs $(sed -n 's/^RELAY-VERSION //p' test-results/ovh-probe.log), this build $(<VERSION): deploy the relay (deploy/README.md) or test locally" >&2
+            relay_version=$(sed -n 's/^RELAY-VERSION //p' test-results/ovh-probe.log)
+            if [[ -n $relay_version ]]; then
+                echo "ingame: the public relay runs $relay_version, this build $(<VERSION): deploy the relay (deploy/README.md) or test locally" >&2
+            else  # another protocol, or the relay is full
+                echo "ingame: the public relay refused the probe: $(tail -n 1 test-results/ovh-probe.log)" >&2
+            fi
             exit 2
         elif [[ $probe_rc != 0 ]]; then
             echo "ingame: the public relay $relay_host ($relay_ip:$relay_port) does not answer (exit $probe_rc)" >&2
@@ -263,6 +268,11 @@ APPDATA=$(sed -n 's/^prefix  *//p' <<<"$paths")/drive_c/users/steamuser/AppData
 [[ -n $GAME_DIR && -n $DOCS ]] || { echo "ingame: game or Documents dir not found (tools/launch/linux.sh paths)" >&2; exit 2; }
 BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
+# the plugin reads the ini before the control file: a relay or port there would take the game off the player's path
+if [[ ${RELAY_TARGET:-local} == ovh ]] && grep -qiE '^[[:space:]]*(relay|port)[[:space:]]*=' "$BIN/witcher3-coop.ini" 2>/dev/null; then
+    echo "ingame: $BIN/witcher3-coop.ini names a relay or port: move it away for RELAY_TARGET=ovh" >&2
+    exit 2
+fi
 SETTINGS=$DOCS/mods.settings
 USER_SETTINGS=$DOCS/dx12user.settings
 USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results: it may hold the player's session code
@@ -535,12 +545,14 @@ update_relay() {
     echo "ingame: relay updated"
 }
 
-# A crash report folder newer than the run's mark: the game crashed (its CrashInfo.json goes to the results, never the dump).
+# A crash report folder newer than the run's mark: the game crashed (CrashInfo.json's fields as in the problem report go
+# to the results; never the dump, the save copy or the crash's visit id).
 crash_check() {
     local d
     for d in "$APPDATA"/Local/REDEngine/ReportQueue/Witcher3_*; do
         [[ -d $d && $d -nt $MARK ]] || continue
-        cp "$APPDATA/Roaming/The Witcher 3/CrashInfo.json" "$RESULTS/" 2>/dev/null || true
+        grep -aoE '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} ]+)' \
+            "$APPDATA/Roaming/The Witcher 3/CrashInfo.json" >"$RESULTS/crash-info.txt" 2>/dev/null || true
         finish 2 "ingame: the game crashed (crash report ${d##*/})"
     done
 }
