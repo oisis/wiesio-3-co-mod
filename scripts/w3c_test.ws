@@ -2764,11 +2764,11 @@ function W3CTestQuestComplete() : bool
 	return false;
 }
 
-// quest_host (T164): we lead (player 1), the orbiter is player 2. An objective activated here, then done, and another
-// quest completed go out as QUESTs to it (the harness checks they arrived); its own two QUESTs (--quest) are refused,
-// as it does not lead.
+// quest_host (T164): we lead (player 1), the orbiter is player 2. Our tracked quest (T170, when it comes), an objective
+// activated here, then done, and another quest completed go out as QUESTs to it (the harness checks they arrived); its
+// own two QUESTs (--quest) are refused, as it does not lead.
 // quest_member: the orbiter leads (EARLY, player 1) and sends two QUESTs (--quest): the first, for a title no game has,
-// is refused, the second shown. An objective activated here goes nowhere: a member's journal does not lead.
+// is refused, the second shown. An objective activated here goes nowhere, and no snapshot: a member does not lead.
 @addMethod(CR4Player)
 function W3CTestQuest(host : bool) : bool
 {
@@ -2799,6 +2799,8 @@ function W3CTestQuest(host : bool) : bool
 			return W3CTestGhostFail("harness: player " + IntToString(peer) + " never came, or the lead is "
 				+ IntToString(W3CWorldAuthority()));
 		if (W3C_Status() != 2 || W3C_PeerSeq(peer) == 0 || W3CWorldAuthority() != lead)
+			return false;
+		if (host && w3cQuestSnapshots == 0)  // T170: the orbiter gets our tracked quest first, 3 s after it came
 			return false;
 		if (!W3CTestQuestActivate())
 			return W3CTestGhostFail("no inactive objective in the tracked quest");

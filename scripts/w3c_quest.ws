@@ -80,6 +80,57 @@ function W3CQuestSend(journalQuest : CJournalQuest, objective : CJournalQuestObj
 		+ IntToString(sent));
 }
 
+@addField(CR4Player)
+var w3cQuestSnapAt : array<float>;  // per peer id while we lead: when we saw it come (0 not yet, -1 snapshot sent)
+
+@addField(CR4Player)
+var w3cQuestSnapshots : int;  // tests
+
+// Join in progress (T170): a member that comes while we lead (or all members, when we become the authority) gets our
+// tracked quest and its highlighted objective once, as a QUEST with status 1, 3 s after we first see it, so that its
+// own view of us (W3CWorldAuthority) is there when the QUEST arrives. Every frame per peer from W3CPuppetTick.
+@addMethod(CR4Player)
+function W3CQuestSnapshot(id : int, present : bool, now : float) : void
+{
+	var jm : CWitcherJournalManager;
+	var tracked : CJournalQuest;
+	var objective : CJournalQuestObjective;
+	var title : int;
+	var objId : int;
+
+	if (w3cQuestSnapAt.Size() != 6)
+		w3cQuestSnapAt.Resize(6);
+	if (!present || W3C_Status() != 2 || W3C_PlayerId() == 0 || W3CWorldAuthority() != 0)
+	{
+		w3cQuestSnapAt[id] = 0.0;  // gone, or we do not lead: it gets a snapshot when it comes back or we lead
+		return;
+	}
+	if (w3cQuestSnapAt[id] < 0.0)
+		return;
+	if (w3cQuestSnapAt[id] == 0.0)
+	{
+		w3cQuestSnapAt[id] = now;
+		return;
+	}
+	if (now - w3cQuestSnapAt[id] < 3.0)
+		return;
+	w3cQuestSnapAt[id] = -1.0;
+	jm = theGame.GetJournalManager();
+	tracked = jm.GetTrackedQuest();
+	if (!tracked)
+		return;
+	title = tracked.GetTitleStringId();
+	objective = jm.GetHighlightedObjective();
+	if (objective && objective.GetParentQuest() == tracked)
+		objId = objective.GetTitleStringId();
+	if (title <= 0 || objId < 0)
+		return;
+	if (W3C_SendEvent(id, 5, title, objId, 1) == 0)
+		return;
+	w3cQuestSnapshots += 1;
+	LogChannel('W3C', "W3C quest snapshot " + IntToString(title) + " " + IntToString(objId) + " to " + IntToString(id));
+}
+
 // A QUEST from `from`: shown only when it comes from the world authority (not while we are the authority).
 @addMethod(CR4Player)
 function W3CQuestEvent(from : int, title : int, objId : int, status : int) : void

@@ -463,8 +463,8 @@ check_dialog() {
     [[ $(grep -c 'W3C peer 2 scene off' "$SLOG") == 2 ]] || { echo "not exactly two 'W3C peer 2 scene off'"; return 1; }
 }
 
-# quest_host: our QUESTs (the objective active, then done) reached the orbiter with the ids we sent, and its own were
-# refused as it does not lead.
+# quest_host: our snapshot (T170), then our QUESTs (the objective active, then done, a quest completed) reached the
+# orbiter with the ids we sent, and its own were refused as it does not lead.
 # quest_member: the leader's QUEST for a title id the game does not know was refused, its valid one shown with its ids,
 # and our own journal change was not sent.
 check_quest() {
@@ -474,8 +474,15 @@ check_quest() {
         [[ $(grep -c . <<<"$sent") == 1 && -n $sent ]] || { echo "not exactly one 'W3C quest sent ... 1 to 1'"; return 1; }
         grep -q "W3C quest sent $sent 2 to 1" "$SLOG" || { echo "no 'W3C quest sent $sent 2 to 1' (the objective done)"; return 1; }
         grep -q 'W3C quest refused not-authority 2147483647 0 from 2, 1 refused' "$SLOG" || { echo "the orbiter's first QUEST was not refused as not-authority"; return 1; }
-        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if (n <= 2 && $2 == 1 && $4 == q && $5 == o && $6 == n) ok++ }
-            END { exit !(n >= 2 && ok == 2) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get our two QUESTs ($sent, status 1 then 2)"; return 1; }
+        # T170: the orbiter got our tracked quest first, 3 s after it came (join in progress)
+        local snap
+        snap=$(grep -oE 'W3C quest snapshot [0-9]+ [0-9]+ to 2[[:space:]]*$' "$SLOG" | awk '{ print $4, $5 }')
+        [[ $(grep -c . <<<"$snap") == 1 && -n $snap ]] || { echo "not exactly one 'W3C quest snapshot ... to 2'"; return 1; }
+        awk -v sq="${snap% *}" -v so="${snap#* }" -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++
+                if (n == 1 && $2 == 1 && $4 == sq && $5 == so && $6 == 1) ok++
+                if (n >= 2 && n <= 3 && $2 == 1 && $4 == q && $5 == o && $6 == n - 1) ok++ }
+            END { exit !(n >= 3 && ok == 3) }' "$RESULTS/fakeclient.log" \
+            || { echo "the orbiter did not get our snapshot ($snap) and then our two QUESTs ($sent, status 1 then 2)"; return 1; }
         # T167: a quest completed: OnQuestEvent, objective 0, status 2
         local completed
         completed=$(grep -oE "W3C-TEST-INFO completing quest '.*', title id [0-9]+" "$SLOG" | awk '{ print $NF }')
@@ -487,7 +494,7 @@ check_quest() {
     fi
     grep -q "W3C quest refused unknown-title 2147483647 ${QUEST_IDS#* } from 1, 1 refused" "$SLOG" || { echo "the QUEST for an unknown title was not refused"; return 1; }
     grep -q "W3C quest shown $QUEST_IDS 1 from 1: " "$SLOG" || { echo "no 'W3C quest shown $QUEST_IDS 1 from 1'"; return 1; }
-    ! grep -q 'W3C quest sent' "$SLOG" || { echo "a member sent its own journal change"; return 1; }
+    ! grep -q 'W3C quest sent\|W3C quest snapshot' "$SLOG" || { echo "a member sent its own journal change or a snapshot"; return 1; }
 }
 
 # mobhit_chase: as mobhit_host, a chase started and the chaser bit with its animation; mobhit_chase_ghoul: of a ghoul.

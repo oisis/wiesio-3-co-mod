@@ -302,7 +302,10 @@ ids have a localized string in its game (`unknown-title`); refusals and shown no
 once per 5 s. The authority sends no QUEST for an objective without a title (it would read as the quest's status).
 Notices are queued (a new quest comes as the quest and its first objective in one frame), at most 4 in 5 s; later
 ones replace the one shown, so a flood cannot grow the queue. A QUEST that arrives before the authority's first STATE
-with its world (right after a join or a lead change) is refused as `not-authority`: that notice is lost. A member
+with its world (right after a join or a lead change) is refused as `not-authority`: that notice is lost. The one
+QUEST the authority sends a member on its own (its tracked quest when the member comes or the authority changes,
+T170) waits 3 s for that reason; it is sent once per member and arrival, so it adds nothing a member can provoke but
+re-joins, each costing a handshake. A member
 never writes it into its journal, its facts or its save (`docs/m6-design.md`, `docs/re/witcherscript-api.md` 6.2a), and
 nothing else reads it. Known limits: a modified authority can show any of the game's localized strings in a member's
 notices, as often as EVENTs go (one every 20 ms); a QUEST the reliable window has no room for is dropped (a notice is
