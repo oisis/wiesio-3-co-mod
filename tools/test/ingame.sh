@@ -28,6 +28,9 @@ RECORDER=""  # a recording fakeclient joins the relay session
 # The game process: its command line starts with the Windows path of witcher3.exe; its comm is "MainThread", so
 # pgrep -x cannot find it, and a bare "witcher3.exe" also matches other commands that mention it (a reviewer's prompt).
 GAME_RE='^[A-Za-z]:\\.*\\witcher3\.exe( |$)'
+# After a crash the game's CrashReporter.exe asks whether to send the report and keeps Steam's launch alive until it is
+# answered: Steam then ignores every -applaunch ("WaitingPrevProcess"). Stopping it sends nothing ("Don't send").
+REPORTER_RE='^[A-Za-z]:\\.*\\crashreporter\\CrashReporter\.exe( |$)'
 ORBIT=()     # fakeclient arguments of an orbiting peer, started when the script waits for one
 CLOCK=""     # the orbiter runs on the game's engine time (--time-scale from the script's clock line)
 SKEW=1       # with CLOCK: its clock runs SKEW times ours (a peer whose engine runs slower, its speeds overstated)
@@ -278,6 +281,11 @@ USER_SETTINGS=$DOCS/dx12user.settings
 USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results: it may hold the player's session code
 
 pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
+if pgrep -f "$REPORTER_RE" >/dev/null; then
+    echo "ingame: closing the crash reporter of an earlier crash (it blocks Steam's launch)"
+    pkill -f "$REPORTER_RE" || true
+    sleep 5
+fi
 
 RESULTS=test-results/$(date +%Y%m%d_%H%M%S)-$SCENARIO$RESULTS_SUFFIX
 MARK=$RESULTS/mark
@@ -474,6 +482,8 @@ crash_check() {
     for d in "$APPDATA"/Local/REDEngine/ReportQueue/Witcher3_*; do
         [[ -d $d && $d -nt $MARK ]] || continue
         local info="$APPDATA/Roaming/The Witcher 3/CrashInfo.json"
+        for _ in $(seq 15); do pgrep -f "$REPORTER_RE" >/dev/null && break; sleep 1; done  # it starts after the folder
+        pkill -f "$REPORTER_RE" || true
         for _ in $(seq 10); do [[ $info -nt $MARK ]] && break; sleep 1; done  # written after the folder, if at all
         if [[ $info -nt $MARK ]]; then
             grep -aoE '"(timeCrash|crashPatch|crashVersion|isOom|sessionLength|locationName|region)": *("[^"]*"|[^,} ]+)' \
