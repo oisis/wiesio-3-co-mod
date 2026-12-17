@@ -54,8 +54,6 @@ function W3CMobIsApplying() : bool
 	return w3cMobApplying;
 }
 
-// What the monster's weapon deals before armour, as vanilla's attack fills it from the weapon (the attack's own name
-// adds nothing for a basic swing). The member applies it as it is, with its own armour (W3CMobHitMe).
 // T145: no bite through a wall: a static trace 1 m above the monster and the member (Terrain and Static hit buildings'
 // walls, T144). Collision far from our player may not be loaded: the trace then hits nothing and the bite goes as before.
 function W3CMobLineClear(a : Vector, b : Vector) : bool
@@ -71,6 +69,8 @@ function W3CMobLineClear(a : Vector, b : Vector) : bool
 	return !theGame.GetWorld().StaticTrace(a, b, at, normal, groups);
 }
 
+// What the monster's weapon deals before armour, as vanilla's attack fills it from the weapon (the attack's own name
+// adds nothing for a basic swing). The member applies it as it is, with its own armour (W3CMobHitMe).
 function W3CMobSwingDamage(npc : CNewNPC) : float
 {
 	var inv : CInventoryComponent;
