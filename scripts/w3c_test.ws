@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
@@ -1292,6 +1292,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestPuppetAttack())
 			return;
 	}
+	else if (scenario == 'mob_wall')
+	{
+		if (!W3CTestMobWall())
+			return;
+	}
 	else if (scenario == 'nest_find')
 	{
 		if (!W3CTestNestFind())
@@ -2527,6 +2532,28 @@ function W3CTestMobHostNest() : bool
 	if (w3cTestTime < 20.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS mob_host_nest");
+	return true;
+}
+
+// mob_wall (T145): a monster's bite needs a clear line to the member. At the fixture's spot in the village (T144 spike:
+// a building's wall 10.7 m away at 315 degrees, nothing within 20 m at 0 degrees) the line 12 m out is blocked at 315
+// and clear at 0.
+@addMethod(CR4Player)
+function W3CTestMobWall() : bool
+{
+	var p : Vector;
+	var blocked : bool;
+	var clear : bool;
+
+	if (w3cTestTime < 5.0)
+		return false;
+	p = Vector(4.8, -15.1, 1.36, 1.0);  // the fixture's spot, on the ground (the player's feet)
+	blocked = !W3CMobLineClear(p, p + Vector(12.0 * CosF(Deg2Rad(315.0)), 12.0 * SinF(Deg2Rad(315.0)), 0.0, 0.0));
+	clear = W3CMobLineClear(p, p + Vector(12.0, 0.0, 0.0, 0.0));
+	if (!blocked || !clear)
+		return W3CTestGhostFail("the line through the wall is " + W3CTestBool(!blocked) + " clear, the open one "
+			+ W3CTestBool(clear));
+	LogChannel('W3C', "W3C-TEST PASS mob_wall");
 	return true;
 }
 
