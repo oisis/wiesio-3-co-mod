@@ -1320,7 +1320,10 @@ function W3CPuppetSpawn(id : int, now : float) : void
 	w3cPuppetTarget[id] = pos;  // no lead velocity from a previous puppet's last state
 	w3cPuppetClock[id] = 0.0;  // the id may be another player now
 	if (w3cPuppetHealth.Size() > id)
+	{
 		w3cPuppetHealth[id] = -1;  // a new puppet takes the peer's health at once
+		w3cPuppetHealthLogged[id] = false;
+	}
 	w3cPuppetClockDist[id] = 0.0;
 	w3cPuppetClockSent[id] = 0.0;
 	w3cPuppetStoreTime[id] = 0.0;

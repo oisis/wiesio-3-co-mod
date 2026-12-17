@@ -2905,6 +2905,7 @@ function W3CTestPlayerDeath() : bool
 {
 	var menu : bool;
 	var alive : bool;
+	var channels : array<EActorImmortalityChannel>;
 	var pct : float;
 
 	if (w3cMobTestPhase == 0)
@@ -2964,7 +2965,8 @@ function W3CTestPlayerDeath() : bool
 	}
 	if (w3cTestTime < 3.0)  // our STATEs after the getting up reach the orbiter
 		return false;
-	if (w3cDownMode)
+	channels = GetImmortalityModeChannels(AIM_Unconscious);
+	if (channels.Contains(AIC_Fistfight))
 		return W3CTestGhostFail("the knock-out mode is on 3 s after getting up (a second death then must be vanilla's)");
 	LogChannel('W3C', "W3C-TEST PASS player_death");
 	return true;

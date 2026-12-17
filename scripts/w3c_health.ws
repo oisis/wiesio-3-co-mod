@@ -28,6 +28,9 @@ var w3cPuppetHealth : array<int>;  // per player id with a puppet: its health in
 @addField(CR4Player)
 var w3cPuppetHealthLogAt : float;
 
+@addField(CR4Player)
+var w3cPuppetHealthLogged : array<bool>;  // per player id: the puppet's first health was logged (reset on its spawn)
+
 // A peer's STATE came in (W3CPuppetStoreTarget): we keep its health for whatever shows it. A player puppet has no
 // health stat to set (T138: GetStatMax of vitality and essence are 0 on it), and it takes no damage path.
 @addMethod(CR4Player)
@@ -36,7 +39,10 @@ function W3CPuppetHealthUpdate(id : int) : void
 	var pct : int;
 
 	while (w3cPuppetHealth.Size() < 6)
+	{
 		w3cPuppetHealth.PushBack(-1);
+		w3cPuppetHealthLogged.PushBack(false);
+	}
 	pct = (int)W3C_Peer(id, 9);  // -1 unknown; W3C_Peer reads the state of the W3C_PeerSeq call before it
 	if (!w3cPuppets[id] || pct < 0)
 	{
@@ -45,8 +51,9 @@ function W3CPuppetHealthUpdate(id : int) : void
 	}
 	if (pct == w3cPuppetHealth[id])
 		return;
-	if (w3cPuppetHealth[id] < 0 || theGame.GetEngineTimeAsSeconds() - w3cPuppetHealthLogAt >= W3CHealthLogGap())
+	if (!w3cPuppetHealthLogged[id] || theGame.GetEngineTimeAsSeconds() - w3cPuppetHealthLogAt >= W3CHealthLogGap())
 	{
+		w3cPuppetHealthLogged[id] = true;
 		w3cPuppetHealthLogAt = theGame.GetEngineTimeAsSeconds();
 		LogChannel('W3C', "W3C peer " + IntToString(id) + " health " + IntToString(pct) + " %");
 	}
@@ -91,6 +98,21 @@ function W3CHealthTick(saving : bool) : int
 	var now : float;
 
 	now = theGame.GetEngineTimeAsSeconds();
+	// not a lost fist fight (vanilla knocks out and restores it by its own rules); a guard's knock-out in a session gets up at 30 % too
+	if (!w3cDown && w3cDownMode && !IsFistFightMinigameEnabled() && !IsAlive() && GetCurrentStateName() == 'Unconscious')
+	{
+		w3cDown = true;
+		w3cDownCount += 1;
+		LogChannel('W3C', "W3C down, " + IntToString(w3cDownCount) + " down");
+	}
+	else if (w3cDown && IsAlive() && GetCurrentStateName() != 'Unconscious')
+	{
+		w3cDown = false;
+		w3cUpAt = now;  // before the mode below: it goes off at once for the grace
+		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0);
+		LogChannel('W3C', "W3C up at " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " of "
+			+ FloatToStringPrec(GetStatMax(BCS_Vitality), 1));
+	}
 	want = W3C_PlayerId() != 0 && !saving && !IsFistFightMinigameEnabled()
 		&& (w3cUpAt == 0.0 || now - w3cUpAt >= W3CHealthUpGrace() || now < w3cUpAt);
 	channels = GetImmortalityModeChannels(AIM_Unconscious);
@@ -104,21 +126,6 @@ function W3CHealthTick(saving : bool) : int
 	}
 	else
 		W3CDownModeOff();
-	// not a lost fist fight (vanilla knocks out and restores it by its own rules); a guard's knock-out in a session gets up at 30 % too
-	if (!w3cDown && w3cDownMode && !IsFistFightMinigameEnabled() && !IsAlive() && GetCurrentStateName() == 'Unconscious')
-	{
-		w3cDown = true;
-		w3cDownCount += 1;
-		LogChannel('W3C', "W3C down, " + IntToString(w3cDownCount) + " down");
-	}
-	else if (w3cDown && IsAlive() && GetCurrentStateName() != 'Unconscious')
-	{
-		w3cDown = false;
-		w3cUpAt = now;
-		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0);
-		LogChannel('W3C', "W3C up at " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " of "
-			+ FloatToStringPrec(GetStatMax(BCS_Vitality), 1));
-	}
 	if (w3cDown)
 		return 8;  // W3C_STATE_DOWN, shared/protocol.h
 	return 0;
