@@ -277,6 +277,7 @@ tools/launch/linux.sh paths     # what was detected: Steam, game, prefix, Docume
 tools/launch/linux.sh setup     # once: make Proton load the ASI loader (dinput8=native,builtin)
 tools/launch/linux.sh run       # start the game through Steam
 tools/launch/linux.sh logs      # follow the script and plugin logs
+tools/launch/linux.sh report    # write witcher3-coop-report-<time>.txt to send after a test
 ```
 
 `setup` adds a `dinput8` DLL override to the game's Proton prefix with protontricks. Without it Wine uses its own
@@ -310,10 +311,14 @@ tools\launch\windows.cmd paths
 tools\launch\windows.cmd run
 tools\launch\windows.cmd run -GameDir "D:\Games\The Witcher 3"
 tools\launch\windows.cmd logs
+tools\launch\windows.cmd report
 ```
 
 `paths` shows the game folder, the store, the Documents folder and whether the loader and the mod are there. Extra
-game arguments go after `run`. `logs` follows only the first log it finds (the script log if it exists).
+game arguments go after `run`. `logs` follows only the first log it finds (the script log if it exists). `report` writes
+`witcher3-coop-report-<time>.txt` in the current folder: the plugin and ASI loader logs, the mod's lines of the script
+log and `mods.settings`, with the relay address, IPv4 addresses and your user name replaced. The session code is never
+logged, and the ini is not included.
 
 Starting from Steam, GOG Galaxy or the Epic launcher with the usual Play button is not verified on Windows yet.
 Without `-debugscripts` there is no script log either way. If you try it, put `--launcher-skip -debugscripts` in the

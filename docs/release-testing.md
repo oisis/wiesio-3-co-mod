@@ -18,8 +18,10 @@ and from which release it applies. Skip scenarios for features the release does 
 One report per failed scenario:
 - scenario name, platform (Windows / Linux / Steam Deck), store (Steam / GOG / Epic), game version, mod version
 - what you did, what you expected, what happened
-- logs: run `logs` with the launch script, or attach these files:
-  `scriptslog.txt` (in `Documents/The Witcher 3`), `witcher3-coop.log` and `dinput8.log` (in `bin/x64_dx12`)
+- logs: run `report` with the launch script (`tools/launch/linux.sh report`, `tools\launch\windows.cmd report`) and
+  attach the `witcher3-coop-report-<time>.txt` it writes. Without the scripts, attach `scriptslog.txt` (in
+  `Documents/The Witcher 3`), `witcher3-coop.log` and `dinput8.log` (in `bin/x64_dx12`), after removing your relay's
+  address
 - a screenshot or short video if it is visual
 
 ## Scenarios
@@ -79,4 +81,5 @@ D1 to D4 in one sitting, about 30 minutes. Back up both `gamesaves` folders firs
 5. Both walk north to the Hengestone ghoul nest: D2.
 6. Player 2 quits to the main menu and loads the D1 save with co-op off (D1's check), then the D3 save (D3's second half),
    then uninstalls the mod and loads the D3 save again (D3's last check).
-7. Send both players' `scriptslog.txt` and `witcher3-coop.log` with the results (see "How to report"), also when everything passed.
+7. Both players run `report` with the launch script and send the file with the results (see "How to report"), also
+   when everything passed.

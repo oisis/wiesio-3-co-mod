@@ -12,7 +12,7 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 | Level | What | Needs the game | Time | Tool |
 |---|---|---|---|---|
 | 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target | no | seconds | `tools/test.sh` |
-| 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux; `tools/install.ps1` in the PowerShell container against a fake game dir (`tools/test/installer.sh`) | no | seconds | `tools/test.sh` |
+| 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux; `tools/install.ps1` in the PowerShell container against a fake game dir (`tools/test/installer.sh`); the launch scripts' `report` against fake logs (`tools/test/report.sh`) | no | seconds | `tools/test.sh` |
 | 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` |
 | 3 Script compile | the game compiles our `.ws` files and logs our build marker | yes | ~1 min (the harness skips the intro movies with Space; ~4–5 min without `/dev/uinput`) | `tools/test/ingame.sh compile` |
 | 4 In-game scenarios | the mod runs a scripted scenario in a real game against the relay and fakeclients, logs PASS/FAIL, quits | yes | 1–2 min each (main menu after ~10 s; +3 min if the intro movies play) | `tools/test/ingame.sh <scenario>` |

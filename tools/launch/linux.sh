@@ -6,6 +6,8 @@
 #   linux.sh unsetup          remove that override
 #   linux.sh run [args...]    start the game: --launcher-skip -debugscripts + extra args
 #   linux.sh logs             follow script, plugin and ASI loader logs
+#   linux.sh report           write witcher3-coop-report-<time>.txt here: the mod's log lines, without the relay
+#                             address, IPv4 addresses or your user name (the session code is never logged)
 #
 # Env: STEAM_ROOT (Steam dir) overrides auto-detection.
 # Background: docs/re/runtime-and-platforms.md (section 1.1, 1.2).
@@ -93,11 +95,41 @@ cmd_logs() {
     tail -n 50 -F "$DOCS/scriptslog.txt" "$BIN/witcher3-coop.log" "$BIN/dinput8.log" 2>/dev/null
 }
 
+# The report: what docs/release-testing.md asks testers to send, in one file.
+cmd_report() {
+    local out relay
+    out="$PWD/witcher3-coop-report-$(date +%Y%m%d-%H%M%S).txt"
+    relay=$(sed -n 's/^[[:space:]]*relay[[:space:]]*=[[:space:]]*\([^:[:space:]]*\).*/\1/p' "$BIN/witcher3-coop.ini" 2>/dev/null | head -n 1)
+    {
+        echo "witcher3-coop report $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+        echo "os: $(uname -sr), launcher: linux.sh"
+        cmd_paths
+        echo "== mods.settings"; cat "$DOCS/mods.settings" 2>/dev/null || echo "(none)"
+        echo "== dinput8.log"; cat "$BIN/dinput8.log" 2>/dev/null || echo "(none)"
+        echo "== witcher3-coop.log (last 3000 lines)"; tail -n 3000 "$BIN/witcher3-coop.log" 2>/dev/null || echo "(none)"
+        echo "== scriptslog.txt, the mod's lines and errors (last 3000)"
+        grep -aiE 'W3C|error' "$DOCS/scriptslog.txt" 2>/dev/null | tail -n 3000 || echo "(none)"
+    } | redact "$relay" >"$out"
+    echo "report: $out"
+}
+
+# The relay name (when it is a name), any IPv4 address and the user's name in paths go.
+redact() {
+    local name=${1:-} re='[0-9]{1,3}(\.[0-9]{1,3}){3}'
+    [[ $name =~ ^$re$ ]] && name=""
+    if [[ -n $name ]]; then
+        sed -E "s/$re/x.x.x.x/g; s#/home/[^/ ]+#/home/USER#g" | awk -v n="$name" '{ while ((i = index($0, n)) > 0) $0 = substr($0, 1, i - 1) "RELAY" substr($0, i + length(n)); print }'
+    else
+        sed -E "s/$re/x.x.x.x/g; s#/home/[^/ ]+#/home/USER#g"
+    fi
+}
+
 case ${1:-} in
     paths)   cmd_paths ;;
     setup)   cmd_setup ;;
     unsetup) cmd_unsetup ;;
     run)     shift; cmd_run "$@" ;;
     logs)    cmd_logs ;;
-    *)       sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    report)  cmd_report ;;
+    *)       sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
