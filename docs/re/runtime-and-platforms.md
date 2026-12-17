@@ -148,6 +148,16 @@ confirm that `dinput8.dll` loads as native (V-src: [Proton README](https://githu
   - GOG copy is DRM-free and runs directly.
 - GOG Galaxy: Manage installation → Configure → custom arguments (community, U for the current Galaxy build).
   Epic: Library → game → Manage → launch arguments.
+- Finding the install folder (`tools/launch/windows.ps1`, also used by `install.ps1`), in this order:
+  - Steam: `HKCU\Software\Valve\Steam\SteamPath`, then `steamapps\libraryfolders.vdf` and `appmanifest_292030.acf`.
+  - GOG: one subkey per game under `HKLM\SOFTWARE\WOW6432Node\GOG.com\Games` (`HKLM\SOFTWARE\GOG.com\Games` on 32-bit
+    Windows), install folder in the value `path` (some titles spell it `Path`; PowerShell property names ignore case),
+    also `gameName`, `gameID`, `exe`. Community-documented (GameFinder wiki, game-scanner crate, GOG forum), U for
+    the Witcher 3 Remastered entry.
+  - Epic: `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests\*.item`, JSON, install folder in `InstallLocation`
+    (also `LaunchExecutable`, `DisplayName`). Community-documented (game-scanner, game-detector crates); the folder can
+    be missing. U for the Witcher 3 entry.
+  - A candidate counts only if `bin\x64_dx12\witcher3.exe` exists in it, so the value names are the only assumption.
 - WitcherOnline's install guide uses a GOG path (`C:\Program Files (x86)\GOG Galaxy\Games\The Witcher 3 Wild Hunt GOTY`) and
   only ASI + loader files. No launch flags are required (V-src: [Installing Witcher Online](https://rejuvenate.gitbook.io/witcheronline/guides/client-setup/installing-witcher-online)).
 

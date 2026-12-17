@@ -8,7 +8,7 @@
 #                                        the mod's log lines, without the relay address, IPv4 addresses or your user
 #                                        name in paths (the session code is never logged)
 #
-# -GameDir <path> selects a non-Steam copy (GOG, Epic) or overrides detection.
+# The game is found in Steam, then GOG, then Epic; -GameDir <path> overrides detection.
 # Windows loads dinput8.dll from the exe folder by itself, no override needed.
 # Background: docs/re/runtime-and-platforms.md (section 1.4).
 param(
@@ -23,21 +23,47 @@ $DefaultArgs = @('--launcher-skip', '-debugscripts')
 function Find-SteamGame {
     $steam = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if (-not $steam) { return $null }
-    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+    $vdf = [IO.Path]::Combine($steam, 'steamapps\libraryfolders.vdf')
     if (-not (Test-Path $vdf)) { return $null }
     foreach ($m in Select-String -Path $vdf -Pattern '"path"\s+"(.+)"') {
         $lib = $m.Matches[0].Groups[1].Value -replace '\\\\', '\'
-        if (Test-Path (Join-Path $lib "steamapps\appmanifest_$AppId.acf")) {
-            return @{ Steam = $steam; Game = Join-Path $lib 'steamapps\common\The Witcher 3' }
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($lib, "steamapps\appmanifest_$AppId.acf"))) {
+            return @{ Steam = $steam; Game = [IO.Path]::Combine($lib, 'steamapps\common\The Witcher 3') }
         }
+    }
+    return $null
+}
+
+# Library, registry and manifest paths can name a drive that is gone (a removed disk): Join-Path throws on those,
+# [IO.Path]::Combine does not, and Test-Path answers false.
+function Test-GameRoot([string]$dir) { $dir -and (Test-Path -LiteralPath ([IO.Path]::Combine($dir, 'bin\x64_dx12\witcher3.exe'))) }
+
+# GOG installers (and Galaxy) write one key per game with its install folder in a 'path' value (docs/re/runtime-and-platforms.md, section 1.4)
+function Find-GogGame {
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games', 'HKLM:\SOFTWARE\GOG.com\Games') {
+        foreach ($key in Get-ChildItem -Path $root -ErrorAction SilentlyContinue) {
+            $dir = (Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue).path
+            if (Test-GameRoot $dir) { return $dir }
+        }
+    }
+    return $null
+}
+
+# The Epic launcher keeps one JSON manifest per installed game, with InstallLocation (same section)
+function Find-EpicGame {
+    $manifests = Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests'
+    foreach ($item in Get-ChildItem -Path $manifests -Filter '*.item' -ErrorAction SilentlyContinue) {
+        try { $dir = (Get-Content -LiteralPath $item.FullName -Raw | ConvertFrom-Json).InstallLocation } catch { continue }
+        if (Test-GameRoot $dir) { return $dir }
     }
     return $null
 }
 
 $steamGame = Find-SteamGame
 if (-not $GameDir) {
-    if (-not $steamGame) { throw 'Steam copy not found. Pass -GameDir "<game root>" for GOG or Epic.' }
-    $GameDir = $steamGame.Game
+    $GameDir = if ($steamGame) { $steamGame.Game } else { Find-GogGame }
+    if (-not $GameDir) { $GameDir = Find-EpicGame }
+    if (-not $GameDir) { throw 'The Witcher 3 not found in Steam, GOG or Epic. Pass -GameDir "<game root>" (the folder with bin\x64_dx12\witcher3.exe).' }
 }
 if (-not (Test-Path $GameDir)) { throw "game dir not found: $GameDir" }
 $isSteam = $steamGame -and (Test-Path $steamGame.Game) -and ((Resolve-Path $GameDir).Path -eq (Resolve-Path $steamGame.Game).Path)
