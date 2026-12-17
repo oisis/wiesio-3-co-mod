@@ -457,7 +457,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--orbit-peer") && has_arg) {
             char *end;
             orbit_peer = strtol(argv[++i], &end, 10);
-            if (*argv[i] == '\0' || *end != '\0' || orbit_peer < 1 || orbit_peer > W3C_MAX_PLAYERS)
+            if (!isdigit((unsigned char)*argv[i]) || *end != '\0' || orbit_peer < 1 || orbit_peer > W3C_MAX_PLAYERS)  /* no sign, no space */
                 return usage();
         } else if (!strcmp(argv[i], "--world") && i + 2 < argc) {
             char *end1, *end2;

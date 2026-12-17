@@ -107,5 +107,11 @@ failure here becomes a fix in the next sprint.
 - D8 on two machines: the quest title ids are the same on both (the notice shows a real title, no `unknown-title`
   refusal), also with the two games in different languages.
 - D11 on two machines, each side once as the host: a duel from challenge to knock-out (`docs/m7-design.md`).
+  Not covered by the duel scenarios, checked by hand in D11:
+  - a challenge to a player more than 10 m away is refused (`far`);
+  - the host leaves (or a lower id joins) during a duel: the member's duel ends at once, health and lock back;
+  - the other player's game is paused or stuck for 10 s (no STATE): the duel ends (`quiet`);
+  - the players walk more than 30 m apart for 10 s: the duel ends (`distance`), also with a third player refereeing;
+  - one of the two leaves the session during a duel: it ends for the other (`left`).
 - `report` on real Windows (A, "How to report"): the file is in `Documents\The Witcher 3`, Explorer shows it, and no
   user name, relay name or IP address is in it.

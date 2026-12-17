@@ -139,6 +139,8 @@ One new EVENT kind DUEL (reliable, three ints):
    neutral as always. Health lost to anything else during a duel (a fall) is reset with the rest: the duel is one span
    of time, put back as it was. UNKNOWN: whether a no-save lock id survives loading a save during a duel (a loading
    screen ends the duel, and the cleanup releases the lock it took).
+   Known effect, to fix when the load case is handled: loading a save during a duel (or a real death that ends in a
+   load) lets the cleanup write the duel's start health into the loaded player.
 
 ## 5. Why melee only (for now)
 
@@ -163,20 +165,22 @@ duel point. Signs come after the first duel is played on two machines, reusing t
 
 - Unit: `w3c_event_valid` for the new kind, each op's bounds (section 3); the relay is not touched (an EVENT is
   forwarded as today).
-- Game with fakeclients (Sprint 64). Sprint 63 builds the protocol and the fakeclient's `--duel-at S OP ARG2 ARG3`
-  (any DUEL op to the peer it orbits, at S seconds of its STATE clock, so a test can time a claim before or after the
-  STATE of a swing: `--attack 1 --attack-every E` puts action n at n * E s):
-  - `duel_host`: the game is the host and the referee. Refusals of a challenge (`far`, `self`), a cancel and a lapse;
-    then the fakeclient challenges and the script accepts (toggle). The fakeclient claims hits: accepted ones, a claim
-    sent before its STATE (held, then accepted), the same counter twice (`no-swing` the second time), a counter never
-    seen (`no-swing`), `reach`, `rate` and, after the end, `no-duel`. The tenth accepted hit ends the duel with the
-    game's player down and up, health back to the start value, the puppet neutral and no save lock left.
-  - `duel_member`: the fakeclient is the host (EARLY, `--world`). The game challenges, the fakeclient starts the duel
-    and sends op 7 hits; the game's health follows the points, the end knocks the player out; an op 7 from a
-    non-authority peer is dropped; a second run kills the host fakeclient mid-duel and checks the cleanup (health,
-    lock, puppet) on the authority change.
-  - `duel_attack`: the game attacks the fakeclient's puppet with scripted swings (as `duel_probe` did) and its claims,
-    with the counter values, reach the fakeclient as host.
-  - `duel_referee`: three players, two fakeclients; the game referees a duel between them: the hit reaches only the
-    victim, and the non-knock-out ends (forfeit, `distance`, one of them leaving) end it for both.
+- Game with fakeclients (`tools/test/ingame.sh`, T176b). The fakeclient's `--duel-at S OP ARG2 ARG3` sends any DUEL op to
+  the peer it orbits at S seconds of its STATE clock, so a claim can be timed before or after the STATE of a swing
+  (`--attack 1 --attack-every E` puts action n at n * E s):
+  - `duel_host`: the game is the host and the referee. Refusals of a challenge (`self`), a cancel and a lapse; then the
+    fakeclient challenges and the script accepts (toggle). The fakeclient claims hits: accepted ones, a claim sent
+    before its STATE (held, then accepted), the same counter twice (`no-swing`), a counter never seen (`no-swing`),
+    `reach`, `rate` and, after the end, `no-duel`. The tenth accepted hit ends the duel with the game's player down and
+    up, health back to the start value, the puppet neutral and no save lock left.
+  - `duel_member`: the fakeclient is the host (EARLY, `--world`). The game challenges, the fakeclient starts the duel and
+    sends op 7 hits; the game's health follows the points, the end knocks the player out and cleans up; an op 7 from a
+    non-authority peer is dropped.
+  - `duel_attack`: the game attacks the fakeclient host's puppet with scripted swings; its claims, with the counter
+    values, reach the fakeclient. The host ends the duel by `distance` (no winner): health back to its 60 % at the
+    start, the puppet neutral and not attackable, no lock.
+  - `duel_referee`: three players, two fakeclients; the game referees a duel between them: accept, three hits that
+    reach only the victim, the forfeit ends it; the referee itself has no duel, lock or health change.
+  - Not automated, D11 in `docs/release-testing.md`: the refusal `far`, an authority change and the `quiet` local end,
+    the referee's `distance` end and a player leaving.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.

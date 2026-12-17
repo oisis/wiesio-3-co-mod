@@ -429,14 +429,48 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 		W3CDuelOwn(op, a, b);
 		return;
 	}
-	if (w3cDuelOutTo.Size() == 0 && W3C_SendEvent(to, 6, op, a, b) != 0)
+	if (!w3cDuelOutTo.Contains(to) && W3C_SendEvent(to, 6, op, a, b) != 0)  // behind an earlier entry of the peer: its order
 		return;
-	if (w3cDuelOutTo.Size() >= 16)
-		return;  // the window stays full: the peer's own ends (quiet) catch up
+	if (w3cDuelOutTo.Size() >= 16 && !W3CDuelOutMakeRoom(op))
+		return;
 	w3cDuelOutTo.PushBack(to);
 	w3cDuelOutOp.PushBack(op);
 	w3cDuelOutA.PushBack(a);
 	w3cDuelOutB.PushBack(b);
+}
+
+@addMethod(CR4Game)
+function W3CDuelOutErase(i : int) : void
+{
+	w3cDuelOutTo.Erase(i);
+	w3cDuelOutOp.Erase(i);
+	w3cDuelOutA.Erase(i);
+	w3cDuelOutB.Erase(i);
+}
+
+// The outbox is full (a window that stays full): a hit (op 7) is the cheapest loss, the next one corrects the health;
+// else a new op 7 is not queued; else the oldest challenge or cancel notice goes (the host's lapse and the member's own
+// lapse end it). A start (3) or an end (4) is never dropped: false when nothing can go and the new entry is one of them.
+@addMethod(CR4Game)
+function W3CDuelOutMakeRoom(op : int) : bool
+{
+	var i : int;
+
+	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
+		if (w3cDuelOutOp[i] == 7)
+		{
+			W3CDuelOutErase(i);
+			return true;
+		}
+	if (op == 7)
+		return false;
+	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
+		if (w3cDuelOutOp[i] != 3 && w3cDuelOutOp[i] != 4)
+		{
+			W3CDuelOutErase(i);
+			return true;
+		}
+	return false;
 }
 
 @addMethod(CR4Game)
@@ -448,18 +482,27 @@ function W3CDuelOutboxClear() : void
 	w3cDuelOutB.Clear();
 }
 
+// Every frame: each entry goes unless its peer's window is full; a peer whose entry failed gets no later one this frame
+// (its order), the other peers are not held up.
 @addMethod(CR4Game)
 function W3CDuelOutbox() : void
 {
-	while (w3cDuelOutTo.Size() > 0)
+	var i : int;
+	var blocked : array<int>;
+
+	while (i < w3cDuelOutTo.Size())
 	{
-		if (W3C_PeerSeq(w3cDuelOutTo[0]) != 0
-			&& W3C_SendEvent(w3cDuelOutTo[0], 6, w3cDuelOutOp[0], w3cDuelOutA[0], w3cDuelOutB[0]) == 0)
-			return;  // the window is full: again next frame
-		w3cDuelOutTo.Erase(0);
-		w3cDuelOutOp.Erase(0);
-		w3cDuelOutA.Erase(0);
-		w3cDuelOutB.Erase(0);
+		if (W3C_PeerSeq(w3cDuelOutTo[i]) == 0)
+			W3CDuelOutErase(i);
+		else if (blocked.Contains(w3cDuelOutTo[i]))
+			i += 1;
+		else if (W3C_SendEvent(w3cDuelOutTo[i], 6, w3cDuelOutOp[i], w3cDuelOutA[i], w3cDuelOutB[i]) == 0)
+		{
+			blocked.PushBack(w3cDuelOutTo[i]);
+			i += 1;
+		}
+		else
+			W3CDuelOutErase(i);
 	}
 }
 
@@ -690,7 +733,6 @@ function W3CDuelNotePeer(id : int, present : bool) : void
 	var prev : int;
 	var pos : Vector;
 	var area : int;
-	var seq : int;
 
 	W3CDuelSize();
 	if (!present)
@@ -707,7 +749,6 @@ function W3CDuelNotePeer(id : int, present : bool) : void
 	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	area = (int)W3C_Peer(id, 5);
 	W3CDuelNoteSwing(id, cnt, pos, area);
-	seq = W3C_PeerSeq(id);  // judging a held claim read other peers: our caller still reads this peer's snapshot
 }
 
 @addMethod(CR4Game)
@@ -974,12 +1015,14 @@ function W3CDuelBegin(opp : int) : void
 {
 	if (w3cDuelOpp != 0 || opp < 1 || opp > 5)
 		return;
-	w3cDuelKnocked = false;  // a start right after a duel's knock-out: that one is over
 	w3cDuelFrom = 0;
 	w3cDuelTo = 0;
 	w3cDuelOpp = opp;
 	W3CDuelPending();
-	w3cDuelStartHealth = thePlayer.GetStat(BCS_Vitality);
+	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
+	// health stays and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock.
+	if (!w3cDuelKnocked && !thePlayer.W3CDuelIsDown())
+		w3cDuelStartHealth = thePlayer.GetStat(BCS_Vitality);
 	if (!w3cDuelLocked)
 	{
 		CreateNoSaveLock("w3c_duel", w3cDuelLock, true, false);

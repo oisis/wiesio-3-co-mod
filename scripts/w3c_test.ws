@@ -3872,8 +3872,12 @@ function W3CTestDuelLeft(opp : int) : string
 		return "health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the start health "
 			+ FloatToStringPrec(theGame.W3CDuelHealthAtStart(), 1);
 	puppet = W3CDuelPuppet(opp);
-	if (puppet && GetAttitudeBetween(puppet, this) != w3cDuelTestAtt)
+	if (!puppet)
+		return "the opponent's puppet is gone";
+	if (GetAttitudeBetween(puppet, this) != w3cDuelTestAtt)
 		return "the opponent's puppet is not neutral again";
+	if (puppet.IsAttackableByPlayer())
+		return "the opponent's puppet is still attackable after the duel";
 	return "";
 }
 
@@ -3888,6 +3892,8 @@ function W3CTestDuelHostile(opp : int) : string
 		return "the opponent's puppet is gone";
 	if (GetAttitudeBetween(puppet, this) != AIA_Hostile)
 		return "the opponent's puppet is not hostile in the duel";
+	if (!puppet.IsAttackableByPlayer())
+		return "the opponent's puppet is not attackable in the duel";
 	return "";
 }
 
@@ -4164,7 +4170,10 @@ function W3CTestDuelAttack() : bool
 		if (w3cTestTime > 250.0)
 			return W3CTestGhostFail("no start from the host in 250 s");
 		if (theGame.W3CDuelOpponent() != 1)
+		{
+			ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * 0.6);  // 60 % before the start: the end must give it back
 			return false;
+		}
 		w3cMobTestPhase = 2;
 		w3cTestTime = 0.0;
 		w3cMobTestNext = 2.0;
@@ -4240,6 +4249,8 @@ function W3CTestDuelAttack() : bool
 	msg = W3CTestDuelLeft(1);
 	if (msg != "")
 		return W3CTestGhostFail(msg);
+	if (AbsF(GetStat(BCS_Vitality) - GetStatMax(BCS_Vitality) * 0.6) > GetStatMax(BCS_Vitality) * 0.03)
+		return W3CTestGhostFail("health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the 60 % of the start");
 	LogChannel('W3C', "W3C-TEST PASS duel_attack");
 	return true;
 }

@@ -767,7 +767,7 @@ check_duel() {
         ev=$(duel_log 'W3C duel hit from [0-9]+, [0-9]+ left' 5 6)
         [[ $ev == "1:9;1:7;1:5;1:3;" ]] || { echo "the hits applied to us are $ev, expected exactly 1:9;1:7;1:5;1:3; (an op 7 from player 3 got through?)"; return 1; }
         grep -qE 'W3C duel op 7 refused not-authority from 3, 1 refused([[:space:]]|$)' "$SLOG" || { echo "player 3's op 7 was not refused as not-authority"; return 1; }
-        ! grep -E 'W3C duel op [0-9]+ refused' "$SLOG" | grep -vqE 'not-authority from 3,' || { echo "a DUEL op was refused for another reason or from another player"; return 1; }
+        awk '/W3C duel op [0-9]+ refused/ && !/not-authority from 3,/ { bad = 1 } END { exit bad }' "$SLOG" || { echo "a DUEL op was refused for another reason or from another player"; return 1; }
         grep -qE 'W3C duel end 2 vs 1 winner 1 reason knockout([[:space:]]|$)' "$SLOG" || { echo "no end with the host winning by knockout"; return 1; }
         [[ $(grep -c 'W3C duel knockout[[:space:]]*$' "$SLOG") == 1 ]] || { echo "not exactly one knockout of ours"; return 1; }
         grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }

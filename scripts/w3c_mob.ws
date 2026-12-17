@@ -1071,6 +1071,10 @@ function ProcessAction(act : W3DamageAction)
 	if (pass && src && thePlayer && !act.IsDoTDamage() && ((thePlayer.W3CIsPlayerPuppet(src)
 		&& !thePlayer.W3CMobIsPeerHitting()) || thePlayer.W3CMobIsChasing(src)))
 		pass = false;
+	// our own action on a player puppet (a duel swing that reached it): the hit is a DUEL event, not a vanilla one, which
+	// would cost weapon durability and oil and put a sign's buffs on the puppet here. Not `ours` either: no HIT to send.
+	if (pass && npc && thePlayer && act.attacker == thePlayer && thePlayer.W3CIsPlayerPuppet((CActor)npc))
+		pass = false;
 	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
 	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
 	ours = !pass && act.attacker == thePlayer && !act.IsDoTDamage();
