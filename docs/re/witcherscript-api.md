@@ -555,6 +555,15 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   FillDataFromWeapon`: `GetTotalWeaponDamage` per `GetWeaponDTNames` type of its `monster_weapon`) is 300 for
   `wolf_lvl1` at the fixture; the one native wolf hit sampled carried 163.1 (T132). Why they differ (attack name,
   which attack): UNKNOWN; members take about 1.8 times a native bite until it is tuned.
+- VERIFIED (T134a spike, 3 runs, a live `wolf_lvl1` 4-6 m from us): `ForceAIBehavior(new CAIDoNothingAction, 
+  BTAP_AboveCombat)` on the authority's own monster returns an id (1) and stops it (moved at most 0.97 m in 20 s in one
+  run; 7.18 m in another, sliding while hit or pushed); `CancelAIBehavior(id)` returns true and gives its AI back: in 30 s
+  it moved 60 m and `GetTarget()` read us again. On a dead wolf the id was 0 and nothing changed.
+- VERIFIED: with its AI stopped this way the wolf's behaviour graph takes no event: `RaiseForceEvent` and `RaiseEvent`
+  returned false for `Hit`, `Attack`, `AttackStart`, `Attack1`, `AttackLight`, `3StateAttack`, `CombatAction`,
+  `CombatTaunt`, `CounterAttack` (`AttackType` set to 0 first). NPC attack event names live in the behaviour tree
+  resources, not in scripts (only `3StateAttack` is a script default). An attack animation on a stopped monster:
+  UNKNOWN (T135 / Group 44).
 
 ---
 
