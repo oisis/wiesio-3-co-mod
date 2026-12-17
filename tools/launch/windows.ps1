@@ -23,18 +23,20 @@ $DefaultArgs = @('--launcher-skip', '-debugscripts')
 function Find-SteamGame {
     $steam = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction SilentlyContinue).SteamPath
     if (-not $steam) { return $null }
-    $vdf = Join-Path $steam 'steamapps\libraryfolders.vdf'
+    $vdf = [IO.Path]::Combine($steam, 'steamapps\libraryfolders.vdf')
     if (-not (Test-Path $vdf)) { return $null }
     foreach ($m in Select-String -Path $vdf -Pattern '"path"\s+"(.+)"') {
         $lib = $m.Matches[0].Groups[1].Value -replace '\\\\', '\'
-        if (Test-Path (Join-Path $lib "steamapps\appmanifest_$AppId.acf")) {
-            return @{ Steam = $steam; Game = Join-Path $lib 'steamapps\common\The Witcher 3' }
+        if (Test-Path -LiteralPath ([IO.Path]::Combine($lib, "steamapps\appmanifest_$AppId.acf"))) {
+            return @{ Steam = $steam; Game = [IO.Path]::Combine($lib, 'steamapps\common\The Witcher 3') }
         }
     }
     return $null
 }
 
-function Test-GameRoot([string]$dir) { $dir -and (Test-Path -LiteralPath (Join-Path $dir 'bin\x64_dx12\witcher3.exe')) }
+# Library, registry and manifest paths can name a drive that is gone (a removed disk): Join-Path throws on those,
+# [IO.Path]::Combine does not, and Test-Path answers false.
+function Test-GameRoot([string]$dir) { $dir -and (Test-Path -LiteralPath ([IO.Path]::Combine($dir, 'bin\x64_dx12\witcher3.exe'))) }
 
 # GOG installers (and Galaxy) write one key per game with its install folder in a 'path' value (docs/re/runtime-and-platforms.md, section 1.4)
 function Find-GogGame {
