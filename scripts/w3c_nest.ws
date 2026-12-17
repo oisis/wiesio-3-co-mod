@@ -160,7 +160,7 @@ function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 
 	if (hosting)
 	{
-		// W3C_Peer reads the state of the W3C_PeerSeq call in W3CMobEvents' caller; the sender's nests only, within reach
+		// W3C_Peer reads the state of the W3C_PeerSeq call just before it; the sender's nests only, within reach
 		if (W3C_PeerSeq(from) == 0 || (int)W3C_Peer(from, 5) != area)
 			reason = "reach";
 		else
@@ -169,6 +169,8 @@ function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 	}
 	else if (from != W3CWorldAuthority())
 		reason = "not-authority";
+	else if (area == 0)
+		reason = "loading";  // no world to look in (between worlds, a loading screen)
 	else
 	{
 		if (w3cNestSearchAt == 0.0 || theGame.GetEngineTimeAsSeconds() - w3cNestSearchAt >= 1.0)

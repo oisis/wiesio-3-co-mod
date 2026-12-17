@@ -242,7 +242,7 @@ present in its own area and looks for the nest within 50 m of that member's last
 the bomb goes off ~4 s after the player can run again), so an honest member far from the nest cannot blow it, and a flood
 costs a 50 m search per event within the EVENT bucket;
 otherwise `reach` or `unknown-nest`. A nest already blown is refused (`blown`), so a NEST is acted on once. A member takes
-it only from the world authority (`not-authority`) and looks for the nest within 4000 m of its player (the nests found are kept for a
+it only from the world authority (`not-authority`), not while it has no world (`loading`), and looks for the nest within 4000 m of its player (the nests found are kept for a
 second, so a flood costs one wide search a second). Blowing a nest for a NEST runs the vanilla explosion (with the no-save lock the player's bomb takes)
 without the player's animation and without its XP: only the player who set the bomb gets the nest's XP. Refusals are
 logged as HIT refusals (`W3C nest refused <reason> <hash> from <id>, <n> refused`: the first three, the first of each

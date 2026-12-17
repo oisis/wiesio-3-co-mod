@@ -385,9 +385,9 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # the orbiter (player 2 in nest_host, 1 in nest_client), and went back to no one; our own blow of a second nest reached
 # the orbiter, as its only NEST.
 check_nest_shared() {
-    grep -q 'W3C nest refused unknown-nest 1 from [12], 1 refused' "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
     local orbiter=2 own=1
     [[ $SCENARIO == nest_client ]] && orbiter=1 own=2
+    grep -q "W3C nest refused unknown-nest 1 from $orbiter, 1 refused" "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
     grep -qE "W3C nest blown -1439519343 from $orbiter, sent 0[[:space:]]*\$" "$SLOG" || { echo "the nest was not blown by the orbiter's NEST (or it went back)"; return 1; }
     # our own blow of a second nest went out, and the orbiter got exactly that one NEST from us
     grep -qE 'W3C nest blown -681126541 here, sent 1[[:space:]]*$' "$SLOG" || { echo "our own blow was not sent"; return 1; }

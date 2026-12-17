@@ -312,9 +312,9 @@ function W3CMobTick(area : int) : void
 			{
 				w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
 				w3cMobOff[slot].EnableEncounter(true);
+				LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
 			}
 			w3cMobOff[slot] = NULL;
-			LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
 		}
 	}
 	if (w3cMobSaveAt > 0.0 && now - w3cMobSaveAt > W3CMobSaveMax())
@@ -603,7 +603,7 @@ function W3CMobSaving(saving : bool) : void
 	if (saving)  // also with nothing off yet: no takeover may switch a pack off during the save
 		w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
 	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
-		if (w3cMobOff[slot] && !w3cNestBlown.Contains(w3cMobEnc[slot]))  // a blown nest's is saved off, as vanilla's
+		if (w3cMobOff[slot] && (!saving || !w3cNestBlown.Contains(w3cMobEnc[slot])))  // a blown nest's is saved off
 			w3cMobOff[slot].enabled = saving;
 }
 
