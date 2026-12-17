@@ -1600,6 +1600,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	}
 	if (seq != w3cPuppetSeq[id])
 	{
+		theGame.W3CDuelNotePeer(id, seq != 0);  // the referee notes a melee swing, puppet or not (w3c_duel.ws)
 		w3cPuppetSeq[id] = seq;
 		if (seq != 0)
 			w3cPuppetSeqTime[id] = now;
@@ -1732,4 +1733,5 @@ function W3CPuppetTick(area : int) : void
 	}
 	theGame.W3CAloneNotice(anyone);
 	theGame.W3CLeadNotice();
+	theGame.W3CDuelTick(now);
 }

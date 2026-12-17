@@ -162,7 +162,7 @@ Each annotation was compiled in its own mod; a compile error makes 5.02 write `E
 | `theGame.LoadLastGameInit()` from a `CR4Game.OnTick` wrap ~12 s after `OnEnteredMainMenu` | **VERIFIED**: loads the newest save (non-latent call, result arrives via `OnGameStarted`). A tutorial popup (`TutorialPOIAppeared`) then pauses the world until Enter. |
 | `theGame.RequestExit()` in the world | **VERIFIED**: process gone 1.4 s later; our plugin got `DLL_PROCESS_DETACH` with `reserved != NULL` (process exit), log complete. |
 | `theGame.ListSavedGames(saves)` + `LoadGameInit(saves[i], false)` (T16 spike) | **VERIFIED**: a save copied into `gamesaves/` under any name (`w3cfix.sav` + `.png`) is listed (filename lowercased, no extension) and loads. Lets a test pick its fixture by name instead of "newest save". |
-| Tutorial popup after a load (`TutorialPOIAppeared` on the dev save) | Appears a few seconds after `OnAfterLoadingScreenGameStart`, pauses with reason `"tutorial"`. `theGame.Unpause("tutorial")` from a `CR4Game.OnTick` wrap **VERIFIED** to unpause the world (player usable, position as saved). Closing it with `(CR4TutorialPopup)GetGuiManager().GetPopup('TutorialPopup')` + `RequestClose(true)` (`tutorialPopup.ws:317`): UNKNOWN, not reached in the spike. |
+| Tutorial popup after a load (`TutorialPOIAppeared` on the dev save) | Appears a few seconds after `OnAfterLoadingScreenGameStart`, pauses with reason `"tutorial"`. `theGame.Unpause("tutorial")` from a `CR4Game.OnTick` wrap **VERIFIED** to unpause the world (player usable, position as saved). Closing it with `(CR4TutorialPopup)GetGuiManager().GetPopup('TutorialPopup')` + `RequestClose(true)` (`tutorialPopup.ws:317`) from the same wrap while paused for `"tutorial"`: **VERIFIED** (2026-12-17): the game logs `Closed tutorial <<TutorialPOIAppeared>>`, the world is unpaused and the panel is gone from the screen (screenshot). |
 | Player timer and `RequestExit()` right after a load (T16) | A `CR4Player` timer added in `OnSpawned` already ticks while the loading screen is up; `RequestExit()` called then was ignored (game kept running, observed once). Gating on `!IsPaused() && !IsLoadingScreenVideoPlaying() && !IsFading() && !IsBlackscreen()` after `OnAfterLoadingScreenGameStart` fixed it: exit followed by itself. |
 | Name literal with a hyphen, e.g. `s == 'send-state'` (T17) | **REFUTED**: compile error, mod disabled (probe mod, 2026-12-13). Scenario names compared in scripts use `[a-z0-9_]` only. |
 | Array element of an object type compared with NULL, `return a.Size() == 6 && arr[id] != NULL;` / `if (arr[id] == NULL)` (T18) | **REFUTED**: compile error, mod disabled (bisected function by function, 2026-12-13). Truthiness compiles: `if (arr[id])`, `if (!arr[id])`, `if (arr[id] && ...)`. Vanilla never compares an array element with NULL. |
@@ -637,6 +637,15 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   until the same frame, the puppet's entity template). So a duel cannot use vanilla hits on a player puppet; the
   attacker's game decides "it reached" by script, as the authority does for a monster's swing (T134: reach, facing,
   line, `scripts/w3c_mobhit.ws`).
+- VERIFIED (T176b `duel_attack`, vanilla `r4Player.ws:10431` and `:10489`): `SetupCombatAction` asks `AllowAttack`,
+  which refuses (no swing, "can't attack this target" message) when the display target is targetable but not
+  attackable by the player. A puppet made only hostile (attitude) is such a target: in `CombatFists` the counter
+  stayed 0. A duel's puppet is therefore made attackable too (`SetAttackableByPlayerPersistent(true)`, undone by
+  `W3CPuppetNeutralise`); it stays `AIM_Invulnerable`, so a swing that reaches it costs it nothing.
+- VERIFIED (T176b `duel_attack` runs): in `CombatFists` a `TeleportWithRotation(spot, rotation)` moves the player one
+  frame later (read back in the same frame: the old spot), and the rotation given is not taken: the player keeps its
+  heading. A test that must face a target places the player along its own heading (`VecFromHeading(GetHeading())`)
+  and swings a later frame.
 
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 

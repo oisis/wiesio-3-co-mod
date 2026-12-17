@@ -42,7 +42,7 @@ main() {
 
     echo "regress: commit ${sha:0:7}, ${#scenarios[@]} scenarios"
     "$tree/tools/build.sh" >/dev/null
-    if [[ -x $tree/tools/install.sh ]]; then  # a commit before the launcher took over the install (0.10.1)
+    if [[ -x $tree/tools/install.sh ]]; then  # a commit before the launcher took over the install (0.11.0)
         "$tree/tools/install.sh" >/dev/null
     else
         (cd "$tree" && out/launcher-cli install >/dev/null)

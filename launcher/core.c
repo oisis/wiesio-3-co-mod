@@ -1,5 +1,5 @@
 /* witcher3-coop launcher core: see core.h. The only install implementation (tools/install.sh and install.ps1 were
- * retired after 0.10.1; their manifest format stays). Detection and the report follow tools/launch/windows.ps1 and
+ * retired after 0.11.0; their manifest format stays). Detection and the report follow tools/launch/windows.ps1 and
  * linux.sh, which still launch and report from a terminal: a change to detection or the report goes into both. */
 #include "core.h"
 
@@ -498,7 +498,7 @@ static int runtime_dll(const char *game, char *out)
            (proton_prefix(game, pfx) && join(out, pfx, "drive_c/windows/system32/msvcp140.dll")[0] != '\0');
 }
 
-/* ---- the dinput8 override in the Proton prefix (linux.sh setup did it with protontricks up to 0.10.1): Wine loads
+/* ---- the dinput8 override in the Proton prefix (linux.sh setup did it with protontricks up to 0.11.0): Wine loads
  * the ASI loader's dinput8.dll only with it. Written into user.reg directly, as wineserver itself writes it; VERIFIED
  * with wine 11.23 (docs/re/runtime-and-platforms.md). */
 

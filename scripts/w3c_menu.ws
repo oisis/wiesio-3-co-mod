@@ -161,6 +161,13 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.SaveUserSettings();
 		return;
 	}
+	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot like New session: what it does depends on the duel state (w3c_duel.ws)
+	{
+		w.SetVarValue('W3Coop', 'Duel', "false");
+		theGame.SaveUserSettings();
+		theGame.W3CDuelToggle();
+		return;
+	}
 	code = W3CMenuCode();
 	// turned on without a relay or a full code, or the code cleared or set to all 0 while online (the old session stays)
 	if (online == "true" && (online != w3cMenuOnline || (code == "" && w3cMenuSeenCode != "")) && (W3C_NetReady() == 0 || code == ""))

@@ -109,7 +109,7 @@ function W3CHealthTick(saving : bool) : int
 	{
 		w3cDown = false;
 		w3cUpAt = now;  // before the mode below: it goes off at once for the grace
-		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0);
+		ForceSetStat(BCS_Vitality, theGame.W3CDuelUpHealth(GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0));  // a duel's knock-out: the health from its start
 		LogChannel('W3C', "W3C up at " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " of "
 			+ FloatToStringPrec(GetStatMax(BCS_Vitality), 1));
 	}
@@ -126,6 +126,7 @@ function W3CHealthTick(saving : bool) : int
 	}
 	else
 		W3CDownModeOff();
+	theGame.W3CDuelKnockDone(!w3cDown && IsAlive());  // up again, the mode as M4 wants it: the duel's cleanup and lock
 	if (w3cDown)
 		return 8;  // W3C_STATE_DOWN, shared/protocol.h
 	return 0;

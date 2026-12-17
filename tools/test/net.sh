@@ -387,9 +387,9 @@ case_relay-mod-version() {
 }
 
 case_duel() {
-    # B circles A and sends it three DUELs (T175): A prints each once, in order, with B as the sender
+    # B circles A (--orbit-peer 2: A is the second to join) and sends it three DUELs (T175): A prints each once, in order, with B as the sender
     local a=$TMP/du-a b=$TMP/du-b pa pb idb
-    fc --session 902 --seconds 8 --orbit 3 --duel-at 1 1 1 0 --duel-at 1 6 1 255 --duel-at 2 4 0 14 >"$b" & pb=$!
+    fc --session 902 --seconds 8 --orbit 3 --orbit-peer 2 --duel-at 1 1 1 0 --duel-at 1 6 1 255 --duel-at 2 4 0 14 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 902 --seconds 6 >"$a" & pa=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }

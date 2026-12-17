@@ -13,6 +13,8 @@ function W3CActionNote(kind : int) : void
 {
 	w3cActionKind = kind;
 	w3cActionSeq = (w3cActionSeq + 1) % 256;
+	if (kind == 1)
+		W3CDuelOwnSwing();  // in a duel: does it reach the opponent? (w3c_duel.ws)
 }
 
 // Vanilla calls this when a combat action was performed (playerWitcher.ws PerformCombatAction, r4Player.ws:10928): a

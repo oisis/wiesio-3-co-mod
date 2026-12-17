@@ -121,8 +121,9 @@ Goal: players can fight each other fairly (`docs/m7-design.md`).
   the end, and no save is made during a duel. Signs and bombs come later.
 - Not in M7: invasions, matchmaking, team fights.
 
-Status: designed (T173), spike done (`duel_probe`: the player's attacks never target a player puppet, so the swing
-check is scripted). Implementation: Sprints 63-64.
+Status: built and tested on one machine with the fakeclient (`duel_host`, `duel_member`, `duel_attack`,
+`duel_referee`); the two-machine exit is the owner's final acceptance (D11, `docs/release-testing.md`). Spike done
+(`duel_probe`: the player's attacks never target a player puppet, so the swing check is scripted).
 Exit: on two machines, a duel from challenge to knock-out, each player once as the host (D11).
 
 ### M8: 1.0

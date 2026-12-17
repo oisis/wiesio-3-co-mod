@@ -189,7 +189,7 @@ Install:
   - `mods/modWitcher3Coop/content/scripts/` (our scripts)
 - moves any file it would overwrite aside as `<file>.w3c-backup`, for example an existing `dinput8.dll`;
 - records every file, folder and backup in `witcher3-coop.install` in the game folder. Uninstall works from that file
-  alone and puts the backups back. Installs made by the old `tools/install.sh` and `tools/install.ps1` (0.10.1 and
+  alone and puts the backups back. Installs made by the old `tools/install.sh` and `tools/install.ps1` (0.11.0 and
   earlier) use the same file, so the launcher uninstalls them too;
 - on Linux, sets `dinput8=native,builtin` in the game's Proton prefix (`user.reg`, the old file kept as
   `user.reg.w3c-backup`), so that Wine loads the ASI loader. Uninstall leaves that setting: without the loader's
@@ -439,6 +439,14 @@ on the network path can read them or learn the code. They can still see who play
 and how much traffic flows, and they can disconnect a player. Anyone who knows the code can read the session, including
 traffic recorded earlier, so start a **New session** when someone leaves the group. The details are in
 [docs/protocol-security.md](protocol-security.md).
+
+### Duels (in development)
+
+- To duel, stand within 10 m of another player in the same area and turn on **Duel** on the Co-op options page (it turns
+  itself off again). That challenges the nearest player, who sees "Player n challenges you to a duel" and accepts by
+  turning on **Duel** too; turned on during a duel it forfeits, and with your own challenge waiting it cancels it. Ten
+  hits on one player end the duel: the loser is knocked out, gets up with the health it had at the start, and nobody
+  can save until then (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
 
 ### Monsters (in development)
 

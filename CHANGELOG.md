@@ -8,10 +8,19 @@ What changed for players in each release. Every player and the relay need the sa
 - Linux and Steam Deck: `Witcher3Coop` is the same launcher window as on Windows (GTK 3, English or Polish). It finds
   the Steam copy and its Proton prefix, helps you get WitcherNativeBridge, installs, uninstalls, starts the game through
   Steam and writes the problem report. The install also sets the dinput8 override in the prefix, so
-  `tools/launch/linux.sh setup` and `unsetup` are gone and protontricks is not needed for it. Without GTK 3, `out/launcher-cli` does
-  the same from a terminal.
+  `tools/launch/linux.sh setup` and `unsetup` are gone and protontricks is not needed for it. Without GTK 3,
+  `out/launcher-cli` does the same from a terminal.
 - `tools/install.sh`, `tools/install.ps1` and `tools/install.cmd` are gone: the launcher is the only installer. It
   uninstalls what they installed.
+
+## 0.11.0
+
+- Install 0.11.0 on every PC: the relay accepts one mod version only, and the public relay `w3pvp.oisis.pl` runs
+  0.11.0.
+- Duels between two players (melee attacks only). Stand within 10 m of another player in the same area and turn on
+  **Duel** on the Co-op options page: that challenges the nearest player, who accepts the same way. Ten hits knock the
+  loser out; both get back the health they had at the start, and nobody can save during a duel. The host referees
+  every hit. Turning **Duel** on again during a duel gives it up.
 
 ## 0.10.1
 

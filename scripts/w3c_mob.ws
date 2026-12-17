@@ -1052,6 +1052,8 @@ function ProcessAction(act : W3DamageAction)
 	var pass : bool;
 	var ours : bool;
 	var raw : float;
+	var attacker : CNewNPC;
+	var duelHit : bool;
 
 	if (act)
 	{
@@ -1070,9 +1072,14 @@ function ProcessAction(act : W3DamageAction)
 	if (pass && src && thePlayer && !act.IsDoTDamage() && ((thePlayer.W3CIsPlayerPuppet(src)
 		&& !thePlayer.W3CMobIsPeerHitting()) || thePlayer.W3CMobIsChasing(src)))
 		pass = false;
+	// our own action on a player puppet (a duel swing that reached it): the hit is a DUEL event, not a vanilla one, which
+	// would cost weapon durability and oil and put a sign's buffs on the puppet here. Not `ours` either (duelHit): no simulation, no HIT to send.
+	duelHit = pass && npc && thePlayer && act.attacker == thePlayer && thePlayer.W3CIsPlayerPuppet((CActor)npc);
+	if (duelHit)
+		pass = false;
 	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
 	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
-	ours = !pass && act.attacker == thePlayer && !act.IsDoTDamage();
+	ours = !pass && !duelHit && act.attacker == thePlayer && !act.IsDoTDamage();
 	if (ours)
 	{
 		// T109: the vanilla processor works out what the hit deals (our power, the monster's resistances, crits) without
@@ -1080,6 +1087,13 @@ function ProcessAction(act : W3DamageAction)
 		raw = act.GetDamageValueTotal();
 		act.SetSimulateOnly(true);
 		act.SetIgnoreImmortalityMode(true);  // else its invulnerability zeroes the result
+	}
+	// a monster that hits the authority itself: a pack attacks it, so a duel of it ends (the members' MOBHITs feed the same)
+	if (src && thePlayer && act.victim == thePlayer && !act.IsDoTDamage() && !thePlayer.W3CIsPlayerPuppet(src))
+	{
+		attacker = (CNewNPC)src;
+		if (attacker && W3CDuelHosting())
+			theGame.W3CDuelPackHit(W3C_PlayerId());
 	}
 	// one wrappedMethod call only: a second one in the same body broke the compile (T112)
 	if (pass || ours)
@@ -1192,7 +1206,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 }
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
-// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164).
+// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1217,6 +1231,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CMobHitMe(hosting, from, id, enc, value);  // MOBHIT: the authority's monster hit us (w3c_mobhit.ws)
 		else if (kind == 5)
 			W3CQuestEvent(from, id, enc, value);  // QUEST: the authority's journal changed (w3c_quest.ws)
+		else if (kind == 6)
+			theGame.W3CDuelEvent(from, id, enc, value);  // DUEL: op and two arguments (w3c_duel.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();
