@@ -1,5 +1,6 @@
 /* Level 1: the launcher core's parsers against files made here: Steam's library list and Epic's manifests (a library
- * on a drive that is gone, a broken manifest), the exe's PE timestamp, a DLL's file version, the built-in pins. */
+ * on a drive that is gone, a broken manifest), the exe's PE timestamp, a DLL's file version, the built-in pins, the
+ * window's texts. */
 #undef NDEBUG
 #define _DEFAULT_SOURCE
 #include <assert.h>
@@ -10,6 +11,7 @@
 
 #include "core.c"
 #include "sys_posix.c"
+#include "ui.h"
 
 static char g_tmp[256];
 
@@ -100,6 +102,22 @@ static void test_pins(void)
     assert(strstr(g_pins_bad, "bad destination") != NULL);
 }
 
+static void test_texts(void) /* every language has every text, and the same printf arguments as English */
+{
+    for (int l = 0; l < LANG_COUNT; l++) {
+        for (int t = 0; t < T_COUNT; t++) {
+            assert(UI_TEXT[l][t] != NULL && UI_TEXT[l][t][0] != '\0');
+            const char *a = UI_TEXT[L_EN][t], *b = UI_TEXT[l][t];
+            while ((a = strchr(a, '%')) != NULL) {
+                b = strchr(b, '%');
+                assert(b != NULL && a[1] == b[1]);
+                a += 2, b += 2;
+            }
+            assert(strchr(b, '%') == NULL);
+        }
+    }
+}
+
 int main(void)
 {
     snprintf(g_tmp, sizeof g_tmp, "%s/launcher_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -108,6 +126,7 @@ int main(void)
     test_epic();
     test_versions();
     test_pins();
+    test_texts();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

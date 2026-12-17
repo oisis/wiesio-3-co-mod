@@ -72,7 +72,10 @@ LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
 WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
 "$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -o out/launcher-cli.exe launcher/cli.c launcher/core.c launcher/sys_win.c \
     out/obj/zigstd-win.obj "${WIN_LIBS[@]}"
-echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test"
+# -s: no PDB and no build path in the exe we ship
+"$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -s -Wl,--subsystem,windows -o out/Witcher3Coop.exe launcher/win.c launcher/core.c \
+    launcher/sys_win.c launcher/app.rc out/obj/zigstd-win.obj "${WIN_LIBS[@]}" -lcomdlg32 -lgdi32 -luser32
+echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test, out/Witcher3Coop.exe"
 
 if [[ -d scripts ]]; then
     cp -r scripts out/scripts

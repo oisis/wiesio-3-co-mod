@@ -1,0 +1,181 @@
+/* Window texts: one table, one column per language, UTF-8. English is the default; a Polish Windows starts in Polish.
+ * A new language: one enum entry before LANG_COUNT, its code and name, and its column (the compiler counts the rows). */
+#ifndef UI_H
+#define UI_H
+
+#include "core.h"
+
+enum { L_EN, L_PL, LANG_COUNT };
+static const char *const LANG_NAME[LANG_COUNT] = {"English", "Polski"};
+
+enum {
+    T_TITLE, T_LANGUAGE, T_GAME_FOLDER, T_BROWSE, T_PICK,
+    T_GAME_STEAM, T_GAME_OTHER, T_GAME_NONE, T_EXE_OK, T_EXE_BAD, T_RT_OK, T_RT_BAD,
+    T_WNB_OK, T_WNB_MISSING, T_WNB_WRONG, T_MOD_OK, T_MOD_OLD, T_MOD_NONE, T_MOD_DISABLED,
+    T_GET_WNB, T_GET_VC, T_INSTALL, T_UNINSTALL, T_PLAY, T_REPORT, T_HELP, T_CLOSE,
+    T_WNB_HOWTO, T_WNB_PICK, T_WNB_OTHER, T_VC_HOWTO,
+    T_INSTALLED, T_UNINSTALLED, T_CONFIRM_UNINSTALL, T_NOT_INSTALLED, T_OLD_INSTALLED, T_STARTING, T_PLAY_FAIL,
+    T_REPORT_DONE, T_REPORT_FAIL,
+    T_ERR_FAIL, T_ERR_DENIED, T_ERR_RUNNING, T_ERR_RUNTIME, T_ERR_WNB, T_ERR_SHA, T_ERR_DOWNLOAD, T_ERR_FILES,
+    T_ERR_GAME,
+    T_HELP_TEXT, T_COUNT
+};
+
+static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
+    [L_EN] = {
+        [T_TITLE] = "Witcher 3 Co-op " W3C_VERSION,
+        [T_LANGUAGE] = "Language",
+        [T_GAME_FOLDER] = "Game folder (the one with bin\\x64_dx12\\witcher3.exe):",
+        [T_BROWSE] = "Browse...",
+        [T_PICK] = "Choose The Witcher 3 folder (the one with bin\\x64_dx12\\witcher3.exe)",
+        [T_GAME_STEAM] = "The Witcher 3 found (Steam).",
+        [T_GAME_OTHER] = "The Witcher 3 found.",
+        [T_GAME_NONE] = "The Witcher 3 was not found here. Choose its folder with Browse.",
+        [T_EXE_OK] = "Game version supported.",
+        [T_EXE_BAD] = "Game version not supported: the mod would switch itself off. Update the game or the mod.",
+        [T_RT_OK] = "VC++ runtime %d.%d installed.",
+        [T_RT_BAD] = "VC++ runtime missing or too old (14.40 or newer needed): press \"Get VC++ runtime\".",
+        [T_WNB_OK] = "WitcherNativeBridge %s ready.",
+        [T_WNB_MISSING] = "WitcherNativeBridge %s missing: press \"Get WitcherNativeBridge\".",
+        [T_WNB_WRONG] = "The WitcherNativeBridge file in the vendor folder is not version %s: press \"Get "
+                        "WitcherNativeBridge\".",
+        [T_MOD_OK] = "Mod %s installed. Press Play.",
+        [T_MOD_OLD] = "Mod %s installed, this release is %s: press Install / Update.",
+        [T_MOD_NONE] = "Mod not installed: press Install / Update.",
+        [T_MOD_DISABLED] = "The game switched the mod off: delete [modWitcher3Coop] from Documents\\The Witcher "
+                           "3\\mods.settings.",
+        [T_GET_WNB] = "Get WitcherNativeBridge",
+        [T_GET_VC] = "Get VC++ runtime",
+        [T_INSTALL] = "Install / Update",
+        [T_UNINSTALL] = "Uninstall",
+        [T_PLAY] = "Play",
+        [T_REPORT] = "Report a problem",
+        [T_HELP] = "Help",
+        [T_CLOSE] = "Close",
+        [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
+                        "1. Log in (a free account is enough).\n"
+                        "2. Open the Files tab and download \"Witcher Native Bridge API - Remastered\" version %s with "
+                        "Manual download. Do not unpack it.\n"
+                        "3. When the download has finished, press OK here: the launcher finds the file in Downloads.",
+        [T_WNB_PICK] = "Choose the WitcherNativeBridge zip you downloaded",
+        [T_WNB_OTHER] = "This is not WitcherNativeBridge %s. The mod needs exactly that version: on Nexus Mods, Files "
+                        "tab, it may be listed under Old files.",
+        [T_VC_HOWTO] = "Your browser downloads vc_redist.x64.exe from Microsoft. Run it, install, then come back here.",
+        [T_INSTALLED] = "Installed. Press Play.",
+        [T_UNINSTALLED] = "The mod was removed and the game's own files are back.",
+        [T_CONFIRM_UNINSTALL] = "Remove the mod from the game? The game files it replaced are put back.",
+        [T_NOT_INSTALLED] = "The mod is not installed yet. Press Install / Update first.",
+        [T_OLD_INSTALLED] = "The installed mod is %s, this release is %s. Players with different versions cannot "
+                            "play together. Start the game anyway?",
+        [T_STARTING] = "Starting the game. The first start after an install takes longer: the game compiles the "
+                       "scripts.",
+        [T_PLAY_FAIL] = "The game could not be started.",
+        [T_REPORT_DONE] = "Report written: %s\nSend this file with a few lines: what you did, what you expected, "
+                          "what happened.",
+        [T_REPORT_FAIL] = "The report could not be written.",
+        [T_ERR_FAIL] = "That did not work. The box below says why; \"Report a problem\" collects the details.",
+        [T_ERR_DENIED] = "Windows allows changes to this game folder only with administrator rights. Start the "
+                         "launcher again as administrator?",
+        [T_ERR_RUNNING] = "The game is running. Close it first.",
+        [T_ERR_RUNTIME] = "The VC++ runtime is missing or too old. Press \"Get VC++ runtime\", install it, then try "
+                          "again.",
+        [T_ERR_WNB] = "WitcherNativeBridge is missing. Press \"Get WitcherNativeBridge\" first.",
+        [T_ERR_SHA] = "A file is not the expected one (its sha256 differs). The box below names it.",
+        [T_ERR_DOWNLOAD] = "The ASI loader could not be downloaded. Check the internet connection and try again.",
+        [T_ERR_FILES] = "The launcher's files are incomplete. Unpack the whole zip into a folder and start "
+                        "Witcher3Coop.exe from there.",
+        [T_ERR_GAME] = "This folder has no bin\\x64_dx12\\witcher3.exe. Choose The Witcher 3 folder with Browse.",
+        [T_HELP_TEXT] =
+            "1. Game folder: Steam, GOG and Epic copies are found by themselves. If yours is not, press Browse and "
+            "choose the folder with bin\\x64_dx12\\witcher3.exe.\n\n"
+            "2. Get WitcherNativeBridge: the mod needs it, and Nexus Mods gives it only to logged-in users, so you "
+            "download it once yourself. The launcher opens the page, finds the zip in Downloads and checks it.\n\n"
+            "3. Install / Update (with the game closed): puts the mod into the game folder. Every game file it "
+            "replaces is kept and put back by Uninstall. After downloading a new release, run it again.\n\n"
+            "4. Play: starts the game with the mod (through Steam for a Steam copy).\n\n"
+            "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
+            "others; they enter it and turn on Online.\n\n"
+            "Report a problem: writes the mod's logs, without addresses and your user name, into Documents\\The "
+            "Witcher 3 and shows the file. Send it with a few lines on what happened.",
+    },
+    [L_PL] = {
+        [T_TITLE] = "Witcher 3 Co-op " W3C_VERSION,
+        [T_LANGUAGE] = "Język",
+        [T_GAME_FOLDER] = "Folder gry (ten z bin\\x64_dx12\\witcher3.exe):",
+        [T_BROWSE] = "Wybierz...",
+        [T_PICK] = "Wskaż folder The Witcher 3 (ten z bin\\x64_dx12\\witcher3.exe)",
+        [T_GAME_STEAM] = "Znaleziono The Witcher 3 (Steam).",
+        [T_GAME_OTHER] = "Znaleziono The Witcher 3.",
+        [T_GAME_NONE] = "Tu nie ma The Witcher 3. Wskaż folder gry przyciskiem Wybierz.",
+        [T_EXE_OK] = "Wersja gry obsługiwana.",
+        [T_EXE_BAD] = "Ta wersja gry nie jest obsługiwana: mod by się wyłączył. Zaktualizuj grę albo moda.",
+        [T_RT_OK] = "Środowisko VC++ %d.%d zainstalowane.",
+        [T_RT_BAD] = "Brak środowiska VC++ albo jest za stare (potrzebne 14.40 lub nowsze): naciśnij \"Pobierz "
+                     "VC++\".",
+        [T_WNB_OK] = "WitcherNativeBridge %s gotowy.",
+        [T_WNB_MISSING] = "Brak WitcherNativeBridge %s: naciśnij \"Pobierz WitcherNativeBridge\".",
+        [T_WNB_WRONG] = "Plik WitcherNativeBridge w folderze vendor to nie wersja %s: naciśnij \"Pobierz "
+                        "WitcherNativeBridge\".",
+        [T_MOD_OK] = "Mod %s zainstalowany. Naciśnij Graj.",
+        [T_MOD_OLD] = "Zainstalowany mod %s, to wydanie to %s: naciśnij Zainstaluj / Aktualizuj.",
+        [T_MOD_NONE] = "Mod nie jest zainstalowany: naciśnij Zainstaluj / Aktualizuj.",
+        [T_MOD_DISABLED] = "Gra wyłączyła moda: usuń sekcję [modWitcher3Coop] z Dokumenty\\The Witcher "
+                           "3\\mods.settings.",
+        [T_GET_WNB] = "Pobierz WitcherNativeBridge",
+        [T_GET_VC] = "Pobierz VC++",
+        [T_INSTALL] = "Zainstaluj / Aktualizuj",
+        [T_UNINSTALL] = "Odinstaluj",
+        [T_PLAY] = "Graj",
+        [T_REPORT] = "Zgłoś problem",
+        [T_HELP] = "Pomoc",
+        [T_CLOSE] = "Zamknij",
+        [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
+                        "1. Zaloguj się (wystarczy darmowe konto).\n"
+                        "2. Otwórz zakładkę Files i pobierz \"Witcher Native Bridge API - Remastered\" w wersji %s "
+                        "przyciskiem Manual download. Nie rozpakowuj go.\n"
+                        "3. Gdy pobieranie się skończy, naciśnij tu OK: launcher znajdzie plik w folderze Pobrane.",
+        [T_WNB_PICK] = "Wskaż pobrany plik zip WitcherNativeBridge",
+        [T_WNB_OTHER] = "To nie jest WitcherNativeBridge %s. Mod potrzebuje dokładnie tej wersji: w Nexus Mods, "
+                        "zakładka Files, może być na liście Old files.",
+        [T_VC_HOWTO] = "Przeglądarka pobierze vc_redist.x64.exe od Microsoftu. Uruchom go, zainstaluj i wróć tutaj.",
+        [T_INSTALLED] = "Zainstalowano. Naciśnij Graj.",
+        [T_UNINSTALLED] = "Mod usunięty, oryginalne pliki gry wróciły na miejsce.",
+        [T_CONFIRM_UNINSTALL] = "Usunąć moda z gry? Pliki gry, które zastąpił, wrócą na miejsce.",
+        [T_NOT_INSTALLED] = "Mod nie jest jeszcze zainstalowany. Najpierw naciśnij Zainstaluj / Aktualizuj.",
+        [T_OLD_INSTALLED] = "Zainstalowany mod to %s, a to wydanie to %s. Gracze z różnymi wersjami nie zagrają "
+                            "razem. Uruchomić grę mimo to?",
+        [T_STARTING] = "Uruchamiam grę. Pierwsze uruchomienie po instalacji trwa dłużej: gra kompiluje skrypty.",
+        [T_PLAY_FAIL] = "Nie udało się uruchomić gry.",
+        [T_REPORT_DONE] = "Raport zapisany: %s\nWyślij ten plik z kilkoma zdaniami: co robiłeś, czego się "
+                          "spodziewałeś, co się stało.",
+        [T_REPORT_FAIL] = "Nie udało się zapisać raportu.",
+        [T_ERR_FAIL] = "Nie udało się. Powód jest w polu poniżej; \"Zgłoś problem\" zbiera szczegóły.",
+        [T_ERR_DENIED] = "Windows pozwala zmieniać ten folder gry tylko z uprawnieniami administratora. Uruchomić "
+                         "launcher ponownie jako administrator?",
+        [T_ERR_RUNNING] = "Gra jest uruchomiona. Najpierw ją zamknij.",
+        [T_ERR_RUNTIME] = "Brak środowiska VC++ albo jest za stare. Naciśnij \"Pobierz VC++\", zainstaluj je i "
+                          "spróbuj ponownie.",
+        [T_ERR_WNB] = "Brak WitcherNativeBridge. Najpierw naciśnij \"Pobierz WitcherNativeBridge\".",
+        [T_ERR_SHA] = "Plik nie jest tym, którego się spodziewano (inna suma sha256). Pole poniżej podaje, który.",
+        [T_ERR_DOWNLOAD] = "Nie udało się pobrać ASI Loadera. Sprawdź połączenie z internetem i spróbuj ponownie.",
+        [T_ERR_FILES] = "Brakuje plików launchera. Rozpakuj cały zip do folderu i uruchom Witcher3Coop.exe "
+                        "stamtąd.",
+        [T_ERR_GAME] = "W tym folderze nie ma bin\\x64_dx12\\witcher3.exe. Wskaż folder The Witcher 3 przyciskiem "
+                       "Wybierz.",
+        [T_HELP_TEXT] =
+            "1. Folder gry: kopie ze Steam, GOG i Epic launcher znajduje sam. Jeśli nie znalazł twojej, naciśnij "
+            "Wybierz i wskaż folder z bin\\x64_dx12\\witcher3.exe.\n\n"
+            "2. Pobierz WitcherNativeBridge: mod go potrzebuje, a Nexus Mods daje go tylko zalogowanym, więc "
+            "pobierasz go raz sam. Launcher otwiera stronę, znajduje zip w Pobranych i go sprawdza.\n\n"
+            "3. Zainstaluj / Aktualizuj (przy zamkniętej grze): wgrywa moda do folderu gry. Każdy plik gry, który "
+            "zastępuje, zostaje zachowany i wraca na miejsce przy Odinstaluj. Po pobraniu nowego wydania uruchom "
+            "ponownie.\n\n"
+            "4. Graj: uruchamia grę z modem (kopię ze Steam przez Steam).\n\n"
+            "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
+            "wpisują i włączają Online.\n\n"
+            "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, do Dokumenty\\The Witcher 3 i "
+            "pokazuje plik. Wyślij go z kilkoma zdaniami o tym, co się stało.",
+    },
+};
+
+#endif
