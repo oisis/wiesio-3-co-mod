@@ -624,6 +624,19 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   direction. INFERRED: collision far from the player is not loaded; whether those spots are open: UNKNOWN.
 - VERIFIED: 100 traces in one frame took under 1 ms of wall time.
 
+### 4.3b The player's sword against a player puppet (T173 spike `duel_probe`, 2026-12-17, 5 runs, 2 lost to our compile errors)
+- VERIFIED: `puppet.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default)` turns `GetAttitudeBetween(puppet,
+  thePlayer)` from 0 to 2 (hostile); `SetImmortalityMode(AIM_None, ...)`, `SetAttackableByPlayerPersistent(true)` and
+  `SetTatgetableByPlayer(true)` take (`IsInvulnerable` 0, `IsAttackableByPlayer` 1, `IsTargetableByPlayer` 1).
+- VERIFIED: a player puppet has no `BCS_Vitality` and no `BCS_Essence` (`GetStat` returns -1 for both).
+- VERIFIED: 13 `SetupCombatAction(EBAT_LightAttack, BS_Pressed)` at 1.3-3.8 m from the moving (orbiting) puppet, the
+  player teleported to face it each time: the player swings (state `CombatFists`, our action counter +1 per swing), but
+  `GetTarget()` stays empty and no action with the puppet as victim reaches `W3DamageManager.ProcessAction`. Why the
+  target selection skips the puppet: UNKNOWN (not looked into further; candidates: no stats, character collisions off
+  until the same frame, the puppet's entity template). So a duel cannot use vanilla hits on a player puppet; the
+  attacker's game decides "it reached" by script, as the authority does for a monster's swing (T134: reach, facing,
+  line, `scripts/w3c_mobhit.ws`).
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when

@@ -112,11 +112,18 @@ update and who is talking, and the member's own save gets no quest changes (fact
 
 ### M7: PvP
 
-Goal: players can fight each other fairly.
-- Invasions and/or duels, matchmaking within a session.
-- Hits against a player decided outside that player's own client.
+Goal: players can fight each other fairly (`docs/m7-design.md`).
+- Opt-in duels between two players of a session: a challenge and an accept from the mod's options page; the loser is
+  knocked out (M4) and gets up, with no death, loot or save changes.
+- Sword hits only at first. The attacker's game checks its swing by script (reach, facing, line), and the host
+  (the world authority) refuses impossible claims and decides the damage, a fixed share of health. No client decides
+  a hit against itself (rule 6): a hit on the host is the attacker's claim, checked by the host. Signs and bombs come
+  later.
+- Not in M7: invasions, matchmaking, team fights.
 
-Exit: invasion playable end to end.
+Status: designed (T173), spike done (`duel_probe`: vanilla sword hits never reach a player puppet, so the swing check is
+scripted). Implementation: Sprints 63-64.
+Exit: on two machines, a duel from challenge to knock-out, each player once as the host (D11).
 
 ### M8: 1.0
 
