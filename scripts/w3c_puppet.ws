@@ -1710,6 +1710,7 @@ function W3CPuppetTick(area : int) : void
 		{
 			w3cPuppetArea[id] = -1;  // a re-join gave us a former peer's id: a later peer with it starts anew
 			theGame.W3CPeerNoticeReset(id);
+			W3CSceneNotice(id, false, area, now);  // a later peer with this id starts with its scene off
 			if (w3cPuppets[id])
 				W3CPuppetDespawn(id);
 		}

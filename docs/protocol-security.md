@@ -289,7 +289,9 @@ modified client can make its puppet swing, cast or throw at that rate on the oth
 **In a scene, in STATE (protocol 20, T168).** Each player reports whether it is in a dialog or cutscene
 (`W3C_STATE_SCENE`, flags bit 4), as it reports its own position. A receiver only shows "Player N is talking to <NPC>"
 when the bit comes on, at most once per 10 s per player; the NPC is the one with an interaction scene nearest to that
-player's position in the receiver's own world. Nothing in the receiver's game, quests or scenes changes (T166,
+player's position in the receiver's own world (within 4 m, same area; otherwise "is in a conversation"), queued behind
+other notices. The search and the `scene on` / `scene off` log lines come only with a notice, so a peer flipping the bit
+on every STATE costs one search and two lines per 10 s. Nothing in the receiver's game, quests or scenes changes (T166,
 `docs/m6-design.md` 2a). A modified client can claim a talk it is not in, as it can any position (section 1): a notice
 every 10 s.
 

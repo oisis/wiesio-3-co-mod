@@ -150,11 +150,15 @@ var w3cSceneOn : array<bool>;  // per peer id: its last STATE had W3C_STATE_SCEN
 var w3cSceneAt : array<float>;  // per peer id: engine time of its last scene notice
 
 @addField(CR4Player)
+var w3cSceneShown : array<bool>;  // per peer id: a notice was shown for its current scene
+
+@addField(CR4Player)
 var w3cSceneNotices : int;  // tests
 
 // Every frame per peer (after its STATE was read): when its scene bit comes on, "Player N is talking to <NPC>" with the
 // NPC that has an interaction scene nearest to it in our own world, in our language; at most one notice per 10 s per
-// peer (a scene's dialog and cutscene parts toggle the bit). Our own game, quests and scenes are not touched (T166).
+// peer (a scene's dialog and cutscene parts toggle the bit); the search and the log lines only come with a notice, so a
+// peer flipping the bit costs nothing more. Our own game, quests and scenes are not touched (T166).
 @addMethod(CR4Player)
 function W3CSceneNotice(id : int, present : bool, area : int, now : float) : void
 {
@@ -172,6 +176,7 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 	{
 		w3cSceneOn.Resize(6);
 		w3cSceneAt.Resize(6);
+		w3cSceneShown.Resize(6);
 	}
 	inScene = present && W3C_PeerSeq(id) != 0 && (((int)W3C_Peer(id, 6)) & 16) != 0;
 	if (inScene == w3cSceneOn[id])
@@ -179,9 +184,13 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 	w3cSceneOn[id] = inScene;
 	if (!inScene)
 	{
-		LogChannel('W3C', "W3C peer " + IntToString(id) + " scene off");
+		if (w3cSceneShown[id])
+			LogChannel('W3C', "W3C peer " + IntToString(id) + " scene off");
+		w3cSceneShown[id] = false;
 		return;
 	}
+	if (w3cSceneAt[id] > 0.0 && now - w3cSceneAt[id] < 10.0)
+		return;
 	if (area != 0 && (int)W3C_Peer(id, 5) == area)
 	{
 		spot = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
@@ -201,13 +210,12 @@ function W3CSceneNotice(id : int, present : bool, area : int, now : float) : voi
 		}
 	}
 	LogChannel('W3C', "W3C peer " + IntToString(id) + " scene on: '" + npcName + "'");
-	if (w3cSceneAt[id] > 0.0 && now - w3cSceneAt[id] < 10.0)
-		return;
 	w3cSceneAt[id] = now;
+	w3cSceneShown[id] = true;
 	w3cSceneNotices += 1;
 	if (npcName != "")
 		text = "Co-op: Player " + IntToString(id) + " is talking to " + npcName;
 	else
 		text = "Co-op: Player " + IntToString(id) + " is in a conversation";
-	theGame.GetGuiManager().ShowNotification(text);
+	theGame.GetGuiManager().ShowNotification(text, 0, true);  // queued: it does not replace a quest notice
 }
