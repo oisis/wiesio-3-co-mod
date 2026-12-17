@@ -718,6 +718,15 @@ In the game (fixture white-orchard, the village square, no session):
 
 - Native and taking **strings**, so they cannot be wrapped. **No script function enumerates all facts.** A
   full-state dump for join-in-progress needs exe-level RE (facts DB iteration) or the savegame.
+- Script helpers on top: `FactsSet` (`facts.ws:32`: Remove, then Add; `validFor` 0 becomes -1) and `FactsSubstract`
+  (:43). `validFor` -1 is forever (`hitLogging.ws:16-18`), otherwise game seconds (`r4Game.ws:1288` converts real
+  seconds); what 0 does natively is UNKNOWN, vanilla passes -1 for it (`facts.ws:37`, `temp.ws:6020`). T161 read,
+  2026-12-17.
+- Saved with the game: INFERRED yes (the prologue's `q001_nightmare_ended` is read much later:
+  `quests/tutorialManager/tutorialManager.ws:1469`, `player/playerWitcher.ws:9725`).
+- Quest fact names are not in the scripts: none of `mq0005_*` / `q002_*` appears (only the item `q002_griffin_trophy`,
+  `temp.ws:2629`). They live in the `.w2quest`/`.w2phase` resources; finding them needs a bundle dump or logging in
+  the game. UNKNOWN for White Orchard (T161).
 - Change notification: `CR4GlobalEventsScriptsDispatcher` (`globalEventsScriptsDisptacher.ws:69`, via
   `theGame.GetGlobalEventsManager()` `r4Game.ws:253`) with `AddListenerFilterString(GEC_Fact, listener,
   factName)`. Example `quests/conditions/questItemUsed.ws:32`. Listener base class
@@ -740,9 +749,25 @@ In the game (fixture white-orchard, the village square, no session):
 | `GetTrackedQuest()`, `GetQuestObjectiveCount(guid)/Set...` | `journal.ws:388/407` | native |
 | Quest change events: `CR4ScriptedHud.OnQuestEvent(quest)`, `OnQuestObjectiveEvent(quest, objective)`, `OnTrackedQuestUpdated`, `OnTrackedQuestObjectivesUpdated` | `gui/hud/hud.ws:1211/1217/1399/1415` | script events (native-fired), wrappable |
 
+Writes besides `ActivateEntry`: `SetEntryUnread` (:218), `SetTrackedQuest` (:387), `SetHighlightedObjective` (:391),
+`SetQuestObjectiveCount(guid, n)` (:408), `SetHuntingClueFoundForQuest` (:397); there is no `SetEntryStatus`. Statuses
+`JS_Inactive/JS_Active/JS_Success/JS_Failed` (`gui/hud/modules/hudModuleJournalUpdate.ws:395-407`, enum native).
+
 Quest graphs, phases and blocks are native (`CQuestGraphBlock` `quests/blocks/questBlock.ws:10`). Scripts only
-supply `quest function`s (361 in `quests/quest_function.ws`) and `CQuestScriptedCondition` subclasses
+supply `quest function`s (386 in `quests/quest_function.ws`, `latent` ones included; facts: `ModifyFactValueQuest`
+:209, `ResetFactQuest` :3111, `RemoveFactQuest` :3120, `CloneFactQuest` :3127, `TryToAddUniqueFact` :5197; global
+functions, so `@wrapMethod` does not reach them) and `CQuestScriptedCondition` subclasses
 (`quests/quest_condition.ws:6`). No API to read quest-graph progress or the active phase.
+
+### 6.2a Two saves that differ (T161 read, INFERRED from the API)
+- Safe to mirror from another game: reading journal status, the tracked quest and its objectives; the HUD quest
+  events to show progress; `GameplayFacts*` under our own `w3c_*` keys.
+- Breaks the other save, and cannot be undone: `FactsAdd`/`FactsSet`/`FactsRemove`/`ModifyFactValueQuest` on quest
+  facts (the member's quest graph waits on fact conditions: a foreign fact can close a branch it never started or skip
+  a phase without its scenes and spawns; `FactsRemove` does not restore the old sum). `ActivateEntry` with
+  `JS_Success`/`JS_Failed` and `SetQuestObjectiveCount` change the journal but not the graph (journal and quest
+  disagree). Calling `quest function`s on a member doubles rewards (`FactBasedRewardQuest` :705). `SetTrackedQuest`
+  on an entry the member does not have: UNKNOWN.
 
 ### 6.3 Join-in-progress dump (INFERRED plan)
 1. Journal: iterate `GetActivatedOfType('CJournalQuest')` plus children (`GetAllChildren`, `journal.ws:228`)

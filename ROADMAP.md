@@ -97,13 +97,15 @@ content without desync reports.
 
 ### M6: Story together
 
-Goal: quests progress for the whole party.
-- Quest facts and journal sync, join-in-progress snapshot.
-- Dialog choices and cutscenes for the whole party.
-- Saves: what happens to clients' saves after a session.
+Goal: the party plays the host's story together (`docs/m6-design.md`).
+- Quests move in the host's game only; members' saves get no quest facts, journal changes or quest rewards.
+- Members see the host's quest progress (journal events as notices), then dialog scenes with the host's choices.
+- Quest NPCs by tag (T154), join-in-progress later.
+- Later, per quest and only if needed: the quest's facts mirrored to members at the same point of it.
 
-Spikes: listing facts for a snapshot, injecting remote dialog choices.
-Exit: a party finishes a main quest chain in White Orchard together.
+Spikes: the journal events on a fixture save, then injecting remote dialog choices.
+Exit: on two machines, a party plays a White Orchard quest through on the host's save; the member sees each journal
+update and the dialogs, and the member's own save is unchanged.
 
 ### M7: PvP
 
@@ -137,5 +139,5 @@ Ideas with no milestone yet. Each needs a reason before it moves into the backlo
 | WitcherNativeBridge breaks after a game patch | all | `w3-game-update` skill after every patch; fallback options in `docs/re/native-bridge.md` |
 | Puppet NPCs cannot look and move like a player | M2–M4 | spike in M2 before building on it |
 | NPC identity differs between machines | M4–M5 | confirmed (spike T84, `docs/re/witcherscript-api.md` §1.9): host-assigned ids, the client switches off the matching encounter; the encounter hash still needs a check on two machines |
-| Quest state cannot be captured for join-in-progress | M6 | facts spike before M6 planning |
+| Quest state cannot be captured for join-in-progress | M6 | confirmed (T161: no fact listing, graph phases invisible): the host's story leads, members' saves untouched (`docs/m6-design.md`) |
 | One dev machine, one Steam account | M2+ | Steam Deck or GOG copy as second client; fakeclients for automation |
