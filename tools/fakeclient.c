@@ -245,7 +245,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn): one action every 2 s (flags bits 16..27).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -260,7 +260,8 @@ int main(int argc, char **argv)
     int follow = 0;             /* --follow: recentre when the peer is 50 m from the centre (it was moved) */
     uint32_t flags = 0;         /* --mounted / --swimming / --sailing: STATE flag W3C_STATE_MOUNTED / SWIMMING / SAILING */
     uint32_t health = 0;        /* --health PCT: PCT + 1 in the STATE flags' health bits; 0 = unknown */
-    long attack = -1;           /* --attack KIND: an action of KIND (0: 1..3 in turn) every 2 s; -1 = none */
+    long attack = -1;           /* --attack KIND: an action of KIND (0: 1..3 in turn) every attack_every s; -1 = none */
+    double attack_every = 2.0;  /* --attack-every S */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     double orbit_to[4];
@@ -315,6 +316,11 @@ int main(int argc, char **argv)
             char *end;
             attack = strtol(argv[++i], &end, 10);
             if (*argv[i] == '\0' || *end || attack < 0 || attack > (long)W3C_ACTION_THROW)
+                return usage();
+        } else if (!strcmp(argv[i], "--attack-every") && i + 1 < argc) {
+            char *end;
+            attack_every = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end || !(attack_every >= 0.05 && attack_every <= 60))
                 return usage();
         } else if (!strcmp(argv[i], "--event-send") && i + 3 < argc) {
             char *end1, *end2, *end3;
@@ -623,8 +629,8 @@ int main(int argc, char **argv)
             if (toggle > 0)
                 s.state.flags = fmod(t, 2 * toggle) < toggle ? W3C_STATE_MOUNTED : 0;
             s.state.flags |= health << W3C_STATE_HEALTH_SHIFT;
-            if (attack >= 0 && t >= 2.0) { /* action n (1, 2, ...) at 2n s */
-                uint32_t n = (uint32_t)(t / 2.0);
+            if (attack >= 0 && t >= attack_every) { /* action n (1, 2, ...) at n * attack_every s */
+                uint32_t n = (uint32_t)(t / attack_every);
                 uint32_t kind = attack ? (uint32_t)attack : (n - 1) % W3C_ACTION_THROW + 1;
                 s.state.flags |= kind << W3C_STATE_ACTION_SHIFT | (n & 0xffu) << W3C_STATE_ACTION_SEQ_SHIFT;
             }

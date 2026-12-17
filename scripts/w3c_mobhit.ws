@@ -55,7 +55,7 @@ function W3CMobIsApplying() : bool
 }
 
 // What the monster's weapon deals before armour, as vanilla's attack fills it from the weapon (the attack's own name
-// adds nothing for a basic swing; the attacker's power stat is applied by the processor on the member).
+// adds nothing for a basic swing). The member applies it as it is, with its own armour (W3CMobHitMe).
 function W3CMobSwingDamage(npc : CNewNPC) : float
 {
 	var inv : CInventoryComponent;
@@ -461,7 +461,9 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 	}
 	before = GetStat(BCS_Vitality);
 	act = new W3DamageAction in this;
-	act.Initialize(puppet, this, NULL, '', EHRT_Light, CPS_AttackPower, true, false, false, false);
+	// CPS_Undefined: the damage is the authority's number; the puppet's own attack power (T135 spike: 319 for a ghoul's
+	// 300) must not scale it (baseAction.ws GetPowerStatValue: base 0, multiplier 1)
+	act.Initialize(puppet, this, NULL, '', EHRT_Light, CPS_Undefined, true, false, false, false);
 	act.AddDamage(theGame.params.DAMAGE_NAME_PHYSICAL, (float)value);
 	w3cMobApplying = true;
 	theGame.damageMgr.ProcessAction(act);

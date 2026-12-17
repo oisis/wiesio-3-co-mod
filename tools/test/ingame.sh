@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -71,7 +71,8 @@ case $SCENARIO in
     player_death) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --seconds 300) ;;
     # T138: the orbiter sends 40 % health; we stand at half
     peer_health) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --health 40 --seconds 300) ;;
-    puppet_attack) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --attack 0 --seconds 300) ;;
+    # T124, T141: an action every 0.1 s, kinds 1, 2, 3 in turn: the puppet plays the latest at most once per 0.4 s
+    puppet_attack) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --attack 0 --attack-every 0.1 --seconds 300) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
     # a sailing peer orbiting the player on land: no boat, the puppet stays on foot
@@ -95,6 +96,9 @@ case $SCENARIO in
     # (refused), then 300 damage from mob 1
     mobhit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mobhit 300 120 --seconds 86400) ;;
+    # T140: the same pack as ghouls (template 2): their MOBHIT of 300 must hurt us by less than 300 too
+    mobhit_client_ghoul) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
+        --mobs 2091581588 6 --mob-kind 2 --mobhit 300 120 --seconds 86400) ;;
     # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     # the orbiter wears no armour, both swords in scabbards, then the starting armour from 40 s of its orbit on
@@ -139,7 +143,7 @@ case $SCENARIO in
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
     # the game is the authority; the orbiter (player 2) sends two refused HITs, then two knockdown EFFECTs (T110, T121) and a valid HIT (T106) in turn
-    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 20 --effect 1 --seconds 86400) ;;
+    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 10 --effect 1 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
 esac
@@ -427,7 +431,7 @@ check_nest_shared() {
 # mobhit_chase: as mobhit_host, a chase started and the chaser bit with its animation; mobhit_chase_ghoul: of a ghoul.
 # mobhit_host: at least 2 MOBHITs (kind 4) from us reached the orbiter, each for a mob of the wolf pack with damage.
 # mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour), and the
-# wolf that bit played its bite on our screen (T135).
+# wolf that bit played its bite on our screen (T135); mobhit_client_ghoul: the same of a ghoul.
 check_mobhit() {
     if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase* ]]; then
         grep -q 'W3C mobhit sent ' "$SLOG" || { echo "no 'W3C mobhit sent' in scriptslog.txt"; return 1; }
@@ -445,7 +449,7 @@ check_mobhit() {
     awk 'match($0, /W3C mobhit 300 from 1 mob 1: health [0-9.]+ -> [0-9.]+/) {
             split(substr($0, RSTART, RLENGTH), f, " "); d = f[9] - f[11]; if (d > 0 && d < 300) ok++ }
         END { exit !ok }' "$SLOG" || { echo "the MOBHIT of 300 did not hurt us by 0-300"; return 1; }
-    grep -q 'W3C mobhit 300 from 1 mob 1: .* taken, swing yes' "$SLOG" || { echo "the wolf did not play its bite"; return 1; }
+    grep -q 'W3C mobhit 300 from 1 mob 1: .* taken, swing yes' "$SLOG" || { echo "the monster did not play its bite"; return 1; }
 }
 
 # mob_host_nest: at least 100 MOBS of the nest's encounter from the game, 1-8 records each, every record template 2
@@ -509,16 +513,21 @@ check_mob_hit_client() {
         END { if (!n) { print "no EFFECT 1 or 5 at the authority"; exit 1 } }' "$RESULTS/fakeclient.log"
 }
 
-# mob_hit_host: both deliberate bad HITs of the fakeclient were refused for their own reasons
+# mob_hit_host: the deliberate bad HITs of the fakeclient and of the scenario were refused for their own reasons
 check_mob_hit_host() {
     grep -q 'W3C mob hit refused unknown-pack from' "$SLOG" || { echo "no unknown-pack refusal"; return 1; }
     grep -q 'W3C mob hit refused unknown-mob from' "$SLOG" || { echo "no unknown-mob refusal"; return 1; }
+    local why
+    for why in not-authority absent damage reach; do  # T142: called by the scenario
+        grep -q "W3C mob hit refused $why from" "$SLOG" || { echo "no $why refusal"; return 1; }
+    done
     grep -qE 'W3C mob hit [0-9]+ [0-9]+ [0-9]+ hp [0-9.]+ -> 0(\.0)?[[:space:]]*$' "$SLOG" || { echo "no HIT took a wolf to 0 health"; return 1; }
     # T110: the fakeclient's EFFECT 1 (knockdown) was put on the wolf: EEffectInteract 2..4 (override, pass, cumulate);
     # burning by script is verified (docs/re/witcherscript-api.md)
     grep -qE 'W3C mob effect [0-9]+ [0-9]+ 1 [234][[:space:]]*$' "$SLOG" || { echo "no knockdown applied from an EFFECT"; return 1; }
     # T121: the fakeclient's second knockdown on the same wolf, 500 ms after the first, is within the 3 s cooldown; one
-    # 3 s or more later is not (4 HITs of 20 kill a wolf, 5.5 s after its first knockdown)
+    # 3 s or more later is not. The cooldown is engine time, which ran at about 0.55 of the fakeclient's clock here: HITs
+    # of 10 (8 for the weakest wolf, 75 health) leave about 12 s for the second (4 of 20 left too little)
     grep -q 'W3C mob hit refused cooldown from' "$SLOG" || { echo "no EFFECT refused by the cooldown"; return 1; }
     grep -oE 'W3C mob effect [0-9]+ [0-9]+ 1 [0-9]+' "$SLOG" | awk '{ n[$5]++ } END { for (id in n) if (n[id] >= 2) ok = 1
         if (!ok) { print "no wolf got a second knockdown after the cooldown"; exit 1 } }' || return 1

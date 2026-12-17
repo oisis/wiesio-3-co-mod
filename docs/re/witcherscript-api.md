@@ -583,7 +583,9 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 - VERIFIED (T134, `mobhit_host`): a monster's swing as vanilla fills it from its weapon (`W3Action_Attack.
   FillDataFromWeapon`: `GetTotalWeaponDamage` per `GetWeaponDTNames` type of its `monster_weapon`) is 300 for
   `wolf_lvl1` at the fixture; the one native wolf hit sampled carried 163.1 (T132). Why they differ (attack name,
-  which attack): UNKNOWN; members take about 1.8 times a native bite until it is tuned.
+  which attack): UNKNOWN; members take about 1.8 times a native bite until it is tuned. Scaling the 300 by the wolf's
+  `GetPowerStatValue(CPS_AttackPower)` as `CalculateDamage` does (T140 try, 1 run) gave 600-665: further from 163.1,
+  so the native bite's lower number comes from elsewhere (UNKNOWN).
 - VERIFIED (T134a spike, 3 runs, a live `wolf_lvl1` 4-6 m from us): `ForceAIBehavior(new CAIDoNothingAction, 
   BTAP_AboveCombat)` on the authority's own monster returns an id (1) and stops it (moved at most 0.97 m in 20 s in one
   run; 7.18 m in another, sliding while hit or pushed); `CancelAIBehavior(id)` returns true and gives its AI back: in 30 s
@@ -598,6 +600,8 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   'NPC_ANIM_SLOT', settings)` on a `wolf_lvl1` puppet and `'attack_01'` on a nest ghoul's returned true at the first
   try (`animations\animals\wolf\wolf_animation.w2anims`, `animations\monsters\monster_ghoul.w2anims`). In that run a
   MOBHIT of 300 by a ghoul puppet took 319 health (a wolf's: under 300, our armour): the attacker's own stats count.
+  Since T140 the member's action is `CPS_Undefined` (`GetPowerStatValue` then gives base 0, multiplier 1: the number
+  sent is the number applied before armour); `mobhit_client_ghoul` checks it.
 
 ---
 

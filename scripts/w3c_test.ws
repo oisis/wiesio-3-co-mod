@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1267,7 +1267,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestMobHitHost2())
 			return;
 	}
-	else if (scenario == 'mobhit_client')
+	else if (scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul')
 	{
 		if (!W3CTestMobHitMe())
 			return;
@@ -2319,7 +2319,7 @@ function W3CTestMobPuppetHit() : string
 	return "";
 }
 
-// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 20 --effect 1) orbits us and sends two HITs
+// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 10 --effect 1) orbits us and sends two HITs
 // that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
 // wolf of the pack dies.
 @addMethod(CR4Player)
@@ -2328,6 +2328,8 @@ function W3CTestMobHitHost() : bool
 	var slot : int;
 	var i : int;
 	var npc : CNewNPC;
+	var area : int;
+	var n : int;
 
 	W3CTestHeal();
 	if (w3cMobTestPhase == 0)
@@ -2368,6 +2370,22 @@ function W3CTestMobHitHost() : bool
 			npc = w3cMobHostNpc[slot * W3CMobMax() + i];
 			if (npc && !npc.IsAlive())
 			{
+				// T142: the refusals the fakeclient does not cause, called as W3CMobEvents calls it for a received
+				// event: not the authority, an absent sender (player 4), no damage, the sender in another world
+				for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+					if (W3CTestLiveHostMob() == w3cMobHostNpc[slot * W3CMobMax() + i])
+						break;
+				if (i >= w3cMobHostCount[slot])
+					return W3CTestGhostFail("no live wolf left for the refusal checks");
+				W3C_PeerSeq(2);
+				area = (int)W3C_Peer(2, 5);
+				n = w3cMobHitRefused;
+				W3CMobHostHit(false, area, 2, 1, w3cMobHostId[slot * W3CMobMax() + i], w3cMobHostEnc[slot], 5);
+				W3CMobHostHit(true, area, 4, 1, w3cMobHostId[slot * W3CMobMax() + i], w3cMobHostEnc[slot], 5);
+				W3CMobHostHit(true, area, 2, 1, w3cMobHostId[slot * W3CMobMax() + i], w3cMobHostEnc[slot], 0);
+				W3CMobHostHit(true, area + 1, 2, 1, w3cMobHostId[slot * W3CMobMax() + i], w3cMobHostEnc[slot], 5);
+				if (w3cMobHitRefused != n + 4)
+					return W3CTestGhostFail(IntToString(w3cMobHitRefused - n) + " of 4 bad HITs refused");
 				LogChannel('W3C', "W3C-TEST PASS mob_hit_host");
 				return true;
 			}
@@ -2744,8 +2762,15 @@ function W3CTestMobHitHost2() : bool
 @addField(CR4Player)
 var w3cMobHitTestDmg : float;
 
+@addField(CR4Player)
+var w3cTestActFirstN : int;  // puppet_attack: puppet 2's action count and start time at its first action
+
+@addField(CR4Player)
+var w3cTestActFirstAt : float;
+
 // mobhit_client (T134): the orbiter is the authority with the wolf pack; once its puppets are ours we can be hurt, and
-// its MOBHIT of 300 must hurt us through our armour (the harness reads the health in the log).
+// its MOBHIT of 300 must hurt us through our armour (the harness reads the health in the log). mobhit_client_ghoul: the
+// same from a ghoul (T140: the puppet's own attack power must not scale it).
 @addMethod(CR4Player)
 function W3CTestMobHitMe() : bool
 {
@@ -2772,7 +2797,7 @@ function W3CTestMobHitMe() : bool
 	if (w3cMobHitMeTaken >= 1)
 	{
 		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
-		LogChannel('W3C', "W3C-TEST PASS mobhit_client");
+		LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 		return true;
 	}
 	if (w3cTestTime > 150.0)
@@ -2984,6 +3009,8 @@ function W3CTestPlayerDeath() : bool
 function W3CTestPuppetAttack() : bool
 {
 	var seq : int;
+	var n : int;
+	var span : float;
 
 	if (w3cMobTestPhase == 0)
 	{
@@ -2996,8 +3023,22 @@ function W3CTestPuppetAttack() : bool
 	{
 		if (w3cTestTime > 120.0)
 			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
-		if (w3cPuppetActionPlayed.Size() < 3 || w3cPuppetActionPlayed[2] < 6)
+		if (w3cPuppetActionCount.Size() < 3 || w3cPuppetActionCount[2] < 1)
 			return false;
+		if (w3cTestActFirstN == 0)
+		{
+			w3cTestActFirstN = w3cPuppetActionCount[2];
+			w3cTestActFirstAt = w3cPuppetActionAt[2];
+		}
+		if (w3cPuppetActionPlayed[2] < 6)
+			return false;
+		// T141: the orbiter acts every 0.1 s; its puppet starts the latest action once per gap, not each one
+		n = w3cPuppetActionCount[2] - w3cTestActFirstN;
+		span = w3cPuppetActionAt[2] - w3cTestActFirstAt;
+		if (n < 5 || span < n * W3CPuppetActionGap() - 0.05 || span > n * W3CPuppetActionGap() * 2.0)
+			return W3CTestGhostFail(IntToString(n) + " actions started in " + FloatToStringPrec(span, 2)
+				+ " s, not one per " + FloatToStringPrec(W3CPuppetActionGap(), 1) + " s");
+		LogChannel('W3C', "W3C-TEST-INFO " + IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s");
 		// vanilla's records as PerformCombatAction makes them (no real input in a scenario): a swing, a special attack's
 		// press and release (one swing), an item use (counts where the bomb or bolt leaves, not here), then a sign
 		seq = w3cActionSeq;
