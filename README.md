@@ -45,8 +45,10 @@ In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
 - Attacks on the other players' screens. A player's sword swing, sign and bomb throw or crossbow shot play on their
   figure in the other players' games: a sword swing, one sign gesture (Yrden's) for every sign, and the bomb throw
   for bombs and bolts. They are only shown: hits still go to the authority as before.
+- Loot from shared fights. When a monster of a shared fight dies, every player in range gets their own remains with
+  their own loot, once per monster. Chests, herbs and money stay each player's own, in their own save.
 
-Not done yet: other NPCs, loot, quests, dialogs, cutscenes, a knocked-out player shown lying on the others' screens, each sign's and the crossbow's own animation on other
+Not done yet: other NPCs, quests, dialogs, cutscenes, a knocked-out player shown lying on the others' screens, each sign's and the crossbow's own animation on other
 players' screens, full host migration, PvP. The order is in [ROADMAP.md](ROADMAP.md).
 
 The mod has been tested in the game on Linux (Steam + Proton), against the relay and simulated players. The

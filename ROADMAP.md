@@ -83,12 +83,17 @@ a scripted save ends the game in a test session).
 
 ### M5: Shared world
 
-Goal: NPCs and loot are the same for everyone.
-- All NPCs synced with the host as authority (M4 covers only those in combat); local AI stopped on clients.
-- Loot and containers, money.
+Goal: monsters in combat and the NPCs of dialogs and quests are shared; loot is each player's own
+(`docs/m5-design.md`).
+- Monster loot: every player's puppet of a monster drops that player's own loot, once.
+- Containers and money stay in each player's save; giving gold to another player later.
+- Identity of dialog and quest NPCs across machines (for M6).
 - Host migration when the host leaves.
+- Not a goal: townspeople. About 55 NPCs round one village square, schedules native to the engine; each player keeps
+  their own.
 
-Exit: a full party of 5 plays an hour of open-world content without desync reports.
+Exit: on two machines, two players clear 3 different encounters and both get loot, and play an hour of open-world
+content without desync reports.
 
 ### M6: Story together
 
