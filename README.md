@@ -23,7 +23,7 @@ What works in the code today:
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 
-In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
+In progress (milestones M4, "Fight together", and M5, "Shared world", in [ROADMAP.md](ROADMAP.md)):
 
 - Monster puppets. The world authority's wolf packs show up on the other players' screens. When another player hits
   one of those wolves, the hit goes to the authority, which applies the damage the hit deals in that player's game

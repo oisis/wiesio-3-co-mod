@@ -1704,7 +1704,8 @@ function W3CTestGhostLook() : bool
 // mob_client (T93): the orbiter, player 1 and the world authority, sends the White Orchard wolf pack (encounter
 // 2091581588, docs/re/witcherscript-api.md section 1.9) as 6 wolves around itself; record 0 dies at 100 s of its clock,
 // the pack stops at 130 s. At the pack's spot: our pack goes (encounter switched off), 6 puppets follow the sent positions,
-// the dead one is a corpse with no more items than before it died and no XP for us (T111), and within 6 s of the last MOBS the puppets go and the
+// the dead one is a corpse with no more items than before it died (its loot goes to remains of its own, T151: also when
+// it comes back dead as for a member who arrives late, and then once only) and no XP for us (T111), and within 6 s of the last MOBS the puppets go and the
 // encounter is on again. Whether our pack comes back is logged (W3C-TEST-INFO), not judged (UNKNOWN).
 // mob_nonhost (T94): the orbiter is player 2, not the authority: its pack changes nothing here.
 @addField(CR4Player)
@@ -1879,8 +1880,6 @@ function W3CTestMobClient() : bool
 	var k : int;
 	var mean : float;
 	var spot : Vector;
-	var ents : array<CGameplayEntity>;
-	var remains : W3ActorRemains;
 
 	spot = Vector(-110.9, 16.7, 5.4, 1.0);  // the pack's spot (section 1.9)
 	if (w3cMobTestPhase == 0)
@@ -1952,37 +1951,50 @@ function W3CTestMobClient() : bool
 		k = w3cMobs[0].GetInventory().GetItemCount();
 		LogChannel('W3C', "W3C-TEST-INFO mob corpse items " + IntToString(k) + " (alive " + IntToString(w3cMobTestItems) + ")");
 		if (k > w3cMobTestItems)
-			return W3CTestGhostFail("the corpse got loot: " + IntToString(k) + " items, " + IntToString(w3cMobTestItems)
-				+ " alive");
+			return W3CTestGhostFail("the corpse kept loot on itself (it goes to its remains): " + IntToString(k)
+				+ " items, " + IntToString(w3cMobTestItems) + " alive");
 		if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) != w3cMobTestXp)  // not ours: we never hit it (T111)
 			return W3CTestGhostFail("XP for a puppet we never hit: " + IntToString(w3cMobTestXp) + " -> "
 				+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
-		FindGameplayEntitiesInRange(ents, this, 80.0, 20, '', 0, NULL, 'W3ActorRemains');
-		remains = NULL;
-		for (k = 0; k < ents.Size(); k += 1)
-			if (((W3ActorRemains)ents[k]).GetOwner() == (CActor)w3cMobs[0])
-				remains = (W3ActorRemains)ents[k];
-		if (!remains || remains.GetInventory().GetItemCount() == 0)
-			return W3CTestGhostFail("no loot from record 0's death (" + IntToString(ents.Size()) + " remains near)");
-		LogChannel('W3C', "W3C-TEST-INFO mob loot " + IntToString(remains.GetInventory().GetItemCount()) + " items");
-		w3cMobs[0].Destroy();  // as the engine removes a corpse: the record brings it back, killed again
+		k = W3CTestMobLoot(w3cMobs[0]);
+		if (k <= 0)
+			return W3CTestGhostFail("no loot from record 0's death (" + IntToString(w3cMobTestRemains) + " remains near)");
+		LogChannel('W3C', "W3C-TEST-INFO mob loot " + IntToString(k) + " items");
+		// as for a member who was not there: the record has not dropped loot here, its corpse comes back dead (one
+		// update spawns and kills it) and must drop it; then once more, which must drop none
+		w3cMobLooted.Remove(w3cMobAuth * 65536 + w3cMobId[0]);
+		w3cMobs[0].Destroy();  // as the engine removes a corpse
 		w3cMobs[0] = NULL;
+		w3cMobTestNext = 0.0;
 		w3cMobTestPhase = 6;
 		return false;
 	}
-	if (w3cMobTestPhase == 6)  // the corpse back and dead again: no second loot
+	if (w3cMobTestPhase == 6 || w3cMobTestPhase == 7)  // the corpse back and dead again
 	{
-		if (w3cTestTime > w3cMobTestDead + 25.0)
+		if (w3cTestTime > w3cMobTestDead + 40.0)
 			return W3CTestGhostFail("record 0 never came back dead: " + W3CTestMobState());
-		if (!w3cMobs[0] || !w3cMobKilled[0])
+		if (!w3cMobs[0] || w3cMobs[0].IsAlive())
 			return false;
-		if (w3cMobTestNext < w3cMobTestDead)
-			w3cMobTestNext = w3cTestTime + 3.0;
+		if (w3cMobTestNext == 0.0)
+			w3cMobTestNext = w3cTestTime + 3.0;  // the death task drops the loot within 2 s (phase 3)
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
-		FindGameplayEntitiesInRange(ents, this, 80.0, 20, '', 0, NULL, 'W3ActorRemains');
-		if (ents.Size() != 1)
-			return W3CTestGhostFail(IntToString(ents.Size()) + " remains after record 0 died twice (want 1)");
+		k = W3CTestMobLoot(w3cMobs[0]);
+		if (w3cMobTestPhase == 6)
+		{
+			if (k <= 0)
+				return W3CTestGhostFail("no loot from a corpse that came back dead, never looted here");
+			LogChannel('W3C', "W3C-TEST-INFO mob loot from a corpse spawned dead: " + IntToString(k) + " items");
+			w3cMobTestRemainsAt = w3cMobTestRemains;  // phase 7: no more remains than now
+			w3cMobs[0].Destroy();
+			w3cMobs[0] = NULL;
+			w3cMobTestNext = 0.0;
+			w3cMobTestPhase = 7;
+			return false;
+		}
+		if (k >= 0 || w3cMobTestRemains != w3cMobTestRemainsAt)
+			return W3CTestGhostFail("a corpse dropped loot twice: " + IntToString(w3cMobTestRemains) + " remains (want "
+				+ IntToString(w3cMobTestRemainsAt) + "), " + IntToString(k) + " items in its own");
 		LogChannel('W3C', "W3C-TEST-INFO mob loot once: the corpse came back and died again without loot");
 		w3cMobTestPhase = 4;
 		return false;
@@ -2014,6 +2026,33 @@ function W3CTestMobClient() : bool
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
 }
+
+// The items in the remains of this puppet's death (-1: none of its own); w3cMobTestRemains: all remains near.
+@addMethod(CR4Player)
+function W3CTestMobLoot(npc : CNewNPC) : int
+{
+	var ents : array<CGameplayEntity>;
+	var remains : W3ActorRemains;
+	var n : int;
+	var i : int;
+
+	FindGameplayEntitiesInRange(ents, this, 80.0, 20, '', 0, NULL, 'W3ActorRemains');
+	w3cMobTestRemains = ents.Size();
+	n = -1;
+	for (i = 0; i < ents.Size(); i += 1)
+	{
+		remains = (W3ActorRemains)ents[i];
+		if (remains && remains.GetOwner() == (CActor)npc)
+			n = remains.GetInventory().GetItemCount();
+	}
+	return n;
+}
+
+@addField(CR4Player)
+var w3cMobTestRemains : int;
+
+@addField(CR4Player)
+var w3cMobTestRemainsAt : int;
 
 // T118: the orbiter gives id 2 a knockdown and burning from 102 to 115 s: its puppet must show both, lose both, and keep
 // its health (the wrap swallows the burning's damage on a puppet).
@@ -2473,12 +2512,16 @@ function W3CTestMobNonhost() : bool
 
 // mob_host (T95): we are the world authority (the recorder sends no STATE) at the wolves' spot S; the pack of
 // encounter 2091581588 must be sent with at least 6 wolves within 90 s and stay so for 35 s. The recording itself
-// (count, ids, positions) is checked by tools/test/ingame.sh.
+// (count, ids, positions) is checked by tools/test/ingame.sh. Then we stop sending it and the next scan sends it again:
+// every wolf keeps its id (T151: a member would roll a monster's loot again under a new id).
 @addMethod(CR4Player)
 function W3CTestMobHost() : bool
 {
 	var slot : int;
 	var n : int;
+	var i : int;
+	var k : int;
+	var npc : CNewNPC;
 
 	if (w3cMobTestPhase == 0)
 	{
@@ -2504,13 +2547,57 @@ function W3CTestMobHost() : bool
 			return W3CTestGhostFail("the pack is not sent with 6 wolves in 90 s (" + IntToString(n) + ")");
 		return false;
 	}
-	if (n < 6)
-		return W3CTestGhostFail(IntToString(n) + " wolves sent " + FloatToStringPrec(w3cTestTime, 1) + " s after 6");
-	if (w3cTestTime < 35.0)
+	if (w3cMobTestPhase == 2)
+	{
+		if (n < 6)
+			return W3CTestGhostFail(IntToString(n) + " wolves sent " + FloatToStringPrec(w3cTestTime, 1) + " s after 6");
+		if (w3cTestTime < 35.0)
+			return false;
+		for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+			if (w3cMobHostEnc[slot] == W3CTestMobEnc())
+				break;
+		w3cTestMobIdNpc.Clear();
+		w3cTestMobId.Clear();
+		for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+		{
+			w3cTestMobIdNpc.PushBack(w3cMobHostNpc[slot * W3CMobMax() + i]);
+			w3cTestMobId.PushBack(w3cMobHostId[slot * W3CMobMax() + i]);
+		}
+		W3CMobHostFree(slot);
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
 		return false;
+	}
+	if (w3cTestTime > 10.0)
+		return W3CTestGhostFail("the pack is not sent again within 10 s (" + IntToString(n) + ")");
+	if (n < 6)
+		return false;
+	for (slot = 0; slot < w3cMobHostEnc.Size(); slot += 1)
+		if (w3cMobHostEnc[slot] == W3CTestMobEnc())
+			break;
+	n = 0;
+	for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+	{
+		npc = w3cMobHostNpc[slot * W3CMobMax() + i];
+		k = w3cTestMobIdNpc.FindFirst(npc);
+		if (k >= 0 && w3cTestMobId[k] != w3cMobHostId[slot * W3CMobMax() + i])
+			return W3CTestGhostFail("a wolf sent again has id " + IntToString(w3cMobHostId[slot * W3CMobMax() + i]) + ", was "
+				+ IntToString(w3cTestMobId[k]));
+		if (k >= 0)
+			n += 1;
+	}
+	if (n < 6)
+		return W3CTestGhostFail("only " + IntToString(n) + " of the wolves sent again were sent before");
+	LogChannel('W3C', "W3C-TEST-INFO mob host: " + IntToString(n) + " wolves sent again with their ids");
 	LogChannel('W3C', "W3C-TEST PASS mob_host");
 	return true;
 }
+
+@addField(CR4Player)
+var w3cTestMobIdNpc : array<CNewNPC>;  // mob_host: the wolves sent and their ids
+
+@addField(CR4Player)
+var w3cTestMobId : array<int>;
 
 // The encounter of the ghoul nest nearest the fixture, lw_hengestone_ghoulnest_pin (docs/re, T125).
 function W3CTestNestEnc() : int

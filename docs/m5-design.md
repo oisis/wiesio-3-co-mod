@@ -1,14 +1,15 @@
 # M5 design proposal: loot, money, townspeople
 
-Status: proposal for the owner, 2026-12-17. No code yet. It answers the M5 goal in `ROADMAP.md` ("NPCs and loot are the
+Status: 2026-12-17. Proposals 1 to 4 accepted (Planowanie, under the owner's delegation; the owner may overturn them).
+Proposal 1 is done (T151). It answers the M5 goal in `ROADMAP.md` ("NPCs and loot are the
 same for everyone") with the facts from the M5 research sprint: `docs/re/witcherscript-api.md` §5.1 (townspeople),
 §8.1 (loot, containers, money), §1.8 and §1.9 (identity).
 
-## What each player has today
+## What each player had before M5
 
 Every player plays their own save. Containers, gold and the village live in that save; nothing of them crosses the
-wire. In combat (M4) the authority's monsters are the real ones; a member sees puppets with loot switched off
-(`scripts/w3c_mob.ws`, `EnableLoot(false)`). So when the party kills a wolf, only the authority gets its remains.
+wire. In combat (M4) the authority's monsters are the real ones and a member sees puppets. Before T151 the puppets had
+loot switched off, so when the party killed a wolf, only the authority got its remains.
 
 ## Proposal
 

@@ -185,7 +185,16 @@ var w3cMobHostId : array<int>;
 var w3cMobHostCode : array<int>;
 
 @addField(CR4Player)
-var w3cMobHostNext : int;  // the last id given
+var w3cMobHostNext : int;  // the last id given; the first is random: a new game or world does not give a member's
+                            // loot keys (w3cMobLooted) the same ids again
+
+// Monsters we stopped sending keep their id while they exist: one that comes back (a corpse we walked away from and
+// back to) is not new, or a member would roll its loot again. The last 64.
+@addField(CR4Player)
+var w3cMobHostGoneNpc : array<CNewNPC>;
+
+@addField(CR4Player)
+var w3cMobHostGoneId : array<int>;
 
 @addField(CR4Player)
 var w3cMobHostScan : float;
@@ -870,12 +879,30 @@ function W3CMobPlayState(k : int, id : int, bits : int) : void
 	w3cMobState[k] = bits;
 }
 
+@addMethod(CR4Player)
+function W3CMobHostForget(k : int) : void
+{
+	if (!w3cMobHostNpc[k])
+		return;
+	if (w3cMobHostGoneNpc.Size() >= 64)
+	{
+		w3cMobHostGoneNpc.Erase(0);
+		w3cMobHostGoneId.Erase(0);
+	}
+	w3cMobHostGoneNpc.PushBack(w3cMobHostNpc[k]);
+	w3cMobHostGoneId.PushBack(w3cMobHostId[k]);
+}
+
 // A slot we no longer send: closed in the plugin at once (else its last pack goes out for another 500 ms).
 @addMethod(CR4Player)
 function W3CMobHostFree(slot : int) : void
 {
+	var i : int;
+
 	if (w3cMobHostEnc[slot] == 0)
 		return;
+	for (i = 0; i < w3cMobHostCount[slot]; i += 1)
+		W3CMobHostForget(slot * W3CMobMax() + i);
 	LogChannel('W3C', "W3C mob host off " + IntToString(w3cMobHostEnc[slot]));
 	W3C_SetMobs(slot, 0, 0);
 	w3cMobHostEnc[slot] = 0;
@@ -908,7 +935,10 @@ function W3CMobHostScan() : void
 		{
 			k = slot * W3CMobMax() + i;
 			if (!w3cMobHostNpc[k] || VecDistance(w3cMobHostNpc[k].GetWorldPosition(), GetWorldPosition()) > W3CMobScanRange() + 20.0)
+			{
+				W3CMobHostForget(k);
 				continue;
+			}
 			w3cMobHostNpc[slot * W3CMobMax() + n] = w3cMobHostNpc[k];
 			w3cMobHostId[slot * W3CMobMax() + n] = w3cMobHostId[k];
 			w3cMobHostCode[slot * W3CMobMax() + n] = w3cMobHostCode[k];
@@ -957,9 +987,21 @@ function W3CMobHostScan() : void
 			continue;
 		}
 		k = slot * W3CMobMax() + w3cMobHostCount[slot];
-		w3cMobHostNext = w3cMobHostNext % 65535 + 1;
 		w3cMobHostNpc[k] = npc;
-		w3cMobHostId[k] = w3cMobHostNext;
+		i = w3cMobHostGoneNpc.FindFirst(npc);
+		if (i >= 0)
+		{
+			w3cMobHostId[k] = w3cMobHostGoneId[i];
+			w3cMobHostGoneNpc.Erase(i);
+			w3cMobHostGoneId.Erase(i);
+		}
+		else
+		{
+			if (w3cMobHostNext == 0)
+				w3cMobHostNext = RandRange(60000);  // below 0xffff, an id no monster has (fakeclient.c --hit)
+			w3cMobHostNext = w3cMobHostNext % 65535 + 1;
+			w3cMobHostId[k] = w3cMobHostNext;
+		}
 		w3cMobHostCode[k] = code;
 		w3cMobHostCount[slot] += 1;
 	}
