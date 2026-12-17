@@ -56,6 +56,21 @@ for t in shared/*_test.c server/*_test.c client/*_test.c; do
     echo "built out/test/$name"
 done
 
+# The launcher (launcher/): sha256, crc32 and inflate from Zig's standard library, one object per target; the pins
+# (tools/third_party.txt) built in as a C string. The Linux command-line build and launcher_test run in tools/test.sh.
+{
+    echo 'static const char core_pins_builtin[] ='
+    sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/    "/' -e 's/$/\\n"/' tools/third_party.txt
+    echo '    ;'
+} >out/obj/pins.h
+"$ZIG" build-obj -OReleaseSmall -fstrip "${WIN[@]}" -femit-bin=out/obj/zigstd-win.obj launcher/zigstd.zig
+"$ZIG" build-obj -OReleaseSmall -fstrip "${LINUX[@]}" -femit-bin=out/obj/zigstd-linux.o launcher/zigstd.zig
+LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
+    out/obj/zigstd-linux.o
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c out/obj/zigstd-linux.o
+echo "built out/launcher-cli, out/test/launcher_test"
+
 if [[ -d scripts ]]; then
     cp -r scripts out/scripts
     find out/scripts -name '*.ws' -exec sed -i "s/@W3C_VERSION@/$VERSION/g" {} +

@@ -1,0 +1,151 @@
+#!/usr/bin/env bash
+# Level 1: the launcher's install and uninstall (out/launcher-cli, the core Witcher3Coop.exe uses) against a fake
+# release (fake pins, archives and out/) and a fake game dir that already has a dinput8.dll of its own: the cases of
+# tools/test/installer.sh, plus install.ps1 undoing the launcher's install and the other way round (one manifest).
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+repo=$tmp/repo game=$tmp/game docs=$tmp/docs
+mkdir -p "$repo/tools" "$repo/vendor" "$repo/out/scripts/sub" "$game/bin/x64_dx12" "$game/mods/modOther" "$docs"
+cp tools/install.ps1 "$repo/tools/"
+# the loader deflated, the bridge stored: both ways a zip member can be
+python3 -I - "$repo/vendor" <<'EOF'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1] + "/loader-1.0.zip", "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("dinput8.dll", "fake loader " * 100)
+    z.writestr("readme.txt", "not ours")
+with zipfile.ZipFile(sys.argv[1] + "/bridge-2.0.zip", "w") as z:
+    z.writestr("bin/x64_dx12/Bridge.asi", "fake bridge")
+EOF
+pins() {  # $1: sha256 of the loader archive
+    printf '# fake pins\nloader 1.0 %s dinput8.dll bin/x64_dx12/dinput8.dll https://example.invalid/loader.zip\n\n' "$1"
+    printf '# get it by hand from https://example.invalid/bridge (a login)\nbridge 2.0 %s bin/x64_dx12/Bridge.asi bin/x64_dx12/Bridge.asi -\n' \
+        "$(sha256sum "$repo/vendor/bridge-2.0.zip" | cut -d' ' -f1)"
+}
+pins "$(sha256sum "$repo/vendor/loader-1.0.zip" | cut -d' ' -f1)" >"$repo/tools/third_party.txt"
+echo asi >"$repo/out/witcher3-coop.asi"
+mkdir -p "$repo/out/config"
+echo xml >"$repo/out/config/w3coop.xml"
+printf 'LogChannel('"'"'W3C'"'"', "W3C-BUILD 9.8.7");\n' >"$repo/out/scripts/a.ws"
+echo b >"$repo/out/scripts/sub/b.ws"
+echo exe >"$game/bin/x64_dx12/witcher3.exe"
+echo "the player's own dinput8" >"$game/bin/x64_dx12/dinput8.dll"
+echo other >"$game/mods/modOther/x.ws"
+
+snapshot() { (cd "$game" && find . -printf '%y %p\n' | sort && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
+cli() { out/launcher-cli --app "$repo" --pins "$repo/tools/third_party.txt" --docs "$docs" --game "$game" "$@"; }
+ps1() {
+    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$tmp:/w" mcr.microsoft.com/powershell \
+        pwsh -NoProfile -File /w/repo/tools/install.ps1 -GameDir /w/game "$@"
+}
+fail() { echo "FAIL launcher: $*"; exit 1; }
+
+before=$(snapshot)
+cli status >"$tmp/log" || fail "status failed: $(cat "$tmp/log")"
+grep -qx 'mod      none' "$tmp/log" || fail "status before install: $(cat "$tmp/log")"
+grep -qx 'wnb      2.0 ready' "$tmp/log" || fail "status: bridge archive not ready: $(cat "$tmp/log")"
+grep -qx 'page     https://example.invalid/bridge' "$tmp/log" || fail "status: no bridge page: $(cat "$tmp/log")"
+cli --dry-run install >"$tmp/log" || fail "dry run failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "--dry-run changed the game dir"
+grep -q '^\[dry-run\] backup bin/x64_dx12/dinput8.dll' "$tmp/log" || fail "dry run does not show the backup"
+
+cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
+[[ $(cat "$game/bin/x64_dx12/dinput8.dll") == "$(printf 'fake loader %.0s' {1..100})" ]] || fail "loader not installed"
+[[ $(cat "$game/bin/x64_dx12/dinput8.dll.w3c-backup") == "the player's own dinput8" ]] || fail "no backup of the old dinput8.dll"
+[[ $(cat "$game/bin/x64_dx12/Bridge.asi") == "fake bridge" ]] || fail "bridge not installed"
+[[ -f $game/bin/x64_dx12/witcher3-coop.asi && -f $game/mods/modWitcher3Coop/content/scripts/sub/b.ws ]] || fail "plugin or scripts missing"
+[[ $(cat "$game/bin/config/r4game/user_config_matrix/pc/w3coop.xml") == xml ]] || fail "options page missing"
+grep -qxF 'mods/modWitcher3Coop/' "$game/witcher3-coop.install" || fail "created dir not in the manifest"
+! find "$game" -name '*.w3c-tmp' | grep -q . || fail "temporary file left"
+cli status | grep -qx 'mod      9.8.7' || fail "status does not show the installed version"
+
+installed=$(snapshot)
+cli install >"$tmp/log" || fail "re-install failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$installed" ]] || fail "a re-install changed the result (backed up our own files?)"
+cli --dry-run install >"$tmp/log" || fail "dry run after install failed"
+[[ $(snapshot) == "$installed" ]] || fail "--dry-run after install changed the game dir"
+
+cli uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "uninstall did not restore the game dir: $(diff <(echo "$before") <(snapshot))"
+
+# one manifest: install.ps1 undoes the launcher's install, the launcher undoes install.ps1's
+cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
+ps1 -Uninstall >"$tmp/log" || fail "install.ps1 -Uninstall failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "install.ps1 did not undo the launcher's install"
+ps1 >"$tmp/log" || fail "install.ps1 failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$installed" ]] || fail "install.ps1 and the launcher install differently: $(diff <(echo "$installed") <(snapshot))"
+cli uninstall >"$tmp/log" || fail "uninstall of install.ps1's install failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "the launcher did not undo install.ps1's install"
+
+dll=$game/bin/x64_dx12/dinput8.dll
+# a manifest line outside the game dir: uninstall refuses and touches nothing
+echo keep >"$tmp/outside"
+printf '../outside\n' >"$game/witcher3-coop.install"
+if cli uninstall >"$tmp/log" 2>&1; then fail "a manifest line with .. did not abort"; fi
+[[ -f $tmp/outside ]] || fail "uninstall removed a file outside the game dir"
+for bad in '/etc/passwd' 'C:/x' 'a\b' 'a/./b' $'ok\t../x' './'; do
+    printf '%s\n' "$bad" >"$game/witcher3-coop.install"
+    if cli uninstall >"$tmp/log" 2>&1; then fail "a manifest line '$bad' did not abort"; fi
+done
+rm "$game/witcher3-coop.install"
+# a backup that is not ours: install refuses before changing anything
+echo "someone else's" >"$dll.w3c-backup"
+foreign=$(snapshot)
+if cli install >"$tmp/log" 2>&1; then fail "a foreign .w3c-backup did not abort"; fi
+[[ $(snapshot) == "$foreign" ]] || fail "a foreign .w3c-backup changed the game dir"
+rm "$dll.w3c-backup"
+# a file named like our temporary copy is not ours either
+echo "someone else's" >"$dll.w3c-tmp"
+if cli install >"$tmp/log" 2>&1; then fail "a foreign .w3c-tmp did not abort"; fi
+[[ $(cat "$dll.w3c-tmp") == "someone else's" ]] || fail "a foreign .w3c-tmp was overwritten"
+rm "$dll.w3c-tmp"
+# an interrupted install (manifest and backup written, our file not yet copied): uninstall restores the old file
+mv "$dll" "$dll.w3c-backup"
+printf 'bin/x64_dx12/dinput8.dll\tbin/x64_dx12/dinput8.dll.w3c-backup\n' >"$game/witcher3-coop.install"
+cli uninstall >"$tmp/log" || fail "uninstall after an interrupted install failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "uninstall after an interrupted install did not restore the game dir"
+# a dangling symlink is still the player's file: backed up and restored
+mv "$dll" "$tmp/dinput8.dll"
+ln -s nowhere.dll "$dll"
+cli install >"$tmp/log" || fail "install over a dangling link failed: $(cat "$tmp/log")"
+[[ $(cat "$dll") == "$(printf 'fake loader %.0s' {1..100})" && -L $dll.w3c-backup ]] || fail "the dangling link was not backed up"
+cli uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
+[[ -L $dll && $(readlink "$dll") == nowhere.dll ]] || fail "the dangling link was not restored"
+rm "$dll" && mv "$tmp/dinput8.dll" "$dll"
+[[ $(snapshot) == "$before" ]] || fail "the game dir differs after the link cases"
+# the game switched the mod off: install says so
+printf '[modWitcher3Coop]\r\nEnabled=0\r\n' >"$docs/mods.settings"
+cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
+grep -q 'warning: the game has disabled the mod' "$tmp/log" || fail "no mods.settings warning: $(cat "$tmp/log")"
+cli status | grep -qx 'disabled yes' || fail "status does not show the disabled mod"
+cli uninstall >/dev/null && rm "$docs/mods.settings"
+
+pins 0000000000000000000000000000000000000000000000000000000000000000 >"$repo/tools/third_party.txt"
+if cli install >"$tmp/log" 2>&1; then fail "a wrong sha256 did not abort"; fi
+grep -q 'sha256 mismatch' "$tmp/log" || fail "no sha256 message: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "a wrong sha256 changed the game dir"
+
+pins "$(sha256sum "$repo/vendor/loader-1.0.zip" | cut -d' ' -f1)" >"$repo/tools/third_party.txt"
+mkdir "$tmp/downloads"
+cp "$repo/vendor/bridge-2.0.zip" "$tmp/downloads/Witcher Native Bridge-13743-2-0.zip"
+mv "$repo/vendor/bridge-2.0.zip" "$tmp/bridge.zip"
+cli status | grep -qx 'wnb      2.0 missing' || fail "status does not show the missing bridge"
+if cli install >"$tmp/log" 2>&1; then fail "a missing hand-downloaded archive did not abort"; fi
+grep -q 'get it by hand' "$tmp/log" || fail "no hint for the missing archive: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "a missing archive changed the game dir"
+
+# the bridge from Downloads: found by name and sha256, copied under the pinned name; another version is told apart
+echo "another version" >"$tmp/downloads/WitcherNativeBridge-old.zip"
+cli wnb-search "$tmp/downloads" >"$tmp/log" || fail "wnb-search missed the bridge: $(cat "$tmp/log")"
+grep -qx "$tmp/downloads/Witcher Native Bridge-13743-2-0.zip" "$tmp/log" || fail "wnb-search: $(cat "$tmp/log")"
+mv "$tmp/downloads/Witcher Native Bridge-13743-2-0.zip" "$tmp/bridge-copy.zip"
+if cli wnb-search "$tmp/downloads" >"$tmp/log"; then fail "wnb-search took another version"; fi
+grep -qx 'another version' "$tmp/log" || fail "wnb-search does not name another version: $(cat "$tmp/log")"
+if cli wnb-import "$tmp/downloads/WitcherNativeBridge-old.zip" >"$tmp/log" 2>&1; then fail "wnb-import took another version"; fi
+[[ ! -e $repo/vendor/bridge-2.0.zip ]] || fail "wnb-import copied another version"
+cli wnb-import "$tmp/bridge-copy.zip" >"$tmp/log" || fail "wnb-import failed: $(cat "$tmp/log")"
+cmp -s "$tmp/bridge.zip" "$repo/vendor/bridge-2.0.zip" || fail "wnb-import did not copy the bridge"
+cli status | grep -qx 'wnb      2.0 ready' || fail "status after wnb-import"
+echo "launcher ok"

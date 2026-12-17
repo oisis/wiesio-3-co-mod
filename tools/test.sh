@@ -50,6 +50,7 @@ for t in out/test/*; do
     "$t"
 done
 tools/test/installer.sh
+tools/test/launcher.sh
 tools/test/report.sh
 
 if ((net)); then

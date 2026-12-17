@@ -1,0 +1,113 @@
+/* Command-line front end of the launcher core, for tests and for scripts:
+ *   launcher-cli [--app DIR] [--pins FILE] [--docs DIR] [--game DIR] [--dry-run] COMMAND [ARG]
+ * COMMAND: find | status | install | uninstall | report | wnb-search DIR | wnb-import ZIP | play
+ * --app: the unpacked release (out/, vendor/), default the current folder. --pins: a third_party.txt in place of the
+ * one built in. --docs: Documents/The Witcher 3. --game: the game root, default found through the stores.
+ * Exit code: 0 success, otherwise the core's result code (core.h), 2 for usage. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "core.h"
+#include "sys.h"
+
+static void print(const char *line) { printf("%s\n", line), fflush(stdout); }
+
+static int usage(void)
+{
+    fprintf(stderr, "usage: launcher-cli [--app DIR] [--pins FILE] [--docs DIR] [--game DIR] [--dry-run] "
+                    "find|status|install|uninstall|report|wnb-search DIR|wnb-import ZIP|play\n");
+    return 2;
+}
+
+int main(int argc, char **argv)
+{
+    const char *app = ".", *pins_file = NULL, *docs = NULL, *cmd = NULL, *arg = NULL;
+    char game[SYS_PATH] = "";
+    int dry = 0;
+    for (int i = 1; i < argc; i++) {
+        const char *a = argv[i];
+        if (i + 1 < argc && strcmp(a, "--app") == 0) {
+            app = argv[++i];
+        } else if (i + 1 < argc && strcmp(a, "--pins") == 0) {
+            pins_file = argv[++i];
+        } else if (i + 1 < argc && strcmp(a, "--docs") == 0) {
+            docs = argv[++i];
+        } else if (i + 1 < argc && strcmp(a, "--game") == 0) {
+            snprintf(game, sizeof game, "%s", argv[++i]);
+        } else if (strcmp(a, "--dry-run") == 0) {
+            dry = 1;
+        } else if (cmd == NULL && a[0] != '-') {
+            cmd = a;
+        } else if (arg == NULL && a[0] != '-') {
+            arg = a;
+        } else {
+            return usage();
+        }
+    }
+    if (cmd == NULL) {
+        return usage();
+    }
+    sys_init();
+    char *pins = NULL;
+    if (pins_file != NULL) {
+        FILE *f = fopen(pins_file, "rb");
+        long n = f && fseek(f, 0, SEEK_END) == 0 ? ftell(f) : -1;
+        pins = n >= 0 ? calloc(1, (size_t)n + 1) : NULL;
+        if (pins == NULL || fseek(f, 0, SEEK_SET) != 0 || fread(pins, 1, (size_t)n, f) != (size_t)n) {
+            fprintf(stderr, "cannot read %s\n", pins_file);
+            return 2;
+        }
+        fclose(f);
+    }
+    core_init(app, pins, docs, print);
+    if (game[0] == '\0' && !core_find_game(game, sizeof game) && strcmp(cmd, "find") == 0) {
+        print("game not found");
+        return CORE_BAD_GAME;
+    }
+    char steam[SYS_PATH], path[SYS_PATH];
+    if (strcmp(cmd, "find") == 0) {
+        printf("game     %s\nstore    %s\n", game, core_is_steam(game, steam, sizeof steam) ? "steam" : "other");
+        return 0;
+    }
+    if (strcmp(cmd, "status") == 0) {
+        struct core_status st;
+        core_status(game, &st);
+        printf("exe      0x%08x %s\n", st.stamp, st.exe == 1 ? "supported" : st.exe == 0 ? "another build" : "unreadable");
+        if (st.runtime < 0) {
+            printf("runtime  not checked\n");
+        } else {
+            printf("runtime  %d.%d %s\n", st.rt_major, st.rt_minor, st.runtime ? "ok" : "too old");
+        }
+        printf("wnb      %s %s\n", core_wnb_version(), st.wnb == 1 ? "ready" : st.wnb == 0 ? "missing" : "wrong file");
+        printf("page     %s\n", core_wnb_page());
+        printf("mod      %s\n", st.installed[0] ? st.installed : "none");
+        printf("disabled %s\n", st.disabled ? "yes" : "no");
+        return 0;
+    }
+    if (strcmp(cmd, "install") == 0) {
+        return core_install(game, dry);
+    }
+    if (strcmp(cmd, "uninstall") == 0) {
+        return core_uninstall(game, dry);
+    }
+    if (strcmp(cmd, "report") == 0) {
+        if (!core_report(game, path, sizeof path)) {
+            return CORE_FAIL;
+        }
+        printf("report: %s\n", path);
+        return 0;
+    }
+    if (strcmp(cmd, "wnb-search") == 0 && arg != NULL) {
+        int r = core_wnb_search(arg, path, sizeof path);
+        printf("%s\n", r == 1 ? path : r < 0 ? "another version" : "none");
+        return r == 1 ? 0 : CORE_NEED_WNB;
+    }
+    if (strcmp(cmd, "wnb-import") == 0 && arg != NULL) {
+        return core_wnb_import(arg);
+    }
+    if (strcmp(cmd, "play") == 0) {
+        return core_play(game) ? 0 : CORE_FAIL;
+    }
+    return usage();
+}
