@@ -65,8 +65,10 @@ ssh oisis-ovh kubectl -n traefik logs ds/traefik | grep -i w3pvp            # no
 ```
 
 From outside: a real client with `witcher3-coop.ini` pointing at `<public IPv4>:40100`; the relay log shows a member
-joining from the Traefik pod's address (expected, see Design). (`nc -u -z` is inconclusive for UDP; `out/fakeclient` talks to
-127.0.0.1 only, so it proves the port mapping on the host, not the firewall.)
+joining from the Traefik pod's address (expected, see Design). (`nc -u -z` is inconclusive for UDP. `out/fakeclient --host <public IPv4> --port 40100 --session 0x<16 hex digits> --seconds 0`
+joins from outside: `ACK` means the relay answers, `RELAY-VERSION x.y.z` and `REJECT version` (exit 3) mean it runs another version. From the host
+itself it proves the port mapping, not the firewall. The in-game scenarios run against this relay with `RELAY_TARGET=ovh`,
+see `docs/testing.md`.)
 
 ## Rollback
 

@@ -50,7 +50,23 @@ How a run works (`tools/test/ingame.sh <scenario> [timeout_s]`; implemented so f
    T101); a test of save behaviour raises `OnSaveStarted`/`OnSaveCompleted` itself (`mob_save`).
 6. The harness follows `scriptslog.txt` and the plugin log with a timeout (default 420 s: unskipped intro movies take ~3 min; 600 s for fixture scenarios), kills the game 20 s after the result or on
    timeout, removes our `mods.settings` section before launch (patch 5.02 keeps a mod disabled after a compile error), removes the control file, removes exactly the two fixture files it created and compares the sha256 list again (a difference prints `ingame: user saves changed` and the exit code is 2; user files are never deleted or restored), stops the containers and copies all logs, relay log included, to `test-results/<timestamp>-<scenario>/`.
-7. Exit code: 0 PASS, 1 FAIL, 2 timeout, the build marker never appeared (mod not loaded) or the mod was disabled by a script compile error.
+7. Exit code: 0 PASS, 1 FAIL, 2 timeout, the build marker never appeared (mod not loaded), the mod was disabled by a script compile error or the game crashed.
+8. Crash: the harness checks each loop for a folder `Witcher3_<UTC time>` in `AppData/Local/REDEngine/ReportQueue/` of the Proton prefix that is newer than the run's start marker. If there is one it copies `AppData/Roaming/The Witcher 3/CrashInfo.json` into the results (never the dump or the save copy in the folder) and exits 2 `ingame: the game crashed (crash report <folder>)`.
+
+#### Against the public relay (`RELAY_TARGET=ovh`)
+
+`RELAY_TARGET=ovh tools/test/ingame.sh <scenario>` runs a relay scenario the way a player connects: the control file has only
+`test=` and `session=`, so the plugin uses its default relay and port (`W3C_DEFAULT_RELAY`, `W3C_DEFAULT_PORT` in `shared/protocol.h`), and
+the fakeclients get `--host <IPv4> --port <port>` (the address from `getent ahostsv4`; the fakeclient is IPv4 only). No container starts.
+The results go to `test-results/<timestamp>-<scenario>-ovh/`. Before anything launches the script:
+- refuses (exit 2) a scenario that has no relay, or restarts or replaces the relay, or starts it with other arguments (`RESTART`, `UPDATE`, `RELAY_ARGS`, `NO_RELAY` in the scenario's case line);
+- checks `ssh -o BatchMode=yes oisis-ovh true` (the relay's log is read there), else exit 2;
+- probes the relay with one `out/fakeclient --host ... --seconds 0` JOIN of a random session. A version reject (the relay answers with its own version, printed as `RELAY-VERSION x.y.z`) exits 2 `the public relay runs X, this build VERSION: deploy the relay (deploy/README.md) or test locally`; no answer exits 2 too.
+
+The plugin log check expects `relay <public name> -> <the IPv4 resolved above>` in place of `relay localhost -> 127.0.0.1`.
+The relay log (`relay.log`, and `relay-join.log` for `join_ingame`) is `kubectl logs --since-time=<start of the run, minus 1 min>` over ssh,
+reduced to the lines of our own sessions (`s=<hint>...`: the hints are the plugin log's `session=` and the fakeclients' `HINT` lines);
+the rest is other players' and is not kept. The probe's output stays in `test-results/ovh-probe.log`.
 
 Scripts are compiled at game start, and a launch that compiled them should not be used for testing (item data
 can be incomplete). The harness therefore does one compile launch whenever `scripts/` changed since the last run.

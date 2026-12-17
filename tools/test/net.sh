@@ -37,7 +37,7 @@ wait_ack() {
 
 # Each case prints the failure reason and returns 1, or returns 0.
 case_join() {
-    fc --session 101 >"$TMP/join" || { echo "exit $?"; return 1; }
+    fc --host 127.0.0.1 --session 101 >"$TMP/join" || { echo "exit $?"; return 1; }
     grep -Eq '^ACK [1-5]$' "$TMP/join" || { echo "no ACK with id 1..5"; return 1; }
 }
 
@@ -45,6 +45,7 @@ case_version-reject() {
     local rc=0
     fc --session 102 --version 9.9.9 --join-seq 7 >"$TMP/vr" || rc=$?  # non-zero: the REJECT must echo it
     if [[ $rc != 3 ]] || ! grep -q '^REJECT version$' "$TMP/vr"; then echo "rc=$rc, want 3 and REJECT version"; return 1; fi
+    grep -qx "RELAY-VERSION $(<VERSION)" "$TMP/vr" || { echo "no RELAY-VERSION $(<VERSION): $(cat "$TMP/vr")"; return 1; }
 }
 
 case_protocol-reject() {

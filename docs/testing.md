@@ -28,6 +28,7 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 | A ticket that touches the plugin ↔ script boundary (natives, test mode) | + level 4 `smoke` |
 | End of a ticket group, before review | levels 0–2 (`tools/test.sh --net`), level 3 `compile`, then once each (no series) the level 4 scenarios of the areas the group's diff touches (table below) |
 | Full regression (`tools/test/regress.sh`: every scenario from a frozen worktree of the commit; `touch test-results/regress.stop` stops it between scenarios) | only for a release candidate, after a game or Proton update, or a change to the harness core (`tools/test/ingame.sh`, the shared part of `scripts/w3c_test.ws`: start, fixtures, PASS/FAIL); the reason goes into the report |
+| After a relay deploy, and for a release candidate | the relay scenarios that can run against the public relay, with `RELAY_TARGET=ovh` (`docs/test-automation.md`, "Against the public relay"): `connect`, `send_state`, the `ghost*` scenarios, `world_sync`, `area_change`, `fast_travel`, `join_ingame`, the `mob*`, `nest_*`, `snapshot_*`, `quest_*`, `dialog_*` and `duel_*` scenarios. Probe first: an older relay makes the run exit 2 before the launch |
 | Manual check of a group | the release scenarios that cover the group's features |
 | After a game or Steam update | `w3-game-update` skill (`tools/re/exe_check.py`), then levels 3 and 4 `smoke` |
 | After a Proton update | `tools/launch/linux.sh paths` (is the override still set?), then level 4 `smoke` |
@@ -48,6 +49,14 @@ Areas and their level 4 scenarios (`smoke` always):
 | world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
 | monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, the authority quits mid-fight: `host_leave`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130), a third player: `nest_fanout` (T172); monsters hurt members: `mobhit_host`, `mobhit_chase`, `mobhit_chase_ghoul`, `mobhit_client`, `mobhit_client_ghoul`, `mob_wall` (T134, T134b, T140, T145, `scripts/w3c_mobhit.ws`) |
 | quests and dialogs (`scripts/w3c_quest.ws`, EVENT kind QUEST, STATE scene bit) | `quest_host`, `quest_member`, `dialog_host`, `dialog_member`; join in progress with three players: `snapshot_rejoin`, `snapshot_lead` (T172b) |
+
+Local only (`RELAY_TARGET=ovh` refuses them):
+- `relay_down` and `relay_unresolved`: no relay by design (the plugin is pointed at nothing).
+- `relay_restart`: the harness restarts the relay container.
+- `version_mismatch`: it needs a relay with another version, then one at ours.
+- `compile`, `smoke`, `nest_find`, `mob_wall`: no relay.
+
+Over the internet the timing-sensitive scenarios can fail on latency or loss, not on a bug: `send_state` (a recorder counts STATEs per second), the ghost speed scenarios (`ghost`, `ghost_run`, `ghost_sprint`, `ghost_horse`, `ghost_gallop`, `ghost_skew_*`: a puppet's error is measured against the peer's latest position), `join_ingame` and `duel_host` (claims timed to 0.1 s). Repeat a failure once locally before calling it a bug.
 
 A change that only adds a packet type no scenario uses yet (like EVENT before its first script) is covered by levels
 0–2; its first script user brings the scenario.

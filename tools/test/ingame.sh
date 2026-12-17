@@ -6,7 +6,9 @@
 #                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
-# Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
+#   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
+#
+# Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed, the game crashed, ovh refused or unreachable.
 # Logs go to test-results/<timestamp>-<scenario>/.
 set -euo pipefail
 
@@ -214,9 +216,50 @@ esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
 
+# RELAY_TARGET=ovh: the game and the fakeclients use the public relay (the player's path: no relay= or port= in the test
+# file) instead of a container. Only scenarios that need a relay and leave it alone can; refused before anything starts.
+RELAY_SSH=oisis-ovh  # the public relay's host (docs/test-automation.md): its log is read over ssh
+RESULTS_SUFFIX=""
+FC_RELAY=(--port 40198)  # where the fakeclients find the relay: the container
+EXPECT_RELAY_LOG="relay localhost -> 127.0.0.1"  # the plugin log's line for the relay it resolved
+ssh_relay() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=10 "$RELAY_SSH" "$@"; }
+case ${RELAY_TARGET:-local} in
+    local) ;;
+    ovh)
+        if [[ -z $RELAY || -n $RESTART$UPDATE$NO_RELAY || ${#RELAY_ARGS[@]} -gt 0 ]]; then
+            echo "ingame: $SCENARIO cannot run against the public relay (it needs no relay, or restarts, replaces or configures one): run it locally" >&2
+            exit 2
+        fi
+        [[ -x out/fakeclient ]] || { echo "ingame: out/fakeclient missing, run tools/build.sh first" >&2; exit 2; }
+        relay_host=$(sed -n 's/^#define W3C_DEFAULT_RELAY "\(.*\)".*/\1/p' shared/protocol.h)
+        relay_port=$(sed -n 's/^#define W3C_DEFAULT_PORT \([0-9]*\).*/\1/p' shared/protocol.h)
+        relay_ip=$(getent ahostsv4 "$relay_host" | awk 'NR == 1 {print $1}' || true)
+        [[ -n $relay_host && -n $relay_port && -n $relay_ip ]] || { echo "ingame: the public relay ${relay_host:-?} does not resolve (IPv4)" >&2; exit 2; }
+        ssh_relay true || { echo "ingame: no ssh to $RELAY_SSH (the relay's log is read there): ssh -o BatchMode=yes $RELAY_SSH true failed" >&2; exit 2; }
+        # one JOIN: an ACK (exit 0) or a reject (3) answers; the relay puts its own version in a reject
+        probe_rc=0
+        mkdir -p test-results
+        timeout 20 out/fakeclient --host "$relay_ip" --port "$relay_port" --session "0x$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" \
+            --seconds 0 >test-results/ovh-probe.log 2>&1 || probe_rc=$?
+        if [[ $probe_rc == 3 ]]; then
+            echo "ingame: the public relay runs $(sed -n 's/^RELAY-VERSION //p' test-results/ovh-probe.log), this build $(<VERSION): deploy the relay (deploy/README.md) or test locally" >&2
+            exit 2
+        elif [[ $probe_rc != 0 ]]; then
+            echo "ingame: the public relay $relay_host ($relay_ip:$relay_port) does not answer (exit $probe_rc)" >&2
+            exit 2
+        fi
+        RESULTS_SUFFIX=-ovh
+        FC_RELAY=(--host "$relay_ip" --port "$relay_port")
+        EXPECT_RELAY_LOG="relay $relay_host -> $relay_ip"
+        RELAY_SINCE=$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)  # a minute of slack for the clocks of both hosts
+        ;;
+    *) echo "ingame: RELAY_TARGET is local or ovh" >&2; exit 2 ;;
+esac
+
 paths=$(tools/launch/linux.sh paths)
 GAME_DIR=$(sed -n 's/^game  *//p' <<<"$paths")  # the dir linux.sh run launches
 DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
+APPDATA=$(sed -n 's/^prefix  *//p' <<<"$paths")/drive_c/users/steamuser/AppData
 [[ -n $GAME_DIR && -n $DOCS ]] || { echo "ingame: game or Documents dir not found (tools/launch/linux.sh paths)" >&2; exit 2; }
 BIN=$GAME_DIR/bin/x64_dx12
 CONTROL=$BIN/witcher3-coop.test
@@ -226,7 +269,7 @@ USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results
 
 pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
 
-RESULTS=test-results/$(date +%Y%m%d_%H%M%S)-$SCENARIO
+RESULTS=test-results/$(date +%Y%m%d_%H%M%S)-$SCENARIO$RESULTS_SUFFIX
 MARK=$RESULTS/mark
 mkdir -p "$RESULTS"
 
@@ -276,6 +319,23 @@ watch_menu() {
     echo "ingame: main menu after $((SECONDS - launched)) s"
 }
 
+# The relay's log of this run into the file $1. Local: the container's. ovh: the public relay's log since the start of the
+# run, only the lines of our sessions (their hints: the plugin log's "session=" hints and the fakeclients' HINT lines).
+relay_log() {
+    if [[ ${RELAY_TARGET:-local} != ovh ]]; then
+        docker logs "$RELAY_NAME" >"$1" 2>&1 || true
+        return
+    fi
+    local raw=$1.raw hints=$1.hints
+    {
+        [[ $BIN/witcher3-coop.log -nt $MARK ]] && sed -n 's/.*session=\([0-9a-f]\{4\}\)\.\.\..*/\1/p' "$BIN/witcher3-coop.log"
+        sed -n 's/^HINT //p' "$RESULTS"/fakeclient*.log
+    } 2>/dev/null | sort -u | sed 's/.*/s=&.../' >"$hints" || true
+    ssh_relay kubectl -n witcher3-coop logs deploy/witcher3-coop-relay --since-time="$RELAY_SINCE" >"$raw" || true
+    grep -F -f "$hints" "$raw" >"$1" || true
+    rm -f "$raw"  # other players' lines
+}
+
 # out/ is in use until the game is gone: tools/build.sh refuses to rebuild it while this pid lives.
 IN_USE=test-results/out-in-use.pid
 
@@ -288,7 +348,8 @@ cleanup() {
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     [[ -z $second_pid ]] || kill "$second_pid" 2>/dev/null || true
     stop_space
-    [[ -z $relay_up ]] || { docker logs "$RELAY_NAME" >"$RESULTS/relay.log" 2>&1 || true; relay_stop; }
+    [[ -z $relay_up ]] || relay_log "$RESULTS/relay.log"
+    [[ -z $relay_up || ${RELAY_TARGET:-local} == ovh ]] || relay_stop
     if [[ -n $launch_pending ]]; then  # Steam may still start the game we asked for after we gave up: stop it too
         echo "ingame: waiting up to 60 s for a game Steam may still start"
         for _ in $(seq 60); do pgrep -f "$GAME_RE" >/dev/null && break; sleep 1; done
@@ -350,20 +411,28 @@ if [[ -n $FIXTURE ]]; then
 fi
 echo "test=$SCENARIO" >"$CONTROL"
 if [[ -n $RELAY ]]; then
-    # shellcheck source=tools/test/relay.sh
-    source tools/test/relay.sh
-    relay_up=1
-    relay_start 40198 "${RELAY_ARGS[@]}"
+    if [[ ${RELAY_TARGET:-local} == ovh ]]; then
+        relay_up=1  # nothing to start or stop: the public relay
+    else
+        # shellcheck source=tools/test/relay.sh
+        source tools/test/relay.sh
+        relay_up=1
+        relay_start 40198 "${RELAY_ARGS[@]}"
+    fi
     code=$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # 16 hex digits, as in the ini
     session=0x$code  # the fakeclients' form
-    printf 'relay=localhost\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"  # a host name: resolved by the plugin
+    if [[ ${RELAY_TARGET:-local} == ovh ]]; then
+        printf 'session=%s\n' "$code" >>"$CONTROL"  # the plugin's default relay and port
+    else
+        printf 'relay=localhost\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"  # a host name: resolved by the plugin
+    fi
     if [[ -n $RECORDER ]]; then
         # runs until cleanup kills it
-        out/fakeclient --port 40198 --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
+        out/fakeclient "${FC_RELAY[@]}" --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
         recorder_pid=$!
     fi
     if [[ -n $EARLY ]]; then
-        out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
+        out/fakeclient "${FC_RELAY[@]}" --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
         orbiter_pid=$!
         for _ in $(seq 50); do  # it must be player 1 before the game starts
             grep -q '^ACK 1$' "$RESULTS/fakeclient.log" && break
@@ -419,7 +488,7 @@ start_orbiter() {
         ORBIT+=(--time-scale "$scale")
         echo "ingame: orbiter on engine time x $SKEW, scale $scale"
     fi
-    out/fakeclient --port 40198 --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
+    out/fakeclient "${FC_RELAY[@]}" --session "$session" "${ORBIT[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
     orbiter_pid=$!
 }
 
@@ -429,7 +498,7 @@ start_second() {
     [[ ${#SECOND[@]} -gt 0 && -z $second_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO start second peer' "$SLOG" || return 0
     [[ -n $orbiter_pid && -f $RESULTS/fakeclient.log ]] && grep -q '^SELF' "$RESULTS/fakeclient.log" || return 0
-    out/fakeclient --port 40198 --session "$session" "${SECOND[@]}" >"$RESULTS/fakeclient2.log" 2>&1 &
+    out/fakeclient "${FC_RELAY[@]}" --session "$session" "${SECOND[@]}" >"$RESULTS/fakeclient2.log" 2>&1 &
     second_pid=$!
     echo "ingame: second fakeclient started"
 }
@@ -466,6 +535,16 @@ update_relay() {
     echo "ingame: relay updated"
 }
 
+# A crash report folder newer than the run's mark: the game crashed (its CrashInfo.json goes to the results, never the dump).
+crash_check() {
+    local d
+    for d in "$APPDATA"/Local/REDEngine/ReportQueue/Witcher3_*; do
+        [[ -d $d && $d -nt $MARK ]] || continue
+        cp "$APPDATA/Roaming/The Witcher 3/CrashInfo.json" "$RESULTS/" 2>/dev/null || true
+        finish 2 "ingame: the game crashed (crash report ${d##*/})"
+    done
+}
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
@@ -478,6 +557,7 @@ while ((SECONDS < deadline)); do
     restart_relay
     update_relay
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
+    crash_check
     pgrep -f "$GAME_RE" >/dev/null || break
     sleep 2
 done
@@ -487,6 +567,7 @@ if [[ -z $result ]]; then  # the game may have written the result and exited bet
     result=$(find_result)
 fi
 if [[ -z $result ]]; then
+    crash_check
     mod_disabled && finish 2 "ingame: mod disabled (script compile error)"
     { fresh "$SLOG" && grep -q 'W3C-BUILD' "$SLOG"; } || finish 2 "ingame: no W3C-BUILD line (mod not loaded)"
     finish 2 "ingame: no result before the game ended or the ${TIMEOUT} s timeout"
@@ -849,7 +930,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     # never written out beyond its first 4 hex digits
     if [[ $SCENARIO == join_ingame ]] && ! { fresh "$BIN/witcher3-coop.log" &&
         awk '/joined p=/ {j++} / left\r?$/ && j == 1 {l = 1} /join session=/ && l {n++} END {exit !(l && n == 3 && j == 4)}' "$BIN/witcher3-coop.log" &&
-        docker logs "$RELAY_NAME" 2>&1 | grep '^leave s=' >/dev/null; }; then
+        relay_log "$RESULTS/relay-join.log" && grep -q '^leave s=' "$RESULTS/relay-join.log"; }; then
         finish 1 "ingame: join_ingame passed in the script but the plugin log lacks joined, left, three joins and four joined, or the relay no leave"
     fi
     # the re-join is a fresh instance: a second instance of the game reaches the orbiter, and its STATEs echo the orbiter's
@@ -928,8 +1009,8 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == ghost_swim ]] && ! awk '$1 == "STATE" { n++; if ($11 % 256 != 2) bad++ } END { exit !(n >= 100 && !bad) }' "$RESULTS/fakeclient.log"; then
         finish 1 "ingame: ghost_swim passed in the script but the game's STATEs lack W3C_STATE_SWIMMING (fakeclient.log)"
     fi
-    if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -q 'relay localhost -> 127\.0\.0\.1' "$BIN/witcher3-coop.log"; }; then
-        finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no 'relay localhost -> 127.0.0.1'"
+    if [[ -n $RELAY ]] && ! { fresh "$BIN/witcher3-coop.log" && grep -qF "$EXPECT_RELAY_LOG" "$BIN/witcher3-coop.log"; }; then
+        finish 1 "ingame: $SCENARIO passed in the script but the plugin log has no '$EXPECT_RELAY_LOG'"
     fi
     if [[ $SCENARIO == ghost_look ]] && ! { fresh "$RESULTS/fakeclient.log" &&
         grep -Eq '^LOOK [1-5] 0 [0-9]+ Starting Armor$' "$RESULTS/fakeclient.log" &&
