@@ -14,11 +14,14 @@ function SetCombatAction(action : EBufferActionType)
 {
 	var kind : int;
 	var item : SItemUniqueId;
+	var prev : EBufferActionType;
 
+	prev = GetCombatAction();
 	wrappedMethod(action);
-	if (action == EBAT_LightAttack || action == EBAT_HeavyAttack || action == EBAT_SpecialAttack_Light
-		|| action == EBAT_SpecialAttack_Heavy)
+	if (action == EBAT_LightAttack || action == EBAT_HeavyAttack)
 		kind = 1;
+	else if ((action == EBAT_SpecialAttack_Light || action == EBAT_SpecialAttack_Heavy) && prev != action)
+		kind = 1;  // a special attack is set on its press and again on its release (PerformCombatAction): one swing
 	else if (action == EBAT_CastSign)
 		kind = 2;
 	else if (action == EBAT_ItemUse)
