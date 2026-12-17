@@ -105,7 +105,7 @@ Goal: the party plays the host's story together (`docs/m6-design.md`).
 
 Spikes: the journal events on a fixture save, then injecting remote dialog choices.
 Exit: on two machines, a party plays a White Orchard quest through on the host's save; the member sees each journal
-update and the dialogs, and the member's own save is unchanged.
+update and the dialogs, and the member's own save gets no quest changes (facts, journal, quest rewards).
 
 ### M7: PvP
 

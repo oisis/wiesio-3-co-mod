@@ -2426,9 +2426,6 @@ function W3CTestMobPuppetHit() : string
 	return "";
 }
 
-// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 10 --effect 1) orbits us and sends two HITs
-// that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
-// wolf of the pack dies.
 @addField(CR4Player)
 var w3cTestReachNpc : CNewNPC;  // mob_hit_host: the wolf moved out of the fakeclient's reach
 
@@ -2471,6 +2468,9 @@ function W3CTestMobHitFar() : bool
 	return true;
 }
 
+// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 10 --effect 1) orbits us and sends two HITs
+// that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
+// wolf of the pack dies.
 @addMethod(CR4Player)
 function W3CTestMobHitHost() : bool
 {
@@ -2506,7 +2506,7 @@ function W3CTestMobHitHost() : bool
 		}
 		return false;
 	}
-	if (w3cMobTestPhase == 3)  // the teleport has landed: a HIT from 45 m
+	if (w3cMobTestPhase == 3)  // the teleport has landed: a HIT from 35 m
 		return W3CTestMobHitFar();
 	if (w3cTestTime > 90.0)
 		return W3CTestGhostFail("refused " + IntToString(w3cMobHitRefused) + ", applied " + IntToString(w3cMobHitApplied)
