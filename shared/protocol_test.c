@@ -400,7 +400,7 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = 4);                     /* unknown kind */
+    EVENT_BAD(body[1] = 5);                     /* unknown kind */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
     EVENT_BAD(w3c_put_u32(body + 20, 0));       /* encounter 0 */
@@ -423,6 +423,14 @@ int main(void)
     EVENT_BAD(w3c_put_u32(body + 16, 0)); /* encounter 0 */
     EVENT_BAD(w3c_put_u32(body + 20, 1)); /* a second arg */
     EVENT_BAD(w3c_put_u32(body + 24, 1)); /* a third arg */
+    /* MOBHIT: as HIT */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_MOBHIT, .echo = 1, .seq = 1, .arg = {3, 0xA9330891u, 142}};
+    body_roundtrip(&p);
+    ev.event.to = 9;
+    EVENT_BAD(w3c_put_u32(body + 16, 0));           /* mob 0 */
+    EVENT_BAD(w3c_put_u32(body + 16, 0x10000));     /* mob 65536 */
+    EVENT_BAD(w3c_put_u32(body + 20, 0));           /* encounter 0 */
+    EVENT_BAD(w3c_put_u32(body + 24, 0x80000000u)); /* damage past INT32_MAX */
     p.event = (struct w3c_event){.to = 4, .kind = W3C_EVENT_ACK, .echo = 1, .ack = 0xFFFFFFFFu};
     body_roundtrip(&p);
     ev.event.to = 9;

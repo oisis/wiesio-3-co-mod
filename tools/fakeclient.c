@@ -245,7 +245,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--follow] [--bad-cookie] [--bad-token] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -284,6 +284,9 @@ int main(int argc, char **argv)
     long nest_enc = 0;              /* --nest ENC AT_S: a NEST for encounter 1 (refused), then one for ENC, to the orbited peer */
     double nest_at = 0;
     int nests_sent = 0;
+    long mobhit_dmg = 0;            /* --mobhit DMG AT_S: a MOBHIT for mob 65535 (refused), then mob 1 of the first pack */
+    double mobhit_at = 0;
+    int mobhits_sent = 0;
     for (int i = 1; i < argc; i++) {
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
@@ -319,6 +322,13 @@ int main(int argc, char **argv)
             nest_at = strtod(argv[++i], &end2);
             if (*argv[i - 1] == '\0' || *end != '\0' || nest_enc == 0 || nest_enc < INT32_MIN || nest_enc > INT32_MAX ||
                 *argv[i] == '\0' || *end2 != '\0' || !(nest_at >= 0) || !isfinite(nest_at))
+                return usage();
+        } else if (!strcmp(argv[i], "--mobhit") && i + 2 < argc) {
+            char *end, *end2;
+            mobhit_dmg = strtol(argv[++i], &end, 10);
+            mobhit_at = strtod(argv[++i], &end2);
+            if (*argv[i - 1] == '\0' || *end != '\0' || mobhit_dmg < 1 || mobhit_dmg > INT32_MAX ||
+                *argv[i] == '\0' || *end2 != '\0' || !(mobhit_at >= 0) || !isfinite(mobhit_at))
                 return usage();
         } else if (!strcmp(argv[i], "--effect") && has_arg) {
             char *end;
@@ -517,7 +527,7 @@ int main(int argc, char **argv)
         }
     }
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after || mob_state_bits)) || (mob_state_bits && mob_n[0] < 2) || (hit_effect && !hit_dmg) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
-        || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)))
+        || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)) || (mobhit_dmg && (!orbit_radius || !mob_packs)))
         return usage();
     if (!orbit_speed)
         orbit_speed = 1.6;
@@ -676,6 +686,17 @@ int main(int argc, char **argv)
                 uint32_t arg[3] = {nests_sent == 0 ? 1 : (uint32_t)(int32_t)nest_enc, 0, 0}; /* the first must be refused */
                 if (w3c_rel_send(to, W3C_EVENT_NEST, arg))
                     nests_sent++;
+            }
+            if (mobhit_dmg && mobhits_sent < 2 && have_centre && heard[centre.player - 1] && state_t >= mobhit_at) {
+                struct w3c_rel_peer *to = &rel.peer[centre.player];
+                if (w3c_rel_key(to, w3c_get_u32(tx.instance), heard[centre.player - 1])) {
+                    fprintf(stderr, "fakeclient: --mobhit: the target's instance changed, events in flight dropped\n");
+                    return 1;
+                }
+                /* the first must be refused: no such mob */
+                uint32_t arg[3] = {mobhits_sent == 0 ? 65535 : 1, (uint32_t)(int32_t)mob_enc[0], (uint32_t)mobhit_dmg};
+                if (w3c_rel_send(to, W3C_EVENT_MOBHIT, arg))
+                    mobhits_sent++;
             }
             send_event_due(&event_last, sent_token);
             next_event = now_ms() + W3C_EVENT_INTERVAL_MS;
