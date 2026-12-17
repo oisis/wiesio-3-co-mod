@@ -399,6 +399,8 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 	var reason : string;
 	var at : int;
 	var now : float;
+	var swung : bool;
+	var swing : string;
 
 	if (hosting || from != W3CWorldAuthority())
 		reason = "not-authority";  // only the authority decides a hit on us; the authority's own come natively
@@ -457,12 +459,39 @@ function W3CMobHitMe(hosting : bool, from : int, id : int, enc : int, value : in
 	theGame.damageMgr.ProcessAction(act);
 	w3cMobApplying = false;
 	delete act;
+	swung = W3CMobSwing(puppet);
 	w3cMobHitMeTaken += 1;
 	if (w3cMobHitMeTaken <= 3 || theGame.GetEngineTimeAsSeconds() - w3cMobHitMeLogAt >= W3CMobHitLogGap())
 	{
 		w3cMobHitMeLogAt = theGame.GetEngineTimeAsSeconds();
+		swing = "no";
+		if (swung)
+			swing = "yes";
 		LogChannel('W3C', "W3C mobhit " + IntToString(value) + " from " + IntToString(from) + " mob " + IntToString(id)
 			+ ": health " + FloatToStringPrec(before, 1) + " -> " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + ", "
-			+ IntToString(w3cMobHitMeTaken) + " taken");
+			+ IntToString(w3cMobHitMeTaken) + " taken, swing " + swing);
 	}
+}
+
+// T135: the monster puppet that bit us plays its bite on our screen (docs/re/witcherscript-api.md section 4.3): an
+// animation on its animated component's NPC_ANIM_SLOT, which plays with its AI stopped. Only the tested templates.
+@addMethod(CR4Player)
+function W3CMobSwing(npc : CNewNPC) : bool
+{
+	var anim : name;
+	var comp : CAnimatedComponent;
+	var animSet : SAnimatedComponentSlotAnimationSettings;
+
+	if (W3CMobCode(npc) == 1)
+		anim = 'wolf_attack_bite';
+	else if (W3CMobCode(npc) == 2)
+		anim = 'attack_01';  // the nest's ghouls
+	else
+		return false;
+	comp = npc.GetRootAnimatedComponent();
+	if (!comp)
+		return false;
+	animSet.blendIn = 0.1;
+	animSet.blendOut = 0.2;
+	return comp.PlaySlotAnimationAsync(anim, 'NPC_ANIM_SLOT', animSet);
 }

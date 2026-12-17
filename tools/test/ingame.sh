@@ -426,7 +426,8 @@ check_nest_shared() {
 
 # mobhit_chase: as mobhit_host, and a chase started; mobhit_chase_ghoul: of a ghoul.
 # mobhit_host: at least 2 MOBHITs (kind 4) from us reached the orbiter, each for a mob of the wolf pack with damage.
-# mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour).
+# mobhit_client: the MOBHIT for no such mob was refused, the one of 300 hurt us by less than 300 (our armour), and the
+# wolf that bit played its bite on our screen (T135).
 check_mobhit() {
     if [[ $SCENARIO == mobhit_host || $SCENARIO == mobhit_chase* ]]; then
         grep -q 'W3C mobhit sent ' "$SLOG" || { echo "no 'W3C mobhit sent' in scriptslog.txt"; return 1; }
@@ -442,6 +443,7 @@ check_mobhit() {
     awk 'match($0, /W3C mobhit 300 from 1 mob 1: health [0-9.]+ -> [0-9.]+/) {
             split(substr($0, RSTART, RLENGTH), f, " "); d = f[9] - f[11]; if (d > 0 && d < 300) ok++ }
         END { exit !ok }' "$SLOG" || { echo "the MOBHIT of 300 did not hurt us by 0-300"; return 1; }
+    grep -q 'W3C mobhit 300 from 1 mob 1: .* taken, swing yes' "$SLOG" || { echo "the wolf did not play its bite"; return 1; }
 }
 
 # mob_host_nest: at least 100 MOBS of the nest's encounter from the game, 1-8 records each, every record template 2

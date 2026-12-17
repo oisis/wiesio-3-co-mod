@@ -585,7 +585,12 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   returned false for `Hit`, `Attack`, `AttackStart`, `Attack1`, `AttackLight`, `3StateAttack`, `CombatAction`,
   `CombatTaunt`, `CounterAttack` (`AttackType` set to 0 first). NPC attack event names live in the behaviour tree
   resources, not in scripts (only `3StateAttack` is a script default). An attack animation on a stopped monster:
-  UNKNOWN (T135 / Group 44).
+  see the next point.
+- VERIFIED (T135 spike, 2 runs, `mobhit_client`): a member's monster puppet plays its bite through its animated
+  component, as a player puppet does (section 3.3): `GetRootAnimatedComponent().PlaySlotAnimationAsync('wolf_attack_bite',
+  'NPC_ANIM_SLOT', settings)` on a `wolf_lvl1` puppet and `'attack_01'` on a nest ghoul's returned true at the first
+  try (`animations\animals\wolf\wolf_animation.w2anims`, `animations\monsters\monster_ghoul.w2anims`). In that run a
+  MOBHIT of 300 by a ghoul puppet took 319 health (a wolf's: under 300, our armour): the attacker's own stats count.
 
 ---
 
