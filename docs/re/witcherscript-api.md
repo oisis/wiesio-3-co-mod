@@ -551,6 +551,10 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   CPS_AttackPower, true, false, false, false)` + `AddDamage(DAMAGE_NAME_PHYSICAL, 163.1)` +
   `theGame.damageMgr.ProcessAction`, took 142.1 of 3500 health: the player's armour applies.
 - UNKNOWN: how a script makes a monster with its AI stopped play an attack (not reached in 5 runs).
+- VERIFIED (T134, `mobhit_host`): a monster's swing as vanilla fills it from its weapon (`W3Action_Attack.
+  FillDataFromWeapon`: `GetTotalWeaponDamage` per `GetWeaponDTNames` type of its `monster_weapon`) is 300 for
+  `wolf_lvl1` at the fixture; the one native wolf hit sampled carried 163.1 (T132). Why they differ (attack name,
+  which attack): UNKNOWN; members take about 1.8 times a native bite until it is tuned.
 
 ---
 

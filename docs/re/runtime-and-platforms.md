@@ -74,8 +74,9 @@ of 292030 (413 in the log) stops at `LaunchApp waiting for user response to Show
 and goes on with `continues with user response "ShowInterstitials"`. Usually that takes 0-15 s; at 02:47:47 it took
 3 min and at 02:58:48 3.5 min; both ended soon after a later run's `-applaunch` (02:50:56 at once, 03:02:17 24 s
 after it), but at 03:03:36 an `-applaunch` every 3 s did not end a 17 s hold early. Whether another `-applaunch`
-releases a hold: UNKNOWN. **VERIFIED**: it keeps the same launch (same ActionID, one game process), so sending it
-again is safe. `tools/test/ingame.sh` sends it every 30 s until the game process exists, for up to 240 s.
+releases a hold: UNKNOWN, and at 03:41:38 a hold lasted 6 min 40 s through 22 of them (every 30 s, two runs).
+**VERIFIED**: it keeps the same launch (same ActionID, one game process), so sending it again is safe.
+`tools/test/ingame.sh` sends it every 30 s until the game process exists, for up to 600 s.
 
 **Ways a script can start the game**
 

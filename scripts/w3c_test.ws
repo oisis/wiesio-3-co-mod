@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1255,6 +1255,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'nest_host' || scenario == 'nest_client')
 	{
 		if (!W3CTestNestShared())
+			return;
+	}
+	else if (scenario == 'mobhit_host')
+	{
+		if (!W3CTestMobHitHost2())
+			return;
+	}
+	else if (scenario == 'mobhit_client')
+	{
+		if (!W3CTestMobHitMe())
 			return;
 	}
 	else if (scenario == 'mob_host_nest')
@@ -2665,4 +2675,82 @@ function W3CTestNestShared() : bool
 	}
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
 	return true;
+}
+
+// mobhit_host (T134): we are the authority at the wolf pack, invulnerable; every 20 s we stand 3 m from a wolf of our
+// pack (it roams 40-70 m from its spot, T132) and the orbiter's puppet keeps within 1 m of us: a wolf that faces us
+// faces it and hits it as MOBHITs.
+@addMethod(CR4Player)
+function W3CTestMobHitHost2() : bool
+{
+	var k : int;
+	var wolf : CNewNPC;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		return false;
+	}
+	for (k = 0; k < w3cMobHostNpc.Size() && !wolf; k += 1)
+		if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive())
+			wolf = w3cMobHostNpc[k];
+	if (wolf && w3cTestTime > w3cMobTestNext + 20.0)
+	{
+		w3cMobTestNext = w3cTestTime;
+		w3cMobHitTestDmg = W3CMobSwingDamage(wolf);
+		Teleport(wolf.GetWorldPosition() + Vector(3.0, 0.0, 0.5, 0.0));
+	}
+	if (w3cMobHitMeSent >= 3)
+	{
+		LogChannel('W3C', "W3C-TEST PASS mobhit_host");
+		return true;
+	}
+	if (w3cTestTime > 180.0)
+		return W3CTestGhostFail(IntToString(w3cMobHitMeSent) + " MOBHITs sent in 180 s, a wolf's swing "
+			+ FloatToStringPrec(w3cMobHitTestDmg, 1));
+	return false;
+}
+
+@addField(CR4Player)
+var w3cMobHitTestDmg : float;
+
+// mobhit_client (T134): the orbiter is the authority with the wolf pack; once its puppets are ours we can be hurt, and
+// its MOBHIT of 300 must hurt us through our armour (the harness reads the health in the log).
+@addMethod(CR4Player)
+function W3CTestMobHitMe() : bool
+{
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);  // our own wolves may attack before the takeover
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("no takeover in 120 s: " + W3CTestMobState());
+		if (w3cMobOff.Size() == 0 || !w3cMobOff[0] || W3CTestMobUp() != 6 || W3CTestMobLocal(W3CTestMobEnc()) != 0)
+			return false;
+		SetImmortalityMode(AIM_None, AIC_Default);
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobHitMeTaken >= 1)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		LogChannel('W3C', "W3C-TEST PASS mobhit_client");
+		return true;
+	}
+	if (w3cTestTime > 150.0)
+		return W3CTestGhostFail("no MOBHIT taken in 150 s (" + IntToString(w3cMobHitMeRefused) + " refused)");
+	return false;
 }

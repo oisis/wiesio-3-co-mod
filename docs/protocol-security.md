@@ -253,6 +253,17 @@ the nest keeps it intact. A NEST the reliable window has no room for is kept and
 or its member leaves. A pack of a blown nest taken over from the authority leaves the nest's encounter off when it is
 released or saved.
 
+**MOBHIT (EVENT kind 4, protocol 16, T134).** Rule 6: the authority decides a monster's hit on a member, never the
+member. Every frame the authority checks each monster of its packs: alive, within 2.5 m of a member's last STATE in its
+area and facing it (60°), at most one MOBHIT per monster per 2.5 s, to one member; the damage is what the monster's
+weapon deals before armour. The member takes a MOBHIT only from the world authority (`not-authority`, also while it is
+the authority itself), for a puppet it has of that pack and id (`unknown-mob`), with damage at least 1 (`damage`), and
+applies it to its player through the vanilla damage pipeline (its armour, its Quen). Refusals are logged as HIT
+refusals (`W3C mobhit refused <reason> from <id>, <n> refused`). Known limits: a modified authority can hurt a member
+at will, up to the damage field, as it can by running the monsters at all (PvE); a member's parry and dodge are not
+consulted (PvP will need the victim's checks, section 4.2 of docs/re/witcherscript-api.md); a MOBHIT the reliable
+window has no room for is dropped (the monster's next swing comes 2.5 s later).
+
 ## 5. The frozen JOIN frame and the cookie handshake
 
 Nothing changes in either. JOIN (type 1, no payload) and JOIN_REJECT (type 3, one reason byte) keep the frozen

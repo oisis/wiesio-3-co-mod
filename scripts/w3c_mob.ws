@@ -332,6 +332,8 @@ function W3CMobTick(area : int) : void
 	// sends no STATE, so there is no peer check
 	W3CMobEvents(world == 0 && area != 0 && W3C_PlayerId() != 0, area);  // hosting: as W3CMobHost below
 	W3CMobHost(world == 0 && area != 0 && W3C_PlayerId() != 0, now);
+	if (world == 0 && area != 0 && W3C_PlayerId() != 0)
+		W3CMobHitMembers(area, now);
 	dt = 0.0;
 	if (w3cMobDriveAt > 0.0)
 		dt = ClampF(now - w3cMobDriveAt, 0.0, 0.2);
@@ -992,7 +994,8 @@ function ProcessAction(act : W3DamageAction)
 	// hand, T111) is swallowed too: the authority's monster deals its damage. Our Kill passes: an action on the puppet,
 	// by us, a non-actor or itself, never one of a puppet on someone else.
 	pass = !act || !thePlayer || ((!npc || !npc.HasTag(W3CMobTag())) && (!src || !src.HasTag(W3CMobTag())))
-		|| (thePlayer.W3CMobIsKilling() && npc && npc.HasTag(W3CMobTag()) && (!src || !src.HasTag(W3CMobTag()) || act.attacker == act.victim));
+		|| (thePlayer.W3CMobIsKilling() && npc && npc.HasTag(W3CMobTag()) && (!src || !src.HasTag(W3CMobTag()) || act.attacker == act.victim))
+		|| (thePlayer.W3CMobIsApplying() && act.victim == thePlayer);  // a MOBHIT (w3c_mobhit.ws): the authority's hit on us
 	// a damage-over-time tick (burning, bleeding from our hit's buffs) is swallowed: one HIT a frame would fill the
 	// queue, and rounded per tick it is lost or doubled (effects on monsters: T110)
 	ours = !pass && act.attacker == thePlayer && !act.IsDoTDamage();
@@ -1105,6 +1108,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CMobHostHit(hosting, area, from, kind, id, enc, value);
 		else if (kind == 3)
 			W3CNestEvent(hosting, area, from, id);  // NEST: its one argument, the nest's encounter (w3c_nest.ws)
+		else if (kind == 4)
+			W3CMobHitMe(hosting, from, id, enc, value);  // MOBHIT: the authority's monster hit us (w3c_mobhit.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();
