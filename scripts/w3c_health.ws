@@ -83,7 +83,8 @@ function W3CHealthTick(saving : bool) : int
 	}
 	else if (!want && !IsFistFightMinigameEnabled())
 		W3CDownModeOff();
-	if (!w3cDown && !IsAlive() && GetCurrentStateName() == 'Unconscious')
+	// not a lost fist fight (vanilla knocks out and restores it by its own rules); a guard's knock-out in a session gets up at 30 % too
+	if (!w3cDown && w3cDownMode && !IsFistFightMinigameEnabled() && !IsAlive() && GetCurrentStateName() == 'Unconscious')
 	{
 		w3cDown = true;
 		w3cDownCount += 1;
