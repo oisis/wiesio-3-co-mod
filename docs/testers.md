@@ -7,8 +7,9 @@ This is a development build. Back up your saves first and play on a save you can
 
 ## Before you start
 
-- The Witcher 3: Wild Hunt Remastered from Steam, game version 5.0.17.31492 (Steam build 26940956). On any other
-  build the mod switches itself off and says so in its log. GOG and Epic copies have not been tried yet: if you test
+- The Witcher 3: Wild Hunt Remastered from Steam, on the one game build the mod supports: see
+  [native-bridge.md, Target build](re/native-bridge.md#target-build). On any other build the mod switches itself off
+  and says so in its log. GOG and Epic copies have not been tried yet: if you test
   one, tell us whether the mod loaded.
 - Every player in a session needs the same release, and it must match the relay's version. When the game says
   "Co-op: the relay runs another mod version", download the newest release and install it again.
@@ -28,9 +29,10 @@ sha256sum -c witcher3-coop-<version>.zip.sha256
 (Get-FileHash witcher3-coop-<version>.zip).Hash -eq (Get-Content witcher3-coop-<version>.zip.sha256).Split(' ')[0]
 ```
 
-Unpack the zip. Then download "Witcher Native Bridge API - Remastered" version 2.0.2 from
-[Nexus Mods](https://www.nexusmods.com/witcher3/mods/13743) (it needs a free Nexus account) and save it, without
-unpacking, as `vendor/wnb-2.0.2.zip` inside the unpacked folder. The installer checks its sha256.
+Unpack the zip. Then download "Witcher Native Bridge API - Remastered" from
+[Nexus Mods](https://www.nexusmods.com/witcher3/mods/13743) (it needs a free Nexus account) in the version and under
+the file name that `vendor/README.txt` in the unpacked folder gives, and save it there without unpacking. The installer
+checks its sha256.
 
 ## 2. Install
 
