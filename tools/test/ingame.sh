@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -151,9 +151,9 @@ case $SCENARIO in
     # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave; the notice after the 30 s of W3CPeerGoneTime)
     # T164: quest_host, we lead and the orbiter's QUEST is refused; quest_member, the orbiter leads and its QUEST is shown
     # (the title ids are those quest_host sends from the fixture: Q001's and its objective "go with Nilfgaardians")
-    quest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 1 0 1 20 --seconds 86400) ;;
+    quest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 546202 0 1 20 --seconds 86400) ;;
     quest_member) FIXTURE=white-orchard RELAY=1 EARLY=1 QUEST_IDS="546202 351665" ORBIT=(--orbit 3 --orbit-speed 0.8 --follow
-        --world 43200 1 --quest 546202 351665 1 20 --seconds 86400) ;;
+        --world 43200 1 --quest 546202 351665 1 60 --seconds 86400) ;;
     host_leave) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
         --leave-at 110 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
@@ -440,18 +440,22 @@ check_nest_shared() {
         END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
-# quest_host: our one QUEST reached the orbiter with the ids we sent, and its own was refused as it does not lead.
-# quest_member: the leader's QUEST was shown with its ids, and our own journal change was not sent.
+# quest_host: our QUESTs (the objective active, then done) reached the orbiter with the ids we sent, and its own were
+# refused as it does not lead.
+# quest_member: the leader's QUEST for a title id the game does not know was refused, its valid one shown with its ids,
+# and our own journal change was not sent.
 check_quest() {
     if [[ $SCENARIO == quest_host ]]; then
         local sent
         sent=$(grep -oE 'W3C quest sent [0-9]+ [0-9]+ 1 to 1[[:space:]]*$' "$SLOG" | awk '{ print $4, $5 }')
         [[ $(grep -c . <<<"$sent") == 1 && -n $sent ]] || { echo "not exactly one 'W3C quest sent ... 1 to 1'"; return 1; }
-        grep -q 'W3C quest refused not-authority 1 from 2, 1 refused' "$SLOG" || { echo "the orbiter's QUEST was not refused as not-authority"; return 1; }
-        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if ($2 == 1 && $4 == q && $5 == o && $6 == 1) ok++ }
-            END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one QUEST ($sent)"; return 1; }
+        grep -q "W3C quest sent $sent 2 to 1" "$SLOG" || { echo "no 'W3C quest sent $sent 2 to 1' (the objective done)"; return 1; }
+        grep -q 'W3C quest refused not-authority 2147483647 0 from 2, 1 refused' "$SLOG" || { echo "the orbiter's first QUEST was not refused as not-authority"; return 1; }
+        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if ($2 == 1 && $4 == q && $5 == o && $6 == n) ok++ }
+            END { exit !(n == 2 && ok == 2) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our two QUESTs ($sent, status 1 then 2)"; return 1; }
         return 0
     fi
+    grep -q "W3C quest refused unknown-title 2147483647 ${QUEST_IDS#* } from 1, 1 refused" "$SLOG" || { echo "the QUEST for an unknown title was not refused"; return 1; }
     grep -q "W3C quest shown $QUEST_IDS 1 from 1: " "$SLOG" || { echo "no 'W3C quest shown $QUEST_IDS 1 from 1'"; return 1; }
     ! grep -q 'W3C quest sent' "$SLOG" || { echo "a member sent its own journal change"; return 1; }
 }

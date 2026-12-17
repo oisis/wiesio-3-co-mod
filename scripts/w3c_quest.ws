@@ -13,7 +13,10 @@ var w3cQuestShown : int;  // notices shown (tests)
 var w3cQuestRefused : int;
 
 @addField(CR4Player)
-var w3cQuestLogAt : float;
+var w3cQuestRefusedLogAt : float;
+
+@addField(CR4Player)
+var w3cQuestShownLogAt : float;
 
 @addField(CR4Player)
 var w3cQuestQueueAt : float;  // start of the 5 s window of queued notices
@@ -35,7 +38,7 @@ function OnQuestEvent(journalQuest : CJournalQuest)
 function OnQuestObjectiveEvent(journalQuest : CJournalQuest, journalObjective : CJournalQuestObjective)
 {
 	wrappedMethod(journalQuest, journalObjective);
-	if (thePlayer)
+	if (thePlayer && journalObjective)  // without one it would go out as the quest's own status
 		thePlayer.W3CQuestSend(journalQuest, journalObjective);
 }
 
@@ -100,11 +103,11 @@ function W3CQuestEvent(from : int, title : int, objId : int, status : int) : voi
 	if (reason != "")
 	{
 		w3cQuestRefused += 1;  // the first three, then once per 5 s
-		if (w3cQuestRefused <= 3 || now - w3cQuestLogAt >= W3CMobHitLogGap())
+		if (w3cQuestRefused <= 3 || now - w3cQuestRefusedLogAt >= W3CMobHitLogGap())
 		{
-			w3cQuestLogAt = now;
-			LogChannel('W3C', "W3C quest refused " + reason + " " + IntToString(title) + " from " + IntToString(from) + ", "
-				+ IntToString(w3cQuestRefused) + " refused");
+			w3cQuestRefusedLogAt = now;
+			LogChannel('W3C', "W3C quest refused " + reason + " " + IntToString(title) + " " + IntToString(objId) + " from "
+				+ IntToString(from) + ", " + IntToString(w3cQuestRefused) + " refused");
 		}
 		return;
 	}
@@ -122,9 +125,9 @@ function W3CQuestEvent(from : int, title : int, objId : int, status : int) : voi
 	else
 		text += " failed";
 	w3cQuestShown += 1;  // logged the first three, then once per 5 s (a modified authority can send one every 20 ms)
-	if (w3cQuestShown <= 3 || now - w3cQuestLogAt >= W3CMobHitLogGap())
+	if (w3cQuestShown <= 3 || now - w3cQuestShownLogAt >= W3CMobHitLogGap())
 	{
-		w3cQuestLogAt = now;
+		w3cQuestShownLogAt = now;
 		LogChannel('W3C', "W3C quest shown " + IntToString(title) + " " + IntToString(objId) + " " + IntToString(status)
 			+ " from " + IntToString(from) + ": " + text);
 	}

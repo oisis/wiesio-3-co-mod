@@ -775,6 +775,12 @@ In the game (T163 spike `quest_probe`, 1 run, 2026-12-17, fixture white-orchard,
 - `ActivateEntry(objective, JS_Active, true, false)` on an inactive objective fires, at once and in the same call,
   `OnTrackedQuestObjectivesUpdated` and `OnQuestObjectiveEvent(quest, objective)` (vanilla's `Journal` log lines).
   Loading the fixture fires only `OnQuestTrackingStarted` and `OnTrackedQuestObjectiveHighlighted`, no `OnQuestEvent`.
+- In the event the entry's new status is already set: `GetEntryStatus(objective)` read in a wrapped
+  `OnQuestObjectiveEvent` gave 1 after `ActivateEntry(obj, JS_Active)` and 2 after `ActivateEntry(obj, JS_Success)`,
+  which fires the event again (T164 `quest_host`, VERIFIED 2026-12-17).
+- Title string ids: Q001 "Find Yennefer" 546202, its objective "go with Nilfgaardians" 351665 (Steam 4.04 build).
+  `GetLocStringById` returns the text in the game's language and `""` for an id with no string (2147483647; T164
+  `quest_member`, VERIFIED).
 
 ### 6.2a Two saves that differ (T161 read, INFERRED from the API)
 - Safe to mirror from another game: reading journal status, the tracked quest and its objectives; the HUD quest

@@ -2559,6 +2559,9 @@ function W3CTestMobHitHost() : bool
 	return false;
 }
 
+@addField(CR4Player)
+var w3cTestQuestObj : CJournalBase;  // the objective W3CTestQuestActivate activated
+
 // Activates, in memory only (no save is written in a test), the first inactive objective of the tracked quest: the game
 // fires OnQuestObjectiveEvent in the same call (T163).
 @addMethod(CR4Player)
@@ -2590,13 +2593,14 @@ function W3CTestQuestActivate() : bool
 	LogChannel('W3C', "W3C-TEST-INFO activating objective '" + obj.baseName + "' of '" + q.baseName + "', title ids "
 		+ IntToString(q.GetTitleStringId()) + " " + IntToString(((CJournalQuestObjective)obj).GetTitleStringId()));
 	jm.ActivateEntry(obj, JS_Active, true, false);
+	w3cTestQuestObj = obj;
 	return true;
 }
 
-// quest_host (T164): we lead (player 1), the orbiter is player 2. An objective activated here goes out as one QUEST to
-// it (the harness checks it arrived); its own QUEST (--quest) is refused, as it does not lead.
-// quest_member: the orbiter leads (EARLY, player 1) and sends one QUEST (--quest): we show it. An objective activated
-// here goes nowhere: a member's journal does not lead.
+// quest_host (T164): we lead (player 1), the orbiter is player 2. An objective activated here, then done, goes out as
+// two QUESTs to it (the harness checks they arrived); its own two QUESTs (--quest) are refused, as it does not lead.
+// quest_member: the orbiter leads (EARLY, player 1) and sends two QUESTs (--quest): the first, for a title no game has,
+// is refused, the second shown. An objective activated here goes nowhere: a member's journal does not lead.
 @addMethod(CR4Player)
 function W3CTestQuest(host : bool) : bool
 {
@@ -2632,6 +2636,12 @@ function W3CTestQuest(host : bool) : bool
 			return W3CTestGhostFail("no inactive objective in the tracked quest");
 		if (host && w3cQuestSent != 1)
 			return W3CTestGhostFail(IntToString(w3cQuestSent) + " QUEST sent for the objective, expected 1");
+		if (host)  // and done: a second QUEST with status 2
+		{
+			theGame.GetJournalManager().ActivateEntry(w3cTestQuestObj, JS_Success, true, false);
+			if (w3cQuestSent != 2)
+				return W3CTestGhostFail(IntToString(w3cQuestSent) + " QUEST sent after the objective was done, expected 2");
+		}
 		if (!host && w3cQuestSent != 0)
 			return W3CTestGhostFail("a member sent its own journal change");
 		w3cMobTestPhase = 2;
@@ -2643,9 +2653,10 @@ function W3CTestQuest(host : bool) : bool
 			+ IntToString(w3cQuestShown) + " in 90 s");
 	if (host && w3cQuestShown != 0)
 		return W3CTestGhostFail("the authority showed a member's QUEST");
-	if (!host && w3cQuestRefused != 0)
-		return W3CTestGhostFail("the leader's QUEST was refused");
-	if ((host && w3cQuestRefused == 0) || (!host && w3cQuestShown == 0))
+	if (!host && (w3cQuestRefused > 1 || w3cQuestShown > 1))  // its first, for an unknown title, is refused
+		return W3CTestGhostFail("the leader's QUESTs: refused " + IntToString(w3cQuestRefused) + ", shown "
+			+ IntToString(w3cQuestShown) + ", expected 1 and 1");
+	if ((host && w3cQuestRefused < 2) || (!host && w3cQuestShown == 0))
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()));
 	return true;
