@@ -18,8 +18,6 @@ enum {
     ID_STATUS, /* five lines: game, exe, runtime, bridge, mod */
     ID_GET_WNB = ID_STATUS + 5, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_LOG, ID_PLAY, ID_REPORT, ID_HELP, ID_CLOSE,
 };
-enum { S_GAME, S_EXE, S_RUNTIME, S_WNB, S_MOD, S_COUNT };
-enum { NEUTRAL, GOOD, BAD };
 
 static const char *const *T = UI_TEXT[L_EN];
 static int g_lang;
@@ -94,47 +92,18 @@ static void set_folder(const char *dir)
     SetWindowTextW(g_folder, w);
 }
 
-static void set_status(int line, int state, const char *text)
-{
-    g_state[line] = state;
-    SetWindowTextW(GetDlgItem(g_window, ID_STATUS + line), wide(text));
-}
-
 static void refresh(void)
 {
-    char text[512], steam[SYS_PATH];
+    char text[S_COUNT][512], steam[SYS_PATH];
     const char *game = game_dir();
     g_game_ok = core_check_game(game);
-    for (int i = 0; i < S_COUNT; i++) {
-        set_status(i, NEUTRAL, "");
-    }
-    if (!g_game_ok) {
-        memset(&g_st, 0, sizeof g_st);
-        set_status(S_GAME, BAD, T[T_GAME_NONE]);
-    } else {
-        set_status(S_GAME, GOOD, core_is_steam(game, steam, sizeof steam) ? T[T_GAME_STEAM] : T[T_GAME_OTHER]);
+    memset(&g_st, 0, sizeof g_st);
+    if (g_game_ok) {
         core_status(game, &g_st);
-        set_status(S_EXE, g_st.exe == 1 ? GOOD : BAD, g_st.exe == 1 ? T[T_EXE_OK] : T[T_EXE_BAD]);
-        if (g_st.runtime == 1) {
-            snprintf(text, sizeof text, T[T_RT_OK], g_st.rt_major, g_st.rt_minor);
-            set_status(S_RUNTIME, GOOD, text);
-        } else {
-            set_status(S_RUNTIME, BAD, T[T_RT_BAD]);
-        }
-        snprintf(text, sizeof text, T[g_st.wnb == 1 ? T_WNB_OK : g_st.wnb == 0 ? T_WNB_MISSING : T_WNB_WRONG],
-                 core_wnb_version());
-        set_status(S_WNB, g_st.wnb == 1 ? GOOD : BAD, text);
-        if (g_st.disabled) {
-            set_status(S_MOD, BAD, T[T_MOD_DISABLED]);
-        } else if (g_st.installed[0] == '\0') {
-            set_status(S_MOD, BAD, T[T_MOD_NONE]);
-        } else if (strcmp(g_st.installed, W3C_VERSION) != 0) {
-            snprintf(text, sizeof text, T[T_MOD_OLD], g_st.installed, W3C_VERSION);
-            set_status(S_MOD, BAD, text);
-        } else {
-            snprintf(text, sizeof text, T[T_MOD_OK], g_st.installed);
-            set_status(S_MOD, GOOD, text);
-        }
+    }
+    ui_status(T, g_game_ok, g_game_ok && core_is_steam(game, steam, sizeof steam), &g_st, g_state, text);
+    for (int i = 0; i < S_COUNT; i++) {
+        SetWindowTextW(GetDlgItem(g_window, ID_STATUS + i), wide(text[i]));
     }
     if (!g_busy) {
         EnableWindow(GetDlgItem(g_window, ID_GET_VC), g_game_ok && g_st.runtime == 0);
@@ -163,11 +132,6 @@ static void set_texts(void)
 /* A result the player can act on, in their language; the details are in the log box already. */
 static void show_result(int r)
 {
-    static const int text[] = {
-        [CORE_FAIL] = T_ERR_FAIL, [CORE_RUNNING] = T_ERR_RUNNING, [CORE_RUNTIME] = T_ERR_RUNTIME,
-        [CORE_NEED_WNB] = T_ERR_WNB, [CORE_BAD_SHA] = T_ERR_SHA, [CORE_DOWNLOAD] = T_ERR_DOWNLOAD,
-        [CORE_NO_FILES] = T_ERR_FILES, [CORE_BAD_GAME] = T_ERR_GAME,
-    };
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
             wchar_t exe[SYS_PATH], args[SYS_PATH + 32], *dir = wide(game_dir());
@@ -183,9 +147,9 @@ static void show_result(int r)
         }
         return;
     }
-    if (r > CORE_OK && r < (int)(sizeof text / sizeof *text) && text[r] != 0) {
-        log_line(T[text[r]]);
-        message(T[text[r]], MB_OK | MB_ICONWARNING);
+    if (ui_error(r) != 0) {
+        log_line(T[ui_error(r)]);
+        message(T[ui_error(r)], MB_OK | MB_ICONWARNING);
     }
 }
 

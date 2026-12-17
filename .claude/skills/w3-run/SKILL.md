@@ -10,10 +10,10 @@ user already asked for an in-game run.
 
 1. **Preflight** (no side effects):
    - `tools/launch/linux.sh paths`: override `set`, loader `present`, mod `present`.
-     If the override is not set, ask the user to run `tools/launch/linux.sh setup` (it changes the Proton prefix).
+     If the override is not set, ask the user to install with `out/launcher-cli install` (it changes the Proton prefix).
    - `python3 tools/re/exe_check.py "<game>/bin/x64_dx12/witcher3.exe"` → `RESULT OK`.
      On FAIL, stop and use the `w3-game-update` skill.
-   - Build and install the current tree first (`tools/build.sh`, `tools/install.sh` once they exist).
+   - Build and install the current tree first (`tools/build.sh`, then `out/launcher-cli install`).
 2. **Launch**: `tools/launch/linux.sh run [extra args]` (adds `--launcher-skip -debugscripts`).
    For automated scenarios use `tools/test/ingame.sh <scenario>` once it exists (`docs/test-automation.md`).
 3. **Follow logs** with a timeout, never an open-ended tail:

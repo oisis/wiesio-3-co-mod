@@ -1,5 +1,5 @@
-# Pinned third-party binaries, the only place the pins live. Read by tools/install.sh and tools/install.ps1, built into
-# the launcher (tools/build.sh).
+# Pinned third-party binaries, the only place the pins live. Built into the launcher (tools/build.sh), which fetches
+# and checks them.
 # name version sha256 member destination url
 #   archive:     vendor/<name>-<version>.zip (sha256 is of this zip)
 #   member:      path inside the zip

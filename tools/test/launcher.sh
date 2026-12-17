@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# Level 1: the launcher's install and uninstall (out/launcher-cli, the core Witcher3Coop.exe uses) against a fake
-# release (fake pins, archives and out/) and a fake game dir that already has a dinput8.dll of its own: the cases of
-# tools/test/installer.sh, plus install.ps1 undoing the launcher's install and the other way round (one manifest).
+# Level 1: the launcher's install and uninstall (out/launcher-cli, the core both windows use) against a fake release
+# (fake pins, archives and out/) and a fake game dir that already has a dinput8.dll of its own; then a Steam copy on
+# Linux with its Proton prefix (runtime, mods.settings, the dinput8 override, a running game or Wine).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+export W3C_PROC=$tmp/proc  # the launcher's process list: a game running on this machine is not the test's
+mkdir "$W3C_PROC"
 repo=$tmp/repo game=$tmp/game docs=$tmp/docs
 mkdir -p "$repo/tools" "$repo/vendor" "$repo/out/scripts/sub" "$game/bin/x64_dx12" "$game/mods/modOther" "$docs"
-cp tools/install.ps1 "$repo/tools/"
 # the loader deflated, the bridge stored: both ways a zip member can be
 python3 -I - "$repo/vendor" <<'EOF'
 import sys, zipfile
@@ -36,10 +37,6 @@ echo other >"$game/mods/modOther/x.ws"
 
 snapshot() { (cd "$game" && find . -printf '%y %p\n' | sort && find . -type f -print0 | sort -z | xargs -0 sha256sum); }
 cli() { out/launcher-cli --app "$repo" --pins "$repo/tools/third_party.txt" --docs "$docs" --game "$game" "$@"; }
-ps1() {
-    docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp -v "$tmp:/w" mcr.microsoft.com/powershell \
-        pwsh -NoProfile -File /w/repo/tools/install.ps1 -GameDir /w/game "$@"
-}
 fail() { echo "FAIL launcher: $*"; exit 1; }
 
 before=$(snapshot)
@@ -70,14 +67,6 @@ cli --dry-run install >"$tmp/log" || fail "dry run after install failed"
 cli uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
 [[ $(snapshot) == "$before" ]] || fail "uninstall did not restore the game dir: $(diff <(echo "$before") <(snapshot))"
 
-# one manifest: install.ps1 undoes the launcher's install, the launcher undoes install.ps1's
-cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"
-ps1 -Uninstall >"$tmp/log" || fail "install.ps1 -Uninstall failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$before" ]] || fail "install.ps1 did not undo the launcher's install"
-ps1 >"$tmp/log" || fail "install.ps1 failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$installed" ]] || fail "install.ps1 and the launcher install differently: $(diff <(echo "$installed") <(snapshot))"
-cli uninstall >"$tmp/log" || fail "uninstall of install.ps1's install failed: $(cat "$tmp/log")"
-[[ $(snapshot) == "$before" ]] || fail "the launcher did not undo install.ps1's install"
 
 dll=$game/bin/x64_dx12/dinput8.dll
 # a manifest line outside the game dir: uninstall refuses and touches nothing
@@ -148,4 +137,46 @@ if cli wnb-import "$tmp/downloads/WitcherNativeBridge-old.zip" >"$tmp/log" 2>&1;
 cli wnb-import "$tmp/bridge-copy.zip" >"$tmp/log" || fail "wnb-import failed: $(cat "$tmp/log")"
 cmp -s "$tmp/bridge.zip" "$repo/vendor/bridge-2.0.zip" || fail "wnb-import did not copy the bridge"
 cli status | grep -qx 'wnb      2.0 ready' || fail "status after wnb-import"
+
+# Linux: the game found through Steam (STEAM_ROOT), the VC++ runtime and mods.settings in its Proton prefix
+st=$tmp/steam sgame="$tmp/steam/steamapps/common/The Witcher 3" pfx=$tmp/steam/steamapps/compatdata/292030/pfx
+mkdir -p "$sgame/bin/x64_dx12" "$pfx/drive_c/windows/system32" "$pfx/drive_c/users/steamuser/Documents/The Witcher 3"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$st" >"$st/steamapps/libraryfolders.vdf"
+touch "$st/steamapps/appmanifest_292030.acf"
+echo exe >"$sgame/bin/x64_dx12/witcher3.exe"
+steam_cli() { STEAM_ROOT=$st out/launcher-cli --app "$repo" --pins "$repo/tools/third_party.txt" "$@"; }
+msvcp() {  # $1: minor version of a fake msvcp140.dll 14.x
+    python3 -I -c 'import struct, sys; sys.stdout.buffer.write(bytes(16) + struct.pack("<IIII", 0xFEEF04BD, 0x10000, 14 << 16 | int(sys.argv[1]), 0))' "$1" \
+        >"$pfx/drive_c/windows/system32/msvcp140.dll"
+}
+steam_cli find | grep -qxF "game     $sgame" || fail "find through STEAM_ROOT: $(steam_cli find)"
+if steam_cli install >"$tmp/log" 2>&1; then fail "install without a VC++ runtime in the prefix did not abort"; fi
+grep -q 'protontricks 292030 -q vcrun2022' "$tmp/log" || fail "no protontricks hint: $(cat "$tmp/log")"
+msvcp 38
+if steam_cli install >"$tmp/log" 2>&1; then fail "install with msvcp140 14.38 did not abort"; fi
+msvcp 42
+steam_cli status | grep -qx 'runtime  14.42 ok' || fail "status: runtime in the prefix: $(steam_cli status)"
+printf '[modWitcher3Coop]\nEnabled=false\n' >"$pfx/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings"
+steam_cli status | grep -qx 'override no prefix' || fail "status: override without user.reg: $(steam_cli status)"
+printf 'WINE REGISTRY Version 2\n' >"$pfx/user.reg"
+# a running game (Proton: argv[0] is the Windows path), then Wine still running in the prefix: install refuses
+mkdir "$W3C_PROC/4242"
+printf 'S:\\steamapps\\common\\The Witcher 3\\bin\\x64_dx12\\witcher3.exe\0-debugscripts\0' >"$W3C_PROC/4242/cmdline"
+if steam_cli install >"$tmp/log" 2>&1; then fail "install while the game runs did not abort"; fi
+grep -q 'the game is running' "$tmp/log" || fail "no message for the running game: $(cat "$tmp/log")"
+printf 'wine64-preloader\0' >"$W3C_PROC/4242/cmdline"
+printf 'wineserver\n' >"$W3C_PROC/4242/comm"
+printf 'HOME=/x\0WINEPREFIX=%s/\0' "$pfx" >"$W3C_PROC/4242/environ"
+if steam_cli install >"$tmp/log" 2>&1; then fail "install while Wine runs in the prefix did not abort"; fi
+grep -q 'Wine still runs in' "$tmp/log" || fail "no message for Wine in the prefix: $(cat "$tmp/log")"
+printf 'WINEPREFIX=/sandbox/.local/share/Steam/steamapps/compatdata/292030/pfx/\0' >"$W3C_PROC/4242/environ"  # Flatpak
+if steam_cli install >"$tmp/log" 2>&1; then fail "install while Wine runs in the game's sandboxed prefix did not abort"; fi
+rm -r "${W3C_PROC:?}/4242"
+steam_cli status | grep -qx 'override not set' || fail "status: override: $(steam_cli status)"
+steam_cli install >"$tmp/log" || fail "install into the Steam copy failed: $(cat "$tmp/log")"
+grep -q 'warning: the game has disabled the mod' "$tmp/log" || fail "mods.settings in the prefix not read: $(cat "$tmp/log")"
+grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "install did not set the dinput8 override"
+steam_cli status | grep -qx 'override set' || fail "status: override after install: $(steam_cli status)"
+steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
+grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "uninstall removed the dinput8 override"
 echo "launcher ok"

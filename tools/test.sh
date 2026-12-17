@@ -49,7 +49,6 @@ for t in out/test/*; do
     echo "run $t"
     "$t"
 done
-tools/test/installer.sh
 tools/test/launcher.sh
 tools/test/launcher-wine.sh
 tools/test/report.sh

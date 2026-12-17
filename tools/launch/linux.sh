@@ -2,14 +2,13 @@
 # Launch The Witcher 3 (Steam, Proton) with witcher3-coop. Linux desktop and Steam Deck.
 #
 #   linux.sh paths            show detected Steam, game and prefix paths
-#   linux.sh setup            one-time: dinput8=native,builtin override in the game's Proton prefix
-#   linux.sh unsetup          remove that override
 #   linux.sh run [args...]    start the game: --launcher-skip -debugscripts + extra args
 #   linux.sh logs             follow script, plugin and ASI loader logs
 #   linux.sh report           write witcher3-coop-report-<time>.txt here: the mod's log lines, without the relay
 #                             address, IPv4 addresses or your user name (the session code is never logged)
 #
 # Env: STEAM_ROOT (Steam dir) overrides auto-detection.
+# Installing (with the dinput8=native,builtin override in the Proton prefix): Witcher3Coop or out/launcher-cli install.
 # Background: docs/re/runtime-and-platforms.md (section 1.1, 1.2).
 set -euo pipefail
 
@@ -50,41 +49,19 @@ steam_cmd() {
     fi
 }
 
-protontricks_cmd() {
-    if command -v protontricks >/dev/null; then protontricks "$@"
-    elif flatpak info com.github.Matoking.protontricks >/dev/null 2>&1; then flatpak run com.github.Matoking.protontricks "$@"
-    else die "protontricks not found (Arch: pacman -S protontricks, Steam Deck: install it from Discover)"
-    fi
-}
-
 override_set() { grep -q '^"dinput8"="native,builtin"' "$PREFIX/user.reg" 2>/dev/null; }  # ponytail: not scoped to the [DllOverrides] section
 
 cmd_paths() {
     printf '%-10s %s\n' steam "$STEAM_ROOT" library "$LIBRARY" game "$GAME_DIR" prefix "$PREFIX" docs "$DOCS"
-    printf '%-10s %s\n' override "$(override_set && echo set || echo 'not set (run: setup)')"
+    printf '%-10s %s\n' override "$(override_set && echo set || echo 'not set (the install sets it)')"
     printf '%-10s %s\n' loader "$([[ -f $BIN/dinput8.dll ]] && echo present || echo missing)"
     printf '%-10s %s\n' mod "$([[ -d $GAME_DIR/mods/modWitcher3Coop ]] && echo present || echo missing)"
-}
-
-cmd_setup() {
-    [[ -d $PREFIX ]] || die "no Proton prefix at $PREFIX, start the game once from Steam first"
-    override_set && { echo "dinput8 override already set"; return; }
-    protontricks_cmd -c 'wine reg add "HKCU\Software\Wine\DllOverrides" /v dinput8 /d native,builtin /f' "$APP_ID"
-    # wineserver writes user.reg a few seconds after protontricks returns
-    for _ in {1..15}; do override_set && { echo "dinput8 override set"; return; }; sleep 1; done
-    die "override not visible in user.reg after 15 s, check protontricks output"
-}
-
-cmd_unsetup() {
-    override_set || { echo "dinput8 override not set"; return; }
-    protontricks_cmd -c 'wine reg delete "HKCU\Software\Wine\DllOverrides" /v dinput8 /f' "$APP_ID"
-    echo "dinput8 override removed"
 }
 
 cmd_run() {
     # Without a running client, "steam -applaunch" starts Steam in the foreground and blocks.
     pgrep -x steam >/dev/null || die "start Steam first"
-    override_set || echo "warning: dinput8 override not set, ASI plugins will not load (run: setup)" >&2
+    override_set || echo "warning: dinput8 override not set, ASI plugins will not load (install the mod again)" >&2
     [[ -f $BIN/dinput8.dll ]] || echo "warning: ASI loader missing in $BIN" >&2
     [[ -d $GAME_DIR/mods/modWitcher3Coop ]] || echo "warning: mod not installed in $GAME_DIR/mods" >&2
     steam_cmd -applaunch "$APP_ID" "${DEFAULT_ARGS[@]}" "$@"
@@ -144,16 +121,14 @@ redact() {
     done <<<"${1:-}"
     script+="s/$re/x.x.x.x/g; s#([\\/])home[\\/][^\\/ ]+#\\1home\\1USER#g"
     user=$(id -un 2>/dev/null || true)
-    [[ -n $user ]] && script+="; s#([\\/])${user//./\\.}([\\/])#\\1USER\\2#g"  # a whole path component only
+    [[ -n $user ]] && script+="; s#([\\/])${user//./\\.}([\\/\"[:space:]]|$)#\\1USER\\2#g"  # a whole path component only
     sed -E "$script"
 }
 
 case ${1:-} in
     paths)   cmd_paths ;;
-    setup)   cmd_setup ;;
-    unsetup) cmd_unsetup ;;
     run)     shift; cmd_run "$@" ;;
     logs)    cmd_logs ;;
     report)  cmd_report ;;
-    *)       sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+    *)       sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

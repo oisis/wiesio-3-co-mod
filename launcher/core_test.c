@@ -106,6 +106,79 @@ static void test_pins(void)
     assert(strstr(g_pins_bad, "bad destination") != NULL);
 }
 
+static void test_prefix(void) /* Proton's prefix next to a Steam library's game folder; none for other folders */
+{
+    char game[SYS_PATH], p[SYS_PATH], want[SYS_PATH];
+    put_text("lib/steamapps/common/The Witcher 3/x", "");
+    put_text("lib/steamapps/compatdata/292030/pfx/x", "");
+    put_text("heroic/The Witcher 3/x", "");
+    snprintf(want, sizeof want, "%s/lib/steamapps/compatdata/292030/pfx", g_tmp);
+    assert(proton_prefix(join(game, g_tmp, "lib/steamapps/common/The Witcher 3"), p) && strcmp(p, want) == 0);
+    assert(proton_prefix(join(game, g_tmp, "lib/steamapps/common/The Witcher 3//"), p) && strcmp(p, want) == 0);
+    assert(!proton_prefix(join(game, g_tmp, "heroic/The Witcher 3"), p));
+    assert(!proton_prefix("The Witcher 3", p));
+    assert(runtime_dll(join(game, g_tmp, "lib/steamapps/common/The Witcher 3"), p) &&
+           strcmp(p, strcat(want, "/drive_c/windows/system32/msvcp140.dll")) == 0);
+}
+
+/* user.reg as wineserver writes it: the section with a time line, without the section, with another value, set */
+static void test_override(void)
+{
+    static const char head[] = "WINE REGISTRY Version 2\n\n[Software\\\\Wine\\\\Fonts] 1797543052\n#time=1dd8e\n\"a\"=\"b\"\n\n";
+    static const char sect[] = "[Software\\\\Wine\\\\DllOverrides] 1797543052\n#time=1dd8e\n\"*msvcp140\"=\"native,builtin\"\n\n";
+    static const char set[] = "\"dinput8\"=\"native,builtin\"";
+    char pfx[SYS_PATH], p[SYS_PATH], text[600];
+    join(pfx, g_tmp, "lib/steamapps/compatdata/292030/pfx");
+    join(p, pfx, "user.reg");
+    assert(override_state(pfx) == -1); /* no user.reg yet */
+
+    snprintf(text, sizeof text, "%s%s[Software\\\\Wine\\\\X] 1\n", head, sect);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text);
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    char *got = read_file(p, NULL), want[700];
+    snprintf(want, sizeof want, "%s[Software\\\\Wine\\\\DllOverrides] 1797543052\n#time=1dd8e\n%s\n\"*msvcp140\"=\"native,builtin\"\n\n[Software\\\\Wine\\\\X] 1\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+    got = read_file(join(text, pfx, "user.reg.w3c-backup"), NULL);
+    assert(got != NULL && strstr(got, set) == NULL);
+    free(got);
+    assert(set_override(pfx) == CORE_OK && override_state(pfx) == 1); /* again: replaced in place, not added twice */
+    got = read_file(p, NULL);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", head); /* no section: a new one at the end */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s\n[Software\\\\Wine\\\\DllOverrides]\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    snprintf(text, sizeof text, "%s[Software\\\\Wine\\\\DllOverrides] 1\n\"dinput8\"=\"builtin\"\n", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* another value, no time line, at the end */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s[Software\\\\Wine\\\\DllOverrides] 1\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    snprintf(text, sizeof text, "%s[software\\\\wine\\\\dlloverrides] 1\n#time=1\n#class=\"x\"\n\"DINPUT8\"=\"builtin\"\n", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* another case, two # lines: the key replaced */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s[software\\\\wine\\\\dlloverrides] 1\n#time=1\n#class=\"x\"\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
+    snprintf(text, sizeof text, "%s[Software\\\\Wine\\\\DllOverrides] 1", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* the header is the last line, no newline */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s\n%s\n", text, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+}
+
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
 {
     static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
@@ -135,6 +208,24 @@ static void test_texts(void) /* every language has every text, and the same prin
     }
 }
 
+static void test_ui_status(void) /* the status lines both windows show */
+{
+    const char *const *T = UI_TEXT[L_EN];
+    struct core_status st = {.exe = 1, .runtime = -1, .wnb = 1, .override = 0};
+    int state[S_COUNT];
+    char text[S_COUNT][512];
+    snprintf(st.installed, sizeof st.installed, "%s", W3C_VERSION);
+    ui_status(T, 1, 1, &st, state, text);
+    assert(state[S_RUNTIME] == NEUTRAL && strcmp(text[S_RUNTIME], T[T_RT_NONE]) == 0);
+    assert(state[S_MOD] == BAD && strstr(text[S_MOD], "Proton does not load it") != NULL);
+    st.override = -1; /* Windows */
+    ui_status(T, 1, 0, &st, state, text);
+    assert(state[S_MOD] == GOOD && strcmp(text[S_GAME], T[T_GAME_OTHER]) == 0);
+    ui_status(T, 0, 0, &st, state, text);
+    assert(state[S_GAME] == BAD && text[S_MOD][0] == '\0');
+    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING);
+}
+
 int main(void)
 {
     snprintf(g_tmp, sizeof g_tmp, "%s/launcher_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -143,8 +234,11 @@ int main(void)
     test_epic();
     test_versions();
     test_pins();
+    test_prefix();
+    test_override();
     test_read_text();
     test_texts();
+    test_ui_status();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

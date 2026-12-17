@@ -1,6 +1,6 @@
-/* witcher3-coop launcher: everything except the window. Shared by the Windows window (win.c) and the command-line
- * build the tests use (cli.c). Install and uninstall do exactly what tools/install.ps1 does, with the same manifest,
- * so either one can undo the other. */
+/* witcher3-coop launcher: everything except the window. Shared by the Windows window (win.c), the Linux window
+ * (gtk.c) and the command line (cli.c). Install and uninstall keep the manifest format of the retired
+ * tools/install.sh and install.ps1, so an install made by them is undone here. */
 #ifndef CORE_H
 #define CORE_H
 
@@ -52,6 +52,8 @@ struct core_status {
     int wnb;           /* 1 archive ready, 0 missing, -1 not the pinned file */
     char installed[32]; /* version of the installed mod, "" not installed, "?" installed, version unknown */
     int disabled;      /* the game disabled the mod in mods.settings */
+    int override;      /* dinput8 override in the Proton prefix: 1 set, 0 not set, -2 a Steam copy on Linux whose
+                          prefix the game's first start has not made yet, -1 not ours to set (Windows, Heroic) */
 };
 void core_status(const char *game, struct core_status *st);
 

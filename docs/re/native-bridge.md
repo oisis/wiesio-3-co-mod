@@ -57,7 +57,7 @@ void     WNB_ReturnNameFromString(void *frame, void *result, const wchar_t *valu
 - M1 source (owner decision 2026-12-13): the separate Nexus mod 13743
   <https://www.nexusmods.com/witcher3/mods/13743>, file "Witcher Native Bridge API - Remastered" (named in the
   WitcherOnline client setup guide), downloaded by hand into `vendor/`. `tools/third_party.txt` pins its sha256
-  without a URL; `tools/install.sh` only verifies it. Which WNB commit that build comes from is UNKNOWN.
+  without a URL; the launcher only verifies it. Which WNB commit that build comes from is UNKNOWN.
 - The WitcherOnline package (Nexus 11590, 5.02) does **not** contain the bridge: it ships only
   `bin/x64_dx12/WitcherOnlineClient.asi`, which imports `WNB_*` from `WitcherNativeBridge.asi` (`objdump -p`). VERIFIED.
 - Planned source, once the project has a GitHub repo: build WNB `master` with MSVC in GitHub Actions

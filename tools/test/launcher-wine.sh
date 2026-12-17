@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Level 1: the launcher's Windows build (out/launcher-cli.exe, the core of Witcher3Coop.exe) under wine: the game found
 # in Steam, then GOG, then Epic, each with a candidate on a drive that is gone listed first (two tester bugs were
-# exactly that); an install and uninstall in folders with non-ASCII names; a report in Documents. Skipped without wine.
+# exactly that); an install and uninstall in folders with non-ASCII names; a report in Documents; the Linux build's
+# dinput8 override read back by Wine. Skipped without wine.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 command -v wine >/dev/null || { echo "SKIP launcher under wine: wine is not installed"; exit 0; }
 tmp=$(mktemp -d)
+export W3C_PROC=$tmp/proc  # the launcher's process list: a game running on this machine is not the test's
+mkdir -p "$W3C_PROC"
 trap 'wineserver -k 2>/dev/null || true; rm -rf "$tmp"' EXIT
 # Its own HOME: wine links the prefix's Documents to the real home's, and the report must not land there
 mkdir -p "$tmp/home"
@@ -84,8 +87,30 @@ grep -q '^runtime  [0-9]' "$tmp/log" || fail "status: no runtime version from Sy
 cli "${args[@]}" uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
 [[ $(snapshot) == "$before" ]] || fail "uninstall did not restore the game dir"
 
-# the report goes to Documents\The Witcher 3
+# the report goes to Documents\The Witcher 3; crash info from AppData (a dump time in 100 ns steps: as stat %y shows it)
+user=$WINEPREFIX/drive_c/users/$(id -un)
+mkdir -p "$user/AppData/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123" "$user/AppData/Roaming/The Witcher 3"
+dump=$user/AppData/Local/REDEngine/ReportQueue/Witcher3_20261217_101500123/Witcher3.dmp
+printf 'dump' >"$dump" && touch -d '2026-12-17 11:15:00.123456700' "$dump"
+printf '{"Data": {"postMortem": {"crashVisitId": "visit-4242", "timeCrash": "2026-12-17T10:15:00Z", "isOom": true}}}' \
+    >"$user/AppData/Roaming/The Witcher 3/CrashInfo.json"
 cli "${args[@]}" report >"$tmp/log" || fail "report failed: $(cat "$tmp/log")"
-ls "$WINEPREFIX"/drive_c/users/"$(id -un)"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt >/dev/null 2>&1 ||
-    fail "no report in Documents: $(cat "$tmp/log")"
+report=$(ls "$user"/Documents/The\ Witcher\ 3/witcher3-coop-report-*.txt 2>/dev/null) || fail "no report in Documents: $(cat "$tmp/log")"
+for want in "Witcher3_20261217_101500123 $(stat -c '%s bytes, %y' "$dump")" '"timeCrash": "2026-12-17T10:15:00Z"' '"isOom": true'; do
+    grep -qxF "$want" <(tr -d '\r' <"$report") || fail "missing '$want' in $report"
+done
+! grep -q visit-4242 "$report" || fail "crashVisitId in $report"
+
+# Linux: the native launcher's install writes the dinput8 override into a real prefix's user.reg, and Wine reads it
+sl=$tmp/steam-linux
+mkgame "$sl/steamapps/common/The Witcher 3"
+mkdir -p "$sl/steamapps/compatdata/292030"
+ln -s "$WINEPREFIX" "$sl/steamapps/compatdata/292030/pfx"
+touch "$sl/steamapps/appmanifest_292030.acf"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$sl" >"$sl/steamapps/libraryfolders.vdf"
+wineserver -w
+STEAM_ROOT=$sl out/launcher-cli --app "$repo" --pins "$repo/pins.txt" install >"$tmp/log" ||
+    fail "Linux install into a Wine prefix failed: $(cat "$tmp/log")"
+wine reg query 'HKCU\Software\Wine\DllOverrides' /v dinput8 2>/dev/null | grep -q 'native,builtin' ||
+    fail "Wine does not read the dinput8 override the launcher wrote"
 echo "launcher-wine ok"

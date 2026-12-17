@@ -11,8 +11,8 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 
 | Level | What | Needs the game | Time | Tool |
 |---|---|---|---|---|
-| 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target | no | seconds | `tools/test.sh` |
-| 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux; `tools/install.ps1` in the PowerShell container against a fake game dir (`tools/test/installer.sh`); the launcher's core through its Linux CLI with the same cases and against `install.ps1` (`tools/test/launcher.sh`), its parsers (`launcher_test`), its Windows build under wine when wine is installed: store detection, wide paths (`tools/test/launcher-wine.sh`); the launch scripts' `report` against fake logs (`tools/test/report.sh`) | no | seconds | `tools/test.sh` |
+| 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target (the GTK window when GTK 3 development files are installed) | no | seconds | `tools/test.sh` |
+| 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux; the launcher's core through its Linux CLI against a fake release and game dir, a fake Steam library with its Proton prefix and a fake process list (`tools/test/launcher.sh`), its parsers, `user.reg` edits and status lines (`launcher_test`), its Windows build under wine when wine is installed: store detection, wide paths, and the Linux build's dinput8 override read back by Wine (`tools/test/launcher-wine.sh`); the launch scripts' `report` against fake logs (`tools/test/report.sh`) | no | seconds | `tools/test.sh` |
 | 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` |
 | 3 Script compile | the game compiles our `.ws` files and logs our build marker | yes | ~1 min (the harness skips the intro movies with Space; ~4–5 min without `/dev/uinput`) | `tools/test/ingame.sh compile` |
 | 4 In-game scenarios | the mod runs a scripted scenario in a real game against the relay and fakeclients, logs PASS/FAIL, quits | yes | 1–2 min each (main menu after ~10 s; +3 min if the intro movies play) | `tools/test/ingame.sh <scenario>` |
@@ -83,8 +83,7 @@ Rules:
 | `client/` plugin | queue and protocol glue (built natively, no Windows calls) | fakeclient talks to the relay the same way the plugin does | `smoke`, `connect` |
 | `scripts/` | — | — | compile check, all in-game scenarios |
 | `tools/launch/` | shellcheck, PowerShell parse | — | used by level 3–4 harness |
-| `tools/install.ps1` | dry run, install, re-install, uninstall back to byte-identical, wrong sha256, missing archive (`installer.sh`) | — | manual: release scenario A on real Windows |
-| `launcher/` | the `installer.sh` cases and cross-install with `install.ps1` (`launcher.sh`), report (`report.sh`), parsers and texts (`launcher_test`), Steam/GOG/Epic with missing drives under wine (`launcher-wine.sh`) | — | manual: release scenario A with `Witcher3Coop.exe` on real Windows |
+| `launcher/` | dry run, install, re-install, uninstall back to byte-identical, foreign backups, bad manifest lines, wrong sha256, missing archive, Proton prefix, override, running game or Wine (`launcher.sh`), report (`report.sh`), parsers, `user.reg` and texts (`launcher_test`), Steam/GOG/Epic with missing drives and the override under wine (`launcher-wine.sh`); the GTK window by a headless screenshot when the window changes | — | manual: release scenario A with `Witcher3Coop.exe` on real Windows and `Witcher3Coop` on Linux and the Steam Deck |
 
 ## Network conditions
 

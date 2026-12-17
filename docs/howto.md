@@ -59,7 +59,7 @@ Tools per task:
 | Task | Needs |
 |---|---|
 | Build | Linux with bash and Zig (the version is in [CLAUDE.md](../CLAUDE.md#toolchain-and-commands)) |
-| Install on Linux or Steam Deck | Steam with Proton, `protontricks` (Arch: `pacman -S protontricks`; Steam Deck: from Discover), `unzip`, `sha256sum`, `python3`, `curl` |
+| Install on Linux or Steam Deck | Steam with Proton, GTK 3 for the window (else `out/launcher-cli`), `curl`; `protontricks` only for the VC++ runtime (Arch: `pacman -S protontricks`; Steam Deck: from Discover) |
 | Install on Windows | Windows PowerShell, which comes with Windows |
 | Relay | a machine with Docker that all players can reach, normally on a public IPv4 address |
 
@@ -178,7 +178,13 @@ New-NetFirewallRule -DisplayName "witcher3-coop relay" -Direction Inbound -Proto
 
 ## Install the mod
 
-Close the game first. The installer:
+Close the game first, start the launcher in the unpacked release (`Witcher3Coop.exe` on Windows, `Witcher3Coop` on
+Linux and the Steam Deck) and press Install / Update. Its window finds the game, shows what is missing, helps you get
+WitcherNativeBridge from Nexus Mods (it opens the page and takes the zip from your Downloads folder or the file you
+choose, checking its sha256), and has Install / Update, Uninstall, Play and "Report a problem". The window is in
+English or Polish (Polish on a Polish system).
+
+Install:
 
 - checks the VC++ runtime and the sha256 of every third-party archive before it changes anything;
 - downloads the Ultimate ASI Loader into `vendor/` if it is not there;
@@ -190,73 +196,48 @@ Close the game first. The installer:
   - `mods/modWitcher3Coop/content/scripts/` (our scripts)
 - moves any file it would overwrite aside as `<file>.w3c-backup`, for example an existing `dinput8.dll`;
 - records every file, folder and backup in `witcher3-coop.install` in the game folder. Uninstall works from that file
-  alone and puts the backups back.
+  alone and puts the backups back. Installs made by the old `tools/install.sh` and `tools/install.ps1` (0.11.0 and
+  earlier) use the same file, so the launcher uninstalls them too;
+- on Linux, sets `dinput8=native,builtin` in the game's Proton prefix (`user.reg`, the old file kept as
+  `user.reg.w3c-backup`), so that Wine loads the ASI loader. Uninstall leaves that setting: without the loader's
+  `dinput8.dll` Wine uses its own.
 
-Running the installer again first uninstalls the old copy, so it never backs up its own files. It also warns when the
-game has disabled the mod in `mods.settings` (see [Troubleshooting](#the-mod-does-nothing)).
+Installing again first uninstalls the old copy, so it never backs up its own files. It also warns when the game has
+disabled the mod in `mods.settings` (see [Troubleshooting](#the-mod-does-nothing)). It refuses to run while the game
+is running.
 
 ### Install on Linux and Steam Deck
 
+A Steam copy and its Proton prefix (`<library>/steamapps/compatdata/292030/pfx`) are found the same way
+`tools/launch/linux.sh paths` finds them. Start the game once from Steam before the first install: until then the
+prefix does not exist, the runtime check is skipped and the override cannot be set, and the launcher says so. For a
+copy outside Steam (Heroic, Lutris), press Browse; the launcher then has no prefix and you set
+`WINEDLLOVERRIDES=dinput8=n,b` for the game in that launcher yourself, and start the game there (Play is only for
+the Steam copy).
+
+`Witcher3Coop` needs GTK 3, which most desktops have. Whether SteamOS has it is not verified yet. Without it, use the
+command line from the unpacked folder:
+
 ```bash
-tools/install.sh --dry-run      # show what would change, change nothing
-tools/install.sh                # install
+out/launcher-cli status              # what was found and what is missing
+out/launcher-cli --dry-run install   # show what would change, change nothing
+out/launcher-cli install
+out/launcher-cli --game "$HOME/Games/The Witcher 3" install   # a copy outside Steam
 ```
 
-The installer finds the Steam game folder and Proton prefix the same way `tools/launch/linux.sh paths` does. For a
-copy somewhere else, set `GAME_DIR` (and `PREFIX` for the runtime check):
-
-```bash
-GAME_DIR="$HOME/Games/The Witcher 3" PREFIX="$HOME/Games/prefix/pfx" tools/install.sh --dry-run
-```
-
-With `GAME_DIR` set and no `PREFIX`, the VC++ runtime check is skipped.
-
-On a Steam Deck, do this in Desktop Mode with the repository (including `out/` and `vendor/`) copied to the Deck.
-That the Deck has every tool the installer needs is not verified yet; the installer stops and names any that are
-missing.
+On a Steam Deck, do this in Desktop Mode.
 
 ### Install on Windows
 
-The simplest way is to double-click `Witcher3Coop.exe` in the unpacked release. Its window finds the game (Steam, GOG, Epic, or
-the folder you pick with Browse), shows what is missing, helps you get WitcherNativeBridge from Nexus Mods (it opens the
-page and takes the zip from your Downloads folder or the file you choose, checking its sha256), and has Install /
-Update, Uninstall, Play and "Report a problem". It installs exactly what `tools\install.ps1` installs, with the same
-backups and the same `witcher3-coop.install` manifest, so either one can uninstall the other. A game folder under
-`Program Files` (GOG's and Epic's defaults) needs administrator rights: the launcher offers to restart itself as
-administrator. The window is in English or Polish (Polish on a Polish Windows).
+A game folder under `Program Files` (GOG's and Epic's defaults) needs administrator rights: the launcher offers to
+restart itself as administrator. It looks for the game in this order: Steam (its registry entry and library list), GOG
+(the `GOG.com\Games` registry keys that GOG's installers and Galaxy write), Epic (the launcher's manifests in
+`%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`). The first folder that holds `bin\x64_dx12\witcher3.exe` wins.
+GOG Galaxy's usual folder is under `C:\Program Files (x86)\GOG Galaxy\Games\`; Epic installs where you told its
+launcher to. If you are not sure, find `witcher3.exe`: the game folder is the one that contains its `bin` folder.
 
-The scripts below do the same from a command prompt.
-
-Use the unpacked release, or copy the repository folder with `out\` and `vendor\` to the PC (see [On Windows](#on-windows)). Put the
-WitcherNativeBridge zip at `vendor\wnb-2.0.2.zip` (the name from [What you need](#what-you-need)).
-
-Steam copy: double-click `tools\install.cmd`. The window stays open so you can read the result.
-
-From a command prompt in the repository folder, dry run first:
-
-```bat
-tools\install.cmd -DryRun
-tools\install.cmd
-```
-
-A copy the installer cannot find, or one of several copies: give the game folder, the one that holds
-`bin\x64_dx12\witcher3.exe`:
-
-```bat
-tools\install.cmd -DryRun -GameDir "D:\Games\The Witcher 3"
-tools\install.cmd -GameDir "D:\Games\The Witcher 3"
-```
-
-The installer and the launch script look for the game in this order: Steam (its registry entry and library list),
-GOG (the `GOG.com\Games` registry keys that GOG's installers and Galaxy write), Epic (the launcher's manifests in
-`%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`). The first folder that holds `bin\x64_dx12\witcher3.exe`
-wins. GOG Galaxy's usual folder is under `C:\Program Files (x86)\GOG Galaxy\Games\`; Epic installs where you told
-its launcher to. If you are not sure, find
-`witcher3.exe`: the game folder is the one that contains its `bin` folder.
-
-`install.cmd` runs `tools\install.ps1` with the execution policy bypassed for that one run. You can also call
-`install.ps1` directly in PowerShell with the same switches: `-DryRun`, `-Uninstall`, `-GameDir <folder>`. The
-installer refuses to run while the game is running.
+`out\launcher-cli.exe` is not in the release zip; a build (`tools/build.sh`) makes it, with the same commands as
+`out/launcher-cli` above.
 
 ## Use your own relay (optional)
 
@@ -285,26 +266,26 @@ Two other names in that folder are for the automated tests: `witcher3-coop.test`
 
 ## Launch the game
 
-The launch scripts start the game with `--launcher-skip -debugscripts`. The first skips the REDlauncher window. The
+Play in the launcher and the launch scripts start the game with `--launcher-skip -debugscripts`. The first skips the REDlauncher window. The
 second makes the game write the script log, which you need to check that the mod loaded. The first start after an
 install takes longer while the game compiles the scripts.
 
 ### Launch on Linux
 
-Start Steam first. Then, in the repository:
+Play in `Witcher3Coop` starts the game through Steam (`steam -applaunch 292030 --launcher-skip -debugscripts`, or the
+Steam flatpak). Steam starts first if it is not running. The script does the same from a terminal, with Steam
+running:
 
 ```bash
-tools/launch/linux.sh paths     # what was detected: Steam, game, prefix, Documents, loader, mod
-tools/launch/linux.sh setup     # once: make Proton load the ASI loader (dinput8=native,builtin)
+tools/launch/linux.sh paths     # what was detected: Steam, game, prefix, Documents, override, loader, mod
 tools/launch/linux.sh run       # start the game through Steam
 tools/launch/linux.sh logs      # follow the script and plugin logs
 tools/launch/linux.sh report    # write witcher3-coop-report-<time>.txt to send after a test
 ```
 
-`setup` adds a `dinput8` DLL override to the game's Proton prefix with protontricks. Without it Wine uses its own
-`dinput8` and no ASI plugin loads. `run` warns when the override, the loader or the mod is missing. Extra game arguments
-go after `run`. `STEAM_ROOT` overrides where the script looks for Steam. `tools/launch/linux.sh unsetup` removes the
-override again.
+Without the `dinput8` override that the install sets in the prefix, Wine uses its own `dinput8` and no ASI plugin
+loads. `run` warns when the override, the loader or the mod is missing. Extra game arguments go after `run`.
+`STEAM_ROOT` overrides where the launcher and the script look for Steam.
 
 The script handles the Steam copy. For GOG or Epic copies under Heroic, Lutris or umu, see
 [runtime-and-platforms.md, section 1.3](re/runtime-and-platforms.md#13-linux-gog-and-epic-copies); none of that is
@@ -312,8 +293,8 @@ scripted or tested.
 
 ### Launch on Steam Deck
 
-In Desktop Mode run `tools/launch/linux.sh setup` once, as on Linux. The override stays in the prefix and also
-applies in Game Mode. In Desktop Mode `tools/launch/linux.sh run` works as on Linux.
+Install in Desktop Mode, as on Linux. The override stays in the prefix and also applies in Game Mode. In Desktop Mode
+Play in `Witcher3Coop` and `tools/launch/linux.sh run` work as on Linux.
 
 In Game Mode you start the game from the library. To get the same arguments, set the game's launch options in Steam
 to `--launcher-skip -debugscripts`. That this loads the mod in Game Mode is not verified on a Deck yet. More:
@@ -340,9 +321,10 @@ tools\launch\windows.cmd report
 `paths` shows the game folder, the store, the Documents folder and whether the loader and the mod are there. Extra
 game arguments go after `run`. `logs` follows only the first log it finds (the script log if it exists). `report` writes
 `witcher3-coop-report-<time>.txt` (Linux: in the current folder; Windows: in `Documents\The Witcher 3`, shown in
-Explorer): the plugin and ASI loader logs, the mod's lines of the script
+Explorer; "Report a problem" in the launcher: in `Documents/The Witcher 3`, on Linux the one in the Proton prefix): the plugin and ASI loader logs, the mod's lines of the script
 log and `mods.settings`, with the relay address, IPv4 addresses and your user name replaced. The session code is never
-logged, and the ini is not included.
+logged, and the ini is not included. The report also lists the game's newest crash report folders and the last crash's
+time, place and version; the crash dumps and the copy of the save that the game keeps with each crash are never in it.
 
 Starting from Steam, GOG Galaxy or the Epic launcher with the usual Play button is not verified on Windows yet.
 Without `-debugscripts` there is no script log either way. If you try it, put `--launcher-skip -debugscripts` in the
@@ -489,13 +471,13 @@ care about.
 Check, in this order:
 
 1. No plugin log: the ASI loader did not load. On Linux, run `tools/launch/linux.sh paths`: `override` must
-   say `set` and `loader` must say `present`; run `setup` if not. On Windows, check that `bin\x64_dx12\dinput8.dll`
+   say `set` and `loader` must say `present`; install again if not (the launcher's status line says the same). On Windows, check that `bin\x64_dx12\dinput8.dll`
    exists. Another mod that brings its own `dinput8.dll` gets backed up as `dinput8.dll.w3c-backup` by our installer.
 2. The plugin log ends after `exe mismatch`: see [the game build is not supported](#the-game-build-is-not-supported).
 3. `bridge failed: ...` in the plugin log, or the game closes about 2 s after start: WitcherNativeBridge is
-   missing or the VC++ runtime is older than 14.40. Run the installer again: it checks both.
+   missing or the VC++ runtime is older than 14.40. Install again: it checks both.
 4. No `W3C-BUILD` in `scriptslog.txt`. No `scriptslog.txt` at all means the game was started without
-   `-debugscripts`; use the launch script. With a log but no `W3C-BUILD`, the game has disabled the mod. Open
+   `-debugscripts`; use Play in the launcher or the launch script. With a log but no `W3C-BUILD`, the game has disabled the mod. Open
    `mods.settings` (next to `scriptslog.txt`). If it has a `[modWitcher3Coop]` section (any case) with
    `Enabled=false`, the game turned the mod off after a script compile failure. It stays off even after the cause is
    fixed: delete that section, or the whole file, and start again. The usual cause is a missing bridge (step 3). Other
@@ -558,27 +540,13 @@ SmartScreen may also warn about the `.cmd` files from a downloaded folder.
 
 ## Uninstall
 
-The uninstall reads `witcher3-coop.install`, removes what the installer added, puts the `.w3c-backup` files back and
-removes the folders it created, if they are empty.
+Press Uninstall in the launcher (or `out/launcher-cli uninstall`, `--dry-run` first to see what would change). It reads
+`witcher3-coop.install`, removes what the install added, puts the `.w3c-backup` files back and removes the folders it
+created, if they are empty.
 
-Linux and Steam Deck:
-
-```bash
-tools/install.sh --dry-run --uninstall     # show what would change
-tools/install.sh --uninstall
-tools/launch/linux.sh unsetup              # optional: remove the dinput8 override from the prefix
-```
-
-Windows:
-
-```bat
-tools\install.cmd -DryRun -Uninstall
-tools\install.cmd -Uninstall
-```
-
-Add `-GameDir "<folder>"` when the installer needed it.
-
-Not removed: your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
+Not removed: the `dinput8` override in the Proton prefix (to drop it, delete the `"dinput8"="native,builtin"` line under
+`[Software\\Wine\\DllOverrides]` in its `user.reg` with the game closed; `user.reg.w3c-backup` is the whole file from
+before the install, so restoring it also undoes later changes), your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
 entry and the game's compiled script cache (`content/content0/x64.final.redscripts`, which the game rebuilds). Delete
 the ini by hand if you no longer need it. Saves made with the mod should load without it; release scenario A4 in
 [release-testing.md](release-testing.md) checks that.

@@ -1,5 +1,6 @@
-/* witcher3-coop launcher core: see core.h. Install, uninstall and the report follow tools/install.ps1 and
- * tools/launch/windows.ps1 line by line; a change there must be made here too until Phase 2 retires the scripts. */
+/* witcher3-coop launcher core: see core.h. The only install implementation (tools/install.sh and install.ps1 were
+ * retired after 0.11.0; their manifest format stays). Detection and the report follow tools/launch/windows.ps1 and
+ * linux.sh, which still launch and report from a terminal: a change to detection or the report goes into both. */
 #include "core.h"
 
 #include <stdarg.h>
@@ -361,7 +362,7 @@ static struct pin g_pin[MAX_PINS];
 static int g_pins;
 static char g_pins_bad[600]; /* why the pins cannot be used, "" when they can */
 
-/* a game-dir path from the manifest or the pins: relative, '/' only, no '.' or '..' segment (install.ps1 Test-Rel) */
+/* a game-dir path from the manifest or the pins: relative, '/' only, no '.' or '..' segment */
 static int test_rel(const char *rel)
 {
     if (rel == NULL || rel[0] == '\0' || rel[0] == '/' || strchr(rel, '\\') != NULL ||
@@ -452,13 +453,145 @@ void core_init(const char *app_dir, const char *pins, const char *docs, core_log
     parse_pins(pins ? pins : core_pins_builtin);
 }
 
-static const char *docs_dir(void)
+/* The Proton prefix of a Steam copy on Linux: <library>/steamapps/compatdata/292030/pfx for the game folder
+ * <library>/steamapps/common/The Witcher 3. Returns 0 for any other folder (Windows, Heroic, Lutris). */
+static int proton_prefix(const char *game, char *out)
+{
+    char p[SYS_PATH];
+    if (sys_runtime_dll(p, sizeof p)) { /* Windows, also on a library Linux shares (dual boot) */
+        return 0;
+    }
+    snprintf(p, sizeof p, "%s", game);
+    for (int up = 0; up < 2; up++) { /* the game folder's name, then common */
+        size_t n = strlen(p);
+        while (n > 1 && p[n - 1] == '/') {
+            p[--n] = '\0';
+        }
+        char *slash = strrchr(p, '/');
+        if (slash == NULL || (up == 1 && strcmp(slash + 1, "common") != 0)) {
+            return 0;
+        }
+        *slash = '\0';
+    }
+    return snprintf(out, SYS_PATH, "%s/compatdata/" CORE_APP_ID "/pfx", p) < SYS_PATH && sys_is_dir(out);
+}
+
+/* Documents/The Witcher 3: --docs, Windows' own, or the Proton prefix's; "" when there is none */
+static const char *docs_dir(const char *game)
 {
     static char dir[SYS_PATH];
+    char pfx[SYS_PATH];
     if (g_docs[0] != '\0') {
         return g_docs;
     }
-    return sys_docs_dir(dir, sizeof dir) ? dir : "";
+    if (sys_docs_dir(dir, sizeof dir)) {
+        return dir;
+    }
+    return proton_prefix(game, pfx) ? join(dir, pfx, "drive_c/users/steamuser/Documents/The Witcher 3") : "";
+}
+
+/* msvcp140.dll the game loads: Windows' own or the Proton prefix's. Returns 0 when there is none to check. */
+static int runtime_dll(const char *game, char *out)
+{
+    char pfx[SYS_PATH];
+    return sys_runtime_dll(out, SYS_PATH) ||
+           (proton_prefix(game, pfx) && join(out, pfx, "drive_c/windows/system32/msvcp140.dll")[0] != '\0');
+}
+
+/* ---- the dinput8 override in the Proton prefix (linux.sh setup did it with protontricks up to 0.11.0): Wine loads
+ * the ASI loader's dinput8.dll only with it. Written into user.reg directly, as wineserver itself writes it; VERIFIED
+ * with wine 11.23 (docs/re/runtime-and-platforms.md). */
+
+#define OVR_SECTION "[Software\\\\Wine\\\\DllOverrides]"
+#define OVR_KEY "\"dinput8\"="
+#define OVR_LINE OVR_KEY "\"native,builtin\""
+
+/* where the section's lines start and end in reg, or NULL; a header is followed by a space and a time or ends */
+static const char *ovr_section(const char *reg, const char **end)
+{
+    for (const char *l = reg; l != NULL && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
+        size_t n = strlen(OVR_SECTION);
+        if (ieq_n(l, OVR_SECTION, n) && (l[n] == ' ' || l[n] == '\n' || l[n] == '\r' || l[n] == '\0')) {
+            const char *body = strchr(l, '\n') ? strchr(l, '\n') + 1 : l + strlen(l);
+            for (*end = body; **end && **end != '['; *end = strchr(*end, '\n') ? strchr(*end, '\n') + 1 : *end + strlen(*end)) {
+            }
+            return body;
+        }
+    }
+    return NULL;
+}
+
+/* the "dinput8"= line of the section, or NULL */
+static const char *ovr_line(const char *body, const char *end)
+{
+    for (const char *l = body; l < end; l = strchr(l, '\n') + 1) {
+        if (ieq_n(l, OVR_KEY, strlen(OVR_KEY))) { /* the registry ignores case */
+            return l;
+        }
+        if (strchr(l, '\n') == NULL) {
+            break;
+        }
+    }
+    return NULL;
+}
+
+/* -1 no user.reg yet, 0 not set (or unreadable: set_override says why), 1 set */
+static int override_state(const char *pfx)
+{
+    char p[SYS_PATH];
+    char *reg = read_file(join(p, pfx, "user.reg"), NULL);
+    const char *end, *body = reg ? ovr_section(reg, &end) : NULL, *line = body ? ovr_line(body, end) : NULL;
+    int state = reg == NULL ? (sys_exists(p) ? 0 : -1) : line != NULL && ieq_n(line, OVR_LINE, strlen(OVR_LINE));
+    free(reg);
+    return state;
+}
+
+/* sets "dinput8"="native,builtin" in user.reg: in the section (in place of another value) or in a new section;
+ * the old file stays as user.reg.w3c-backup */
+static int set_override(const char *pfx)
+{
+    char p[SYS_PATH], tmp[SYS_PATH + 16], backup[SYS_PATH + 16];
+    size_t n;
+    char *reg = read_file(join(p, pfx, "user.reg"), &n);
+    if (reg == NULL) {
+        return fs_fail("read", p);
+    }
+    const char *end, *body = ovr_section(reg, &end), *line = body ? ovr_line(body, end) : NULL;
+    size_t at = n, cut = 0; /* insert at, replacing cut bytes */
+    const char *add = n && reg[n - 1] != '\n' ? "\n\n" OVR_SECTION "\n" OVR_LINE "\n" : "\n" OVR_SECTION "\n" OVR_LINE "\n";
+    if (line != NULL) {
+        at = (size_t)(line - reg);
+        cut = strcspn(line, "\n");
+        add = OVR_LINE;
+    } else if (body != NULL) {
+        at = (size_t)(body - reg);
+        while (reg[at] == '#') { /* #time=, #class= */
+            at += strcspn(reg + at, "\n") + (reg[at + strcspn(reg + at, "\n")] == '\n');
+        }
+        add = reg[at - 1] == '\n' ? OVR_LINE "\n" : "\n" OVR_LINE "\n"; /* a header or time line at the very end */
+    }
+    size_t len = strlen(add);
+    char *out = malloc(n - cut + len);
+    int r = CORE_OK;
+    if (out == NULL) {
+        r = fail(CORE_FAIL, "out of memory");
+    } else {
+        memcpy(out, reg, at);
+        memcpy(out + at, add, len);
+        memcpy(out + at + len, reg + at + cut, n - at - cut);
+        snprintf(tmp, sizeof tmp, "%s.w3c-tmp", p);
+        snprintf(backup, sizeof backup, "%s.w3c-backup", p);
+        r = !sys_copy(p, backup)                   ? fs_fail("backup", p)
+            : !write_file(tmp, out, n - cut + len) ? fs_fail("write", tmp)
+            : !sys_rename(tmp, p)                  ? fs_fail("rename", tmp)
+                                                   : CORE_OK;
+        if (sys_exists(tmp)) {
+            sys_remove(tmp);
+        }
+    }
+    free(out);
+    free(reg);
+    return r;
 }
 
 /* ---- game folder */
@@ -672,7 +805,7 @@ int core_exe_stamp(const char *path, unsigned *stamp)
     return ok;
 }
 
-/* VS_FIXEDFILEINFO (signature 0xFEEF04BD) dwFileVersionMS, as tools/install.sh reads it */
+/* VS_FIXEDFILEINFO (signature 0xFEEF04BD) dwFileVersionMS, the version resource's fixed part */
 int core_dll_version(const char *path, int *major, int *minor)
 {
     size_t n;
@@ -739,16 +872,20 @@ void core_status(const char *game, struct core_status *st)
     memset(st, 0, sizeof *st);
     st->exe = core_exe_stamp(join(p, game, BIN "/witcher3.exe"), &st->stamp) ? st->stamp == W3C_EXE_TIMESTAMP : -1;
     st->runtime = -1;
-    if (sys_runtime_dll(p, sizeof p)) {
+    if (runtime_dll(game, p)) {
         st->runtime = core_dll_version(p, &st->rt_major, &st->rt_minor) && runtime_ok(st->rt_major, st->rt_minor);
     }
     const struct pin *w = wnb_pin();
     st->wnb = w && sys_exists(pin_zip(p, w)) ? (sha_matches(p, w->sha) ? 1 : -1) : 0;
     installed_version(game, st->installed, sizeof st->installed);
-    st->disabled = mod_disabled(join(p, docs_dir(), "mods.settings"));
+    st->disabled = mod_disabled(join(p, docs_dir(game), "mods.settings"));
+    st->override = proton_prefix(game, p) ? override_state(p) : -1;
+    if (st->override == -1 && !sys_runtime_dll(p, sizeof p) && core_is_steam(game, p, sizeof p)) {
+        st->override = -2; /* Proton makes the prefix at the game's first start */
+    }
 }
 
-/* ---- install and uninstall (tools/install.ps1) */
+/* ---- install and uninstall */
 
 static char g_game[SYS_PATH];
 
@@ -891,7 +1028,9 @@ static int fetch_pin(const struct pin *p)
         }
         say("download %s -> %s", p->url, zip);
         if (!g_dry) {
-            sys_mkdir(join(dir, g_app, "vendor"));
+            if (!sys_mkdir(join(dir, g_app, "vendor")) && !sys_is_dir(dir)) { /* a release folder we may not write */
+                return fs_fail("create", dir);
+            }
             snprintf(part, sizeof part, "%s.part", zip);
             int r = !sys_download(p->url, part)     ? (sys_denied() ? fs_fail("download to", part)
                                                                     : fail(CORE_DOWNLOAD, "download failed: %s", p->url))
@@ -1062,9 +1201,12 @@ int core_install(const char *game, int dry)
     char p[SYS_PATH], q[SYS_PATH];
 
     /* WitcherNativeBridge 2.0.2 is built with MSVC 14.40 and crashes on an older VC++ runtime (docs/re/native-bridge.md) */
-    const char *fix = "\nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe";
-    if (!sys_runtime_dll(p, sizeof p)) {
-        info("skip runtime check (not Windows)");
+    const char *fix = sys_runtime_dll(p, sizeof p)
+                          ? "\nfix: install the latest VC++ 2015-2022 x64 runtime from https://aka.ms/vs/17/release/vc_redist.x64.exe"
+                          : "\nfix: protontricks " CORE_APP_ID " -q vcrun2022 (Protontricks from Discover: flatpak run "
+                            "com.github.Matoking.protontricks " CORE_APP_ID " -q vcrun2022)";
+    if (!runtime_dll(g_game, p)) {
+        info("skip runtime check (no Proton prefix next to the game)");
     } else {
         int major, minor;
         if (!sys_exists(p)) {
@@ -1077,6 +1219,12 @@ int core_install(const char *game, int dry)
             return fail(CORE_RUNTIME, "msvcp140.dll is %d.%d, WitcherNativeBridge needs >= 14.40%s", major, minor, fix);
         }
         say("verify runtime msvcp140 %d.%d", major, minor);
+    }
+
+    char pfx[SYS_PATH];
+    int ovr = proton_prefix(g_game, pfx) ? override_state(pfx) : -1;
+    if (ovr == 0 && sys_prefix_busy(pfx)) { /* wineserver rewrites user.reg when it stops */
+        return fail(CORE_RUNNING, "Wine still runs in %s, close the game, wait a moment and try again", pfx);
     }
 
     if (g_pins_bad[0] != '\0') {
@@ -1149,6 +1297,9 @@ int core_install(const char *game, int dry)
         return r;
     }
 
+    if (!g_dry && sys_game_running()) { /* started during the download */
+        return fail(CORE_RUNNING, "the game is running, close it first");
+    }
     if (game_exists(MANIFEST) && (r = remove_install()) != CORE_OK) { /* a re-install must never back up our own files */
         return r;
     }
@@ -1165,8 +1316,22 @@ int core_install(const char *game, int dry)
             return r;
         }
     }
+    if (ovr == 0) {
+        say("set dinput8 override in %s/user.reg", pfx);
+        if (!g_dry && (sys_game_running() || sys_prefix_busy(pfx))) { /* started during the install */
+            return fail(CORE_RUNNING, "Wine runs in %s again, close the game and install again", pfx);
+        }
+        if (!g_dry && (r = set_override(pfx)) != CORE_OK) {
+            return r;
+        }
+    } else if (ovr == 1) {
+        info("dinput8 override already set in %s", pfx);
+    } else if (!sys_runtime_dll(p, sizeof p)) { /* not Windows */
+        info("warning: no Proton prefix next to the game: start the game once from Steam, close it and install again "
+             "(another launcher: set WINEDLLOVERRIDES=dinput8=n,b for the game)");
+    }
     /* The game disables a mod whose scripts failed to compile (e.g. no bridge) and keeps it disabled. */
-    if (mod_disabled(join(p, docs_dir(), "mods.settings"))) {
+    if (mod_disabled(join(p, docs_dir(g_game), "mods.settings"))) {
         info("warning: the game has disabled the mod in '%s'; delete that section (or the file) to re-enable it", p);
     }
     return CORE_OK;
@@ -1379,16 +1544,22 @@ static void report_line(FILE *f, const struct names *names, const char *line)
     }
     a.n = 0;
     put(&a, "", 0);
-    for (const char *s = b.p ? b.p : ""; *s != '\0';) { /* ([\\/])Users([\\/])[^\\/"]+, any case */
-        size_t user = (*s == '\\' || *s == '/') && ieq_n(s + 1, "users", 5) && (s[6] == '\\' || s[6] == '/')
-                          ? strcspn(s + 7, "\\/\"")
-                          : 0;
+    /* ([\\/])(Users|home)([\\/])[^\\/"]+, any case, and the user's name as a whole path component (a library under
+     * /run/media/<user>) */
+    const char *me = sys_user_name();
+    size_t me_len = strlen(me);
+    for (const char *s = b.p ? b.p : ""; *s != '\0';) {
+        int sep = *s == '\\' || *s == '/';
+        size_t word = sep && ieq_n(s + 1, "users", 5) ? 5 : sep && ieq_n(s + 1, "home", 4) ? 4 : 0;
+        size_t user = word && (s[1 + word] == '\\' || s[1 + word] == '/') ? strcspn(s + 2 + word, "\\/\"") : 0;
         if (user > 0) {
-            put(&a, s, 1);
-            put(&a, "Users", 5);
-            put(&a, s + 6, 1);
+            put(&a, s, 2 + word);
             put(&a, "USER", 4);
-            s += 7 + user;
+            s += 2 + word + user;
+        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && strchr("\\/\" \t", s[1 + me_len]) != NULL) {
+            put(&a, s, 1);
+            put(&a, "USER", 4);
+            s += 1 + me_len;
         } else {
             put(&a, s++, 1);
         }
@@ -1398,7 +1569,7 @@ static void report_line(FILE *f, const struct names *names, const char *line)
     free(b.p);
 }
 
-enum { ALL, TAIL, MOD_LINES };
+enum { ALL, TAIL, TAIL_200, MOD_LINES };
 
 static void section(FILE *f, const struct names *names, const char *title, const char *path, int which)
 {
@@ -1419,17 +1590,106 @@ static void section(FILE *f, const struct names *names, const char *title, const
             lines[kept++] = lines[i];
         }
     }
-    for (size_t i = which == ALL || kept <= REPORT_TAIL ? 0 : kept - REPORT_TAIL; lines != NULL && i < kept; i++) {
+    size_t last = which == TAIL_200 ? 200 : REPORT_TAIL;
+    for (size_t i = which == ALL || kept <= last ? 0 : kept - last; lines != NULL && i < kept; i++) {
         report_line(f, names, lines[i]);
     }
     free(lines);
     free(text);
 }
 
+/* AppData\Local or Roaming: Windows' own or the Proton prefix's; "" when there is none */
+static void appdata_dir(const char *game, int local, char *out)
+{
+    char pfx[SYS_PATH];
+    if (!sys_appdata(local, out, SYS_PATH)) {
+        out[0] = '\0';
+        if (proton_prefix(game, pfx)) {
+            join(out, pfx, local ? "drive_c/users/steamuser/AppData/Local" : "drive_c/users/steamuser/AppData/Roaming");
+        }
+    }
+}
+
+static void collect_crash(const char *name, int is_dir, void *ctx)
+{
+    if (is_dir && strncmp(name, "Witcher3_", 9) == 0) {
+        collect(name, 0, ctx);
+    }
+}
+
+/* The newest crash report folders (name, dump size and time) and the last crash's fields, as tools/launch/linux.sh
+ * writes them (docs/re/runtime-and-platforms.md, section 4). Never the dump, the copy of the save in the folder,
+ * sysinfo.json, CrashReporter.log or crashVisitId. */
+static void crash_sections(FILE *f, const struct names *names, const char *game)
+{
+    static const char *const keys[] = {"timeCrash", "crashPatch", "crashVersion", "isOom", "sessionLength",
+                                       "locationName", "region"};
+    char local[SYS_PATH], roaming[SYS_PATH], p[SYS_PATH], line[SYS_PATH + 128], when[64];
+    struct names dirs = {.suffix = ""};
+    appdata_dir(game, 1, local);
+    appdata_dir(game, 0, roaming);
+    report_line(f, names, "== crash reports (newest 5, UTC names)");
+    if (local[0] != '\0') {
+        sys_list(join(p, local, "REDEngine/ReportQueue"), collect_crash, &dirs);
+    }
+    if (dirs.n > 1) qsort(dirs.v, dirs.n, sizeof *dirs.v, cmp_str);
+    for (size_t i = dirs.n; i > 0 && i + 5 > dirs.n; i--) { /* names are UTC times: newest last */
+        long long size;
+        snprintf(line, sizeof line, "%s/REDEngine/ReportQueue/%s/Witcher3.dmp", local, dirs.v[i - 1]);
+        if (sys_file_time(line, &size, when, sizeof when)) {
+            snprintf(line, sizeof line, "%s %lld bytes, %s", dirs.v[i - 1], size, when);
+        } else {
+            snprintf(line, sizeof line, "%s no dump", dirs.v[i - 1]);
+        }
+        report_line(f, names, line);
+    }
+    free_names(&dirs);
+
+    /* "key": *("[^"]*"|[^,} ]+) for each key, in file order, within a line (linux.sh's grep -o) */
+    report_line(f, names, "== last crash");
+    char *json = roaming[0] != '\0' ? read_file(join(p, roaming, "The Witcher 3/CrashInfo.json"), NULL) : NULL;
+    int any = 0;
+    for (const char *s = json; s != NULL && *s != '\0'; s++) {
+        for (size_t k = 0; k < sizeof keys / sizeof *keys && *s == '"'; k++) {
+            size_t kl = strlen(keys[k]), vl;
+            if (strncmp(s + 1, keys[k], kl) != 0 || strncmp(s + 1 + kl, "\":", 2) != 0) {
+                continue;
+            }
+            const char *v = s + 3 + kl;
+            while (*v == ' ') {
+                v++;
+            }
+            vl = *v == '"' ? strcspn(v + 1, "\"\n") + 2 : strcspn(v, ",} \r\n");
+            if (vl == 0 || (*v == '"' && v[vl - 1] != '"')) {
+                continue;
+            }
+            snprintf(line, sizeof line, "%.*s", (int)(v + vl - s), s);
+            report_line(f, names, line);
+            any = 1;
+            s = v + vl - 1;
+            break;
+        }
+    }
+    free(json);
+    if (!any) {
+        report_line(f, names, "(none)");
+    }
+
+    /* PROTON_LOG=1 writes it (linux.sh: ${PROTON_LOG_DIR:-$HOME}/steam-292030.log) */
+    const char *dir = getenv("PROTON_LOG_DIR");
+    if (dir == NULL || dir[0] == '\0') {
+        dir = getenv("HOME");
+    }
+    if (proton_prefix(game, p) && dir != NULL &&
+        snprintf(p, sizeof p, "%s/steam-" CORE_APP_ID ".log", dir) < (int)sizeof p && sys_exists(p)) {
+        section(f, names, "Proton log (last 200 lines)", p, TAIL_200);
+    }
+}
+
 int core_report(const char *game, char *out, size_t cap)
 {
     char bin[SYS_PATH], p[SYS_PATH], line[SYS_PATH + 64], stamp[32], utc[32];
-    const char *docs = docs_dir();
+    const char *docs = docs_dir(game);
     if (docs[0] == '\0') {
         return fail(0, "no Documents folder for the report");
     }
@@ -1466,12 +1726,15 @@ int core_report(const char *game, char *out, size_t cap)
     report_line(f, &names, line);
     snprintf(line, sizeof line, st.runtime < 0 ? "runtime  not checked" : "runtime  %d.%d", st.rt_major, st.rt_minor);
     report_line(f, &names, line);
+    report_line(f, &names, st.override == 1 ? "override set" : st.override == 0 ? "override not set"
+                           : st.override == -2 ? "override no prefix" : "override not needed");
     snprintf(line, sizeof line, "installed %s", st.installed[0] ? st.installed : "none");
     report_line(f, &names, line);
     section(f, &names, "mods.settings", join(p, docs, "mods.settings"), ALL);
     section(f, &names, "dinput8.log", join(p, bin, "dinput8.log"), ALL);
     section(f, &names, "witcher3-coop.log (last 3000 lines)", join(p, bin, "witcher3-coop.log"), TAIL);
     section(f, &names, "scriptslog.txt, the mod's lines and errors (last 3000)", join(p, docs, "scriptslog.txt"), MOD_LINES);
+    crash_sections(f, &names, game);
     free_names(&names);
     int bad = ferror(f);
     if (fclose(f) != 0 || bad) {
@@ -1487,7 +1750,7 @@ int core_play(const char *game)
 {
     char root[SYS_PATH], exe[SYS_PATH], bin[SYS_PATH];
     if (core_is_steam(game, root, sizeof root)) {
-        return sys_start(join(exe, root, "steam.exe"), "-applaunch " CORE_APP_ID " --launcher-skip -debugscripts", NULL);
+        return sys_start_steam(root, "-applaunch " CORE_APP_ID " --launcher-skip -debugscripts");
     }
     /* The exe takes no --launcher-* flags, those belong to REDprelauncher. */
     return sys_start(join(exe, game, BIN "/witcher3.exe"), "-debugscripts", join(bin, game, BIN));
