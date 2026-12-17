@@ -605,6 +605,16 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 
 ---
 
+### 4.3a A line between a monster and a member (T144 spike, 2026-12-17, 1 run, scenario then `mob_wall`)
+
+- VERIFIED: `theGame.GetWorld().StaticTrace(a, b, out position, out normal, groups)` (`engine/world.ws:18`) with groups
+  `'Terrain'`, `'Static'` (as vanilla's `btAerialSpaceIsFree`) hits buildings' walls: from the `white-orchard` fixture's
+  spot (4.8, -15.1, 1.36), 1 m up, 20 m rays every 22.5 degrees hit wood (`wood_solid`, `wood_hollow`) at 3.6-15.1 m in 7
+  of 16 directions, a notice board (a gameplay entity) at 0.5-0.9 m in 6; 0, 22.5, 90 degrees nothing.
+- VERIFIED: the same rings round spots 120 m and 430 m away (the wolves' clearing, the Hengestone nest) hit nothing in any
+  direction. INFERRED: collision far from the player is not loaded; whether those spots are open: UNKNOWN.
+- VERIFIED: 100 traces in one frame took under 1 ms of wall time.
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when
