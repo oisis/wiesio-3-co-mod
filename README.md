@@ -33,8 +33,8 @@ In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
   burn, bleed or suffer poison on their screens too. The authority puts one effect of a kind on a wolf every 3 s at most.
   A monster nest one player blows up is blown up in every player's game; only the player who set the bomb gets its XP.
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
-  at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s; the
-  bitten player sees the bite on their screen.
+  at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
+  through a wall; the bitten player sees the bite on their screen.
   Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.7.0 does not talk to 0.6.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
