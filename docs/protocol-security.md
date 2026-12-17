@@ -162,7 +162,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags, time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12..v14) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12..v15) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
@@ -234,6 +234,19 @@ each) costs the receivers effect calls and a log line per change, nothing in the
 over a pack of 8 with a HIT and 3 EFFECTs each). A burst past that (fast hits with effects while acks are slow or lost)
 is not queued: the script drops the HIT or EFFECT,
 counts it and logs `W3C mob hit refused by the plugin, <n> dropped` (once per 5 s), so lost damage shows in the log.
+
+NEST (kind 3, protocol 15, T128/T129): a blown monster nest, its one argument the hash of the nest's linked encounter (not
+0; the other two are 0, `w3c_event_valid`). A member sends it to the world authority when its player blew the nest; the
+authority sends its own, and each one it accepts, to every other member. The authority takes it only from a member
+present in its own area and looks for the nest within 30 m of that member's last STATE (`FindGameplayEntitiesInSphere`,
+so a member far from the nest cannot blow it, and a flood costs a 30 m search per event within the EVENT bucket);
+otherwise `reach` or `unknown-nest`. A nest already blown is refused (`blown`), so a NEST is acted on once. A member takes
+it only from the world authority (`not-authority`) and looks for the nest within 4000 m of its player. Blowing a nest
+for a NEST runs the vanilla explosion without the player's animation and without its XP: only the player who set the
+bomb gets the nest's XP. Every refusal is logged (`W3C nest refused <reason> <hash> from <id>`); an honest peer sends at
+most one per blown nest. Known limit, accepted for PvE co-op: the member's position is its own STATE, so a modified
+client can claim it stands at any nest and blow it for the whole session, and a member whose game has not loaded the
+nest keeps it intact.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

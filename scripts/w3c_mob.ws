@@ -12,7 +12,7 @@ import function W3C_SetMob(slot : int, i : int, id : int, template : int, hp : i
 import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
 // Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage), kind 2 = EFFECT (mob id, encounter hash,
-// effect code, T110). W3C_NextEvent captures the next one,
+// effect code, T110), kind 3 = NEST (the nest's encounter hash, 0, 0; T129). W3C_NextEvent captures the next one,
 // W3C_EventField reads it right after: 0 sender id, 1..3 the arguments.
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
 import function W3C_NextEvent() : int;
@@ -1080,7 +1080,8 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 	}
 }
 
-// T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2).
+// T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
+// NEST (3, T129).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1099,6 +1100,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 		value = W3C_EventField(3);
 		if (kind == 1 || kind == 2)
 			W3CMobHostHit(hosting, area, from, kind, id, enc, value);
+		else if (kind == 3)
+			W3CNestEvent(hosting, area, from, id);  // NEST: its one argument, the nest's encounter (w3c_nest.ws)
 		kind = W3C_NextEvent();
 	}
 }
