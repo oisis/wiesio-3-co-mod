@@ -1,4 +1,5 @@
-// M6 first slice (T164, docs/m6-design.md): the world authority's journal changes reach the members as notices. A
+// M6 (docs/m6-design.md): the story stays in each player's own game; the others only see it as notices. T168: a player
+// in a dialog or cutscene (W3C_STATE_SCENE), and with whom. T164: the world authority's journal changes. A
 // member never writes them into its own journal or facts: its save keeps its own story (docs/re/witcherscript-api.md
 // section 6.2a). The QUEST event carries title string ids (ints, the same game data on every machine), so a member reads
 // the title in its own language and needs no journal journalQuest of that quest.
@@ -140,4 +141,73 @@ function W3CQuestEvent(from : int, title : int, objId : int, status : int) : voi
 	}
 	w3cQuestQueued += 1;
 	theGame.GetGuiManager().ShowNotification(text, 0, w3cQuestQueued <= 4);
+}
+
+@addField(CR4Player)
+var w3cSceneOn : array<bool>;  // per peer id: its last STATE had W3C_STATE_SCENE
+
+@addField(CR4Player)
+var w3cSceneAt : array<float>;  // per peer id: engine time of its last scene notice
+
+@addField(CR4Player)
+var w3cSceneNotices : int;  // tests
+
+// Every frame per peer (after its STATE was read): when its scene bit comes on, "Player N is talking to <NPC>" with the
+// NPC that has an interaction scene nearest to it in our own world, in our language; at most one notice per 10 s per
+// peer (a scene's dialog and cutscene parts toggle the bit). Our own game, quests and scenes are not touched (T166).
+@addMethod(CR4Player)
+function W3CSceneNotice(id : int, present : bool, area : int, now : float) : void
+{
+	var inScene : bool;
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var npcName : string;
+	var best : float;
+	var dist : float;
+	var spot : Vector;
+	var i : int;
+	var text : string;
+
+	if (w3cSceneOn.Size() != 6)
+	{
+		w3cSceneOn.Resize(6);
+		w3cSceneAt.Resize(6);
+	}
+	inScene = present && W3C_PeerSeq(id) != 0 && (((int)W3C_Peer(id, 6)) & 16) != 0;
+	if (inScene == w3cSceneOn[id])
+		return;
+	w3cSceneOn[id] = inScene;
+	if (!inScene)
+	{
+		LogChannel('W3C', "W3C peer " + IntToString(id) + " scene off");
+		return;
+	}
+	if (area != 0 && (int)W3C_Peer(id, 5) == area)
+	{
+		spot = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+		FindGameplayEntitiesInSphere(ents, spot, 4.0, 20, '', 0, NULL, 'CNewNPC');
+		best = 5.0;
+		for (i = 0; i < ents.Size(); i += 1)
+		{
+			npc = (CNewNPC)ents[i];
+			if (!npc || !npc.HasInteractionScene() || !npc.IsAlive())
+				continue;
+			dist = VecDistance(npc.GetWorldPosition(), spot);
+			if (dist < best)
+			{
+				best = dist;
+				npcName = npc.GetDisplayName();
+			}
+		}
+	}
+	LogChannel('W3C', "W3C peer " + IntToString(id) + " scene on: '" + npcName + "'");
+	if (w3cSceneAt[id] > 0.0 && now - w3cSceneAt[id] < 10.0)
+		return;
+	w3cSceneAt[id] = now;
+	w3cSceneNotices += 1;
+	if (npcName != "")
+		text = "Co-op: Player " + IntToString(id) + " is talking to " + npcName;
+	else
+		text = "Co-op: Player " + IntToString(id) + " is in a conversation";
+	theGame.GetGuiManager().ShowNotification(text);
 }

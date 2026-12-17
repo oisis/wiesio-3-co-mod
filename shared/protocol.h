@@ -78,7 +78,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 19
+#define W3C_PROTOCOL_VERSION 20
 #define W3C_DEFAULT_PORT 40100
 #define W3C_MAX_PLAYERS 5
 
@@ -121,6 +121,7 @@
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
 #define W3C_STATE_SAILING 4u  /* in a boat (the puppet stands at its helm); not with MOUNTED or SWIMMING */
 #define W3C_STATE_DOWN 8u     /* knocked out (a death in a session, T139); the player gets up again */
+#define W3C_STATE_SCENE 16u   /* in a dialog or cutscene (T168): shown to the others, changes nothing in their game */
 #define W3C_STATE_HEALTH_SHIFT 8 /* bits 8..15: health in percent + 1 (1..101); 0 = unknown, above 101 = unknown */
 #define W3C_STATE_HEALTH_MASK 0xff00u
 /* Bits 16..19: the kind of the player's last combat action (W3C_ACTION_*; 0 = none yet), bits 20..27 a counter that

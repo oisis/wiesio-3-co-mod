@@ -46,7 +46,7 @@ Areas and their level 4 scenarios (`smoke` always):
 | players' attacks on their puppets (`scripts/w3c_action.ws`, STATE action bits) | `puppet_attack` |
 | world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
 | monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, the authority quits mid-fight: `host_leave`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130); monsters hurt members: `mobhit_host`, `mobhit_chase`, `mobhit_chase_ghoul`, `mobhit_client`, `mobhit_client_ghoul`, `mob_wall` (T134, T134b, T140, T145, `scripts/w3c_mobhit.ws`) |
-| quests (`scripts/w3c_quest.ws`, EVENT kind QUEST) | `quest_host`, `quest_member` |
+| quests and dialogs (`scripts/w3c_quest.ws`, EVENT kind QUEST, STATE scene bit) | `quest_host`, `quest_member`, `dialog_host`, `dialog_member` |
 
 A change that only adds a packet type no scenario uses yet (like EVENT before its first script) is covered by levels
 0–2; its first script user brings the scenario.

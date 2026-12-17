@@ -1703,6 +1703,7 @@ function W3CPuppetTick(area : int) : void
 		{
 			W3CPuppetUpdate(id, area, now);
 			theGame.W3CPeerNotice(id, w3cPuppetSeq[id] != 0, area);
+			W3CSceneNotice(id, w3cPuppetSeq[id] != 0, area, now);
 			anyone = anyone || w3cPuppetSeq[id] != 0;
 		}
 		else

@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_client, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed.
@@ -149,6 +149,11 @@ case $SCENARIO in
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 10 --effect 1 --seconds 86400) ;;
     # T158: player 1 (the authority) sends the pack, then quits at 110 s of its orbit (~75 s of the script's clock, after
     # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave; the notice after the 30 s of W3CPeerGoneTime)
+    # T168: by Willi; dialog_host, we talk to him and the orbiter records our STATEs; dialog_member, the orbiter's STATEs
+    # carry W3C_STATE_SCENE (16) from 20 to 50 s
+    dialog_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --seconds 86400) ;;
+    dialog_member) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1 --orbit-speed 0.3 --follow --flags-at 20 16 --flags-at 50 0
+        --seconds 86400) ;;
     # T164: quest_host, we lead and the orbiter's QUEST is refused; quest_member, the orbiter leads and its QUEST is shown
     # (the title ids are those quest_host sends from the fixture: Q001's and its objective "go with Nilfgaardians")
     quest_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --quest 546202 0 1 20 --seconds 86400) ;;
@@ -440,6 +445,22 @@ check_nest_shared() {
         END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
+# dialog_host: 20 or more of our STATEs at the orbiter carry W3C_STATE_SCENE (16), and 10 or more after them do not.
+# dialog_member: the orbiter's scene bit was shown with Willi's name, once, and went off.
+check_dialog() {
+    if [[ $SCENARIO == dialog_host ]]; then
+        awk -v own="$(awk '$1 == "ACK" {print $2; exit}' "$RESULTS/fakeclient.log")" '
+            $1 == "STATE" && $2 != own { if (int($11 / 16) % 2) on++; else if (on) off++ } END { exit !(on >= 20 && off >= 10) }' \
+            "$RESULTS/fakeclient.log" || { echo "the game's STATEs lack W3C_STATE_SCENE during the talk, or it did not clear (fakeclient.log)"; return 1; }
+        return 0
+    fi
+    local npc
+    npc=$(grep -oE "W3C-TEST-INFO by '[^']+'" "$SLOG" | head -1 | cut -d"'" -f2)
+    [[ -n $npc ]] || { echo "no NPC name"; return 1; }
+    [[ $(grep -c "W3C peer 2 scene on: '$npc'" "$SLOG") == 1 ]] || { echo "not exactly one 'W3C peer 2 scene on: '$npc''"; return 1; }
+    grep -q 'W3C peer 2 scene off' "$SLOG" || { echo "no 'W3C peer 2 scene off'"; return 1; }
+}
+
 # quest_host: our QUESTs (the objective active, then done) reached the orbiter with the ids we sent, and its own were
 # refused as it does not lead.
 # quest_member: the leader's QUEST for a title id the game does not know was refused, its valid one shown with its ids,
@@ -642,6 +663,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == mob_host_nest ]] && ! msg=$(check_mob_host_nest); then
         finish 1 "ingame: mob_host_nest passed in the script but the recording has $msg"
+    fi
+    if [[ $SCENARIO == dialog_* ]] && ! msg=$(check_dialog); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == quest_* ]] && ! msg=$(check_quest); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"

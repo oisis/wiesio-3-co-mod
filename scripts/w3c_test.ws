@@ -7,7 +7,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
-		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
+		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
@@ -1264,6 +1264,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'mob_nonhost')
 	{
 		if (!W3CTestMobNonhost())
+			return;
+	}
+	else if (scenario == 'dialog_host' || scenario == 'dialog_member')
+	{
+		if (!W3CTestDialog(scenario == 'dialog_host'))
 			return;
 	}
 	else if (scenario == 'quest_host' || scenario == 'quest_member')
@@ -2557,6 +2562,136 @@ function W3CTestMobHitHost() : bool
 		}
 	}
 	return false;
+}
+
+// dialog_host (T168): the choices on screen, for the test to answer them by signal (T166: highlight, then accept)
+@addField(CR4Player)
+var w3cTestChoices : int;
+
+@addField(CR4Player)
+var w3cTestDialogNpc : CNewNPC;
+
+@addField(CR4Player)
+var w3cTestPrevTime : float;
+
+@wrapMethod(CR4ScriptedHud)
+function OnDialogChoicesSet(choices : array<SSceneChoice>, alternativeUI : bool)
+{
+	if (thePlayer)
+		thePlayer.W3CTestSetChoices(choices.Size());
+	wrappedMethod(choices, alternativeUI);
+}
+
+@addMethod(CR4Player)
+function W3CTestSetChoices(n : int) : void
+{
+	w3cTestChoices = n;
+}
+
+// Willi, the blacksmith near the fixture spot (tag ShopkeeperEntity, an interaction scene; T166).
+@addMethod(CR4Player)
+function W3CTestWilli() : CNewNPC
+{
+	var ents : array<CGameplayEntity>;
+	var npc : CNewNPC;
+	var tags : array<name>;
+	var i : int;
+
+	FindGameplayEntitiesInRange(ents, this, 80.0, 60, '', 0, NULL, 'CNewNPC');
+	for (i = 0; i < ents.Size(); i += 1)
+	{
+		npc = (CNewNPC)ents[i];
+		if (!npc)
+			continue;
+		tags = npc.GetTags();
+		if (tags.Size() > 0 && tags[0] == 'ShopkeeperEntity' && npc.HasInteractionScene() && npc.IsAlive())
+			return npc;
+	}
+	return NULL;
+}
+
+// dialog_host (T168): we stand by Willi and the orbiter (player 2) next to us; we talk to him (the lines skipped, each
+// choice answered with its last, the goodbye): our STATEs carry W3C_STATE_SCENE during the talk, not after (the harness
+// reads them at the orbiter).
+// dialog_member: the same spot; the orbiter's STATEs carry the bit from 20 to 50 s of its clock: we show
+// "Player 2 is talking to Willi" once and see the bit go off.
+@addMethod(CR4Player)
+function W3CTestDialog(host : bool) : bool
+{
+	var pos : Vector;
+
+	if (w3cMobTestPhase == 0)  // joined: stand by Willi, then the harness starts the orbiter next to us
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(W3C_Status()));
+		if (W3C_Status() != 2 || w3cTestTime < 10.0)
+			return false;
+		w3cTestDialogNpc = W3CTestWilli();
+		if (!w3cTestDialogNpc)
+			return W3CTestGhostFail("no Willi within 80 m");
+		pos = w3cTestDialogNpc.GetWorldPosition();
+		Teleport(Vector(pos.X + 1.2, pos.Y, pos.Z, 1.0));
+		LogChannel('W3C', "W3C-TEST-INFO by '" + w3cTestDialogNpc.GetDisplayName() + "'");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("harness: player 2 never came");
+		if (W3C_PeerSeq(2) == 0 || w3cTestTime < 5.0)
+			return false;
+		if (host)
+			LogChannel('W3C', "W3C-TEST-INFO PlayDialog " + W3CTestBool(w3cTestDialogNpc.PlayDialog()));
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (host)
+	{
+		if (w3cMobTestPhase == 3)  // the talk is over: a few more STATEs without the bit reach the orbiter
+		{
+			if (w3cTestTime - w3cTestPrevTime < 3.0)
+				return false;
+			LogChannel('W3C', "W3C-TEST PASS dialog_host");
+			return true;
+		}
+		if (w3cTestChoices > 0)
+		{
+			theGame.GetStorySceneSystem().SendSignal(SSST_Highlight, w3cTestChoices - 1);
+			theGame.GetStorySceneSystem().SendSignal(SSST_Accept, w3cTestChoices - 1);
+			w3cTestChoices = 0;
+		}
+		else if (w3cTestTime - w3cTestPrevTime >= 2.0)
+		{
+			w3cTestPrevTime = w3cTestTime;
+			theGame.GetStorySceneSystem().SendSignal(SSST_Skip, 0);
+		}
+		if (w3cTestTime > 90.0)
+			return W3CTestGhostFail("the talk did not end in 90 s");
+		if (w3cTestTime < 5.0 || theGame.IsDialogOrCutscenePlaying())
+			return false;
+		if (w3cTestTime < 15.0)
+			return W3CTestGhostFail("no talk: it ended after " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		LogChannel('W3C', "W3C-TEST-INFO talk over at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 3;
+		w3cTestPrevTime = w3cTestTime;
+		return false;
+	}
+	else
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("scene notices " + IntToString(w3cSceneNotices) + ", the bit now "
+				+ W3CTestBool(w3cSceneOn.Size() == 6 && w3cSceneOn[2]));
+		if (w3cSceneNotices > 1)
+			return W3CTestGhostFail(IntToString(w3cSceneNotices) + " scene notices for one talk");
+		if (w3cSceneNotices == 0 || w3cSceneOn[2])
+			return false;
+	}
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()));
+	return true;
 }
 
 @addField(CR4Player)
