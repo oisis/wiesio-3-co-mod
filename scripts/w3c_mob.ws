@@ -124,6 +124,13 @@ var w3cMobId : array<int>;
 @addField(CR4Player)
 var w3cMobKilled : array<bool>;  // IsAlive stays true for a while after Kill: kill once
 
+// M5 loot: each player rolls their own loot from a monster's death (docs/m5-design.md), once: the authority * 65536 + id
+// of each puppet that dropped it here. A corpse the engine removed, or one we walked away from, is killed again without
+// loot. ponytail: never cleared; an authority that restarts reuses its ids and a member then misses their loot (never
+// gets it twice), a per-session key if that matters.
+@addField(CR4Player)
+var w3cMobLooted : array<int>;
+
 @addField(CR4Player)
 var w3cMobState : array<int>;  // the state bits last played on the puppet (T117)
 
@@ -422,6 +429,11 @@ function W3CMobUpdate(slot : int, now : float) : void
 			// (npc.ws ShouldGiveExp); else the puppet itself is the killer, a monster, which gives none (T111)
 			credited = w3cMobHitAt[k] > 0.0 && now - w3cMobHitAt[k] <= W3CMobCreditTime();
 			w3cMobHitAt[k] = 0.0;  // used up: a corpse the engine removed comes back and is killed again, without XP
+			if (!w3cMobLooted.Contains(w3cMobAuth * 65536 + id))
+			{
+				w3cMobLooted.PushBack(w3cMobAuth * 65536 + id);
+				w3cMobs[k].GetInventory().EnableLoot(true);  // rolled by the death task (btTaskDeath.ws:572)
+			}
 			w3cMobKilling = true;
 			if (credited)
 				w3cMobs[k].Kill('w3c', true, this);
@@ -462,7 +474,7 @@ function W3CMobSpawn(k : int, code : int, p : Vector, yaw : float) : void
 	// its AI is stopped, so it never attacks back
 	npc.SetAttackableByPlayerPersistent(true);
 	npc.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
-	npc.GetInventory().EnableLoot(false);  // loot is the authority's (shared loot: open, M5)
+	npc.GetInventory().EnableLoot(false);  // switched on at its first death only (w3cMobLooted)
 	// as the authority's monster in combat: its weapon in hand, whose stats the kill XP counts (T111; 0 XP without)
 	weapons = npc.GetInventory().GetItemsByCategory('monster_weapon');
 	for (i = 0; i < weapons.Size(); i += 1)

@@ -1879,6 +1879,8 @@ function W3CTestMobClient() : bool
 	var k : int;
 	var mean : float;
 	var spot : Vector;
+	var ents : array<CGameplayEntity>;
+	var remains : W3ActorRemains;
 
 	spot = Vector(-110.9, 16.7, 5.4, 1.0);  // the pack's spot (section 1.9)
 	if (w3cMobTestPhase == 0)
@@ -1937,7 +1939,7 @@ function W3CTestMobClient() : bool
 	}
 	if (w3cMobTestPhase >= 3)
 		W3CTestMobStateSample();
-	if (w3cMobTestPhase == 3)  // record 0 dies (100 s of the orbiter's clock): a corpse, no loot added
+	if (w3cMobTestPhase == 3)  // record 0 dies (100 s of the orbiter's clock): a corpse, its loot in remains of its own
 	{
 		if (w3cTestTime > 200.0)
 			return W3CTestGhostFail("record 0 never died: " + W3CTestMobState());
@@ -1955,6 +1957,33 @@ function W3CTestMobClient() : bool
 		if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) != w3cMobTestXp)  // not ours: we never hit it (T111)
 			return W3CTestGhostFail("XP for a puppet we never hit: " + IntToString(w3cMobTestXp) + " -> "
 				+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
+		FindGameplayEntitiesInRange(ents, this, 80.0, 20, '', 0, NULL, 'W3ActorRemains');
+		remains = NULL;
+		for (k = 0; k < ents.Size(); k += 1)
+			if (((W3ActorRemains)ents[k]).GetOwner() == (CActor)w3cMobs[0])
+				remains = (W3ActorRemains)ents[k];
+		if (!remains || remains.GetInventory().GetItemCount() == 0)
+			return W3CTestGhostFail("no loot from record 0's death (" + IntToString(ents.Size()) + " remains near)");
+		LogChannel('W3C', "W3C-TEST-INFO mob loot " + IntToString(remains.GetInventory().GetItemCount()) + " items");
+		w3cMobs[0].Destroy();  // as the engine removes a corpse: the record brings it back, killed again
+		w3cMobs[0] = NULL;
+		w3cMobTestPhase = 6;
+		return false;
+	}
+	if (w3cMobTestPhase == 6)  // the corpse back and dead again: no second loot
+	{
+		if (w3cTestTime > w3cMobTestDead + 25.0)
+			return W3CTestGhostFail("record 0 never came back dead: " + W3CTestMobState());
+		if (!w3cMobs[0] || !w3cMobKilled[0])
+			return false;
+		if (w3cMobTestNext < w3cMobTestDead)
+			w3cMobTestNext = w3cTestTime + 3.0;
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		FindGameplayEntitiesInRange(ents, this, 80.0, 20, '', 0, NULL, 'W3ActorRemains');
+		if (ents.Size() != 1)
+			return W3CTestGhostFail(IntToString(ents.Size()) + " remains after record 0 died twice (want 1)");
+		LogChannel('W3C', "W3C-TEST-INFO mob loot once: the corpse came back and died again without loot");
 		w3cMobTestPhase = 4;
 		return false;
 	}
