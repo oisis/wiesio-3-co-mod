@@ -82,7 +82,8 @@ function W3CMobCode(npc : CNewNPC) : int
 {
 	if (StrFindFirst(npc.GetReadableName(), "wolf_lvl1") >= 0)
 		return 1;
-	if (StrFindFirst(npc.GetReadableName(), "ghoul_lvl1") >= 0)  // T126: White Orchard's ghoul nests (docs/re, T125)
+	// T126: White Orchard's ghoul nests (docs/re, T125); the path's folder keeps an alghoul out
+	if (StrFindFirst(npc.GetReadableName(), "monsters\ghoul_lvl1") >= 0)
 		return 2;
 	return 0;
 }

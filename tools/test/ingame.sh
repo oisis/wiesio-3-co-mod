@@ -78,9 +78,9 @@ case $SCENARIO in
     relay_down) FIXTURE=white-orchard NO_RELAY=127.0.0.1 ;;
     relay_unresolved) FIXTURE=white-orchard NO_RELAY=w3c-test.invalid ;;  # .invalid never resolves (RFC 6761)
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
-    # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     # T125 spike: the nests round the fixture, the nearest one blown up by script
     nest_find) FIXTURE=white-orchard ;;
+    # the player moves 30 m, then changes world (to Velen and Novigrad); the orbiter follows our area (RECENTRE)
     fast_travel) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     # the orbiter wears no armour, both swords in scabbards, then the starting armour from 40 s of its orbit on
     ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
@@ -374,18 +374,20 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # mob_host: the recorder must have the pack of 2091581588 as MOBS from the game: at least 200 of them, never more than 8
 # wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
 # the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
-# mob_host_nest: at least 100 MOBS of the nest's encounter from the game, every record template 2 (ghoul), alive at the
-# start, within 100 m of the nest.
+# mob_host_nest: at least 100 MOBS of the nest's encounter from the game, 1-8 records each, every record template 2
+# (ghoul), alive, within 100 m of the nest.
 check_mob_host_nest() {
     awk '$1 == "MOBS" && $3 == -1439519343 {
-            n++
+            n++; if ($5 < 1 || $5 > 8 || NF != $5 + 5) badc++
             for (i = 6; i <= NF; i++) {
-                split($i, r, ":"); if (r[2] != 2) badt++
+                split($i, r, ":"); if (r[2] != 2) badt++; if (r[3] == 0) dead++
                 dx = r[4] + 29.6; dy = r[5] - 417.9; if (dx * dx + dy * dy > 100 * 100) far++
             }
         }
         END {
             if (n < 100) { printf "only %d MOBS of the nest\n", n; exit 1 }
+            if (badc) { printf "%d MOBS with a bad record count\n", badc; exit 1 }
+            if (dead) { printf "%d dead records (the player is invulnerable, nothing should die)\n", dead; exit 1 }
             if (badt || far) { printf "%d records not template 2, %d over 100 m from the nest\n", badt, far; exit 1 }
         }' "$RESULTS/fakeclient.log"
 }

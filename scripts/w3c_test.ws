@@ -1706,6 +1706,13 @@ function W3CTestMobLimit() : float
 	return 3.5;
 }
 
+function W3CTestMobKindCode() : int
+{
+	if (theGame.W3CTestWorldScenario() == 'mob_ghoul')
+		return 2;
+	return 1;
+}
+
 function W3CTestMobEnc() : int
 {
 	return 2091581588;
@@ -1851,6 +1858,9 @@ function W3CTestMobClient() : bool
 		if (w3cMobOff.Size() == 0 || !w3cMobOff[0] || W3CTestMobUp() != 6 || W3CTestMobLocal(W3CTestMobEnc()) != 0)
 			return false;
 		w3cMobTestEnc = w3cMobOff[0];
+		for (k = 0; k < w3cMobs.Size(); k += 1)  // the record's template: 2 (ghoul) in mob_ghoul, else 1 (wolf)
+			if (w3cMobs[k] && W3CMobCode(w3cMobs[k]) != W3CTestMobKindCode())
+				return W3CTestGhostFail("puppet " + IntToString(k) + " is " + w3cMobs[k].GetReadableName());
 		LogChannel('W3C', "W3C-TEST-INFO mob takeover at " + FloatToStringPrec(w3cTestTime, 1) + " s");
 		w3cMobTestPhase = 2;
 		w3cMobTestNext = w3cTestTime + 2.0;
@@ -2493,7 +2503,8 @@ function W3CTestNestBlow() : void
 {
 	GetEncounter();
 	wasExploded = true;  // what OnInteraction sets before SettingExplosives
-	interactionComponent.SetEnabled(false);
+	if (interactionComponent)
+		interactionComponent.SetEnabled(false);
 	GotoState('Explosion');
 }
 
@@ -2511,6 +2522,7 @@ function W3CTestNestFind() : bool
 	var best : float;
 	var d : float;
 	var pos : Vector;
+	var hash : int;
 
 	W3CTestHeal();
 	if (w3cMobTestPhase == 0)
@@ -2553,8 +2565,11 @@ function W3CTestNestFind() : bool
 			if (!npc)
 				continue;
 			enc = npc.GetParentEncounter();
+			hash = 0;
+			if (enc)
+				hash = enc.GetGuidHash();
 			LogChannel('W3C', "W3C-TEST-INFO nest npc " + npc.GetReadableName() + " monster " + W3CTestBool(npc.IsMonster())
-				+ " encounter " + IntToString(enc.GetGuidHash()) + " at " + FloatToStringPrec(VecDistance(npc.GetWorldPosition(),
+				+ " encounter " + IntToString(hash) + " at " + FloatToStringPrec(VecDistance(npc.GetWorldPosition(),
 				w3cNestTest.GetWorldPosition()), 1) + " m from the nest");
 		}
 		w3cNestTest.W3CTestNestBlow();
@@ -2565,6 +2580,8 @@ function W3CTestNestFind() : bool
 	if (w3cTestTime < 15.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO nest after: " + w3cNestTest.W3CTestNestInfo());
+	if (w3cNestTest.W3CTestNestIntact() || !w3cNestTest.HasTag('WasDestroyed'))
+		return W3CTestGhostFail("the nest was not destroyed by script");
 	LogChannel('W3C', "W3C-TEST PASS nest_find");
 	return true;
 }
