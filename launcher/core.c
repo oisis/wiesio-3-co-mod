@@ -769,10 +769,21 @@ int core_epic_game(const char *manifest_dir, char *out, size_t cap)
     return found;
 }
 
+/* the first Steam root whose libraries hold the game: 1 with the root and the game folder */
+static int steam_with_game(char *root, size_t cap, char *game, size_t gcap)
+{
+    for (int i = 0; sys_steam_root(i, root, cap); i++) {
+        if (core_steam_game(root, game, gcap)) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
 int core_find_game(char *out, size_t cap)
 {
     char dir[SYS_PATH];
-    if ((sys_steam_root(dir, sizeof dir) && core_steam_game(dir, out, cap)) || sys_gog_game(out, cap) ||
+    if (steam_with_game(dir, sizeof dir, out, cap) || sys_gog_game(out, cap) ||
         (sys_epic_dir(dir, sizeof dir) && core_epic_game(dir, out, cap))) {
         return 1;
     }
@@ -783,8 +794,12 @@ int core_find_game(char *out, size_t cap)
 int core_is_steam(const char *game, char *steam_root, size_t cap)
 {
     char steam_game[SYS_PATH];
-    return sys_steam_root(steam_root, cap) && core_steam_game(steam_root, steam_game, sizeof steam_game) &&
-           sys_same_dir(steam_game, game);
+    for (int i = 0; sys_steam_root(i, steam_root, cap); i++) { /* native and Flatpak Steam may both be there */
+        if (core_steam_game(steam_root, steam_game, sizeof steam_game) && sys_same_dir(steam_game, game)) {
+            return 1;
+        }
+    }
+    return 0;
 }
 
 /* ---- versions */

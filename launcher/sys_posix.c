@@ -264,18 +264,20 @@ static int serves_prefix(const char *pid, const void *prefix)
 
 int sys_prefix_busy(const char *prefix) { return any_process(serves_prefix, prefix); }
 
-int sys_steam_root(char *out, size_t cap)
+/* STEAM_ROOT alone when set; else each of native and Flatpak Steam that has a library list (core.c takes the one
+ * whose libraries hold the game, so an old native folder does not hide the Flatpak) */
+int sys_steam_root(int i, char *out, size_t cap)
 {
     static const char *const dirs[] = {".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"};
     const char *env = getenv("STEAM_ROOT");
     if (env != NULL && env[0] != '\0') {
-        return snprintf(out, cap, "%s", env) < (int)cap;
+        return i == 0 && snprintf(out, cap, "%s", env) < (int)cap;
     }
-    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+    for (size_t d = 0; d < sizeof dirs / sizeof *dirs; d++) {
         char vdf[SYS_PATH];
-        snprintf(out, cap, "%s/%s", home(), dirs[i]);
-        snprintf(vdf, sizeof vdf, "%s/steamapps/libraryfolders.vdf", out);
-        if (sys_exists(vdf)) {
+        if (snprintf(out, cap, "%s/%s", home(), dirs[d]) < (int)cap &&
+            snprintf(vdf, sizeof vdf, "%s/steamapps/libraryfolders.vdf", out) < (int)sizeof vdf && sys_exists(vdf) &&
+            i-- == 0) {
             return 1;
         }
     }

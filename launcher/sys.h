@@ -31,7 +31,7 @@ int sys_runtime_dll(char *out, size_t cap);
 int sys_game_running(void);
 
 /* Steam's folder, a GOG copy of the game (registry), the folder of Epic's manifests. Return 0 when there is none. */
-int sys_steam_root(char *out, size_t cap);
+int sys_steam_root(int i, char *out, size_t cap); /* the i-th place Steam may be (native, Flatpak), from 0 */
 int sys_gog_game(char *out, size_t cap);
 int sys_epic_dir(char *out, size_t cap);
 /* 1 when a and b name the same folder */

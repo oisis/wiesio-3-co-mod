@@ -228,7 +228,10 @@ static int reg_string(HKEY root, const wchar_t *key, const wchar_t *value, char 
            utf8(buf, out, cap);
 }
 
-int sys_steam_root(char *out, size_t cap) { return reg_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", out, cap); }
+int sys_steam_root(int i, char *out, size_t cap)
+{
+    return i == 0 && reg_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", out, cap);
+}
 
 /* GOG installers (and Galaxy) write one key per game with its folder in 'path' (docs/re/runtime-and-platforms.md 1.4) */
 int sys_gog_game(char *out, size_t cap)

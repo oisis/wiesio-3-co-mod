@@ -150,6 +150,16 @@ msvcp() {  # $1: minor version of a fake msvcp140.dll 14.x
         >"$pfx/drive_c/windows/system32/msvcp140.dll"
 }
 steam_cli find | grep -qxF "game     $sgame" || fail "find through STEAM_ROOT: $(steam_cli find)"
+# no STEAM_ROOT: an old native Steam whose libraries lack the game does not hide the Flatpak Steam that has it
+fh=$tmp/fhome fl=$tmp/fhome/.var/app/com.valvesoftware.Steam/.local/share/Steam
+mkdir -p "$fh/.local/share/Steam/steamapps" "$fl/steamapps/common/The Witcher 3/bin/x64_dx12"
+printf '"libraryfolders"\n{\n}\n' >"$fh/.local/share/Steam/steamapps/libraryfolders.vdf"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$fl" >"$fl/steamapps/libraryfolders.vdf"
+touch "$fl/steamapps/appmanifest_292030.acf"
+echo exe >"$fl/steamapps/common/The Witcher 3/bin/x64_dx12/witcher3.exe"
+HOME=$fh STEAM_ROOT='' out/launcher-cli --app "$repo" find >"$tmp/log" 2>&1 || fail "Flatpak Steam not found: $(cat "$tmp/log")"
+grep -qxF "game     $fl/steamapps/common/The Witcher 3" "$tmp/log" || fail "Flatpak Steam game: $(cat "$tmp/log")"
+grep -qx 'store    steam' "$tmp/log" || fail "Flatpak Steam store: $(cat "$tmp/log")"
 if steam_cli install >"$tmp/log" 2>&1; then fail "install without a VC++ runtime in the prefix did not abort"; fi
 grep -q 'protontricks 292030 -q vcrun2022' "$tmp/log" || fail "no protontricks hint: $(cat "$tmp/log")"
 msvcp 38
