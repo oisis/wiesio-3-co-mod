@@ -161,6 +161,14 @@ static void test_override(void)
     snprintf(want, sizeof want, "%s[Software\\\\Wine\\\\DllOverrides] 1\n%s\n", head, set);
     assert(strcmp(got, want) == 0);
     free(got);
+
+    snprintf(text, sizeof text, "%s[Software\\\\Wine\\\\DllOverrides] 1", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* the header is the last line, no newline */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s\n%s\n", text, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
 }
 
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */

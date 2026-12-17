@@ -565,7 +565,7 @@ static int set_override(const char *pfx)
         if (reg[at] == '#') { /* #time= */
             at += strcspn(reg + at, "\n") + (reg[at + strcspn(reg + at, "\n")] == '\n');
         }
-        add = OVR_LINE "\n";
+        add = reg[at - 1] == '\n' ? OVR_LINE "\n" : "\n" OVR_LINE "\n"; /* a header or time line at the very end */
     }
     size_t len = strlen(add);
     char *out = malloc(n - cut + len);
@@ -1541,7 +1541,7 @@ static void report_line(FILE *f, const struct names *names, const char *line)
             put(&a, s, 2 + word);
             put(&a, "USER", 4);
             s += 2 + word + user;
-        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && (s[1 + me_len] == '\\' || s[1 + me_len] == '/')) {
+        } else if (sep && me_len > 0 && strncmp(s + 1, me, me_len) == 0 && strchr("\\/\"", s[1 + me_len]) != NULL) {
             put(&a, s, 1);
             put(&a, "USER", 4);
             s += 1 + me_len;

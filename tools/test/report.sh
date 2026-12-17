@@ -17,7 +17,7 @@ fake_logs() {
     # config.c reads them
     printf '\xef\xbb\xbfrelay=example.org\nrelay=relay.example.org\nport=40100\nsession=0123456789abcdef\n' >"$2/witcher3-coop.ini"
     printf 'config relay=relay.example.org:40100\nrelay relay.example.org -> 203.0.113.7\nrelay 198.51.100.9.nip.io not resolved, still trying\nRelay.Example.org and example.org mentioned\njoin session=0123...\n' >"$2/witcher3-coop.log"
-    printf 'Z:\\home\\alice\\x and /run/media/%s/lib\n' "$(id -un)" >"$2/dinput8.log"
+    printf 'Z:\\home\\alice\\x and /run/media/%s/lib "/mnt/%s" /media/%s\n' "$(id -un)" "$(id -un)" "$(id -un)" >"$2/dinput8.log"
     printf '[W3C] W3C-BUILD 0.7.0\n[Other] a line of another mod\nError in /home/alice/x.ws\n' >"$1/scriptslog.txt"
     printf '[modWitcher3Coop]\nEnabled=1\n' >"$1/mods.settings"
 }
@@ -42,7 +42,7 @@ fake_logs "$lib/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Document
 (cd "$tmp" && STEAM_ROOT=$lib "$OLDPWD/tools/launch/linux.sh" report >/dev/null)
 report=$(ls "$tmp"/witcher3-coop-report-*.txt)
 check "$report"
-for leak in /home/alice 'home\alice' "/run/media/$(id -un)/"; do
+for leak in /home/alice 'home\alice' "/media/$(id -un)" "/mnt/$(id -un)"; do
     ! grep -qF "$leak" "$report" || fail "'$leak' is in $report"
 done
 # no ini and no logs yet (before setup, after an uninstall): still a report
@@ -84,7 +84,7 @@ printf 'Error in C:\\Users\\Alice Smith\\x.ws and c:/users/alice/y.ws\n' >>"$doc
 STEAM_ROOT=$lc out/launcher-cli report >/dev/null
 report=$(ls "$docs"/witcher3-coop-report-*.txt)
 check "$report"
-for leak in 'Alice Smith' 'users/alice' /home/alice 'home\alice' "/run/media/$(id -un)/"; do
+for leak in 'Alice Smith' 'users/alice' /home/alice 'home\alice' "/media/$(id -un)" "/mnt/$(id -un)"; do
     ! grep -qF "$leak" "$report" || fail "'$leak' (user) is in $report"
 done
 rm -r "$docs" "$game/bin/x64_dx12/"{witcher3-coop.*,dinput8.log}

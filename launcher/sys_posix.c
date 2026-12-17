@@ -132,8 +132,14 @@ static int spawn(char *const argv[], const char *dir, int wait)
     pid_t pid = fork();
     if (pid == 0) {
         close(fds[0]);
-        if (!wait && (setsid() < 0 || fork() != 0)) {
+        pid_t grandchild = wait ? 0 : setsid() < 0 ? -1 : fork();
+        if (grandchild > 0) {
             _exit(0);
+        }
+        if (grandchild < 0) {
+            char e = 1;
+            (void)!write(fds[1], &e, 1);
+            _exit(127);
         }
         if (dir == NULL || chdir(dir) == 0) {
             execvp(argv[0], argv);
@@ -296,10 +302,11 @@ static int start_words(char *const lead[], const char *args, const char *dir)
     return spawn(argv, dir, 0);
 }
 
+/* core_play's witcher3.exe of a copy outside Steam: a Windows program, which Heroic or Lutris start with their own
+ * prefix and overrides. Started here it would run in whatever wine binfmt picks, so it is not started at all. */
 int sys_start(const char *program, const char *args, const char *dir)
 {
-    char *lead[] = {(char *)program, NULL};
-    return start_words(lead, args, dir);
+    return (void)program, (void)args, (void)dir, 0;
 }
 
 int sys_start_steam(const char *steam_root, const char *args)

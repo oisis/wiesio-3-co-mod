@@ -8,7 +8,7 @@ What changed for players in each release. Every player and the relay need the sa
 - Linux and Steam Deck: `Witcher3Coop` is the same launcher window as on Windows (GTK 3, English or Polish). It finds
   the Steam copy and its Proton prefix, helps you get WitcherNativeBridge, installs, uninstalls, starts the game through
   Steam and writes the problem report. The install also sets the dinput8 override in the prefix, so
-  `tools/launch/linux.sh setup` and protontricks are no longer needed for it. Without GTK 3, `out/launcher-cli` does
+  `tools/launch/linux.sh setup` and `unsetup` are gone and protontricks is not needed for it. Without GTK 3, `out/launcher-cli` does
   the same from a terminal.
 - `tools/install.sh`, `tools/install.ps1` and `tools/install.cmd` are gone: the launcher is the only installer. It
   uninstalls what they installed.

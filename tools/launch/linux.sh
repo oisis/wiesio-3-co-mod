@@ -105,7 +105,7 @@ redact() {
     done <<<"${1:-}"
     script+="s/$re/x.x.x.x/g; s#([\\/])home[\\/][^\\/ ]+#\\1home\\1USER#g"
     user=$(id -un 2>/dev/null || true)
-    [[ -n $user ]] && script+="; s#([\\/])${user//./\\.}([\\/])#\\1USER\\2#g"  # a whole path component only
+    [[ -n $user ]] && script+="; s#([\\/])${user//./\\.}([\\/\"]|$)#\\1USER\\2#g"  # a whole path component only
     sed -E "$script"
 }
 

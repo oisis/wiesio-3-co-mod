@@ -115,6 +115,12 @@ Set the launch option **once**, by hand, to the wrapper, and control everything 
 network thread resolves `localhost` to 127.0.0.1 (every relay scenario logs `relay localhost -> 127.0.0.1`) and fails
 at once for a `.invalid` name (`relay_unresolved`). On native Windows: U.
 
+**Processes under Proton.** VERIFIED (2026-12-17, the running game on the dev machine): the game's
+`/proc/<pid>/comm` is `MainThread` (Proton renames the main thread), while argv[0] in `cmdline` is the Windows path
+(`S:\steamapps\common\The Witcher 3\bin\x64_dx12\witcher3.exe`). The launcher therefore detects the game by the base
+name of argv[0]. The prefix's `wineserver` has comm `wineserver` and `WINEPREFIX=<library>/steamapps/compatdata/292030/pfx/`
+in its environment; the launcher refuses to edit `user.reg` while one runs for that prefix.
+
 **Proton diagnostics:** `PROTON_LOG=1` (set by the wrapper) writes `~/steam-292030.log`. Add `WINEDEBUG=+loaddll` to
 confirm that `dinput8.dll` loads as native (V-src: [Proton README](https://github.com/ValveSoftware/Proton#runtime-config-options)).
 

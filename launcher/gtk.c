@@ -45,8 +45,10 @@ static void log_line(const char *line)
 {
     GtkTextBuffer *b = gtk_text_view_get_buffer(GTK_TEXT_VIEW(g_logbox));
     GtkTextIter end;
+    char *valid = g_utf8_make_valid(line, -1); /* a path in a legacy encoding; GTK takes UTF-8 only */
     gtk_text_buffer_get_end_iter(b, &end);
-    gtk_text_buffer_insert(b, &end, line, -1);
+    gtk_text_buffer_insert(b, &end, valid, -1);
+    g_free(valid);
     gtk_text_buffer_get_end_iter(b, &end);
     gtk_text_buffer_insert(b, &end, "\n", 1);
     gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(g_logbox), gtk_text_buffer_get_insert(b));
@@ -81,7 +83,8 @@ static void refresh(void)
         for (char *c = text[i]; *c; c++) {
             *c = *c == '\\' ? '/' : *c;
         }
-        char *escaped = g_markup_escape_text(text[i], -1), *markup;
+        char *valid = g_utf8_make_valid(text[i], -1), *escaped = g_markup_escape_text(valid, -1), *markup;
+        g_free(valid);
         markup = color[state[i]] ? g_strdup_printf("<span foreground=\"%s\">%s</span>", color[state[i]], escaped)
                                  : g_strdup(escaped);
         gtk_label_set_markup(GTK_LABEL(g_status[i]), markup);
