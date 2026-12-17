@@ -1403,9 +1403,29 @@ var w3cAloneSince : float;
 @addField(CR4Game)
 var w3cAloneShown : bool;
 
+@addField(CR4Game)
+var w3cPeerLeftNotices : int;  // "left the session" notices shown (read by ghost_leave)
+
 function W3CNetAloneTime() : float
 {
 	return 60.0;
+}
+
+// A session switch (W3CNetNoticeReset) starts anew, so does our own id (we may take a former peer's): nothing is said.
+@addMethod(CR4Game)
+function W3CPeerNoticeReset(id : int) : void
+{
+	if (w3cPeerShown.Size() != 6)
+		w3cPeerShown.Resize(6);
+	if (id > 0)
+	{
+		w3cPeerShown[id] = false;
+		return;
+	}
+	for (id = 1; id <= 5; id += 1)
+		w3cPeerShown[id] = false;
+	w3cAloneSince = 0.0;
+	w3cAloneShown = false;
 }
 
 // The peer's presence (its PeerSeq is not 0) against what the player was told; called for each peer after its update.
@@ -1443,10 +1463,19 @@ function W3CPeerNotice(id : int, present : bool, area : int) : void
 		{
 			LogChannel('W3C', "W3C peer left session " + IntToString(id));
 			text = "Player " + IntToString(id) + " left the session";
+			w3cPeerLeftNotices += 1;
 		}
 		GetGuiManager().ShowNotification(text);  // not in w3cNetNotices: those count status notices (tests)
 	}
-	if (present)
+}
+
+// After every peer's W3CPeerNotice: the hint once a minute alone in a session since we joined it.
+@addMethod(CR4Game)
+function W3CAloneNotice(anyone : bool) : void
+{
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0 || IsLoadingScreenVideoPlaying() || !GetHud())
+		return;  // W3CPeerNotice reset it
+	if (anyone)
 		w3cAloneSince = -1.0;  // someone is or was here since we joined: no hint
 	else if (w3cAloneSince == 0.0)
 		w3cAloneSince = GetEngineTimeAsSeconds();
@@ -1467,6 +1496,8 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	var inOurArea : bool;
 
 	seq = W3C_PeerSeq(id);
+	if (seq == 0)
+		w3cPuppetArea[id] = -1;  // gone from the session: whoever takes its id next starts anew (no "left for")
 	peerArea = (int)W3C_Peer(id, 5);
 	inOurArea = seq != 0 && peerArea != 0 && peerArea == area;
 	if (seq != 0 && peerArea != 0 && peerArea != w3cPuppetArea[id] && area != 0 && !theGame.IsLoadingScreenVideoPlaying()
@@ -1541,6 +1572,7 @@ function W3CPuppetTick(area : int) : void
 {
 	var id : int;
 	var now : float;
+	var anyone : bool;
 
 	if (w3cPuppets.Size() != 6)
 	{
@@ -1587,18 +1619,22 @@ function W3CPuppetTick(area : int) : void
 		W3CPuppetDestroyOrphans();
 	}
 	now = theGame.GetEngineTimeAsSeconds();
+	anyone = false;
 	for (id = 1; id <= 5; id += 1)
 	{
 		if (id != W3C_PlayerId())
 		{
 			W3CPuppetUpdate(id, area, now);
 			theGame.W3CPeerNotice(id, w3cPuppetSeq[id] != 0, area);
+			anyone = anyone || w3cPuppetSeq[id] != 0;
 		}
 		else
 		{
 			w3cPuppetArea[id] = -1;  // a re-join gave us a former peer's id: a later peer with it starts anew
+			theGame.W3CPeerNoticeReset(id);
 			if (w3cPuppets[id])
 				W3CPuppetDespawn(id);
 		}
 	}
+	theGame.W3CAloneNotice(anyone);
 }

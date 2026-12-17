@@ -4,8 +4,9 @@
 #   windows.ps1 [run]                    Steam copy: steam -applaunch; other copies: witcher3.exe directly
 #   windows.ps1 run <extra args>         extra game args need an explicit 'run'
 #   windows.ps1 logs                     follow script, plugin and ASI loader logs
-#   windows.ps1 report                   write witcher3-coop-report-<time>.txt here: the mod's log lines, without the
-#                                        relay address, IPv4 addresses or your user name (the session code is never logged)
+#   windows.ps1 report                   write witcher3-coop-report-<time>.txt to Documents\The Witcher 3 and show it:
+#                                        the mod's log lines, without the relay address, IPv4 addresses or your user
+#                                        name in paths (the session code is never logged)
 #
 # -GameDir <path> selects a non-Steam copy (GOG, Epic) or overrides detection.
 # Windows loads dinput8.dll from the exe folder by itself, no override needed.
@@ -71,15 +72,21 @@ switch ($Command) {
     }
     'report' {
         # What docs/release-testing.md asks testers to send, in one file.
-        $out = Join-Path (Get-Location) "witcher3-coop-report-$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
-        $ini = Join-Path $bin 'witcher3-coop.ini'
-        $relay = ''
-        if (Test-Path $ini) {
-            $m = Select-String -Path $ini -Pattern '^\s*relay\s*=\s*([^:\s]+)' | Select-Object -First 1
-            if ($m) { $relay = $m.Matches[0].Groups[1].Value }
-        }
+        # Next to the game's own logs: a double-clicked windows.cmd closes before its output can be read
+        $out = Join-Path $docs "witcher3-coop-report-$(Get-Date -Format 'yyyyMMdd-HHmmss').txt"
+        # Every relay name the ini ever named (the plugin takes the last line) and the plugin logged
         $ipv4 = '\d{1,3}(\.\d{1,3}){3}'
-        if ($relay -match "^$ipv4$") { $relay = '' }
+        $names = @()
+        $ini = Join-Path $bin 'witcher3-coop.ini'
+        $log = Join-Path $bin 'witcher3-coop.log'
+        if (Test-Path $ini) {
+            $names += Select-String -Path $ini -Pattern '^\W*relay\s*=\s*([A-Za-z0-9.-]+)' | ForEach-Object { $_.Matches[0].Groups[1].Value }
+        }
+        if (Test-Path $log) {
+            $names += Select-String -Path $log -Pattern '(config relay=|relay )([A-Za-z0-9.-]+\.[A-Za-z0-9.-]+)( ->|:| not resolved)' |
+                ForEach-Object { $_.Matches[0].Groups[2].Value }
+        }
+        $names = @($names | Where-Object { $_ -and $_ -notmatch "^$ipv4$" } | Sort-Object -Unique)
         function Section([string]$title, [string]$path, [scriptblock]$filter) {
             "== $title"
             if (Test-Path $path) { & $filter (Get-Content -Path $path) } else { '(none)' }
@@ -97,14 +104,14 @@ switch ($Command) {
             Section "scriptslog.txt, the mod's lines and errors (last 3000)" (Join-Path $docs 'scriptslog.txt') {
                 param($l) $l | Where-Object { $_ -match 'W3C|error' } | Select-Object -Last 3000 }
         )
-        $user = [Environment]::UserName
+        # The user's name only in paths: C:\Users\<name> (any case, also a renamed profile folder)
         $lines = $lines | ForEach-Object {
-            $s = $_ -replace $ipv4, 'x.x.x.x'
-            if ($relay) { $s = $s.Replace($relay, 'RELAY') }
-            if ($user) { $s = $s.Replace($user, 'USER') }
-            $s
+            $s = $_
+            foreach ($n in $names) { $s = $s -replace [regex]::Escape($n), 'RELAY' }  # first, any case (-replace)
+            $s -replace $ipv4, 'x.x.x.x' -replace '(?i)\\Users\\[^\\]+', '\Users\USER'
         }
         Set-Content -Path $out -Value $lines -Encoding UTF8
         "report: $out"
+        if ($env:OS -eq 'Windows_NT') { Start-Process explorer.exe "/select,`"$out`"" }
     }
 }

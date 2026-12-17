@@ -130,6 +130,7 @@ function W3CNetNoticeReset() : void
 {
 	w3cNetShownStatus = 0;
 	w3cNetShownId = 0;
+	W3CPeerNoticeReset(0);
 }
 
 @addMethod(CR4Game)

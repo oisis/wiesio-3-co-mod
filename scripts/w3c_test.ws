@@ -284,6 +284,7 @@ function W3CTestGhostLeave() : bool
 		w3cGhostPhase = 2;
 		w3cGhostId = id;
 		w3cGhostUpTime = now;
+		w3cGhostLeft = theGame.w3cPeerLeftNotices;  // the notice may come in the frame the puppet goes
 		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
 	}
 	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)
@@ -299,7 +300,9 @@ function W3CTestGhostLeave() : bool
 		w3cGhostPhase = 3;
 		w3cGhostUpTime = now;
 	}
-	else if (w3cGhostPhase == 3 && !theGame.w3cPeerShown[w3cGhostId])
+	else if (w3cGhostPhase == 3 && W3C_Status() != 2)
+		return W3CTestGhostFail("we left the session (status " + IntToString(W3C_Status()) + ")");
+	else if (w3cGhostPhase == 3 && theGame.w3cPeerLeftNotices > w3cGhostLeft && !theGame.w3cPeerShown[w3cGhostId])
 	{
 		LogChannel('W3C', "W3C-TEST PASS ghost_leave");
 		return true;
@@ -313,6 +316,9 @@ function W3CTestGhostLeave() : bool
 
 @addField(CR4Player)
 var w3cGhostAnnounced : bool;  // ghost_leave: the peer was announced while its puppet was up
+
+@addField(CR4Player)
+var w3cGhostLeft : int;  // ghost_leave: "left the session" notices when the puppet came up
 
 // ghost_boat_land: the peer sails while orbiting the player on land. Its puppet comes up, the boat is refused, and for
 // 20 s no puppet boat exists. (w3cGhostPhase, w3cGhostId, w3cGhostUpTime as in ghost_leave)

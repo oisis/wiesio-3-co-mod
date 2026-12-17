@@ -97,9 +97,13 @@ cmd_logs() {
 
 # The report: what docs/release-testing.md asks testers to send, in one file.
 cmd_report() {
-    local out relay
+    local out names
     out="$PWD/witcher3-coop-report-$(date +%Y%m%d-%H%M%S).txt"
-    relay=$(sed -n 's/^[[:space:]]*relay[[:space:]]*=[[:space:]]*\([^:[:space:]]*\).*/\1/p' "$BIN/witcher3-coop.ini" 2>/dev/null | head -n 1)
+    # Every relay name the ini ever named (the plugin takes the last line; a BOM may lead) and the plugin logged
+    names=$( {
+        sed '1s/^\xEF\xBB\xBF//' "$BIN/witcher3-coop.ini" 2>/dev/null | sed -nE 's/^[[:space:]]*relay[[:space:]]*=[[:space:]]*([A-Za-z0-9.-]+).*/\1/p' || true
+        sed -nE 's/.*(config relay=|relay )([A-Za-z0-9.-]+[.][A-Za-z0-9.-]+)( ->|:| not resolved).*/\2/p' "$BIN/witcher3-coop.log" 2>/dev/null || true
+    } | sort -u)  # no ini or no log yet: fewer names, still a report
     {
         echo "witcher3-coop report $(date -u +%Y-%m-%dT%H:%M:%SZ)"
         echo "os: $(uname -sr), launcher: linux.sh"
@@ -109,19 +113,22 @@ cmd_report() {
         echo "== witcher3-coop.log (last 3000 lines)"; tail -n 3000 "$BIN/witcher3-coop.log" 2>/dev/null || echo "(none)"
         echo "== scriptslog.txt, the mod's lines and errors (last 3000)"
         grep -aiE 'W3C|error' "$DOCS/scriptslog.txt" 2>/dev/null | tail -n 3000 || echo "(none)"
-    } | redact "$relay" >"$out"
+    } | redact "$names" >"$out"
     echo "report: $out"
 }
 
-# The relay name (when it is a name), any IPv4 address and the user's name in paths go.
+# $1: relay names, one a line ([A-Za-z0-9.-] only: the plugin takes no other). They, any IPv4 address and the user's
+# name in paths (/home/<user>, Proton's Z:\home\<user>, a library under /run/media/<user>) go.
 redact() {
-    local name=${1:-} re='[0-9]{1,3}(\.[0-9]{1,3}){3}'
-    [[ $name =~ ^$re$ ]] && name=""
-    if [[ -n $name ]]; then
-        sed -E "s/$re/x.x.x.x/g; s#/home/[^/ ]+#/home/USER#g" | awk -v n="$name" '{ while ((i = index($0, n)) > 0) $0 = substr($0, 1, i - 1) "RELAY" substr($0, i + length(n)); print }'
-    else
-        sed -E "s/$re/x.x.x.x/g; s#/home/[^/ ]+#/home/USER#g"
-    fi
+    local script="" name user re='[0-9]{1,3}(\.[0-9]{1,3}){3}'
+    while read -r name; do  # first and in any case: a name may hold a dotted quad (1.2.3.4.nip.io)
+        [[ -z $name || $name =~ ^$re$ ]] && continue
+        script+="s/${name//./\\.}/RELAY/gI; "
+    done <<<"${1:-}"
+    script+="s/$re/x.x.x.x/g; s#([\\/])home[\\/][^\\/ ]+#\\1home\\1USER#g"
+    user=$(id -un 2>/dev/null || true)
+    ((${#user} >= 3)) && script+="; s#/$user/#/USER/#g"
+    sed -E "$script"
 }
 
 case ${1:-} in

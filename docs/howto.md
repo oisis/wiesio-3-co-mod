@@ -316,7 +316,8 @@ tools\launch\windows.cmd report
 
 `paths` shows the game folder, the store, the Documents folder and whether the loader and the mod are there. Extra
 game arguments go after `run`. `logs` follows only the first log it finds (the script log if it exists). `report` writes
-`witcher3-coop-report-<time>.txt` in the current folder: the plugin and ASI loader logs, the mod's lines of the script
+`witcher3-coop-report-<time>.txt` (Linux: in the current folder; Windows: in `Documents\The Witcher 3`, shown in
+Explorer): the plugin and ASI loader logs, the mod's lines of the script
 log and `mods.settings`, with the relay address, IPv4 addresses and your user name replaced. The session code is never
 logged, and the ini is not included.
 

@@ -11,19 +11,20 @@ fail() { echo "report test: $*" >&2; exit 1; }
 # $1: Documents folder, $2: bin folder
 fake_logs() {
     mkdir -p "$1" "$2"
-    printf 'relay=relay.example.org:40100\nsession=0123456789abcdef\n' >"$2/witcher3-coop.ini"
-    printf 'config relay=relay.example.org:40100\nrelay relay.example.org -> 203.0.113.7\njoin session=0123...\n' >"$2/witcher3-coop.log"
-    printf 'loaded witcher3-coop.asi\n' >"$2/dinput8.log"
+    # a BOM, an older relay line (the plugin takes the last), a port of its own: as config.c reads them
+    printf '\xef\xbb\xbfrelay=old.example.net\nrelay=relay.example.org\nport=40100\nsession=0123456789abcdef\n' >"$2/witcher3-coop.ini"
+    printf 'config relay=relay.example.org:40100\nrelay relay.example.org -> 203.0.113.7\nrelay 198.51.100.9.nip.io not resolved, still trying\nRelay.Example.org mentioned\njoin session=0123...\n' >"$2/witcher3-coop.log"
+    printf 'Z:\\home\\alice\\x and /run/media/%s/lib\n' "$(id -un)" >"$2/dinput8.log"
     printf '[W3C] W3C-BUILD 0.7.0\n[Other] a line of another mod\nError in /home/alice/x.ws\n' >"$1/scriptslog.txt"
     printf '[modWitcher3Coop]\nEnabled=1\n' >"$1/mods.settings"
 }
 
 check() {  # $1: report file
     [[ -f $1 ]] || fail "no report written"
-    for want in 'W3C-BUILD 0.7.0' 'loaded witcher3-coop.asi' 'Enabled=1' 'RELAY -> x.x.x.x' 'Error in'; do
+    for want in 'W3C-BUILD 0.7.0' 'Enabled=1' 'RELAY -> x.x.x.x' 'relay RELAY not resolved' 'Error in'; do
         grep -qF "$want" "$1" || fail "missing '$want' in $1"
     done
-    for leak in relay.example.org 203.0.113.7 0123456789abcdef 'another mod'; do
+    for leak in relay.example.org Relay.Example.org nip.io 203.0.113.7 0123456789abcdef 'another mod'; do
         ! grep -qF "$leak" "$1" || fail "'$leak' is in $1"
     done
 }
@@ -38,15 +39,29 @@ fake_logs "$lib/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Document
 (cd "$tmp" && STEAM_ROOT=$lib "$OLDPWD/tools/launch/linux.sh" report >/dev/null)
 report=$(ls "$tmp"/witcher3-coop-report-*.txt)
 check "$report"
-! grep -q '/home/alice' "$report" || fail "the home folder is in $report"
+for leak in /home/alice 'home\alice' "/run/media/$(id -un)/"; do
+    ! grep -qF "$leak" "$report" || fail "'$leak' is in $report"
+done
+# no ini and no logs yet (before setup, after an uninstall): still a report
+rm "$lib/steamapps/common/The Witcher 3/bin/x64_dx12/"* "$lib/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3/"*
+rm "$report"
+(cd "$tmp" && STEAM_ROOT=$lib "$OLDPWD/tools/launch/linux.sh" report >/dev/null)
+report=$(ls "$tmp"/witcher3-coop-report-*.txt)
+grep -q '(none)' "$report" || fail "no report without ini and logs"
 echo "PASS report linux.sh"
 
-# windows.ps1: -GameDir; Documents (MyDocuments) is XDG_DOCUMENTS_DIR in the Linux container
+# windows.ps1: -GameDir; Documents (MyDocuments) is XDG_DOCUMENTS_DIR in the Linux container. The user name there is
+# empty, so its replacement is not tested here (release scenario on real Windows)
 win=$tmp/win
 mkdir -p "$win/home"
 fake_logs "$win/home/The Witcher 3" "$win/game/bin/x64_dx12"
 cp tools/launch/windows.ps1 "$win/"
 docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=/w/home -v "$win:/w" -w /w mcr.microsoft.com/powershell \
     pwsh -NoProfile -File /w/windows.ps1 report -GameDir /w/game >/dev/null
-check "$(ls "$win"/witcher3-coop-report-*.txt)"
+report=$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)
+check "$report"
+rm "$report" "$win/game/bin/x64_dx12/"*
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/w/home -e XDG_DOCUMENTS_DIR=/w/home -v "$win:/w" -w /w mcr.microsoft.com/powershell \
+    pwsh -NoProfile -File /w/windows.ps1 report -GameDir /w/game >/dev/null
+grep -q '(none)' "$(ls "$win/home/The Witcher 3"/witcher3-coop-report-*.txt)" || fail "windows.ps1: no report without ini and logs"
 echo "PASS report windows.ps1"
