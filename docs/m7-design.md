@@ -1,14 +1,15 @@
 # M7 design: duels between players
 
-Status: decided (T173, Sprint 62), after the spike in section 6 and one round of review. Implementation: Sprints 63-64.
+Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds of review. Implementation: Sprints
+63-64.
 
 ## 1. Scope
 
 - A duel is opt-in: one player challenges another in the same session, and the duel starts only when the other
   accepts. One duel per player at a time; any number of duels in a session.
 - Losing a duel is a knock-out (the M4 `Unconscious` state): the loser gets up again. No death, no loot, no XP, no
-  reputation. Health goes back at the end to what it was at the start, and no save is made during a duel, so nothing
-  of the duel reaches either save.
+  reputation. Health goes back at the end to what it was at the start, and no save is made from the start until that
+  is done, so nothing of the duel reaches either save.
 - Melee only: the player's light and heavy attacks, with a sword or with fists (our action kind 1,
   `scripts/w3c_action.ws`). Signs, bombs and crossbows come later (section 5).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
@@ -27,9 +28,9 @@ authority (W3CWorldAuthority, "the host" below) is the referee of every duel; th
 
 - The attacker's game decides "my swing reached" by script. The spike (section 6) found that the player's attacks never
   pick a player puppet as their target, so no action on it reaches the `W3DamageManager.ProcessAction` wrap. On each
-  of its own melee actions (the action counter, which STATE already carries in the flags' bits 16..27) the attacker's
-  game checks the duel opponent's puppet as the authority checks a monster's swing at a member (T134,
-  `scripts/w3c_mobhit.ws`): within 2.5 m, within 60 degrees of the attacker's heading, and a clear line
+  of its own melee actions (the 8-bit action counter, which STATE already carries in the flags' bits 16..27 with the
+  action kind) the attacker's game checks the duel opponent's puppet as the authority checks a monster's swing at a
+  member (T134, `scripts/w3c_mobhit.ws`): within 2.5 m, within 60 degrees of the attacker's heading, and a clear line
   (`W3CMobLineClear`). At most one claim per swing, and the claim names the swing's counter value.
 - Defence counts the way the attacker saw it: the attacker's game shows the victim's puppet where its STATEs put it,
   so a dodge that moved the victim out of the swing is a miss there. This favours the attacker by the latency (about
@@ -37,9 +38,13 @@ authority (W3CWorldAuthority, "the host" below) is the referee of every duel; th
   to a duel hit (section 3), so it cannot dodge by lying.
 - The host checks every claim against the STATEs it has, never against the victim's word:
   - both players are in a duel with each other, and neither is down;
-  - the claim's counter value is a melee action the host has seen in the attacker's STATEs, and is not used yet (each
-    swing counts once). A claim may arrive before the STATE that carries its swing (EVENTs are reliable, STATEs are
-    not): the host holds it up to 0.5 s and refuses it if the swing has not shown by then;
+  - the swing: the host notes each new melee action in an attacker's STATEs (a change of the counter with kind 1)
+    with its arrival time, only while the duel runs. A claim matches a swing noted at most 1 s before it, or one that
+    arrives up to 0.5 s after it (a reliable EVENT can overtake the unreliable STATE that carries its swing); each
+    noted swing counts once. The counter stays in STATE until the next action, so a lost STATE is made good by the
+    next one; a second action within one STATE interval (about 0.1 s) hides the first, which then cannot hit. The
+    1 s window keeps the 8-bit counter from matching an old swing after it wraps. At most two claims of an attacker
+    wait at a time, and waiting claims are dropped when the duel ends;
   - the attacker's STATE with that swing and the victim's latest STATE are in the same area, at most 4.5 m apart on
     the ground (2.5 m of reach plus 2 m for both moving in the time between two STATEs) and at most 2 m apart in
     height;
@@ -55,60 +60,81 @@ authority (W3CWorldAuthority, "the host" below) is the referee of every duel; th
 ## 3. Protocol (one change, VERSION bump)
 
 EVENTs are already addressed to one peer and carry the sender's id (`W3C_SendEvent(to, ...)`, `W3C_EventField(0)`).
-One new EVENT kind DUEL (reliable, three ints, `w3c_event_valid` checks each field):
+One new EVENT kind DUEL (reliable, three ints):
 
 | op (arg 1) | From → to | arg 2 | arg 3 |
 |---|---|---|---|
 | 1 challenge | player → host, then host → the challenged player | the other player | 0 |
 | 2 accept | player → host | the challenger | 0 |
 | 3 start | host → both | the opponent | 0 |
-| 4 end | host → both, or to the challenger for a refused challenge | the winner, 0 none | the reason |
-| 5 forfeit or cancel | player → host | the opponent or the challenged player | 0 |
+| 4 end | host → each player the challenge or duel concerned | the winner, 0 none | the reason |
+| 5 forfeit | player → host | the opponent | 0 |
 | 6 hit claim | attacker → host | the victim | the swing's counter value |
-| 7 hit | host → victim | the attacker | the victim's duel points left |
+| 7 hit | host → victim | the attacker | the victim's duel points left, 1..9 |
+| 8 cancel | challenger → host | the challenged player | 0 |
 
+- `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
+  codes below; op 6's counter 0..255; op 7's points 1..9; arg 3 = 0 where the table says 0. The tenth hit sends op 4
+  (`knockout`) only, no op 7.
 - A game takes ops 1, 3, 4 and 7 only from the current authority, and op 7 only for its current opponent; anything else
-  is logged and dropped, so a member cannot hurt another member by sending op 7 itself. The host takes ops 1, 2, 5 and
-  6 from members only for its own duel table.
+  is logged and dropped, so a member cannot hurt another member by sending op 7 itself. The host takes ops 1, 2, 5, 6
+  and 8 from members only for its own table, and its own requests and notices go through the same code locally,
+  without a packet (the relay never delivers to ourselves): the host challenging, accepting, forfeiting, being hit
+  and attacking are all cases of the tests in section 7.
+- The host sends start and end with a retry next frame while the reliable window is full, as the quest snapshot does
+  (T170); a player who never gets them is caught by the ends of section 4 (`quiet`, `left`).
 - The victim applies op 7 itself, outside the damage manager: its health is set to its share of the duel points
-  (`ForceSetStat(BCS_Vitality, ...)`, 10 % of the maximum per point, at least 1), and a hit reaction plays if the
-  game allows one by script (which call: found at implementation). Armour, dodge, parry and Quen do not change it.
+  (`ForceSetStat(BCS_Vitality, ...)`, 10 % of the maximum per point), and a hit reaction plays if the game allows one
+  by script (which call: found at implementation). Armour, dodge, parry and Quen do not change it.
 - Reasons for op 4 and for refusals (logged like HIT refusals, first three, then once per 5 s): `knockout`, `forfeit`,
-  `left`, `distance`, `area`, `mount` (mounted, swimming or sailing), `quiet` (no STATE for 2 s: a loading screen),
-  `pack` (a monster pack attacks), `busy` (already in a duel or challenged), `far` (more than 10 m at a challenge),
-  `lapsed` (no answer in 30 s), and for hit claims `no-duel`, `no-swing`, `reach`, `rate`, `down`.
+  `cancel`, `left`, `distance`, `area`, `mount` (mounted, swimming or sailing), `quiet` (no STATE for 2 s: a loading
+  screen), `pack` (a monster pack attacks), `down` (knocked out outside the duel), `busy` (in a duel, or a challenge
+  pending), `far` (more than 10 m at a challenge or accept), `lapsed` (no answer in 30 s), `self` (a challenge to
+  oneself or to an absent player); for hit claims `no-duel`, `no-swing`, `reach`, `rate`, `down`.
 
 ## 4. The duel's life
 
 1. The trigger is a one-shot "Duel" toggle on the mod's Co-op options page (section 6). What turning it on does depends
    on the player's state, in this order:
-   - in a duel: forfeit;
+   - in a duel: forfeit (op 5);
    - a challenge to me is pending: accept it. The notice named the challenger ("Player 1 challenges you to a duel");
-     only the newest challenge to a player is pending, and a newer one replaces it with its own notice;
-   - my own challenge is pending: cancel it;
+   - my own challenge is pending: cancel it (op 8);
    - otherwise: challenge the nearest present player within 10 m.
 
-   The host refuses a challenge to a player who is in a duel, has a challenge pending, is down, is mounted, swimming
-   or sailing, is in another area or is more than 10 m away, and tells the challenger why (op 4 with the reason). Two
-   players challenging each other: the second challenge counts as the accept. A challenge lapses after 30 s.
+   The host refuses a challenge (op 4 to the challenger, with the reason) when either player is in a duel, has a
+   challenge pending (sent or received), is down, is mounted, swimming or sailing, or is under attack by a monster
+   pack, when the two are in different areas or more than 10 m apart, or when the target is the challenger or not
+   present. Two players challenging each other: the second challenge counts as the accept. The host checks the same
+   again at the accept, so neither can walk off, mount or go down in between. A pending challenge ends with op 4 to
+   both players (`cancel`, `lapsed` after 30 s, `left`, or the refusal at the accept), so neither keeps a stale one;
+   an accept that arrives after that is refused, and accepting a newer challenge from the same player is the same
+   consent to duel that player.
 2. Start: the host sends start to both. Each game remembers its health at this moment, takes a no-save lock
-   (`theGame.CreateNoSaveLock`, `game/commonGame.ws:197`) and turns the opponent's puppet hostile
-   (`hostile_to_player`; it stays invulnerable, as hits are ours; in the spike the player's attacks then ran in
-   state `CombatFists`). Both start with ten duel points. Both get "Duel with Player N: start".
-3. Hits as in section 2. The tenth hit ends the duel: the host sends end (`knockout`) to both with the winner, and the
-   loser's own game knocks itself out the way M4 does (`AIM_Unconscious` on channel `AIC_Fistfight`, then `Kill`,
-   `docs/re/witcherscript-api.md` section 4.4). It does this for the duel even inside M4's 15 s grace after getting
-   up, and never when mounted, swimming or sailing (those end the duel earlier, step 4). Both get "Player N wins the
+   (`theGame.CreateNoSaveLock`, `game/commonGame.ws:197`), sets its health to the full ten points (the maximum), and
+   turns the opponent's puppet hostile (`hostile_to_player`; it stays invulnerable, as hits are ours; in the spike the
+   player's attacks then ran in state `CombatFists`). Both get "Duel with Player N: start".
+3. Hits as in section 2. The tenth hit ends the duel: the host sends end (`knockout`) to both with the winner. The
+   loser's own game checks, just before, that vanilla would knock it out rather than kill it (`docs/re/
+   witcherscript-api.md` section 4.4: alive, not on a vehicle, not swimming, `GetSubmergeDepth() > -0.5`); if so, it
+   knocks itself out the way M4 does (`AIM_Unconscious` on channel `AIC_Fistfight`, then `Kill`), even inside M4's
+   15 s grace after getting up; if not, it skips the knock-out and only cleans up (step 6). Both get "Player N wins the
    duel".
 4. The host also ends a duel on a forfeit, either player leaving the session, more than 30 m apart for 10 s,
-   different areas, either player mounted, swimming or sailing, no STATE from either for 2 s (a loading screen), or a
-   monster pack attacking either (the pack is the host's world, and both fight it).
-5. Every game ends its own duel without waiting for the host when the world authority changes (the host left, or a
-   lower id joined): the new authority starts with no duels and ignores claims for old ones, and events from the old
-   authority are dropped by the sender check of section 3.
-6. Every end, whatever the path: the puppet goes back to neutral (`W3CPuppetNeutralise`), the no-save lock is
-   released, and health goes back to what it was at the start (after the loser gets up, in place of M4's 30 %). A
-   puppet that respawns during a duel is made hostile again; after the duel it spawns neutral as always.
+   different areas, either player mounted, swimming or sailing, either knocked out outside the duel (`down`, as by a
+   monster), no STATE from either for 2 s (a loading screen), or a monster pack attacking either (the pack is the host's
+   world, and both fight it). A host that was in a loading screen itself ends its own duels first, before it reads the
+   claims queued meanwhile.
+5. Every game also ends its own duel, and drops a pending challenge, without waiting for the host: when the world
+   authority changes (the host left, or a lower id joined), when it leaves the session or joins another one, when it
+   enters a loading screen, and when no DUEL event or STATE from the opponent has come for 10 s. The new authority
+   starts with no duels and ignores claims for old ones, and events from the old authority are dropped by the sender
+   check of section 3.
+6. Every end, whatever the path: the puppet goes back to neutral (`W3CPuppetNeutralise`), and health goes back to what
+   it was at the start (for the loser, once it is up, in place of M4's 30 %). The no-save lock is released only after
+   that, once the player is up and the knock-out's `AIC_Fistfight` mode is back to what M4 wants, so no save can catch
+   a duel's health or mode. A puppet that respawns during a duel is made hostile again; after the duel it spawns
+   neutral as always. Health lost to anything else during a duel (a fall) is reset with the rest: the duel is one span
+   of time, put back as it was.
 
 ## 5. Why melee only (for now)
 
@@ -131,16 +157,18 @@ duel point. Signs come after the first duel is played on two machines, reusing t
 
 ## 7. Tests
 
-- Unit: `w3c_event_valid` for the new kind and each op's fields; the relay is not touched (an EVENT is forwarded as
-  today).
+- Unit: `w3c_event_valid` for the new kind, each op's bounds (section 3); the relay is not touched (an EVENT is
+  forwarded as today).
 - Game with fakeclients (Sprints 63-64; the fakeclient sends DUEL ops by option, as it sends NEST and QUEST today):
-  - `duel_host`: the game is the host and the referee. The fakeclient challenges and the script accepts (toggle);
-    the fakeclient claims hits: accepted ones, then `no-swing` (a counter value never seen), `reach`, `rate` and
-    `no-duel` refusals; the tenth accepted hit ends the duel with the game's player down and up, health back to the
-    start value, the puppet neutral and no save lock left.
+  - `duel_host`: the game is the host and the referee. Refusals of a challenge (`far`, `self`), a cancel and a lapse;
+    then the fakeclient challenges and the script accepts (toggle). The fakeclient claims hits: accepted ones, a claim
+    sent before its STATE (held, then accepted), the same counter twice (`no-swing` the second time), a counter never
+    seen (`no-swing`), `reach`, `rate` and, after the end, `no-duel`. The tenth accepted hit ends the duel with the
+    game's player down and up, health back to the start value, the puppet neutral and no save lock left.
   - `duel_member`: the fakeclient is the host (EARLY, `--world`). The game challenges, the fakeclient starts the duel
-    and sends op 7 hits; the game's health follows the points, a tenth hit and end knock the player out, and an op 7
-    from a non-authority peer is dropped.
+    and sends op 7 hits; the game's health follows the points, the end knocks the player out; an op 7 from a
+    non-authority peer is dropped; a second run kills the host fakeclient mid-duel and checks the cleanup (health,
+    lock, puppet) on the authority change.
   - `duel_attack`: the game attacks the fakeclient's puppet with scripted swings (as `duel_probe` did) and its claims,
     with the counter values, reach the fakeclient as host.
   - `duel_referee`: three players, two fakeclients; the game referees a duel between them: the hit reaches only the
