@@ -3037,7 +3037,7 @@ function W3CTestPuppetAttack() : bool
 			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
 		if (w3cPuppetActionCount.Size() < 3 || w3cPuppetActionCount[2] < 1)
 			return false;
-		if (w3cTestActFirstN == 0 || w3cPuppetActionCount[2] < w3cTestActFirstN)  // the first action, or a respawned puppet
+		if (w3cTestActFirstN == 0 || w3cPuppetActionCount[2] < w3cTestActLastN)  // the first action, or a respawned puppet
 		{
 			w3cTestActFirstN = w3cPuppetActionCount[2];
 			w3cTestActFirstAt = w3cPuppetActionAt[2];
@@ -3046,16 +3046,18 @@ function W3CTestPuppetAttack() : bool
 			w3cTestActMinGap = 1000.0;
 		}
 		// T141: the orbiter acts every 0.1 s; its puppet starts the latest action once per gap, not each one. This tick
-		// runs every frame, the starts are 0.4 s apart: each one is seen alone, so its interval is the real one.
-		if (w3cPuppetActionCount[2] == w3cTestActLastN + 1)
-			w3cTestActMinGap = MinF(w3cTestActMinGap, w3cPuppetActionAt[2] - w3cTestActLastAt);
+		// runs every frame: starts 0.4 s apart are seen one by one; several since the last tick share its interval.
+		if (w3cPuppetActionCount[2] > w3cTestActLastN)
+			w3cTestActMinGap = MinF(w3cTestActMinGap, (w3cPuppetActionAt[2] - w3cTestActLastAt)
+				/ (float)(w3cPuppetActionCount[2] - w3cTestActLastN));
 		w3cTestActLastN = w3cPuppetActionCount[2];
 		w3cTestActLastAt = w3cPuppetActionAt[2];
 		n = w3cPuppetActionCount[2] - w3cTestActFirstN;
 		if (w3cPuppetActionPlayed[2] < 6 || n < 5)
 			return false;
 		span = w3cPuppetActionAt[2] - w3cTestActFirstAt;
-		if (w3cTestActMinGap < W3CPuppetActionGap() - 0.01 || span > n * W3CPuppetActionGap() * 2.0)
+		if (w3cTestActMinGap < W3CPuppetActionGap() - 0.01 || span < n * (W3CPuppetActionGap() - 0.01)
+			|| span > n * W3CPuppetActionGap() * 2.0)
 			return W3CTestGhostFail(IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s, the closest "
 				+ FloatToStringPrec(w3cTestActMinGap, 2) + " s apart: not one per " + FloatToStringPrec(W3CPuppetActionGap(), 1) + " s");
 		LogChannel('W3C', "W3C-TEST-INFO " + IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s, the closest "
