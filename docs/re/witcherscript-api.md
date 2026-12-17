@@ -650,7 +650,7 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 | Enumerate | `CCommonGame.GetAllNPCs(out npcs)` | `commonGame.ws:147` | native, VERIFIED |
 | By tag | `GetNPCByTag/GetNPCsByTag/GetActorByTag/GetActorsByTag`, `CGame.GetEntitiesByTag/GetNodesByTags` | `commonGame.ws:159-164`, `engine/game.ws:140-146` | native |
 | Spatial | `FindGameplayEntitiesInRange(out ents, center : CNode, range, maxResults, tag, queryFlags, target, className)` (+ Sphere/Cylinder/Cone/Box) | `game/actorsStorage.ws:84-140` | native |
-| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. Same-machine result in §1.8. Earlier INFERRED: stable across clients for layer-placed (editor) entities; random for dynamically spawned ones (community/encounter); community villagers kept theirs on 4 launches of one save (§5.1) |
+| Identity | `CEntity.GetGuidHash() : int` | `entity.ws:323` | native. Same-machine result in §1.8. For NPCs: per spawn, new after a stream-out, quest NPCs too (§5.1); key NPCs by quest tag |
 | Identity | `GetTags()`, `CActor.GetVoicetag() : name`, `GetDisplayName()` | `node.ws:48`, `actor.ws:995`, `gameplayEntity.ws:81` | native |
 | Persistent ref | `PersistentRefSetNode/GetEntity/...` | `engine/persistentReference.ws:11-26` | native |
 | Spawn hook | `CNewNPC.OnSpawned(spawnData)` | `npc.ws:420` | script: register NPCs with the network layer here (host) |
@@ -689,6 +689,12 @@ In the game (fixture white-orchard, the village square, no session):
 - VERIFIED: `ForceAIBehavior(CAIDoNothingAction, BTAP_AboveCombat)` stops a villager, also one at work (the innkeeper,
   `IsAtWork` true): it moved 0.47–0.79 m in the next 10 s while a free one walked 17–35 m; `CancelAIBehavior` returns true.
   Whether it goes back to its schedule afterwards, and the cost of driving many: not measured.
+- VERIFIED (T153, spike m5_ident, 1 run): the hashes are per spawn, not per character. After 40 s at the ghoul nest
+  (410 m away: 39 NPCs left spawned) and back, all 52 NPCs met again within 60 m had a new `GetGuidHash` (Vesemir
+  67884 → 68919, the smith 67925 → 68852), quest NPCs included; the same hashes on 4 launches only meant the same spawn
+  order at load. What stays: the template (`GetReadableName`), the appearance and, for quest NPCs, their tags
+  (`vesemir`, `prologue_smith`, `mq0005_arsonist`; vanilla finds them with `GetNPCByTag`). Villagers have no unique
+  key: several share template and appearance (two `temerian_boy` `boy_03`).
 
 ---
 

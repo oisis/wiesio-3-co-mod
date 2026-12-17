@@ -52,13 +52,21 @@ Around the White Orchard square there are about 55 NPCs within 60 m, 29 of the f
 (§5.1). The game can stop one (`CAIDoNothingAction`, also one at work), so making them puppets is possible. What it would
 cost:
 
-- an id that matches across machines (UNKNOWN: same on one machine over 4 launches, never checked across two);
+- an id that matches across machines: villagers have none (the hash is per spawn, and several share template and
+  appearance, §5.1);
 - a STATE stream for about 50 NPCs per player area;
 - schedules and action points that are native, so a stopped villager's work cannot be resumed from script.
 
 What players would notice without sync: a villager in a slightly different spot on each screen, which matters only when
 two players talk to the same one. Proposal: leave townspeople local in M5. Sync only the NPCs that take part in play,
 which are monsters in combat (done in M4) and dialog or quest NPCs (M6, where it is needed anyway).
+
+### 4a. Identity of dialog and quest NPCs (for M6)
+
+An NPC's hash is new every time it spawns, quest NPCs included (§5.1, T153), so it cannot name an NPC on another
+machine. Quest NPCs carry tags of their own (`vesemir`, `prologue_smith`): M6 keys them by their tag, and the
+receiver finds the NPC with `GetNPCByTag`. Still to check on two machines: that the tags are the same there (they come
+from the templates, so they should be).
 
 ### 5. Host migration
 
