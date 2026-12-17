@@ -40,6 +40,12 @@ int core_find_game(char *out, size_t cap);
 int core_steam_game(const char *steam_root, char *out, size_t cap);
 int core_epic_game(const char *manifest_dir, char *out, size_t cap);
 int core_is_steam(const char *game, char *steam_root, size_t cap);
+/* The relay's mod version (major << 16 | minor << 8 | patch), asked the way the plugin joins: one JOIN of a random
+ * session to relay= and port= of the game's witcher3-coop.ini, else the public relay. The relay answers it with its
+ * own version in the header (CHALLENGE when it is ours, a version reject when not). game may be "". 0 when no relay
+ * answered. Blocking for up to 3 s plus the name lookup: a window runs it off its thread. */
+unsigned long core_relay_version(const char *game);
+#define CORE_RELEASES_URL "https://github.com/oisis/wiesio-3-co-mod/releases"
 
 /* PE TimeDateStamp of an exe, and the file version (VS_FIXEDFILEINFO) of a DLL. Return 1 on success. */
 int core_exe_stamp(const char *path, unsigned *stamp);

@@ -189,4 +189,16 @@ grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "install did not 
 steam_cli status | grep -qx 'override set' || fail "status: override after install: $(steam_cli status)"
 steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
 grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "uninstall removed the dinput8 override"
+
+# the update check: the relay of the game's ini answers a JOIN with its own version (out/relay, loopback)
+port=$((41000 + RANDOM % 2000)) rg=$tmp/relaygame
+mkdir -p "$rg/bin/x64_dx12"
+printf 'relay=127.0.0.1\nport=%s\n' "$port" >"$rg/bin/x64_dx12/witcher3-coop.ini"
+relay_cli() { out/launcher-cli --game "$rg" relay | sed -n 1p; }
+out/relay --mod-version 9.8.7 "$port" >/dev/null & rpid=$!
+trap 'kill "$rpid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+sleep 0.3
+[[ $(relay_cli) == 'relay    9.8.7' ]] || fail "relay version: $(relay_cli)"
+kill "$rpid"; wait "$rpid" 2>/dev/null || true
+[[ $(relay_cli) == 'relay    not reachable' ]] || fail "no relay: $(relay_cli)"
 echo "launcher ok"

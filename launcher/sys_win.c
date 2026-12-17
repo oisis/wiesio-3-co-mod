@@ -1,4 +1,6 @@
 /* sys.h on Windows. Every path goes to the wide (UTF-16) API, '/' turned into '\'. */
+#include <winsock2.h> /* before windows.h, which would bring the old winsock.h */
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <knownfolders.h>
 #include <shellapi.h>
@@ -239,6 +241,40 @@ int sys_download(const char *url, const char *dest)
     }
     g_err = d.err;
     return t != NULL && d.good && !d.stop;
+}
+
+int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms)
+{
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        return -1;
+    }
+    struct addrinfo hints = {0}, *res = NULL;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    char service[8];
+    snprintf(service, sizeof service, "%u", port);
+    int got = -1;
+    if (getaddrinfo(host, service, &hints, &res) == 0) {
+        SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+        /* connected: replies from other addresses are dropped, a refused port shows as an error */
+        if (s != INVALID_SOCKET && connect(s, res->ai_addr, (int)res->ai_addrlen) == 0 &&
+            send(s, req, (int)len, 0) == (int)len) {
+            fd_set r;
+            FD_ZERO(&r);
+            FD_SET(s, &r);
+            struct timeval tv = {timeout_ms / 1000, timeout_ms % 1000 * 1000};
+            if (select(0, &r, NULL, NULL, &tv) == 1) {
+                got = recv(s, reply, (int)cap, 0);
+            }
+        }
+        if (s != INVALID_SOCKET) {
+            closesocket(s);
+        }
+        freeaddrinfo(res);
+    }
+    WSACleanup();
+    return got;
 }
 
 int sys_runtime_dll(char *out, size_t cap)

@@ -236,14 +236,25 @@ static void test_ui_status(void) /* the status lines both windows show */
     int state[S_COUNT];
     char text[S_COUNT][512];
     snprintf(st.installed, sizeof st.installed, "%s", W3C_VERSION);
-    ui_status(T, 1, 1, &st, state, text);
+    ui_status(T, 1, 1, &st, -1, state, text);
     assert(state[S_RUNTIME] == NEUTRAL && strcmp(text[S_RUNTIME], T[T_RT_NONE]) == 0);
     assert(state[S_MOD] == BAD && strstr(text[S_MOD], "Proton does not load it") != NULL);
     st.override = -1; /* Windows */
-    ui_status(T, 1, 0, &st, state, text);
+    ui_status(T, 1, 0, &st, 0, state, text);
     assert(state[S_MOD] == GOOD && strcmp(text[S_GAME], T[T_GAME_OTHER]) == 0);
-    ui_status(T, 0, 0, &st, state, text);
+    assert(state[S_RELAY] == NEUTRAL && strcmp(text[S_RELAY], T[T_RELAY_NONE]) == 0);
+    const long ours = W3C_VERSION_MAJOR << 16 | W3C_VERSION_MINOR << 8 | W3C_VERSION_PATCH;
+    char want[512];
+    ui_status(T, 0, 0, &st, ours, state, text); /* the relay line also without a game */
     assert(state[S_GAME] == BAD && text[S_MOD][0] == '\0');
+    snprintf(want, sizeof want, "Mod %s, relay %s: up to date", W3C_VERSION, W3C_VERSION);
+    assert(state[S_RELAY] == GOOD && strcmp(text[S_RELAY], want) == 0);
+    ui_status(T, 0, 0, &st, ours + (1 << 16), state, text);
+    snprintf(want, sizeof want, "Mod %s, relay %d.%d.%d: download the new version", W3C_VERSION, W3C_VERSION_MAJOR + 1,
+             W3C_VERSION_MINOR, W3C_VERSION_PATCH);
+    assert(state[S_RELAY] == BAD && strcmp(text[S_RELAY], want) == 0);
+    ui_status(T, 0, 0, &st, 1, state, text); /* 0.0.1: older */
+    assert(state[S_RELAY] == NEUTRAL && strstr(text[S_RELAY], "relay 0.0.1: the relay is older") != NULL);
     assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING);
 }
 

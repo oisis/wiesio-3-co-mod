@@ -23,7 +23,8 @@ enum {
     T_ERR_FAIL, T_ERR_DENIED, T_ERR_RUNNING, T_ERR_RUNTIME, T_ERR_WNB, T_ERR_SHA, T_ERR_DOWNLOAD, T_ERR_FILES,
     T_ERR_GAME,
     T_HELP_TEXT,
-    T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_CANCEL, T_COUNT
+    T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_CANCEL,
+    T_RELAY_CHECK, T_RELAY_SAME, T_RELAY_NEWER, T_RELAY_OLDER, T_RELAY_NONE, T_RELEASES, T_COUNT
 };
 
 static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
@@ -58,6 +59,12 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_HELP] = "Help",
         [T_CLOSE] = "Close",
         [T_CANCEL] = "Cancel",
+        [T_RELAY_CHECK] = "Relay: checking its version...",
+        [T_RELAY_SAME] = "Mod %s, relay %s: up to date",
+        [T_RELAY_NEWER] = "Mod %s, relay %s: download the new version",
+        [T_RELAY_OLDER] = "Mod %s, relay %s: the relay is older, co-op over it works once it is updated",
+        [T_RELAY_NONE] = "Relay not reachable: version not checked",
+        [T_RELEASES] = "Download page",
         [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
                         "1. Log in (a free account is enough).\n"
                         "2. Open the Files tab and download \"Witcher Native Bridge API - Remastered\" version %s with "
@@ -162,6 +169,12 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_HELP] = "Pomoc",
         [T_CLOSE] = "Zamknij",
         [T_CANCEL] = "Anuluj",
+        [T_RELAY_CHECK] = "Serwer: sprawdzam jego wersję...",
+        [T_RELAY_SAME] = "Mod %s, serwer %s: aktualny",
+        [T_RELAY_NEWER] = "Mod %s, serwer %s: pobierz nową wersję",
+        [T_RELAY_OLDER] = "Mod %s, serwer %s: serwer jest starszy, gra przez niego ruszy po jego aktualizacji",
+        [T_RELAY_NONE] = "Serwer nieosiągalny: wersji nie sprawdzono",
+        [T_RELEASES] = "Strona pobierania",
         [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
                         "1. Zaloguj się (wystarczy darmowe konto).\n"
                         "2. Otwórz zakładkę Files i pobierz \"Witcher Native Bridge API - Remastered\" w wersji %s "
@@ -238,17 +251,29 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
 
 /* ---- what both windows show (win.c, gtk.c) */
 
-enum { S_GAME, S_EXE, S_RUNTIME, S_WNB, S_MOD, S_COUNT };
+enum { S_GAME, S_EXE, S_RUNTIME, S_WNB, S_MOD, S_RELAY, S_COUNT };
 enum { NEUTRAL, GOOD, BAD };
 
-/* The five status lines for a game folder (st: core_status of it when game_ok). */
-static void ui_status(const char *const *T, int game_ok, int steam, const struct core_status *st, int state[S_COUNT],
-                      char text[S_COUNT][512])
+/* The status lines for a game folder (st: core_status of it when game_ok) and the relay (relay: core_relay_version,
+ * -1 while it runs). */
+static void ui_status(const char *const *T, int game_ok, int steam, const struct core_status *st, long relay,
+                      int state[S_COUNT], char text[S_COUNT][512])
 {
     for (int i = 0; i < S_COUNT; i++) {
         state[i] = NEUTRAL;
         text[i][0] = '\0';
     }
+    const long ours = W3C_VERSION_MAJOR << 16 | W3C_VERSION_MINOR << 8 | W3C_VERSION_PATCH;
+    char theirs[16];
+    snprintf(theirs, sizeof theirs, "%ld.%ld.%ld", relay >> 16 & 255, relay >> 8 & 255, relay & 255);
+    state[S_RELAY] = relay == ours ? GOOD : relay > ours ? BAD : NEUTRAL;
+    snprintf(text[S_RELAY], 512,
+             T[relay < 0      ? T_RELAY_CHECK
+               : relay == 0   ? T_RELAY_NONE
+               : relay == ours ? T_RELAY_SAME
+               : relay > ours  ? T_RELAY_NEWER
+                               : T_RELAY_OLDER],
+             W3C_VERSION, theirs);
     if (!game_ok) {
         state[S_GAME] = BAD;
         snprintf(text[S_GAME], 512, "%s", T[T_GAME_NONE]);

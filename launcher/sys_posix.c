@@ -9,7 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <netdb.h>
 #include <signal.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -133,6 +136,32 @@ static int g_cancelled;
 
 void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
 int sys_cancelled(void) { return g_cancelled; }
+
+int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms)
+{
+    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *res = NULL;
+    char service[8];
+    snprintf(service, sizeof service, "%u", port);
+    if (getaddrinfo(host, service, &hints, &res) != 0) {
+        return -1;
+    }
+    int s = socket(AF_INET, SOCK_DGRAM, 0), got = -1;
+    /* connected: replies from other addresses are dropped, a refused port shows as an error */
+    if (s >= 0 && connect(s, res->ai_addr, res->ai_addrlen) == 0 && send(s, req, len, 0) == (ssize_t)len) {
+        fd_set r;
+        FD_ZERO(&r);
+        FD_SET(s, &r);
+        struct timeval tv = {timeout_ms / 1000, timeout_ms % 1000 * 1000};
+        if (select(s + 1, &r, NULL, NULL, &tv) == 1) {
+            got = (int)recv(s, reply, cap, 0);
+        }
+    }
+    if (s >= 0) {
+        close(s);
+    }
+    freeaddrinfo(res);
+    return got;
+}
 
 /* Runs argv[0] from PATH, in dir (NULL: here). wait 1: until it exits, then 1 for exit code 0; 2: the same, calling
  * sys_set_wait's function meanwhile, which can cancel it (the download); 0: detached (its own session, never a
