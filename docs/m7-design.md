@@ -114,8 +114,8 @@ One new EVENT kind DUEL (reliable, three ints):
    consent to duel that player.
 2. Start: the host sends start to both. Each game remembers its health at this moment, takes a no-save lock
    (`theGame.CreateNoSaveLock`, `game/commonGame.ws:197`), sets its health to the full ten points (the maximum), and
-   turns the opponent's puppet hostile (`hostile_to_player`; it stays invulnerable, as hits are ours; in the spike the
-   player's attacks then ran in state `CombatFists`). Both get "Duel with Player N: start".
+   turns the opponent's puppet hostile (`hostile_to_player`) and attackable, as vanilla refuses a swing at a targetable
+   puppet that is not (`docs/re/witcherscript-api.md` section 4.3b); it stays invulnerable, as hits are ours. Both get "Duel with Player N: start".
 3. Hits as in section 2. The tenth hit ends the duel: the host sends end (`knockout`) to both with the winner. The
    loser's own game checks, just before, that vanilla would knock it out rather than kill it (`docs/re/
    witcherscript-api.md` section 4.4: alive, not on a vehicle, not swimming, `GetSubmergeDepth() > -0.5`); if so, it

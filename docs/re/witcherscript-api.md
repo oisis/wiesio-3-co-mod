@@ -637,6 +637,15 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   until the same frame, the puppet's entity template). So a duel cannot use vanilla hits on a player puppet; the
   attacker's game decides "it reached" by script, as the authority does for a monster's swing (T134: reach, facing,
   line, `scripts/w3c_mobhit.ws`).
+- VERIFIED (T176b `duel_attack`, vanilla `r4Player.ws:10431` and `:10489`): `SetupCombatAction` asks `AllowAttack`,
+  which refuses (no swing, "can't attack this target" message) when the display target is targetable but not
+  attackable by the player. A puppet made only hostile (attitude) is such a target: in `CombatFists` the counter
+  stayed 0. A duel's puppet is therefore made attackable too (`SetAttackableByPlayerPersistent(true)`, undone by
+  `W3CPuppetNeutralise`); it stays `AIM_Invulnerable`, so a swing that reaches it costs it nothing.
+- VERIFIED (T176b `duel_attack` runs): in `CombatFists` a `TeleportWithRotation(spot, rotation)` moves the player one
+  frame later (read back in the same frame: the old spot), and the rotation given is not taken: the player keeps its
+  heading. A test that must face a target places the player along its own heading (`VecFromHeading(GetHeading())`)
+  and swings a later frame.
 
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 

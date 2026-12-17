@@ -1004,6 +1004,7 @@ function W3CDuelHostile() : void
 	if (puppet && puppet != w3cDuelPuppet)
 	{
 		puppet.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
+		puppet.SetAttackableByPlayerPersistent(true);  // else vanilla AllowAttack refuses the swing (docs/re 4.3b)
 		w3cDuelPuppet = puppet;
 	}
 }
