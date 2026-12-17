@@ -134,8 +134,9 @@ static int g_cancelled;
 void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
 int sys_cancelled(void) { return g_cancelled; }
 
-/* Runs argv[0] from PATH, in dir (NULL: here). wait: until it exits, then 1 for exit code 0; otherwise detached (its
- * own session, never a zombie of ours), 1 once it started. */
+/* Runs argv[0] from PATH, in dir (NULL: here). wait 1: until it exits, then 1 for exit code 0; 2: the same, calling
+ * sys_set_wait's function meanwhile, which can cancel it (the download); 0: detached (its own session, never a
+ * zombie of ours), 1 once it started. */
 static int spawn(char *const argv[], const char *dir, int wait)
 {
     int fds[2];
@@ -173,15 +174,19 @@ static int spawn(char *const argv[], const char *dir, int wait)
     }
     close(fds[0]);
     int status = -1; /* not an exit code 0 */
-    for (pid_t w = 0; pid > 0 && w != pid;) { /* with sys_set_wait: the window goes on, a cancel ends the child */
-        w = waitpid(pid, &status, g_wait != NULL ? WNOHANG : 0);
+    int hooked = wait == 2 && g_wait != NULL, ticks = 0;
+    for (pid_t w = 0; pid > 0 && w != pid;) { /* hooked: the window goes on until the child is gone */
+        w = waitpid(pid, &status, hooked ? WNOHANG : 0);
         if (w < 0 && errno != EINTR) {
             break;
         }
         if (w == 0) {
-            if (!g_cancelled && g_wait()) {
+            if (g_wait() && !g_cancelled) {
                 g_cancelled = 1;
                 kill(pid, SIGTERM);
+            }
+            if (g_cancelled && ++ticks == 40) { /* 2 s after the cancel */
+                kill(pid, SIGKILL);
             }
             struct timespec tick = {0, 50000000};
             nanosleep(&tick, NULL);
@@ -200,7 +205,7 @@ int sys_download(const char *url, const char *dest)
     fclose(f);
     char *argv[] = {"curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
                     "--max-time", "180", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
-    return spawn(argv, NULL, 1);
+    return spawn(argv, NULL, 2) && !g_cancelled; /* curl may have finished just as the player cancelled */
 }
 
 /* /proc, or W3C_PROC: the tests' own process list, so a game running on the test machine changes nothing */

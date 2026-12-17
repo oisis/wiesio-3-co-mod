@@ -141,27 +141,15 @@ static int g_cancelled;
 void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
 int sys_cancelled(void) { return g_cancelled; }
 
-/* One download, shared by the window's thread and the worker. The request handle is closed by whichever side gets
- * to it first: closed from the window's thread, it ends a call the worker is blocked in. */
+/* One download, shared by the window's thread and the worker. Only the worker touches its WinHTTP handles: a stop
+ * takes effect at its next step, and no step waits longer than the 30 s timeouts. */
 struct download {
     wchar_t host[256], path[SYS_PATH];
     INTERNET_PORT port;
     const char *dest;
-    CRITICAL_SECTION lock;
-    HINTERNET request;
     volatile LONG stop;
     int good, err;
 };
-
-static void close_request(struct download *d)
-{
-    EnterCriticalSection(&d->lock);
-    if (d->request != NULL) {
-        WinHttpCloseHandle(d->request);
-        d->request = NULL;
-    }
-    LeaveCriticalSection(&d->lock);
-}
 
 static DWORD WINAPI download_run(void *arg)
 {
@@ -180,16 +168,10 @@ static DWORD WINAPI download_run(void *arg)
     HINTERNET r = con ? WinHttpOpenRequest(con, L"GET", d->path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                            WINHTTP_FLAG_SECURE)
                       : NULL;
-    EnterCriticalSection(&d->lock);
-    d->request = d->stop ? NULL : r;
-    LeaveCriticalSection(&d->lock);
-    if (d->stop && r != NULL) {
-        WinHttpCloseHandle(r);
-    }
     DWORD status = 0, size = sizeof status;
     int good = !d->stop && r != NULL &&
-               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-               WinHttpReceiveResponse(r, NULL) &&
+               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && !d->stop &&
+               WinHttpReceiveResponse(r, NULL) && !d->stop &&
                WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                                    &status, &size, WINHTTP_NO_HEADER_INDEX) &&
                status == 200;
@@ -211,7 +193,9 @@ static DWORD WINAPI download_run(void *arg)
     if (f != NULL && fclose(f) != 0) {
         good = 0;
     }
-    close_request(d);
+    if (r) {
+        WinHttpCloseHandle(r);
+    }
     if (con) {
         WinHttpCloseHandle(con);
     }
@@ -240,21 +224,19 @@ int sys_download(const char *url, const char *dest)
     }
     d.port = c.nPort;
     d.dest = dest;
-    InitializeCriticalSection(&d.lock);
     HANDLE t = CreateThread(NULL, 0, download_run, &d, 0, NULL);
     ULONGLONG start = GetTickCount64();
     while (t != NULL && WaitForSingleObject(t, g_wait ? 50 : 1000) == WAIT_TIMEOUT) {
+        int cancel = g_wait != NULL && g_wait(); /* the window goes on until the worker has stopped */
         int late = GetTickCount64() - start > 180000;
-        if (!d.stop && (late || (g_wait != NULL && g_wait()))) {
+        if (!d.stop && (late || cancel)) {
             g_cancelled = !late;
             InterlockedExchange(&d.stop, 1);
-            close_request(&d);
         }
     }
     if (t != NULL) {
         CloseHandle(t);
     }
-    DeleteCriticalSection(&d.lock);
     g_err = d.err;
     return t != NULL && d.good && !d.stop;
 }

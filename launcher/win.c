@@ -146,6 +146,9 @@ static void set_texts(void)
 /* A result the player can act on, in their language; the details are in the log box already. */
 static void show_result(int r)
 {
+    if (g_quit) { /* the player closed the window: no more questions */
+        return;
+    }
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
             wchar_t exe[SYS_PATH], args[SYS_PATH + 32], *dir = wide(game_dir());

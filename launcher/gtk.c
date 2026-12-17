@@ -126,6 +126,9 @@ static void set_texts(void)
 
 static void show_result(int r)
 {
+    if (g_quit) { /* the player closed the window: no more questions */
+        return;
+    }
     int text = r == CORE_DENIED ? T_ERR_DENIED_LINUX : ui_error(r);
     if (text != 0) {
         log_line(tr(text));

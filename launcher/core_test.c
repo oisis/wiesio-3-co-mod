@@ -185,16 +185,19 @@ static int cancel_soon(void) { return ++g_waits >= 3; } /* the window's Cancel, 
 /* a download that never ends (a curl that sleeps) is cancelled through the wait function and ends at once */
 static void test_download_cancel(void)
 {
-    char path[600], dest[300];
+    char path[SYS_PATH], dest[SYS_PATH], *old = getenv("PATH") ? strdup(getenv("PATH")) : NULL, *both;
     put_text("bin/curl", "#!/bin/sh\nexec sleep 30\n");
     chmod(join(path, g_tmp, "bin/curl"), 0755);
-    snprintf(path, sizeof path, "%s/bin:%s", g_tmp, getenv("PATH"));
-    setenv("PATH", path, 1);
+    assert(asprintf(&both, "%s/bin:%s", g_tmp, old ? old : "/usr/bin:/bin") > 0);
+    setenv("PATH", both, 1);
+    free(both);
     sys_set_wait(cancel_soon);
     time_t start = time(NULL);
     assert(!sys_download("https://example.invalid/x.zip", join(dest, g_tmp, "x.part")) && sys_cancelled());
-    assert(time(NULL) - start < 5 && g_waits == 3);
+    assert(time(NULL) - start < 5 && g_waits >= 3);
     sys_set_wait(NULL);
+    setenv("PATH", old ? old : "/usr/bin:/bin", 1);
+    free(old);
 }
 
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
