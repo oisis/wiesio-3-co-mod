@@ -3,4 +3,4 @@ name: witcher3-coop-relay
 description: UDP relay of the witcher3-coop mod (one replica, one UDP port, no game simulation)
 type: application
 version: 0.9.1
-appVersion: "0.9.0" # keep equal to /VERSION; the image tag defaults to it
+appVersion: "0.9.1" # keep equal to /VERSION; the image tag defaults to it

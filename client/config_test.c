@@ -8,7 +8,15 @@ int main(void)
 {
     struct w3c_config c;
     config_init(&c);
-    assert(c.port == W3C_DEFAULT_PORT && c.relay_state == W3C_CFG_UNSET);
+    assert(c.port == W3C_DEFAULT_PORT && c.relay_state == W3C_CFG_OK && strcmp(c.relay, W3C_DEFAULT_RELAY) == 0);
+    config_parse(&c, "port=5000\n");
+    assert(c.relay_state == W3C_CFG_OK && strcmp(c.relay, W3C_DEFAULT_RELAY) == 0);
+    config_parse(&c, "relay=1.2.3.4\n");
+    assert(c.relay_state == W3C_CFG_OK && strcmp(c.relay, "1.2.3.4") == 0);
+    config_init(&c);
+    config_parse(&c, "relay=1.2.3\n");
+    assert(c.relay_state == W3C_CFG_INVALID);
+    config_init(&c);
 
     config_parse(&c, "# comment\n\n  relay = 10.1.2.3  \nport=4000\nsession=00000000EE6B2800\nunknown=1\nno equals sign\n");
     assert(c.relay_state == W3C_CFG_OK && strcmp(c.relay, "10.1.2.3") == 0);

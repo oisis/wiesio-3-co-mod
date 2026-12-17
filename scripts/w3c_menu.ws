@@ -120,10 +120,10 @@ function W3CMenuSynced() : bool
 	return was;
 }
 
-// Why the page cannot go online: no relay in the ini.
-function W3CMenuNoRelay() : void
+// Why the page cannot go online: the plugin has networking off (a bad key in the ini, see the plugin log).
+function W3CMenuNetOff() : void
 {
-	theGame.GetGuiManager().ShowNotification("Co-op: no relay, set relay= in witcher3-coop.ini");
+	theGame.GetGuiManager().ShowNotification("Co-op: networking is off, see witcher3-coop.log");
 }
 
 // Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
@@ -147,7 +147,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");
 		if (W3C_NewSession() == 0)
-			W3CMenuNoRelay();
+			W3CMenuNetOff();
 		else if (W3CMenuFill())
 		{
 			theGame.W3CNetNoticeReset();
@@ -166,7 +166,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	if (online == "true" && (online != w3cMenuOnline || (code == "" && w3cMenuSeenCode != "")) && (W3C_NetReady() == 0 || code == ""))
 	{
 		if (W3C_NetReady() == 0)
-			W3CMenuNoRelay();
+			W3CMenuNetOff();
 		else
 			theGame.GetGuiManager().ShowNotification("Co-op: set all 16 code digits (not all 0) or turn on New session");
 	}
