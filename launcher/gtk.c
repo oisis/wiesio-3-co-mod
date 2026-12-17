@@ -51,7 +51,11 @@ static void log_line(const char *line)
     g_free(valid);
     gtk_text_buffer_get_end_iter(b, &end);
     gtk_text_buffer_insert(b, &end, "\n", 1);
-    gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(g_logbox), gtk_text_buffer_get_insert(b));
+    GtkTextMark *last = gtk_text_buffer_get_mark(b, "last"); /* the insert mark moves where the player clicks */
+    if (last == NULL) {
+        last = gtk_text_buffer_create_mark(b, "last", &end, FALSE);
+    }
+    gtk_text_view_scroll_mark_onscreen(GTK_TEXT_VIEW(g_logbox), last);
     pump(); /* keep the window painted during long steps; g_busy keeps the buttons from running twice */
 }
 
@@ -78,7 +82,8 @@ static void refresh(void)
     if (g_game_ok) {
         core_status(game, &g_st);
     }
-    ui_status(T, g_game_ok, g_game_ok && core_is_steam(game, steam, sizeof steam), &g_st, state, text);
+    int is_steam = g_game_ok && core_is_steam(game, steam, sizeof steam);
+    ui_status(T, g_game_ok, is_steam, &g_st, state, text);
     for (int i = 0; i < S_COUNT; i++) {
         for (char *c = text[i]; *c; c++) {
             *c = *c == '\\' ? '/' : *c;
@@ -95,7 +100,7 @@ static void refresh(void)
         gtk_widget_set_sensitive(g_button[B_GET_VC], g_game_ok && g_st.runtime == 0);
         gtk_widget_set_sensitive(g_button[B_INSTALL], g_game_ok);
         gtk_widget_set_sensitive(g_button[B_UNINSTALL], g_game_ok && g_st.installed[0] != '\0');
-        gtk_widget_set_sensitive(g_button[B_PLAY], g_game_ok);
+        gtk_widget_set_sensitive(g_button[B_PLAY], is_steam); /* Heroic and Lutris start their own copies */
         gtk_widget_set_sensitive(g_button[B_REPORT], g_game_ok);
     }
 }

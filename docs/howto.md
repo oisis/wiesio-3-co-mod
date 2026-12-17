@@ -205,7 +205,8 @@ A Steam copy and its Proton prefix (`<library>/steamapps/compatdata/292030/pfx`)
 `tools/launch/linux.sh paths` finds them. Start the game once from Steam before the first install: until then the
 prefix does not exist, the runtime check is skipped and the override cannot be set, and the launcher says so. For a
 copy outside Steam (Heroic, Lutris), press Browse; the launcher then has no prefix and you set
-`WINEDLLOVERRIDES=dinput8=n,b` for the game in that launcher yourself.
+`WINEDLLOVERRIDES=dinput8=n,b` for the game in that launcher yourself, and start the game there (Play is only for
+the Steam copy).
 
 `Witcher3Coop` needs GTK 3, which most desktops have. Whether SteamOS has it is not verified yet. Without it, use the
 command line from the unpacked folder:

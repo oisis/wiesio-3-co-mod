@@ -66,7 +66,7 @@ done
 "$ZIG" build-obj -OReleaseSmall -fstrip "${WIN[@]}" -femit-bin=out/obj/zigstd-win.obj launcher/zigstd.zig
 "$ZIG" build-obj -OReleaseSmall -fstrip "${LINUX[@]}" -femit-bin=out/obj/zigstd-linux.o launcher/zigstd.zig
 LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
-"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -s -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
     out/obj/zigstd-linux.o
 "$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c out/obj/zigstd-linux.o
 WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
@@ -80,7 +80,7 @@ echo "built out/launcher-cli, out/launcher-cli.exe, out/test/launcher_test, out/
 # SteamOS (libgtk-3.so.0 comes from the player's system). Headers as -isystem: -Werror is for our code.
 if pkg-config --exists gtk+-3.0; then
     GTK=(-target x86_64-linux-gnu.2.31)
-    read -ra gtk_flags < <(pkg-config --cflags --libs gtk+-3.0 | sed 's/-I/-isystem /g')
+    read -ra gtk_flags < <(pkg-config --cflags --libs gtk+-3.0 | sed -E 's/(^| )-I/\1-isystem /g')
     "$ZIG" build-obj -OReleaseSmall -fstrip "${GTK[@]}" -femit-bin=out/obj/zigstd-gtk.o launcher/zigstd.zig
     "$ZIG" cc "${LAUNCHER[@]}" "${GTK[@]}" -s -o out/Witcher3Coop launcher/gtk.c launcher/core.c launcher/sys_posix.c \
         out/obj/zigstd-gtk.o -L"$(pkg-config --variable=libdir gtk+-3.0)" "${gtk_flags[@]}"

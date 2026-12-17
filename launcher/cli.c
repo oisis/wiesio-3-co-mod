@@ -119,7 +119,10 @@ int main(int argc, char **argv)
         printf("page     %s\n", core_wnb_page());
         printf("mod      %s\n", st.installed[0] ? st.installed : "none");
         printf("disabled %s\n", st.disabled ? "yes" : "no");
-        printf("override %s\n", st.override == 1 ? "set" : st.override == 0 ? "not set" : "no prefix");
+        printf("override %s\n", st.override == 1   ? "set"
+                                      : st.override == 0  ? "not set"
+                                      : st.override == -2 ? "no prefix"
+                                                          : "not needed");
         return 0;
     }
     if (strcmp(cmd, "install") == 0) {

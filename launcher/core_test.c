@@ -162,6 +162,14 @@ static void test_override(void)
     assert(strcmp(got, want) == 0);
     free(got);
 
+    snprintf(text, sizeof text, "%s[software\\\\wine\\\\dlloverrides] 1\n#time=1\n#class=\"x\"\n\"DINPUT8\"=\"builtin\"\n", head);
+    put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* another case, two # lines: the key replaced */
+    assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);
+    got = read_file(p, NULL);
+    snprintf(want, sizeof want, "%s[software\\\\wine\\\\dlloverrides] 1\n#time=1\n#class=\"x\"\n%s\n", head, set);
+    assert(strcmp(got, want) == 0);
+    free(got);
+
     snprintf(text, sizeof text, "%s[Software\\\\Wine\\\\DllOverrides] 1", head);
     put_text("lib/steamapps/compatdata/292030/pfx/user.reg", text); /* the header is the last line, no newline */
     assert(override_state(pfx) == 0 && set_override(pfx) == CORE_OK && override_state(pfx) == 1);

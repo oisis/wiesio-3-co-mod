@@ -267,7 +267,7 @@ static void ui_status(const char *const *T, int game_ok, int steam, const struct
         snprintf(text[S_MOD], 512, "%s", T[T_MOD_NONE]);
     } else if (strcmp(st->installed, W3C_VERSION) != 0) {
         snprintf(text[S_MOD], 512, T[T_MOD_OLD], st->installed, W3C_VERSION);
-    } else if (st->override == 0) {
+    } else if (st->override == 0 || st->override == -2) {
         snprintf(text[S_MOD], 512, T[T_MOD_NO_OVERRIDE], st->installed);
     } else {
         state[S_MOD] = GOOD;

@@ -157,6 +157,7 @@ if steam_cli install >"$tmp/log" 2>&1; then fail "install with msvcp140 14.38 di
 msvcp 42
 steam_cli status | grep -qx 'runtime  14.42 ok' || fail "status: runtime in the prefix: $(steam_cli status)"
 printf '[modWitcher3Coop]\nEnabled=false\n' >"$pfx/drive_c/users/steamuser/Documents/The Witcher 3/mods.settings"
+steam_cli status | grep -qx 'override no prefix' || fail "status: override without user.reg: $(steam_cli status)"
 printf 'WINE REGISTRY Version 2\n' >"$pfx/user.reg"
 # a running game (Proton: argv[0] is the Windows path), then Wine still running in the prefix: install refuses
 mkdir "$W3C_PROC/4242"
@@ -168,6 +169,8 @@ printf 'wineserver\n' >"$W3C_PROC/4242/comm"
 printf 'HOME=/x\0WINEPREFIX=%s/\0' "$pfx" >"$W3C_PROC/4242/environ"
 if steam_cli install >"$tmp/log" 2>&1; then fail "install while Wine runs in the prefix did not abort"; fi
 grep -q 'Wine still runs in' "$tmp/log" || fail "no message for Wine in the prefix: $(cat "$tmp/log")"
+printf 'WINEPREFIX=/sandbox/.local/share/Steam/steamapps/compatdata/292030/pfx/\0' >"$W3C_PROC/4242/environ"  # Flatpak
+if steam_cli install >"$tmp/log" 2>&1; then fail "install while Wine runs in the game's sandboxed prefix did not abort"; fi
 rm -r "${W3C_PROC:?}/4242"
 steam_cli status | grep -qx 'override not set' || fail "status: override: $(steam_cli status)"
 steam_cli install >"$tmp/log" || fail "install into the Steam copy failed: $(cat "$tmp/log")"

@@ -150,11 +150,12 @@ static int spawn(char *const argv[], const char *dir, int wait)
     }
     close(fds[1]);
     char e;
-    ssize_t failed = pid > 0 ? read(fds[0], &e, 1) : 1;
+    ssize_t failed = 1;
+    while (pid > 0 && (failed = read(fds[0], &e, 1)) < 0 && errno == EINTR) {
+    }
     close(fds[0]);
     int status = 0;
-    if (pid > 0) {
-        waitpid(pid, &status, 0);
+    while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {
     }
     return failed == 0 && (!wait || (WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
@@ -166,7 +167,8 @@ int sys_download(const char *url, const char *dest)
         return 0;
     }
     fclose(f);
-    char *argv[] = {"curl", "-fsSL", "--proto", "=https", "-o", (char *)dest, (char *)url, NULL};
+    char *argv[] = {"curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
+                    "--max-time", "600", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
     return spawn(argv, NULL, 1);
 }
 
@@ -230,8 +232,13 @@ static int serves_prefix(const char *pid, const void *prefix)
     }
     int n = read_proc(pid, "environ", env, sizeof env);
     for (const char *v = env; v < env + n; v += strlen(v) + 1) {
-        if (strncmp(v, "WINEPREFIX=", 11) == 0) {
-            return sys_same_dir(v + 11, prefix);
+        if (strncmp(v, "WINEPREFIX=", 11) == 0) { /* this prefix, or the game's in a sandbox (Flatpak Steam) */
+            size_t len = strcspn(v + 11, "\0"), tail = strlen("/compatdata/292030/pfx");
+            while (len > 1 && v[11 + len - 1] == '/') {
+                len--;
+            }
+            return sys_same_dir(v + 11, prefix) ||
+                   (len >= tail && strncmp(v + 11 + len - tail, "/compatdata/292030/pfx", tail) == 0);
         }
     }
     return 0;
@@ -273,7 +280,9 @@ int sys_downloads_dir(char *out, size_t cap)
         char *v = strncmp(line, "XDG_DOWNLOAD_DIR=\"", 18) == 0 ? line + 18 : NULL, *end = v ? strchr(v, '"') : NULL;
         if (end != NULL) {
             *end = '\0';
-            if (strncmp(v, "$HOME/", 6) == 0) {
+            if (strcmp(v, "$HOME") == 0) { /* Downloads turned off: they land in the home folder */
+                snprintf(out, cap, "%s", home());
+            } else if (strncmp(v, "$HOME/", 6) == 0) {
                 snprintf(out, cap, "%s/%s", home(), v + 6);
             } else if (v[0] == '/') {
                 snprintf(out, cap, "%s", v);
@@ -311,9 +320,11 @@ int sys_start(const char *program, const char *args, const char *dir)
 
 int sys_start_steam(const char *steam_root, const char *args)
 {
-    (void)steam_root; /* the steam command knows where it lives */
     char *steam[] = {"steam", NULL}, *info[] = {"flatpak", "info", "com.valvesoftware.Steam", NULL},
          *flat[] = {"flatpak", "run", "com.valvesoftware.Steam", NULL};
+    if (strstr(steam_root, "/.var/app/com.valvesoftware.Steam/") != NULL) { /* the game is in the Flatpak's library */
+        return start_words(flat, args, NULL);
+    }
     return start_words(steam, args, NULL) || (spawn(info, NULL, 1) && start_words(flat, args, NULL));
 }
 

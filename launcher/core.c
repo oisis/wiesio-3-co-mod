@@ -458,6 +458,9 @@ void core_init(const char *app_dir, const char *pins, const char *docs, core_log
 static int proton_prefix(const char *game, char *out)
 {
     char p[SYS_PATH];
+    if (sys_runtime_dll(p, sizeof p)) { /* Windows, also on a library Linux shares (dual boot) */
+        return 0;
+    }
     snprintf(p, sizeof p, "%s", game);
     for (int up = 0; up < 2; up++) { /* the game folder's name, then common */
         size_t n = strlen(p);
@@ -508,7 +511,7 @@ static const char *ovr_section(const char *reg, const char **end)
 {
     for (const char *l = reg; l != NULL && *l; l = strchr(l, '\n') ? strchr(l, '\n') + 1 : NULL) {
         size_t n = strlen(OVR_SECTION);
-        if (strncmp(l, OVR_SECTION, n) == 0 && (l[n] == ' ' || l[n] == '\n' || l[n] == '\r' || l[n] == '\0')) {
+        if (ieq_n(l, OVR_SECTION, n) && (l[n] == ' ' || l[n] == '\n' || l[n] == '\r' || l[n] == '\0')) {
             const char *body = strchr(l, '\n') ? strchr(l, '\n') + 1 : l + strlen(l);
             for (*end = body; **end && **end != '['; *end = strchr(*end, '\n') ? strchr(*end, '\n') + 1 : *end + strlen(*end)) {
             }
@@ -522,7 +525,7 @@ static const char *ovr_section(const char *reg, const char **end)
 static const char *ovr_line(const char *body, const char *end)
 {
     for (const char *l = body; l < end; l = strchr(l, '\n') + 1) {
-        if (strncmp(l, OVR_KEY, strlen(OVR_KEY)) == 0) {
+        if (ieq_n(l, OVR_KEY, strlen(OVR_KEY))) { /* the registry ignores case */
             return l;
         }
         if (strchr(l, '\n') == NULL) {
@@ -532,13 +535,13 @@ static const char *ovr_line(const char *body, const char *end)
     return NULL;
 }
 
-/* -1 no Proton prefix (or no user.reg yet), 0 not set, 1 set */
+/* -1 no user.reg yet, 0 not set (or unreadable: set_override says why), 1 set */
 static int override_state(const char *pfx)
 {
     char p[SYS_PATH];
     char *reg = read_file(join(p, pfx, "user.reg"), NULL);
     const char *end, *body = reg ? ovr_section(reg, &end) : NULL, *line = body ? ovr_line(body, end) : NULL;
-    int state = reg == NULL ? -1 : line != NULL && strncmp(line, OVR_LINE, strlen(OVR_LINE)) == 0;
+    int state = reg == NULL ? (sys_exists(p) ? 0 : -1) : line != NULL && ieq_n(line, OVR_LINE, strlen(OVR_LINE));
     free(reg);
     return state;
 }
@@ -562,7 +565,7 @@ static int set_override(const char *pfx)
         add = OVR_LINE;
     } else if (body != NULL) {
         at = (size_t)(body - reg);
-        if (reg[at] == '#') { /* #time= */
+        while (reg[at] == '#') { /* #time=, #class= */
             at += strcspn(reg + at, "\n") + (reg[at + strcspn(reg + at, "\n")] == '\n');
         }
         add = reg[at - 1] == '\n' ? OVR_LINE "\n" : "\n" OVR_LINE "\n"; /* a header or time line at the very end */
@@ -877,6 +880,9 @@ void core_status(const char *game, struct core_status *st)
     installed_version(game, st->installed, sizeof st->installed);
     st->disabled = mod_disabled(join(p, docs_dir(game), "mods.settings"));
     st->override = proton_prefix(game, p) ? override_state(p) : -1;
+    if (st->override == -1 && !sys_runtime_dll(p, sizeof p) && core_is_steam(game, p, sizeof p)) {
+        st->override = -2; /* Proton makes the prefix at the game's first start */
+    }
 }
 
 /* ---- install and uninstall */
@@ -1306,6 +1312,9 @@ int core_install(const char *game, int dry)
     }
     if (ovr == 0) {
         say("set dinput8 override in %s/user.reg", pfx);
+        if (!g_dry && (sys_game_running() || sys_prefix_busy(pfx))) { /* started during the install */
+            return fail(CORE_RUNNING, "Wine runs in %s again, close the game and install again", pfx);
+        }
         if (!g_dry && (r = set_override(pfx)) != CORE_OK) {
             return r;
         }
@@ -1622,6 +1631,8 @@ int core_report(const char *game, char *out, size_t cap)
     report_line(f, &names, line);
     snprintf(line, sizeof line, st.runtime < 0 ? "runtime  not checked" : "runtime  %d.%d", st.rt_major, st.rt_minor);
     report_line(f, &names, line);
+    report_line(f, &names, st.override == 1 ? "override set" : st.override == 0 ? "override not set"
+                           : st.override == -2 ? "override no prefix" : "override not needed");
     snprintf(line, sizeof line, "installed %s", st.installed[0] ? st.installed : "none");
     report_line(f, &names, line);
     section(f, &names, "mods.settings", join(p, docs, "mods.settings"), ALL);
