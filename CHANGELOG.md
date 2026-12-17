@@ -1,7 +1,7 @@
 # Changelog
 
-What changed for players in each release. Every player and the relay need the same version. Install and setup are in
-[docs/howto.md](docs/howto.md).
+What changed for players in each release. Every player and the relay need the same version. How to install and test:
+[docs/testers.md](docs/testers.md).
 
 ## 0.9.1
 

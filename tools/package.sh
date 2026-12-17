@@ -18,7 +18,7 @@ rm -f "dist/$name.zip" "dist/$name.zip.sha256"
 python3 -I - "dist/$name.zip" "$name" "vendor/$wnb_name-$wnb_ver.zip" <<'PY'
 import os, sys, zipfile
 dest, prefix, wnb = sys.argv[1:]
-files = ["LICENSE", "README.md", "docs/howto.md", "server/Dockerfile", "third_party/monocypher/LICENCE.md",
+files = ["LICENSE", "README.md", "docs/howto.md", "docs/testers.md", "docs/release-testing.md", "server/Dockerfile", "third_party/monocypher/LICENCE.md",
          "tools/install.sh", "tools/install.ps1", "tools/install.cmd", "tools/third_party.txt",
          "tools/launch/windows.cmd", "tools/launch/windows.ps1", "tools/launch/linux.sh",
          "out/witcher3-coop.asi", "out/relay", "out/config/w3coop.xml"]

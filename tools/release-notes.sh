@@ -7,4 +7,4 @@ cd "$(dirname "$0")/.."
 version=${1:?usage: tools/release-notes.sh X.Y.Z}
 section=$(awk -v h="## $version" '$0 == h {on = 1; next} on && /^## / {exit} on' CHANGELOG.md)
 [[ -n ${section//[[:space:]]/} ]] || { echo "CHANGELOG.md has no '## $version' section" >&2; exit 1; }
-printf '%s\n\nInstall and setup: docs/howto.md in the zip or in the repository.\n' "$(sed -e '/./,$!d' <<<"$section")"
+printf '%s\n\nHow to install and test: docs/testers.md, in the zip or in the repository.\n' "$(sed -e '/./,$!d' <<<"$section")"
