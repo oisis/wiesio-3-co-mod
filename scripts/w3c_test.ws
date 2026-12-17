@@ -248,7 +248,7 @@ function W3CTestGhostFail(reason : string) : bool
 }
 
 // The puppet is gone: it must have lived 5 s and vanished within 1 s of the peer's last new state, so the LEAVE
-// removed it and not the 3 s silence timeout.
+// removed it and not the 3 s silence timeout. True when it failed (the FAIL is logged).
 // Not checked: the oneliner (CR4HudModuleOneliners.m_oneliners is private).
 @addMethod(CR4Player)
 function W3CTestGhostGone(now : float) : bool
@@ -260,8 +260,8 @@ function W3CTestGhostGone(now : float) : bool
 	gap = now - W3CPuppetSeqTime(w3cGhostId);
 	if (up < 5.0 || gap > 1.0)
 		return W3CTestGhostFail("up " + FloatToStringPrec(up, 1) + " s, gone " + FloatToStringPrec(gap, 1) + " s after the last state");
-	LogChannel('W3C', "W3C-TEST PASS ghost_leave");
-	return true;
+	LogChannel('W3C', "W3C-TEST-INFO puppet gone in time");
+	return false;
 }
 
 @addMethod(CR4Player)
@@ -288,12 +288,31 @@ function W3CTestGhostLeave() : bool
 	}
 	else if (w3cGhostPhase == 1 && w3cTestTime > 120.0)
 		return W3CTestGhostFail("no puppet within 120 s");
-	else if (w3cGhostPhase == 2 && id == 0)
-		return W3CTestGhostGone(now);
+	if (w3cGhostPhase == 2 && theGame.w3cPeerShown[w3cGhostId])
+		w3cGhostAnnounced = true;  // T156: "Player n is in the session"
+	if (w3cGhostPhase == 2 && id == 0)
+	{
+		if (W3CTestGhostGone(now))
+			return true;
+		if (!w3cGhostAnnounced)
+			return W3CTestGhostFail("the peer was never announced in the session");
+		w3cGhostPhase = 3;
+		w3cGhostUpTime = now;
+	}
+	else if (w3cGhostPhase == 3 && !theGame.w3cPeerShown[w3cGhostId])
+	{
+		LogChannel('W3C', "W3C-TEST PASS ghost_leave");
+		return true;
+	}
+	else if (w3cGhostPhase == 3 && now - w3cGhostUpTime > 15.0)
+		return W3CTestGhostFail("no 'left the session' 15 s after the puppet went");
 	if (w3cTestTime > 180.0)
 		return W3CTestGhostFail("no result within 180 s");
 	return false;
 }
+
+@addField(CR4Player)
+var w3cGhostAnnounced : bool;  // ghost_leave: the peer was announced while its puppet was up
 
 // ghost_boat_land: the peer sails while orbiting the player on land. Its puppet comes up, the boat is refused, and for
 // 20 s no puppet boat exists. (w3cGhostPhase, w3cGhostId, w3cGhostUpTime as in ghost_leave)
@@ -1203,12 +1222,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	scenario = theGame.W3CTestWorldScenario();
 	if (scenario == 'connect')
 	{
+		// joined within 10 s; alone in the session, the hint within W3CNetAloneTime + 10 s (T156)
 		status = W3C_Status();
 		playerId = W3C_PlayerId();
-		if (status == 2 && playerId > 0)
+		if (status == 2 && playerId > 0 && theGame.w3cAloneShown)
 			LogChannel('W3C', "W3C-TEST PASS connect");
-		else if (w3cTestTime > 10.0)
+		else if (w3cTestTime > 10.0 && (status != 2 || playerId == 0))
 			LogChannel('W3C', "W3C-TEST FAIL connect: status " + IntToString(status) + " id " + IntToString(playerId));
+		else if (w3cTestTime > W3CNetAloneTime() + 10.0)
+			LogChannel('W3C', "W3C-TEST FAIL connect: no 'nobody else in this session' hint after "
+				+ FloatToStringPrec(w3cTestTime, 0) + " s alone");
 		else
 			return;
 	}

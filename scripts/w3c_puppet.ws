@@ -1391,6 +1391,73 @@ function W3CPuppetAreaNotice(id : int, from : int, to : int, area : int) : void
 	theGame.GetGuiManager().ShowNotification(text);
 }
 
+// T156: who is in the session, wherever they are, and a hint when nobody else is: two players with different codes or
+// relays each sit alone in a session of their own, and nothing else would tell them. On the game object: a load does not
+// announce the peers again.
+@addField(CR4Game)
+var w3cPeerShown : array<bool>;
+
+@addField(CR4Game)
+var w3cAloneSince : float;
+
+@addField(CR4Game)
+var w3cAloneShown : bool;
+
+function W3CNetAloneTime() : float
+{
+	return 60.0;
+}
+
+// The peer's presence (its PeerSeq is not 0) against what the player was told; called for each peer after its update.
+@addMethod(CR4Game)
+function W3CPeerNotice(id : int, present : bool, area : int) : void
+{
+	var text : string;
+	var where : string;
+	var peerArea : int;
+
+	if (w3cPeerShown.Size() != 6)
+		w3cPeerShown.Resize(6);
+	if (W3C_Status() != 2 || W3C_PlayerId() == 0)  // offline or re-joining: peers we lose say nothing
+	{
+		w3cPeerShown[id] = false;
+		w3cAloneSince = 0.0;
+		w3cAloneShown = false;
+		return;
+	}
+	if (IsLoadingScreenVideoPlaying() || !GetHud())
+		return;
+	if (present != w3cPeerShown[id])
+	{
+		w3cPeerShown[id] = present;
+		if (present)
+		{
+			LogChannel('W3C', "W3C peer in session " + IntToString(id));
+			text = "Player " + IntToString(id) + " is in the session";
+			peerArea = (int)W3C_Peer(id, 5);
+			where = W3CAreaDisplayName(peerArea);
+			if (peerArea != 0 && peerArea != area && where != "")
+				text += ", in " + where;
+		}
+		else
+		{
+			LogChannel('W3C', "W3C peer left session " + IntToString(id));
+			text = "Player " + IntToString(id) + " left the session";
+		}
+		GetGuiManager().ShowNotification(text);  // not in w3cNetNotices: those count status notices (tests)
+	}
+	if (present)
+		w3cAloneSince = -1.0;  // someone is or was here since we joined: no hint
+	else if (w3cAloneSince == 0.0)
+		w3cAloneSince = GetEngineTimeAsSeconds();
+	else if (w3cAloneSince > 0.0 && !w3cAloneShown && GetEngineTimeAsSeconds() - w3cAloneSince > W3CNetAloneTime())
+	{
+		w3cAloneShown = true;
+		LogChannel('W3C', "W3C alone in session");
+		GetGuiManager().ShowNotification("Co-op: nobody else in this session yet. Everyone needs the same code and relay");
+	}
+}
+
 // One peer per call; W3C_PeerSeq first, the W3C_Peer fields read its snapshot.
 @addMethod(CR4Player)
 function W3CPuppetUpdate(id : int, area : int, now : float) : void
@@ -1523,7 +1590,10 @@ function W3CPuppetTick(area : int) : void
 	for (id = 1; id <= 5; id += 1)
 	{
 		if (id != W3C_PlayerId())
+		{
 			W3CPuppetUpdate(id, area, now);
+			theGame.W3CPeerNotice(id, w3cPuppetSeq[id] != 0, area);
+		}
 		else
 		{
 			w3cPuppetArea[id] = -1;  // a re-join gave us a former peer's id: a later peer with it starts anew
