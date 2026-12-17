@@ -451,8 +451,15 @@ check_quest() {
         [[ $(grep -c . <<<"$sent") == 1 && -n $sent ]] || { echo "not exactly one 'W3C quest sent ... 1 to 1'"; return 1; }
         grep -q "W3C quest sent $sent 2 to 1" "$SLOG" || { echo "no 'W3C quest sent $sent 2 to 1' (the objective done)"; return 1; }
         grep -q 'W3C quest refused not-authority 2147483647 0 from 2, 1 refused' "$SLOG" || { echo "the orbiter's first QUEST was not refused as not-authority"; return 1; }
-        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if ($2 == 1 && $4 == q && $5 == o && $6 == n) ok++ }
-            END { exit !(n == 2 && ok == 2) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our two QUESTs ($sent, status 1 then 2)"; return 1; }
+        awk -v q="${sent% *}" -v o="${sent#* }" '$1 == "EVENT" && $3 == 5 { n++; if (n <= 2 && $2 == 1 && $4 == q && $5 == o && $6 == n) ok++ }
+            END { exit !(n >= 2 && ok == 2) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get our two QUESTs ($sent, status 1 then 2)"; return 1; }
+        # T167: a quest completed: OnQuestEvent, objective 0, status 2
+        local completed
+        completed=$(grep -oE "W3C-TEST-INFO completing quest '.*', title id [0-9]+" "$SLOG" | awk '{ print $NF }')
+        [[ -n $completed ]] || { echo "no quest completed"; return 1; }
+        grep -q "W3C quest sent $completed 0 2 to 1" "$SLOG" || { echo "no 'W3C quest sent $completed 0 2 to 1' for the completed quest"; return 1; }
+        awk -v q="$completed" '$1 == "EVENT" && $3 == 5 && $2 == 1 && $4 == q && $5 == 0 && $6 == 2 { ok++ } END { exit !ok }' "$RESULTS/fakeclient.log" \
+            || { echo "the orbiter did not get the completed quest's QUEST"; return 1; }
         return 0
     fi
     grep -q "W3C quest refused unknown-title 2147483647 ${QUEST_IDS#* } from 1, 1 refused" "$SLOG" || { echo "the QUEST for an unknown title was not refused"; return 1; }
