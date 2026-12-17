@@ -25,8 +25,8 @@ static int g_lang;
 static HWND g_window, g_folder, g_log;
 static HFONT g_font;
 static int g_dpi = 96, g_busy, g_elevated; /* g_elevated: restarted as administrator */
-static int g_cancel, g_quit;
-static long g_relay = -1; /* core_relay_version, -1 while it runs */                /* g_cancel: stop the download, g_quit: then close */
+static int g_cancel, g_quit;               /* g_cancel: stop the download, g_quit: then close */
+static long g_relay = -1;                  /* core_relay_version, -1 while it runs */
 static int g_state[S_COUNT];
 static struct core_status g_st;
 static int g_game_ok;

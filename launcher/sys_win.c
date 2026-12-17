@@ -19,7 +19,7 @@
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
 #endif
 
-static DWORD g_err;
+static _Thread_local DWORD g_err; /* per thread: the relay check runs beside the window's work */
 
 static int ok(BOOL success)
 {

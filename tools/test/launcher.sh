@@ -200,5 +200,9 @@ trap 'kill "$rpid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 sleep 0.3
 [[ $(relay_cli) == 'relay    9.8.7' ]] || fail "relay version: $(relay_cli)"
 kill "$rpid"; wait "$rpid" 2>/dev/null || true
+out/relay "$port" >/dev/null & rpid=$! # our version: a CHALLENGE, not a reject
+sleep 0.3
+[[ $(relay_cli) == "relay    $(cat VERSION)" ]] || fail "relay of our version: $(relay_cli)"
+kill "$rpid"; wait "$rpid" 2>/dev/null || true
 [[ $(relay_cli) == 'relay    not reachable' ]] || fail "no relay: $(relay_cli)"
 echo "launcher ok"

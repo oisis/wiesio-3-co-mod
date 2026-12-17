@@ -10,8 +10,8 @@
 #include <string.h>
 #include <strings.h>
 #include <netdb.h>
+#include <poll.h>
 #include <signal.h>
-#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
@@ -21,7 +21,7 @@
 
 #include "sys.h"
 
-static int g_err;
+static _Thread_local int g_err; /* per thread: the relay check runs beside the window's work */
 
 static int ok(int success)
 {
@@ -145,14 +145,11 @@ int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, vo
     if (getaddrinfo(host, service, &hints, &res) != 0) {
         return -1;
     }
-    int s = socket(AF_INET, SOCK_DGRAM, 0), got = -1;
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0), got = -1; /* not inherited by curl or steam */
     /* connected: replies from other addresses are dropped, a refused port shows as an error */
     if (s >= 0 && connect(s, res->ai_addr, res->ai_addrlen) == 0 && send(s, req, len, 0) == (ssize_t)len) {
-        fd_set r;
-        FD_ZERO(&r);
-        FD_SET(s, &r);
-        struct timeval tv = {timeout_ms / 1000, timeout_ms % 1000 * 1000};
-        if (select(s + 1, &r, NULL, NULL, &tv) == 1) {
+        struct pollfd p = {.fd = s, .events = POLLIN};
+        if (poll(&p, 1, timeout_ms) == 1) {
             got = (int)recv(s, reply, cap, 0);
         }
     }

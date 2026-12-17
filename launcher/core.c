@@ -798,7 +798,9 @@ unsigned long core_relay_version(const char *game)
     for (int i = 0; i < 2; i++) { /* one lost datagram is not an offline relay */
         int n = sys_udp_ask(c.relay, c.port, req, len, buf, sizeof buf, 1500);
         if (n > 0 && w3c_decode(buf, (size_t)n, &reply) == 0 &&
-            (reply.type == W3C_CHALLENGE || (reply.type == W3C_JOIN_REJECT && reply.reason == W3C_REJECT_VERSION))) {
+            reply.session == id && reply.mod_version != 0 && reply.mod_version <= 0xFFFFFF && /* x.y.z, each 0..255 */
+            (reply.type == W3C_CHALLENGE ||
+             (reply.type == W3C_JOIN_REJECT && reply.reason == W3C_REJECT_VERSION && reply.seq == id))) {
             return reply.mod_version;
         }
     }

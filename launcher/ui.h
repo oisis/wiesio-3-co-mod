@@ -265,7 +265,8 @@ static void ui_status(const char *const *T, int game_ok, int steam, const struct
     }
     const long ours = W3C_VERSION_MAJOR << 16 | W3C_VERSION_MINOR << 8 | W3C_VERSION_PATCH;
     char theirs[16];
-    snprintf(theirs, sizeof theirs, "%ld.%ld.%ld", relay >> 16 & 255, relay >> 8 & 255, relay & 255);
+    unsigned long v = relay > 0 ? (unsigned long)relay : 0;
+    snprintf(theirs, sizeof theirs, "%lu.%lu.%lu", v >> 16 & 255, v >> 8 & 255, v & 255);
     state[S_RELAY] = relay == ours ? GOOD : relay > ours ? BAD : NEUTRAL;
     snprintf(text[S_RELAY], 512,
              T[relay < 0      ? T_RELAY_CHECK

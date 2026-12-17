@@ -237,6 +237,7 @@ static void test_ui_status(void) /* the status lines both windows show */
     char text[S_COUNT][512];
     snprintf(st.installed, sizeof st.installed, "%s", W3C_VERSION);
     ui_status(T, 1, 1, &st, -1, state, text);
+    assert(state[S_RELAY] == NEUTRAL && strcmp(text[S_RELAY], T[T_RELAY_CHECK]) == 0);
     assert(state[S_RUNTIME] == NEUTRAL && strcmp(text[S_RUNTIME], T[T_RT_NONE]) == 0);
     assert(state[S_MOD] == BAD && strstr(text[S_MOD], "Proton does not load it") != NULL);
     st.override = -1; /* Windows */
