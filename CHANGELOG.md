@@ -11,6 +11,8 @@ What changed for players in each release. Every player and the relay need the sa
   **Duel** on the Co-op options page: that challenges the nearest player, who accepts the same way. Ten hits knock the
   loser out; both get back the health they had at the start, and nobody can save during a duel. The host referees
   every hit. Turning **Duel** on again during a duel gives it up.
+- Windows: the installer and the launch script find GOG and Epic copies as well as Steam; -GameDir is only needed when
+  they do not; a Steam library on a drive that is gone no longer stops them.
 
 ## 0.10.0
 
