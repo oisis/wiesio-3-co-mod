@@ -110,7 +110,7 @@ case $SCENARIO in
     mob_hit_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --mobs 2091581588 6 --mob-dead-after 2 --seconds 86400) ;;
     # the game is the authority; the orbiter (player 2) sends two refused HITs, then two knockdown EFFECTs (T110, T121) and a valid HIT (T106) in turn
-    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 40 --effect 1 --seconds 86400) ;;
+    mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 20 --effect 1 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here
     mob_nonhost) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6 --seconds 400) ;;
 esac
@@ -418,8 +418,11 @@ check_mob_hit_host() {
     # T110: the fakeclient's EFFECT 1 (knockdown) was put on the wolf: EEffectInteract 2..4 (override, pass, cumulate);
     # burning by script is verified (docs/re/witcherscript-api.md)
     grep -qE 'W3C mob effect [0-9]+ [0-9]+ 1 [234][[:space:]]*$' "$SLOG" || { echo "no knockdown applied from an EFFECT"; return 1; }
-    # T121: the fakeclient's second knockdown on the same wolf, 500 ms after the first, is within the 3 s cooldown
+    # T121: the fakeclient's second knockdown on the same wolf, 500 ms after the first, is within the 3 s cooldown; one
+    # 3 s or more later is not (4 HITs of 20 kill a wolf, 5.5 s after its first knockdown)
     grep -q 'W3C mob hit refused cooldown from' "$SLOG" || { echo "no EFFECT refused by the cooldown"; return 1; }
+    grep -oE 'W3C mob effect [0-9]+ [0-9]+ 1 [0-9]+' "$SLOG" | awk '{ n[$5]++ } END { for (id in n) if (n[id] >= 2) ok = 1
+        if (!ok) { print "no wolf got a second knockdown after the cooldown"; exit 1 } }' || return 1
     # T118: that knockdown went out in the authority's MOBS as state bit 1 (the record's last field)
     local kd
     kd=$(grep -oE 'W3C mob effect [0-9]+ [0-9]+ 1 [234]' "$SLOG" | awk '{ print $5; exit }')

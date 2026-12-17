@@ -2138,6 +2138,13 @@ function W3CTestMobHitClient() : bool
 			w3cMobTestPhase += 1;
 			w3cMobTestTries = 0;
 			w3cMobTestNext = w3cTestTime + 3.0;  // the last event's delivery, and the next kind
+			if (w3cMobTestPhase == 7 && w3cMobTestReleased)  // a press still held goes before the bomb
+			{
+				SetupCombatAction(EBAT_ItemUse, BS_Released);
+				w3cMobTestReleased = false;
+			}
+			if (w3cMobTestPhase == 7)
+				SetIsAimingCrossbow(false);
 			if (w3cMobTestPhase == 6)
 			{
 				ids = GetInventory().AddAnItem('Crossbow 1', 1);
@@ -2256,7 +2263,7 @@ function W3CTestMobPuppetHit() : string
 	return "";
 }
 
-// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 40) orbits us and sends two HITs
+// mob_hit_host (T106): we are the authority at the wolves' spot, the fakeclient (--hit 20 --effect 1) orbits us and sends two HITs
 // that must be refused (unknown pack, unknown mob) and then valid ones every 500 ms: at least one is applied and a
 // wolf of the pack dies.
 @addMethod(CR4Player)

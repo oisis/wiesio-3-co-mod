@@ -1140,7 +1140,15 @@ function W3CMobEffectCooldown() : float
 	return 3.0;
 }
 
-// Whether `code` was put on `npc` within the cooldown; drops the entries past it (at most 8 x 4 packs x 5 codes live).
+// Knockdown and stagger share one cooldown: alternating them would keep a monster from acting just the same.
+function W3CMobEffectGroup(code : int) : int
+{
+	if (code == 5)
+		return 1;
+	return code;
+}
+
+// Whether `code` (or its group) was put on `npc` (not denied) within the cooldown; drops the entries past it (at most 8 x 4 packs x 5 codes live).
 @addMethod(CR4Player)
 function W3CMobEffectCooling(npc : CNewNPC, code : int) : bool
 {
@@ -1160,7 +1168,7 @@ function W3CMobEffectCooling(npc : CNewNPC, code : int) : bool
 			continue;
 		}
 		other = w3cMobCoolNpc[i];  // an array element is compared through a variable (section 1.7)
-		if (other == npc && w3cMobCoolCode[i] == code)
+		if (other == npc && w3cMobCoolCode[i] == W3CMobEffectGroup(code))
 			cooling = true;
 	}
 	return cooling;
@@ -1281,9 +1289,12 @@ function W3CMobHostHit(hosting : bool, area : int, from : int, kind : int, id : 
 	{
 		// the default strength: the same with a NULL creator as with the player (docs/re section 1.9, T110 spike)
 		result = npc.AddEffectDefault(W3CMobEffectType(value), attacker, "w3c_effect");
-		w3cMobCoolNpc.PushBack(npc);
-		w3cMobCoolCode.PushBack(value);
-		w3cMobCoolAt.PushBack(theGame.GetEngineTimeAsSeconds());
+		if (result != EI_Deny && result != EI_Undefined)  // only an effect the monster got starts its cooldown
+		{
+			w3cMobCoolNpc.PushBack(npc);
+			w3cMobCoolCode.PushBack(W3CMobEffectGroup(value));
+			w3cMobCoolAt.PushBack(theGame.GetEngineTimeAsSeconds());
+		}
 		w3cMobEffectApplied += 1;
 		if (theGame.GetEngineTimeAsSeconds() - w3cMobEffectLogAt >= W3CMobHitLogGap() || w3cMobEffectApplied <= 3)
 		{

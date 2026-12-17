@@ -222,8 +222,9 @@ except the damage one, refuses a code it cannot map (`effect`, unreachable throu
 default effect of that type on its monster, with the sender's puppet as the creator, NULL without one (the default strength does not
 depend on the creator, `docs/re/witcherscript-api.md`). It shares the HIT's EVENT bucket and its refusal log; applied
 EFFECTs have their own rate-limited log line. The host applies one
-effect of a kind per monster per 3 s, from all members together (T121, refusal `cooldown`), so a modified client cannot
-keep a monster knocked down. Known limit, accepted for PvE co-op: it can still put each effect on every 3 s regardless of
+effect of a kind per monster per 3 s, from all members together (T121, refusal `cooldown`; knockdown and stagger
+count as one kind, a denied effect does not count), so a modified client gets at most one knockdown on a monster every 3 s instead of up to 60 a second; whether
+the monster gets up in between depends on the knockdown's length, not verified. Known limit, accepted for PvE co-op: it can still put each effect on every 3 s regardless of
 its roll; PvP needs the roll on the host (the chance on the wire). Since protocol 14
 (T116) the authority's MOBS carries what its monster has on it as state bits, and a client puts the same effect on its
 puppet while the bit is set (the puppet's wrap swallows the burning's damage). A forged bit only changes how a puppet
