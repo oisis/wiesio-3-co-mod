@@ -21,6 +21,9 @@ keeps its own roll.
 - No new packet is needed, because the death already reaches every member.
 - Every player gets loot from a shared fight, and nobody can take loot away from anyone else, which also holds in PvP.
 - Loot is per save, so a save never holds items another player took.
+- A member who reaches the corpse before the pack is released also gets loot, as with a body found in the world.
+- After an authority change the new authority's pack may hold monsters that already died under the old one (M4
+  handover); they come with new ids, so killing them again gives loot again. Host migration (below) has to cover it.
 - Cost: the party gets more loot in total than one player would.
 - Known risk: a corpse the engine removes comes back and is killed again (`w3c_mob.ws`). It must not roll twice. The
   ticket needs a test that a puppet drops loot once.
