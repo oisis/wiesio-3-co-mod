@@ -47,8 +47,23 @@ titles from `GetLocStringById` in its own language. It never writes it to its ow
 - Tested on one machine: an objective activated in memory on the fixture save fires `OnQuestObjectiveEvent` at once
   (T163, `docs/re` §6.2; loading the save fires no `OnQuestEvent`), so the game as host sends a QUEST; the fakeclient
   as host sends one to the game (`quest_host`, `quest_member`).
-- Next, by risk: dialog scenes for the party (§7: the host's choice reaches members who stand in the scene) and the
-  quest NPCs by tag for that, then join-in-progress.
+- Next, by risk: dialogs (2a), then the quest NPCs by tag, then join-in-progress.
+
+### 2a. Dialogs: members see that a player is talking, and to whom (T166 decided, T168)
+
+The T166 spike (`docs/re` §7) showed that a script can drive a scene: `SendSignal(SSST_Highlight, i)` then
+`SSST_Accept` takes choice `i`. That is not used on members: a member's scene for that NPC is the one of its own
+story point, and a choice there writes its own quest state (a choice started a contract in the spike), which
+proposal 1 forbids. The lines and choices are text in the host's language with no string id, which the bridge cannot
+carry. So:
+
+- Each player's STATE says whether it is in a dialog or cutscene (`IsDialogOrCutscenePlaying()`, a flags bit; protocol
+  change, VERSION bump). A STATE goes 20 times a second, so a member that joins mid-talk sees it too.
+- A member shows "Co-op: Player 1 is talking to <NPC>" when the bit comes on: the NPC with an interaction scene
+  nearest to that player's position in the member's own world, in its own language; "is in a conversation" when
+  there is none (a cutscene, or another story point). Nothing else changes in the member's game.
+- Later, if the owner wants more: a "join the conversation" spectator view, or the choice's index; both need a check
+  on two machines first (the same scene, the same choices).
 
 ### 3. Later, only if a quest needs it: shared facts by a per-quest list
 

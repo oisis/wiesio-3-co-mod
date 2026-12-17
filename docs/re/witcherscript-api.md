@@ -778,6 +778,9 @@ In the game (T163 spike `quest_probe`, 1 run, 2026-12-17, fixture white-orchard,
 - In the event the entry's new status is already set: `GetEntryStatus(objective)` read in a wrapped
   `OnQuestObjectiveEvent` gave 1 after `ActivateEntry(obj, JS_Active)` and 2 after `ActivateEntry(obj, JS_Success)`,
   which fires the event again (T164 `quest_host`, VERIFIED 2026-12-17).
+- `ActivateEntry(quest, JS_Success)` on an active quest (mq0003, title id 1025961) fires `OnQuestObjectiveEvent` for
+  its active objective with status 2 (the objective is closed with it), then `OnQuestEvent` with the quest at status 2
+  (T167 `quest_host`, VERIFIED 2026-12-17).
 - Title string ids: Q001 "Find Yennefer" 546202, its objective "go with Nilfgaardians" 351665 (the supported build, `docs/re/native-bridge.md`).
   `GetLocStringById` returns the text in the game's language and `""` for an id with no string (2147483647; T164
   `quest_member`, VERIFIED).
@@ -819,9 +822,29 @@ In the game (T163 spike `quest_probe`, 1 run, 2026-12-17, fixture white-orchard,
 | `CGame.PlayCutsceneAsync(csName, actorNames, actorEntities, pos, rot, cam)` | `engine/game.ws:176` | native | |
 | `CStorySceneSpawner.OnInteraction(action, activator)` | `scenePlayer.ws:298` | script event | Scene trigger by interaction. |
 
-Co-op (INFERRED): the host is in the scene and clients become spectators or are teleported/hidden. Choices go
-only from the scene owner via `OnDialogOptionAccepted` → network → `SendSignal` on other clients that run the
-same scene. Scene determinism across clients is unproven.
+In the game (T166 spike `dialog_probe`, 3 runs, 2026-12-17, fixture white-orchard, Polish game; probe diff not
+committed):
+- Near the fixture spot, NPCs with `HasInteractionScene()`: Willi (the blacksmith, tag `ShopkeeperEntity`), Vesemir
+  (`Vesemir`), Elza, the Q001 inn patrons (`q001_inn_peasant_01/02`), `q001_academic`. `CanTalk(true)` is false at
+  20 m or more and true at 1.2 m. VERIFIED.
+- `npc.PlayDialog()` started by script, the player teleported 1.2 m away, returns true and plays the NPC's scene
+  (Willi: the mq0005 arson talk). `CR4Game.SetIsDialogOrCutscenePlaying(true/false)` (wrapped) marks its start and end;
+  `IsDialogOrCutscenePlaying()` reads it. VERIFIED.
+- `CR4ScriptedHud.OnDialogSentenceSet(text, alt)` gives each line's text and `OnDialogChoicesSet(choices, alt)` the
+  choices (`description` text in the game's language, `disabled`, `dialogAction`: 1 talk, 8192 the goodbye),
+  `choices.Size()` 0 when they go. Both wrappable. VERIFIED. No string id comes with a line or a choice.
+- `SendSignal(SSST_Skip, 0)` from script every 2 s moved the lines on (about 10 lines in 25 s). VERIFIED.
+- A choice from script: `SendSignal(SSST_Accept, i)` alone takes the highlighted option, the first, whatever `i` is;
+  `SendSignal(SSST_Highlight, i)` then `SendSignal(SSST_Accept, i)` takes option `i` (the UI does the same,
+  `hudModuleDialog.ws:113/134`). VERIFIED. `CR4HudModuleDialog.OnDialogOptionAccepted` does not fire for a choice
+  made by script; for a real click it is the vanilla path (not seen: no input over remote desktop).
+- A choice changes the story: "Mogę poszukać tego podpalacza" started the arson contract (mq0005) in that game.
+
+Co-op (decided in T166, `docs/m6-design.md`): a member's own scene must not be driven by the host's choices. Its scene
+for that NPC is the one of its own story point, and a choice there writes its own quest state, which proposal 1
+forbids. The text of a line or a choice is in the host's language with no string id and cannot cross the bridge
+(ASCII only, `W3CLookSet`). What a member gets: that a player is in a conversation and with whom (the NPC found in
+its own world, in its own language). Whether one scene plays the same on two machines stays UNKNOWN.
 
 ---
 
