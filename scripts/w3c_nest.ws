@@ -8,6 +8,43 @@
 @addField(CMonsterNestEntity)
 var w3cRemote : bool;
 
+@addField(CR4Player)
+var w3cNestRefused : int;
+
+@addField(CR4Player)
+var w3cNestLogAt : float;
+
+@addField(CR4Player)
+var w3cNestLogWhy : array<string>;
+
+// A member's nests within 4000 m, found at most once a second for the authority's NESTs (a flood costs one wide
+// search a second, an honest burst none of its NESTs).
+@addField(CR4Player)
+var w3cNestSearchAt : float;
+
+@addField(CR4Player)
+var w3cNestFound : array<CGameplayEntity>;
+
+// The nests blown in this game this session, by encounter hash: a pack of one of them taken over from the authority
+// leaves its encounter off when it is released or saved (vanilla's NestDestroyed switched it off; T129 review).
+// ponytail: session only; a blown nest rebuilt (game days later) stays off after the next takeover of its pack.
+@addField(CR4Player)
+var w3cNestBlown : array<int>;
+
+// NESTs the reliable window had no room for (HIT bursts at the nest fill it): sent again every frame until queued.
+@addField(CR4Player)
+var w3cNestPendTo : array<int>;
+
+@addField(CR4Player)
+var w3cNestPendHash : array<int>;
+
+// The bomb takes ~4 s to go off after the player gets moving again (vanilla explodeAfter), and a player runs from it:
+// a NEST is taken from a member up to this far from the nest's sphere centre.
+function W3CNestReach() : float
+{
+	return 50.0;
+}
+
 @addMethod(CMonsterNestEntity)
 function W3CNestHash() : int
 {
@@ -31,6 +68,7 @@ function W3CNestBlow() : void
 	GetEncounter();
 	w3cRemote = true;
 	wasExploded = true;
+	theGame.CreateNoSaveLock('nestSettingExplosives', saveLockIdx);  // as OnInteraction: Explosion releases it
 	if (interactionComponent)
 		interactionComponent.SetEnabled(false);
 	GotoState('Explosion');
@@ -58,17 +96,31 @@ function W3CNestBlownHere(nest : CMonsterNestEntity) : void
 	var sent : int;
 
 	hash = nest.W3CNestHash();
+	if (hash != 0 && !w3cNestBlown.Contains(hash))
+		w3cNestBlown.PushBack(hash);
 	if (hash == 0 || W3C_Status() != 2 || W3C_PlayerId() == 0)
 		return;
 	world = W3CWorldAuthority();
 	if (world != 0)
-		sent = W3C_SendEvent(world, 3, hash, 0, 0);
+		sent = W3CNestSend(world, hash);
 	else
 		sent = W3CNestSendAll(hash, 0);
 	LogChannel('W3C', "W3C nest blown " + IntToString(hash) + " here, sent " + IntToString(sent));
 }
 
-// Sends a NEST for `hash` to every member present but `except`; returns how many were queued.
+// Queues a NEST for `hash` to `to`, or keeps it for W3CNestRetry; 1 when queued now.
+@addMethod(CR4Player)
+function W3CNestSend(to : int, hash : int) : int
+{
+	if (W3C_SendEvent(to, 3, hash, 0, 0) != 0)
+		return 1;
+	w3cNestPendTo.PushBack(to);
+	w3cNestPendHash.PushBack(hash);
+	return 0;
+}
+
+// Sends a NEST for `hash` to every member present but `except`; returns how many were queued now.
+@addMethod(CR4Player)
 function W3CNestSendAll(hash : int, except : int) : int
 {
 	var id : int;
@@ -76,12 +128,27 @@ function W3CNestSendAll(hash : int, except : int) : int
 
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 		if (id != W3C_PlayerId() && id != except && W3C_PeerSeq(id) != 0)
-			sent += W3C_SendEvent(id, 3, hash, 0, 0);
+			sent += W3CNestSend(id, hash);
 	return sent;
 }
 
+// Every frame: the kept NESTs again, dropped once their member has left.
+@addMethod(CR4Player)
+function W3CNestRetry() : void
+{
+	var i : int;
+
+	for (i = w3cNestPendTo.Size() - 1; i >= 0; i -= 1)
+	{
+		if (W3C_PeerSeq(w3cNestPendTo[i]) != 0 && W3C_SendEvent(w3cNestPendTo[i], 3, w3cNestPendHash[i], 0, 0) == 0)
+			continue;
+		w3cNestPendTo.Erase(i);
+		w3cNestPendHash.Erase(i);
+	}
+}
+
 // A NEST from `from`. The authority takes one from a member within reach of a nest of that hash, in its area; a member
-// takes one from the authority only. Refusals are logged: they are rare, one per blown nest at most from an honest peer.
+// takes one from the authority only. Refusals are rare from an honest peer (one per blown nest at most).
 @addMethod(CR4Player)
 function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 {
@@ -89,6 +156,7 @@ function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 	var nest : CMonsterNestEntity;
 	var i : int;
 	var reason : string;
+	var sent : int;
 
 	if (hosting)
 	{
@@ -97,12 +165,20 @@ function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 			reason = "reach";
 		else
 			FindGameplayEntitiesInSphere(ents, Vector(W3C_Peer(from, 0), W3C_Peer(from, 1), W3C_Peer(from, 2), 1.0),
-				W3CMobHitReach(), 20, '', 0, NULL, 'CMonsterNestEntity');
+				W3CNestReach(), 20, '', 0, NULL, 'CMonsterNestEntity');
 	}
 	else if (from != W3CWorldAuthority())
 		reason = "not-authority";
 	else
-		FindGameplayEntitiesInRange(ents, this, 4000.0, 100, '', 0, NULL, 'CMonsterNestEntity');
+	{
+		if (w3cNestSearchAt == 0.0 || theGame.GetEngineTimeAsSeconds() - w3cNestSearchAt >= 1.0)
+		{
+			w3cNestSearchAt = theGame.GetEngineTimeAsSeconds();
+			w3cNestFound.Clear();
+			FindGameplayEntitiesInRange(w3cNestFound, this, 4000.0, 100, '', 0, NULL, 'CMonsterNestEntity');
+		}
+		ents = w3cNestFound;
+	}
 	for (i = 0; i < ents.Size() && !nest; i += 1)
 	{
 		nest = (CMonsterNestEntity)ents[i];
@@ -115,11 +191,23 @@ function W3CNestEvent(hosting : bool, area : int, from : int, hash : int) : void
 		reason = "blown";
 	if (reason != "")
 	{
-		LogChannel('W3C', "W3C nest refused " + reason + " " + IntToString(hash) + " from " + IntToString(from));
+		w3cNestRefused += 1;  // logged as HIT refusals: the first three, the first of each reason, then once per 5 s
+		if (w3cNestRefused <= 3 || !w3cNestLogWhy.Contains(reason)
+			|| theGame.GetEngineTimeAsSeconds() - w3cNestLogAt >= W3CMobHitLogGap())
+		{
+			w3cNestLogAt = theGame.GetEngineTimeAsSeconds();
+			if (!w3cNestLogWhy.Contains(reason))
+				w3cNestLogWhy.PushBack(reason);
+			LogChannel('W3C', "W3C nest refused " + reason + " " + IntToString(hash) + " from " + IntToString(from) + ", "
+				+ IntToString(w3cNestRefused) + " refused");
+		}
 		return;
 	}
+	if (!w3cNestBlown.Contains(hash))
+		w3cNestBlown.PushBack(hash);
 	nest.W3CNestBlow();
-	LogChannel('W3C', "W3C nest blown " + IntToString(hash) + " from " + IntToString(from));
+	sent = 0;
 	if (hosting)
-		W3CNestSendAll(hash, from);
+		sent = W3CNestSendAll(hash, from);
+	LogChannel('W3C', "W3C nest blown " + IntToString(hash) + " from " + IntToString(from) + ", sent " + IntToString(sent));
 }

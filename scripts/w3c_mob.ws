@@ -308,8 +308,11 @@ function W3CMobTick(area : int) : void
 		else if (w3cMobOff[slot] && (!W3CMobSlotUp(slot)
 			|| VecDistance(w3cMobOffAt[slot], GetWorldPosition()) > W3CMobScanRange() + 20.0))
 		{
-			w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
-			w3cMobOff[slot].EnableEncounter(true);
+			if (!w3cNestBlown.Contains(w3cMobEnc[slot]))  // a blown nest's encounter stays off (T129)
+			{
+				w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
+				w3cMobOff[slot].EnableEncounter(true);
+			}
 			w3cMobOff[slot] = NULL;
 			LogChannel('W3C', "W3C mob on " + IntToString(w3cMobEnc[slot]));
 		}
@@ -600,7 +603,7 @@ function W3CMobSaving(saving : bool) : void
 	if (saving)  // also with nothing off yet: no takeover may switch a pack off during the save
 		w3cMobSaveAt = theGame.GetEngineTimeAsSeconds();
 	for (slot = 0; slot < w3cMobOff.Size(); slot += 1)
-		if (w3cMobOff[slot])
+		if (w3cMobOff[slot] && !w3cNestBlown.Contains(w3cMobEnc[slot]))  // a blown nest's is saved off, as vanilla's
 			w3cMobOff[slot].enabled = saving;
 }
 
@@ -666,7 +669,7 @@ function W3CMobRelease(slot : int) : void
 			w3cMobOff[slot] = NULL;
 		}
 	}
-	if (w3cMobOff[slot])
+	if (w3cMobOff[slot] && !w3cNestBlown.Contains(w3cMobEnc[slot]))  // a blown nest's encounter stays off (T129)
 	{
 		w3cMobOff[slot].enabled = false;  // as it was before any save set it: EnableEncounter sees a change
 		w3cMobOff[slot].EnableEncounter(true);
@@ -1104,6 +1107,7 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CNestEvent(hosting, area, from, id);  // NEST: its one argument, the nest's encounter (w3c_nest.ws)
 		kind = W3C_NextEvent();
 	}
+	W3CNestRetry();
 }
 
 // The puppet's effect manager, protected in CActor.

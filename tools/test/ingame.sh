@@ -382,14 +382,17 @@ pgrep -f "$GAME_RE" >/dev/null && echo "ingame: the game did not exit by itself,
 # wolves and at most 6-8 at once, in the last 400 (~20 s, the script's hold) at least 6, one record per wolf, always
 # the same slot, template 1, alive, every wolf within 150 m of S, and one id per wolf (ids never change).
 # nest_host, nest_client: the NEST for encounter 1 was refused (unknown-nest) and the nest was blown by the one from
-# the orbiter (player 2 in nest_host, 1 in nest_client); nest_host: our own blow of a second nest reached the orbiter.
+# the orbiter (player 2 in nest_host, 1 in nest_client), and went back to no one; our own blow of a second nest reached
+# the orbiter, as its only NEST.
 check_nest_shared() {
-    grep -q 'W3C nest refused unknown-nest 1 from' "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
-    grep -qE 'W3C nest blown -1439519343 from [12][[:space:]]*$' "$SLOG" || { echo "the nest was not blown by the orbiter's NEST"; return 1; }
-    [[ $SCENARIO == nest_client ]] && return 0
-    # nest_host: our own blow of a second nest went out to the member, which received it
+    grep -q 'W3C nest refused unknown-nest 1 from [12], 1 refused' "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
+    local orbiter=2 own=1
+    [[ $SCENARIO == nest_client ]] && orbiter=1 own=2
+    grep -qE "W3C nest blown -1439519343 from $orbiter, sent 0[[:space:]]*\$" "$SLOG" || { echo "the nest was not blown by the orbiter's NEST (or it went back)"; return 1; }
+    # our own blow of a second nest went out, and the orbiter got exactly that one NEST from us
     grep -qE 'W3C nest blown -681126541 here, sent 1[[:space:]]*$' "$SLOG" || { echo "our own blow was not sent"; return 1; }
-    awk '$1 == "EVENT" && $3 == 3 { n++ } END { exit !n }' "$RESULTS/fakeclient.log" || { echo "the member got no NEST"; return 1; }
+    awk -v own="$own" '$1 == "EVENT" && $3 == 3 { n++; if ($2 == own && $4 == 3613840755 && $5 == 0 && $6 == 0) ok++ }
+        END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST"; return 1; }
 }
 
 # mob_host_nest: at least 100 MOBS of the nest's encounter from the game, 1-8 records each, every record template 2

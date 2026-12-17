@@ -2593,8 +2593,8 @@ function W3CTestNestFind() : bool
 
 // nest_host / nest_client (T130): we stand 12 m from the ghoul nest; the fakeclient (player 2, a member, in nest_host;
 // player 1, the authority, in nest_client) sends a NEST for an unknown nest, then one for this nest. It must be blown
-// here by that NEST, without our XP changing (only the player who set the bomb gets it). In nest_host we then blow a
-// second nest ourselves, which must go out to the member. The harness checks the log.
+// here by that NEST, without our XP changing (only the player who set the bomb gets it). We then blow a second nest
+// ourselves, which must reach the fakeclient. The harness checks the log.
 @addField(CR4Player)
 var w3cNestTestXp : int;
 
@@ -2638,19 +2638,27 @@ function W3CTestNestShared() : bool
 	}
 	if (w3cTestTime < 10.0)
 		return false;
+	if (w3cMobTestPhase == 2 && !nest.HasTag('WasDestroyed'))
+		return W3CTestGhostFail("the nest's explosion did not finish (no WasDestroyed tag)");
 	if (w3cMobTestPhase == 2 && GetWitcherPlayer().GetPointsTotal(EExperiencePoint) != w3cNestTestXp)
 		return W3CTestGhostFail("our XP changed " + IntToString(w3cNestTestXp) + " -> "
 			+ IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint)));
-	if (w3cMobTestPhase == 2 && theGame.W3CTestWorldScenario() == 'nest_host')
+	if (w3cMobTestPhase == 2)
 	{
-		// the authority blows a second nest itself (no animation, as the player's own blow): it goes to the member
+		// we blow a second nest ourselves (no animation, as the player's own blow): the authority's goes to the member,
+		// a member's to the authority
+		ents.Clear();
 		FindGameplayEntitiesInRange(ents, this, 4000.0, 100, '', 0, NULL, 'CMonsterNestEntity');
-		for (i = 0; i < ents.Size(); i += 1)
+		nest = NULL;
+		for (i = 0; i < ents.Size() && !nest; i += 1)
 		{
 			nest = (CMonsterNestEntity)ents[i];
-			if (nest && nest.W3CNestHash() == -681126541)  // lw_monster_nest_ghoul5 (docs/re, T125)
-				nest.W3CTestNestBlow();
+			if (nest && nest.W3CNestHash() != -681126541)  // lw_monster_nest_ghoul5 (docs/re, T125)
+				nest = NULL;
 		}
+		if (!nest)
+			return W3CTestGhostFail("no second nest -681126541 found");
+		nest.W3CTestNestBlow();
 		w3cMobTestPhase = 3;
 		w3cTestTime = 0.0;
 		return false;

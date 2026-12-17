@@ -318,7 +318,7 @@ int main(int argc, char **argv)
             nest_enc = strtol(argv[++i], &end, 10);
             nest_at = strtod(argv[++i], &end2);
             if (*argv[i - 1] == '\0' || *end != '\0' || nest_enc == 0 || nest_enc < INT32_MIN || nest_enc > INT32_MAX ||
-                *argv[i] == '\0' || *end2 != '\0' || !(nest_at >= 0))
+                *argv[i] == '\0' || *end2 != '\0' || !(nest_at >= 0) || !isfinite(nest_at))
                 return usage();
         } else if (!strcmp(argv[i], "--effect") && has_arg) {
             char *end;
@@ -517,7 +517,7 @@ int main(int argc, char **argv)
         }
     }
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after || mob_state_bits)) || (mob_state_bits && mob_n[0] < 2) || (hit_effect && !hit_dmg) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
-        || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)))
+        || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)))
         return usage();
     if (!orbit_speed)
         orbit_speed = 1.6;
