@@ -5,6 +5,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 tmp=$(mktemp -d)
+export W3C_PROC=$tmp/proc  # the launcher's process list: a game running on this machine is not the test's
+mkdir -p "$W3C_PROC"
 trap 'rm -rf "$tmp"' EXIT
 fail() { echo "report test: $*" >&2; exit 1; }
 

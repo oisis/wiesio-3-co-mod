@@ -192,6 +192,24 @@ static void test_texts(void) /* every language has every text, and the same prin
     }
 }
 
+static void test_ui_status(void) /* the status lines both windows show */
+{
+    const char *const *T = UI_TEXT[L_EN];
+    struct core_status st = {.exe = 1, .runtime = -1, .wnb = 1, .override = 0};
+    int state[S_COUNT];
+    char text[S_COUNT][512];
+    snprintf(st.installed, sizeof st.installed, "%s", W3C_VERSION);
+    ui_status(T, 1, 1, &st, state, text);
+    assert(state[S_RUNTIME] == NEUTRAL && strcmp(text[S_RUNTIME], T[T_RT_NONE]) == 0);
+    assert(state[S_MOD] == BAD && strstr(text[S_MOD], "Proton does not load it") != NULL);
+    st.override = -1; /* Windows */
+    ui_status(T, 1, 0, &st, state, text);
+    assert(state[S_MOD] == GOOD && strcmp(text[S_GAME], T[T_GAME_OTHER]) == 0);
+    ui_status(T, 0, 0, &st, state, text);
+    assert(state[S_GAME] == BAD && text[S_MOD][0] == '\0');
+    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING);
+}
+
 int main(void)
 {
     snprintf(g_tmp, sizeof g_tmp, "%s/launcher_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -204,6 +222,7 @@ int main(void)
     test_override();
     test_read_text();
     test_texts();
+    test_ui_status();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

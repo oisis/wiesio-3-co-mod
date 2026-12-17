@@ -164,11 +164,18 @@ int sys_download(const char *url, const char *dest)
     return spawn(argv, NULL, 1);
 }
 
+/* /proc, or W3C_PROC: the tests' own process list, so a game running on the test machine changes nothing */
+static const char *proc_root(void)
+{
+    const char *p = getenv("W3C_PROC");
+    return p != NULL && p[0] != '\0' ? p : "/proc";
+}
+
 /* the process list as Proton shows it: argv[0] is the Windows path; the main thread is renamed, so comm will not do */
 static int read_proc(const char *pid, const char *what, char *out, size_t cap)
 {
-    char p[64];
-    snprintf(p, sizeof p, "/proc/%s/%s", pid, what);
+    char p[SYS_PATH];
+    snprintf(p, sizeof p, "%s/%s/%s", proc_root(), pid, what);
     int fd = open(p, O_RDONLY | O_CLOEXEC);
     ssize_t n = fd >= 0 ? read(fd, out, cap - 1) : -1;
     if (fd >= 0) {
@@ -181,7 +188,7 @@ static int read_proc(const char *pid, const char *what, char *out, size_t cap)
 /* calls fn for each process; stops at the first fn that returns 1 */
 static int any_process(int (*fn)(const char *pid, const void *arg), const void *arg)
 {
-    DIR *d = opendir("/proc");
+    DIR *d = opendir(proc_root());
     struct dirent *e;
     int found = 0;
     while (d != NULL && !found && (e = readdir(d)) != NULL) {

@@ -8,6 +8,8 @@ cd "$(dirname "$0")/../.."
 
 command -v wine >/dev/null || { echo "SKIP launcher under wine: wine is not installed"; exit 0; }
 tmp=$(mktemp -d)
+export W3C_PROC=$tmp/proc  # the launcher's process list: a game running on this machine is not the test's
+mkdir -p "$W3C_PROC"
 trap 'wineserver -k 2>/dev/null || true; rm -rf "$tmp"' EXIT
 # Its own HOME: wine links the prefix's Documents to the real home's, and the report must not land there
 mkdir -p "$tmp/home"

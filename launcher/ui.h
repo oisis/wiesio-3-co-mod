@@ -3,6 +3,9 @@
 #ifndef UI_H
 #define UI_H
 
+#include <stdio.h>
+#include <string.h>
+
 #include "core.h"
 
 enum { L_EN, L_PL, LANG_COUNT };
@@ -19,7 +22,8 @@ enum {
     T_REPORT_DONE, T_REPORT_FAIL,
     T_ERR_FAIL, T_ERR_DENIED, T_ERR_RUNNING, T_ERR_RUNTIME, T_ERR_WNB, T_ERR_SHA, T_ERR_DOWNLOAD, T_ERR_FILES,
     T_ERR_GAME,
-    T_HELP_TEXT, T_COUNT
+    T_HELP_TEXT,
+    T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_COUNT
 };
 
 static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
@@ -86,7 +90,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_ERR_SHA] = "A file is not the expected one (its sha256 differs). The box below names it.",
         [T_ERR_DOWNLOAD] = "The ASI loader could not be downloaded. Check the internet connection and try again.",
         [T_ERR_FILES] = "The launcher's files are incomplete. Unpack the whole zip into a folder and start "
-                        "Witcher3Coop.exe from there.",
+                        "Witcher3Coop from there.",
         [T_ERR_GAME] = "This folder has no bin\\x64_dx12\\witcher3.exe. Choose The Witcher 3 folder with Browse.",
         [T_HELP_TEXT] =
             "1. Game folder: Steam, GOG and Epic copies are found by themselves. If yours is not, press Browse and "
@@ -100,6 +104,29 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "others; they enter it and turn on Online.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, into Documents\\The "
             "Witcher 3 and shows the file. Send it with a few lines on what happened.",
+        [T_RT_NONE] = "VC++ runtime not checked: no Proton prefix next to the game.",
+        [T_MOD_NO_OVERRIDE] = "Mod %s installed, but Proton does not load it yet: start the game once from Steam, close "
+                              "it, then press Install / Update.",
+        [T_VC_HOWTO_PROTON] = "Protontricks installs the VC++ runtime into the game's Proton prefix (Steam Deck: "
+                              "install Protontricks from Discover first). In a terminal run\n\n"
+                              "protontricks 292030 -q vcrun2022\n\nthen come back here.",
+        [T_ERR_DENIED_LINUX] = "Your user cannot change this game folder. Choose a folder you own or fix its "
+                               "permissions.",
+        [T_HELP_TEXT_LINUX] =
+            "1. Game folder: a Steam copy is found by itself. Otherwise press Browse and choose the folder with "
+            "bin/x64_dx12/witcher3.exe.\n\n"
+            "2. Get WitcherNativeBridge: the mod needs it, and Nexus Mods gives it only to logged-in users, so you "
+            "download it once yourself. The launcher opens the page, finds the zip in Downloads and checks it.\n\n"
+            "3. Install / Update (with the game closed): puts the mod into the game folder and tells Proton to load "
+            "it. Start the game once from Steam before the first install, so that Proton has made its prefix. Every "
+            "game file it replaces is kept and put back by Uninstall. After downloading a new release, run it "
+            "again.\n\n"
+            "4. Play: starts the game through Steam.\n\n"
+            "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
+            "others; they enter it and turn on Online.\n\n"
+            "Report a problem: writes the mod's logs, without addresses and your user name, next to the game's own "
+            "logs (Documents/The Witcher 3 in the Proton prefix) and shows the folder. Send the file with a few "
+            "lines on what happened.",
     },
     [L_PL] = {
         [T_TITLE] = "Witcher 3 Co-op " W3C_VERSION,
@@ -163,7 +190,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_ERR_WNB] = "Brak WitcherNativeBridge. Najpierw naciśnij \"Pobierz WitcherNativeBridge\".",
         [T_ERR_SHA] = "Plik nie jest tym, którego się spodziewano (inna suma sha256). Pole poniżej podaje, który.",
         [T_ERR_DOWNLOAD] = "Nie udało się pobrać ASI Loadera. Sprawdź połączenie z internetem i spróbuj ponownie.",
-        [T_ERR_FILES] = "Brakuje plików launchera. Rozpakuj cały zip do folderu i uruchom Witcher3Coop.exe "
+        [T_ERR_FILES] = "Brakuje plików launchera. Rozpakuj cały zip do folderu i uruchom Witcher3Coop "
                         "stamtąd.",
         [T_ERR_GAME] = "W tym folderze nie ma bin\\x64_dx12\\witcher3.exe. Wskaż folder The Witcher 3 przyciskiem "
                        "Wybierz.",
@@ -180,7 +207,84 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "wpisują i włączają Online.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, do Dokumenty\\The Witcher 3 i "
             "pokazuje plik. Wyślij go z kilkoma zdaniami o tym, co się stało.",
+        [T_RT_NONE] = "Środowiska VC++ nie sprawdzono: obok gry nie ma prefiksu Protona.",
+        [T_MOD_NO_OVERRIDE] = "Mod %s zainstalowany, ale Proton jeszcze go nie ładuje: uruchom grę raz ze Steam, "
+                              "zamknij ją i naciśnij Zainstaluj / Aktualizuj.",
+        [T_VC_HOWTO_PROTON] = "Środowisko VC++ do prefiksu Protona gry instaluje Protontricks (na Steam Decku najpierw "
+                              "zainstaluj Protontricks z Discover). W terminalu uruchom\n\n"
+                              "protontricks 292030 -q vcrun2022\n\ni wróć tutaj.",
+        [T_ERR_DENIED_LINUX] = "Twój użytkownik nie może zmieniać tego folderu gry. Wybierz folder, który należy do "
+                               "ciebie, albo popraw jego uprawnienia.",
+        [T_HELP_TEXT_LINUX] =
+            "1. Folder gry: kopię ze Steam launcher znajduje sam. W innym razie naciśnij Wybierz i wskaż folder z "
+            "bin/x64_dx12/witcher3.exe.\n\n"
+            "2. Pobierz WitcherNativeBridge: mod go potrzebuje, a Nexus Mods daje go tylko zalogowanym, więc "
+            "pobierasz go raz sam. Launcher otwiera stronę, znajduje zip w Pobranych i go sprawdza.\n\n"
+            "3. Zainstaluj / Aktualizuj (przy zamkniętej grze): wgrywa moda do folderu gry i każe Protonowi go "
+            "ładować. Przed pierwszą instalacją uruchom grę raz ze Steam, żeby Proton utworzył swój prefiks. Każdy "
+            "plik gry, który mod zastępuje, zostaje zachowany i wraca na miejsce przy Odinstaluj. Po pobraniu nowego "
+            "wydania uruchom ponownie.\n\n"
+            "4. Graj: uruchamia grę przez Steam.\n\n"
+            "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
+            "wpisują i włączają Online.\n\n"
+            "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, obok logów gry (Documents/The "
+            "Witcher 3 w prefiksie Protona) i pokazuje folder. Wyślij plik z kilkoma zdaniami o tym, co się stało.",
     },
 };
+
+/* ---- what both windows show (win.c, gtk.c) */
+
+enum { S_GAME, S_EXE, S_RUNTIME, S_WNB, S_MOD, S_COUNT };
+enum { NEUTRAL, GOOD, BAD };
+
+/* The five status lines for a game folder (st: core_status of it when game_ok). */
+static void ui_status(const char *const *T, int game_ok, int steam, const struct core_status *st, int state[S_COUNT],
+                      char text[S_COUNT][512])
+{
+    for (int i = 0; i < S_COUNT; i++) {
+        state[i] = NEUTRAL;
+        text[i][0] = '\0';
+    }
+    if (!game_ok) {
+        state[S_GAME] = BAD;
+        snprintf(text[S_GAME], 512, "%s", T[T_GAME_NONE]);
+        return;
+    }
+    state[S_GAME] = GOOD;
+    snprintf(text[S_GAME], 512, "%s", T[steam ? T_GAME_STEAM : T_GAME_OTHER]);
+    state[S_EXE] = st->exe == 1 ? GOOD : BAD;
+    snprintf(text[S_EXE], 512, "%s", T[st->exe == 1 ? T_EXE_OK : T_EXE_BAD]);
+    state[S_RUNTIME] = st->runtime == 1 ? GOOD : st->runtime == 0 ? BAD : NEUTRAL;
+    snprintf(text[S_RUNTIME], 512, T[st->runtime == 1 ? T_RT_OK : st->runtime == 0 ? T_RT_BAD : T_RT_NONE],
+             st->rt_major, st->rt_minor);
+    state[S_WNB] = st->wnb == 1 ? GOOD : BAD;
+    snprintf(text[S_WNB], 512, T[st->wnb == 1 ? T_WNB_OK : st->wnb == 0 ? T_WNB_MISSING : T_WNB_WRONG],
+             core_wnb_version());
+    state[S_MOD] = BAD;
+    if (st->disabled) {
+        snprintf(text[S_MOD], 512, "%s", T[T_MOD_DISABLED]);
+    } else if (st->installed[0] == '\0') {
+        snprintf(text[S_MOD], 512, "%s", T[T_MOD_NONE]);
+    } else if (strcmp(st->installed, W3C_VERSION) != 0) {
+        snprintf(text[S_MOD], 512, T[T_MOD_OLD], st->installed, W3C_VERSION);
+    } else if (st->override == 0) {
+        snprintf(text[S_MOD], 512, T[T_MOD_NO_OVERRIDE], st->installed);
+    } else {
+        state[S_MOD] = GOOD;
+        snprintf(text[S_MOD], 512, T[T_MOD_OK], st->installed);
+    }
+}
+
+/* The text for a core result the player can act on; 0 for none (CORE_OK) and for CORE_DENIED, which each window
+ * handles its own way. */
+static int ui_error(int r)
+{
+    static const int text[] = {
+        [CORE_FAIL] = T_ERR_FAIL, [CORE_RUNNING] = T_ERR_RUNNING, [CORE_RUNTIME] = T_ERR_RUNTIME,
+        [CORE_NEED_WNB] = T_ERR_WNB, [CORE_BAD_SHA] = T_ERR_SHA, [CORE_DOWNLOAD] = T_ERR_DOWNLOAD,
+        [CORE_NO_FILES] = T_ERR_FILES, [CORE_BAD_GAME] = T_ERR_GAME,
+    };
+    return r > CORE_OK && r < (int)(sizeof text / sizeof *text) ? text[r] : 0;
+}
 
 #endif
