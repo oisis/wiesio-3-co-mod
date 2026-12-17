@@ -3,7 +3,7 @@
 #
 #   install.ps1 [-DryRun] [-Uninstall] [-GameDir <game root>]
 #
-# -GameDir selects a GOG or Epic copy; without it the Steam copy is found like tools/launch/windows.ps1 does.
+# Without -GameDir the game is found in Steam, GOG or Epic like tools/launch/windows.ps1 does; -GameDir overrides that.
 # Pins (version, sha256, url): tools/third_party.txt. Archives live in vendor/ (gitignored). Source: out/ (tools/build.sh).
 #
 # Manifest <game>\witcher3-coop.install, UTF-8, one line per thing we put there, paths relative to the game dir with '/':

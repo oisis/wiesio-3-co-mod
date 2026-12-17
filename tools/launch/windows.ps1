@@ -8,7 +8,7 @@
 #                                        the mod's log lines, without the relay address, IPv4 addresses or your user
 #                                        name in paths (the session code is never logged)
 #
-# -GameDir <path> selects a non-Steam copy (GOG, Epic) or overrides detection.
+# The game is found in Steam, then GOG, then Epic; -GameDir <path> overrides detection.
 # Windows loads dinput8.dll from the exe folder by itself, no override needed.
 # Background: docs/re/runtime-and-platforms.md (section 1.4).
 param(
@@ -34,10 +34,34 @@ function Find-SteamGame {
     return $null
 }
 
+function Test-GameRoot([string]$dir) { $dir -and (Test-Path -LiteralPath (Join-Path $dir 'bin\x64_dx12\witcher3.exe')) }
+
+# GOG installers (and Galaxy) write one key per game with its install folder in a 'path' value (docs/re/runtime-and-platforms.md, section 1.4)
+function Find-GogGame {
+    foreach ($root in 'HKLM:\SOFTWARE\WOW6432Node\GOG.com\Games', 'HKLM:\SOFTWARE\GOG.com\Games') {
+        foreach ($key in Get-ChildItem -Path $root -ErrorAction SilentlyContinue) {
+            $dir = (Get-ItemProperty -LiteralPath $key.PSPath -ErrorAction SilentlyContinue).path
+            if (Test-GameRoot $dir) { return $dir }
+        }
+    }
+    return $null
+}
+
+# The Epic launcher keeps one JSON manifest per installed game, with InstallLocation (same section)
+function Find-EpicGame {
+    $manifests = Join-Path $env:ProgramData 'Epic\EpicGamesLauncher\Data\Manifests'
+    foreach ($item in Get-ChildItem -Path $manifests -Filter '*.item' -ErrorAction SilentlyContinue) {
+        try { $dir = (Get-Content -LiteralPath $item.FullName -Raw | ConvertFrom-Json).InstallLocation } catch { continue }
+        if (Test-GameRoot $dir) { return $dir }
+    }
+    return $null
+}
+
 $steamGame = Find-SteamGame
 if (-not $GameDir) {
-    if (-not $steamGame) { throw 'Steam copy not found. Pass -GameDir "<game root>" for GOG or Epic.' }
-    $GameDir = $steamGame.Game
+    $GameDir = if ($steamGame) { $steamGame.Game } else { Find-GogGame }
+    if (-not $GameDir) { $GameDir = Find-EpicGame }
+    if (-not $GameDir) { throw 'The Witcher 3 not found in Steam, GOG or Epic. Pass -GameDir "<game root>" (the folder with bin\x64_dx12\witcher3.exe).' }
 }
 if (-not (Test-Path $GameDir)) { throw "game dir not found: $GameDir" }
 $isSteam = $steamGame -and (Test-Path $steamGame.Game) -and ((Resolve-Path $GameDir).Path -eq (Resolve-Path $steamGame.Game).Path)

@@ -222,7 +222,7 @@ tools\install.cmd -DryRun
 tools\install.cmd
 ```
 
-GOG or Epic copy, or a Steam copy the installer cannot find: give the game folder, the one that holds
+A copy the installer cannot find, or one of several copies: give the game folder, the one that holds
 `bin\x64_dx12\witcher3.exe`:
 
 ```bat
@@ -230,8 +230,11 @@ tools\install.cmd -DryRun -GameDir "D:\Games\The Witcher 3"
 tools\install.cmd -GameDir "D:\Games\The Witcher 3"
 ```
 
-The Steam copy is found from Steam's registry entry and library list. GOG Galaxy's usual folder is under
-`C:\Program Files (x86)\GOG Galaxy\Games\`; Epic installs where you told its launcher to. If you are not sure, find
+The installer and the launch script look for the game in this order: Steam (its registry entry and library list),
+GOG (the `GOG.com\Games` registry keys that GOG's installers and Galaxy write), Epic (the launcher's manifests in
+`%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`). The first folder that holds `bin\x64_dx12\witcher3.exe`
+wins. GOG Galaxy's usual folder is under `C:\Program Files (x86)\GOG Galaxy\Games\`; Epic installs where you told
+its launcher to. If you are not sure, find
 `witcher3.exe`: the game folder is the one that contains its `bin` folder.
 
 `install.cmd` runs `tools\install.ps1` with the execution policy bypassed for that one run. You can also call
@@ -538,7 +541,7 @@ tools\install.cmd -DryRun -Uninstall
 tools\install.cmd -Uninstall
 ```
 
-Add `-GameDir "<folder>"` for a GOG or Epic copy, as for the install.
+Add `-GameDir "<folder>"` when the installer needed it.
 
 Not removed: your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
 entry and the game's compiled script cache (`content/content0/x64.final.redscripts`, which the game rebuilds). Delete

@@ -44,8 +44,9 @@ Close the game. In the unpacked folder:
 
 The installer backs up every game file it replaces. If it stops, it names what is missing: usually the VC++ runtime.
 On Linux and the Deck that is `protontricks 292030 -q vcrun2022` from a desktop terminal; on Windows, install
-<https://aka.ms/vs/17/release/vc_redist.x64.exe>. A GOG or Epic copy on Windows needs the game folder:
-`tools\install.cmd -GameDir "D:\Games\The Witcher 3"`.
+<https://aka.ms/vs/17/release/vc_redist.x64.exe>. The installer finds a Steam, GOG or Epic copy by itself. If it
+does not, give it the game folder, the one with `bin\x64_dx12\witcher3.exe`: `tools\install.cmd -GameDir "D:\Games\The Witcher 3"`,
+and the same `-GameDir` to `tools\launch\windows.cmd run`.
 
 To remove the mod later: `tools/install.sh --uninstall` or `tools\install.cmd -Uninstall`.
 
