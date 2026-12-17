@@ -2546,26 +2546,24 @@ function W3CTestHostLeave() : bool
 	}
 	if (W3C_Status() != 2)
 		return W3CTestGhostFail("we left the session (status " + IntToString(W3C_Status()) + ")");
-	if (w3cMobTestPhase == 4)  // our own pack back, as after mob_client's release
+	if (w3cMobTestPhase == 4)  // the notice, once the peer is gone (W3CPeerGoneTime), and our own pack back
 	{
-		if (W3CTestMobLocal(W3CTestMobEnc()) == 0)
-		{
-			if (w3cTestTime > 45.0)
-				return W3CTestGhostFail("none of our wolves 45 s after the release");
+		if (w3cTestTime > W3CPeerGoneTime() + 15.0)
+			return W3CTestGhostFail("after the release: lead notices " + IntToString(theGame.w3cLeadNotices - w3cTestLeadBase)
+				+ ", local wolves of the pack " + IntToString(W3CTestMobLocal(W3CTestMobEnc())));
+		if (theGame.w3cLeadNotices <= w3cTestLeadBase || W3CTestMobLocal(W3CTestMobEnc()) == 0)
 			return false;
-		}
 		LogChannel('W3C', "W3C-TEST-INFO local wolves of the pack " + IntToString(W3CTestMobLocal(W3CTestMobEnc()))
 			+ " at " + FloatToStringPrec(w3cTestTime, 1) + " s");
 		LogChannel('W3C', "W3C-TEST PASS host_leave");
 		return true;
 	}
 	if (w3cTestTime > 15.0)
-		return W3CTestGhostFail("15 s after the authority left: " + W3CTestMobState() + ", lead " + IntToString(W3CWorldAuthority())
-			+ ", lead notices " + IntToString(theGame.w3cLeadNotices - w3cTestLeadBase));
+		return W3CTestGhostFail("15 s after the authority left: " + W3CTestMobState() + ", lead " + IntToString(W3CWorldAuthority()));
 	for (slot = 0; slot < w3cMobEnc.Size(); slot += 1)
 		if (w3cMobEnc[slot] != 0)
 			return false;
-	if (W3CTestMobUp() != 0 || W3CWorldAuthority() != 0 || theGame.w3cLeadNotices <= w3cTestLeadBase)
+	if (W3CTestMobUp() != 0 || W3CWorldAuthority() != 0)
 		return false;
 	LogChannel('W3C', "W3C-TEST-INFO released after " + FloatToStringPrec(w3cTestTime, 1) + " s");
 	w3cMobTestPhase = 4;

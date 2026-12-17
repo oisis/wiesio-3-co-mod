@@ -75,7 +75,7 @@ present players (`W3CWorldAuthority`). When it quits (its LEAVE), the members se
 connection they see it after the plugin's 10 s peer timeout. Each member then releases every pack: the puppets go, the
 encounter comes back on, and its own wolves are back within 30 s. The next player by id leads the world, and its own
 monsters go out as MOBS. Nothing is carried over: what was hurt or killed in the fight starts again from each game's own
-state. Since T158 the player sees "Player n left: you lead the world now" (or "Player m leads").
+state. Since T158, once "Player n left the session" shows (30 s without word from it), the player also sees "Co-op: you lead the world now" (or "Player m leads").
 
 Not done, and the reason for it: a real handover (the new authority takes over the puppets where they are, with their
 health and ids) needs the old authority's full state on every member, and the loot keys (proposal 1) depend on the

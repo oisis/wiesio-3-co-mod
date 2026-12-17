@@ -147,7 +147,7 @@ case $SCENARIO in
     # the game is the authority; the orbiter (player 2) sends two refused HITs, then two knockdown EFFECTs (T110, T121) and a valid HIT (T106) in turn
     mob_hit_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --hit 10 --effect 1 --seconds 86400) ;;
     # T158: player 1 (the authority) sends the pack, then quits at 110 s of its orbit (~75 s of the script's clock, after
-    # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave)
+    # the takeover): the pack goes back to our game and we lead (scripts/w3c_test.ws, host_leave; the notice after the 30 s of W3CPeerGoneTime)
     host_leave) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1 --mobs 2091581588 6
         --leave-at 110 --seconds 86400) ;;
     # the same pack from player 2, not the authority: nothing changes here

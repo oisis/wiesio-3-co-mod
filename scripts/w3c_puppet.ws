@@ -1428,7 +1428,8 @@ var w3cLeadShown : int;
 var w3cLeadNotices : int;  // "you lead" / "Player m leads" notices shown (read by host_leave)
 
 // The authority left (no STATE, or its LEAVE): the next player by id leads the world now, and its packs went back to
-// each player's own game (W3CMobTick). Said only when it left: one moving to another world keeps the lead.
+// each player's own game (W3CMobTick) at once. Said once W3CPeerNotice said it left (W3CPeerGoneTime: a loading screen
+// is not leaving, and its lead comes back unsaid); one moving to another world keeps the lead.
 @addMethod(CR4Game)
 function W3CLeadNotice() : void
 {
@@ -1440,18 +1441,19 @@ function W3CLeadNotice() : void
 		w3cLeadShown = 0;
 		return;
 	}
-	if (IsLoadingScreenVideoPlaying() || !GetHud())
-		return;
+	if (IsLoadingScreenVideoPlaying() || !GetHud() || w3cPeerShown.Size() != 6)
+		return;  // W3CPeerNotice sizes it, earlier in the same tick
 	lead = W3CWorldAuthority();
 	if (lead == w3cLeadShown)
 		return;
 	if (w3cLeadShown != 0 && W3C_PeerSeq(w3cLeadShown) == 0)
 	{
-		text = "Player " + IntToString(w3cLeadShown) + " left: ";
+		if (w3cPeerShown[w3cLeadShown])
+			return;  // quiet, not yet gone
 		if (lead == 0)
-			text += "you lead the world now (monsters, time and weather)";
+			text = "Co-op: you lead the world now (monsters, time and weather)";
 		else
-			text += "Player " + IntToString(lead) + " leads the world now";
+			text = "Co-op: Player " + IntToString(lead) + " leads the world now";
 		LogChannel('W3C', "W3C lead from " + IntToString(w3cLeadShown) + " to " + IntToString(lead));
 		GetGuiManager().ShowNotification(text);
 		w3cLeadNotices += 1;

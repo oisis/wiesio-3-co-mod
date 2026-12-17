@@ -69,17 +69,34 @@ Scenarios for combat, NPCs, quests, dialogs, loot and PvP are added here in the 
 | D2 | Clear a monster nest together, the M4 exit (from 0.5.0; two machines) | Both players on the same release and relay, in White Orchard. Player 1 hosts, player 2 joins. Both walk to the ghoul nest at Hengestone (north of the village, the nest marker on the map) and fight its ghouls together: each player hits ghouls, player 2 lets a ghoul reach them while player 1 stands 20 m or more away, then fights next to player 1. Player 1 blows up the nest with a Grapeshot bomb (or player 2 does, at a second nest) | Both see the same ghouls in the same places; a ghoul either player kills dies on both screens and the killer gets its XP. A ghoul attacks player 2 even when player 1 is far: it runs at player 2 and player 2's health drops (player 2's `scriptslog.txt`: `W3C mobhit <damage> from 1 mob <id>: health <a> -> <b>`, lower `b`); player 2 is never hurt by a ghoul that is not near them. In 0.5.0 and 0.6.0 the ghoul does not play an attack animation when it bites player 2; from 0.7.0 it does. The nest blows up on both screens, only the bomber gets the nest's XP (`W3C nest blown <encounter> here` for the bomber, `from <id>` for the other). In 0.5.0 a death there is vanilla's (death screen, reload of the last save); from 0.6.0 player 2 is knocked out and gets up at 30 % health (D3) |
 | D3 | A save made in a session dies as vanilla's alone (from 0.6.0; must pass before a release with it) | Player 1 hosts, player 2 joins, both in White Orchard. Player 2 lets wolves bring them to 0 health once: player 2 falls, lies about 9 s and gets up at 30 % health (no death screen, no loading). Player 2 waits 20 s or more after getting up (its `scriptslog.txt` has `W3C down mode on` again after `W3C up at`), then saves from the menu (a new manual save), quits to the main menu, turns co-op off in the mod options, loads that save and lets the wolves kill them again | In the session: no death screen, no reload, player 2's `scriptslog.txt` has `W3C down, 1 down` and `W3C up at`. Alone after loading: the vanilla death screen ("You are dead") with its reload options; player 2's `scriptslog.txt` has no `W3C down` after the load. Repeat once with the mod uninstalled (`tools/install.sh --uninstall`): the same vanilla death |
 | D4 | Attacks on the other's screen (from 0.7.0; two machines) | Player 1 hosts, player 2 joins, both in White Orchard, 5 m apart, facing each other. Player 1 swings the sword (light, heavy, a held special attack), casts each of the five signs, throws a bomb at a wolf, aims and shoots the crossbow, aims a bomb and cancels it. Wait about a second between two actions (an action within 0.4 s after the one shown is shown late, or not at all if another follows it). Then player 2 does the same | On the other screen: a sword swing for each swing (a held special attack: one), the Yrden gesture for every sign, the throw gesture for each bomb and bolt, nothing for a cancelled aim. Nobody takes damage from the other's animations (only real hits on monsters count). Each watcher's `scriptslog.txt` has `W3C puppet <id> action <1, 2 or 3> played yes` |
+| D5 | The player who leads quits mid-fight (from 0.7.0; two machines) | Player 1 hosts, player 2 joins, both at the White Orchard wolf pack until player 2's own wolves are gone (D1's check). Player 1 quits the game (Alt+F4 or the menu's Exit) while the wolves are up | Player 2's puppet wolves disappear at once and player 2's own pack is back within a minute; about 30 s later player 2 sees "Player 1 left the session" and "Co-op: you lead the world now (monsters, time and weather)"; no crash, player 2 stays in the session |
+| D6 | Loot is each player's own (from 0.7.0; two machines) | At the wolf pack, both players kill wolves together; then each player loots the same corpses | Each player finds loot in every corpse once (their own roll); a corpse looted on one screen still has loot on the other |
+| D7 | Session notices (from 0.7.0; two machines) | Player 2 joins with a wrong code (one digit off), waits a minute; then joins with the right code. Later player 2 quits to the menu | Wrong code: after a minute "Co-op: nobody else in this session yet…"; right code: "Player 2 is in the session" on player 1's screen; after the quit "Player 2 left the session" about 30 s later |
 
 ## One session for 0.7.0 (two machines)
 
-D1 to D4 in one sitting, about 30 minutes. Back up both `gamesaves` folders first, and turn Steam Cloud off.
+D1 to D7 in one sitting, about 45 minutes. Back up both `gamesaves` folders first, and turn Steam Cloud off.
 
 1. Both machines: install 0.7.0 (A1), start the game, load a save in White Orchard.
 2. Player 1 hosts, player 2 joins (B1, B2). Stand 5 m apart: D4 (each player in turn).
 3. Both walk to the wolf pack south-west of the village: D1 for player 2, but do not load the save yet.
 4. Player 2 lets the wolves knock them out once and gets up: the first half of D3. Wait 20 s, save (a new manual save).
-5. Both walk north to the Hengestone ghoul nest: D2.
+5. Both kill the wolves and loot them (D6), then walk north to the Hengestone ghoul nest: D2.
 6. Player 2 quits to the main menu and loads the D1 save with co-op off (D1's check), then the D3 save (D3's second half),
    then uninstalls the mod and loads the D3 save again (D3's last check).
-7. Both players run `report` with the launch script and send the file with the results (see "How to report"), also
+7. At another wolf pack (or the same one after a reload): D5 (player 1 quits). Player 2 then tries D7 with player 1
+   back in the session.
+8. Both players run `report` with the launch script and send the file with the results (see "How to report"), also
    when everything passed.
+
+## The owner's final acceptance
+
+What only two real machines can show. Everything else ran on one machine with the fakeclient. Checked last: a
+failure here becomes a fix in the next sprint.
+
+- The session above (D1 to D7), on two machines with different stores (B7) where possible.
+- A second real client: B1 to B5 between two machines, including the Steam Deck (C1 to C3).
+- NPC identity across machines (T22b): the quest NPC tags (vesemir, prologue_smith) are the same on both
+  (`docs/m5-design.md` section 4a).
+- `report` on real Windows (A, "How to report"): the file is in `Documents\The Witcher 3`, Explorer shows it, and no
+  user name, relay name or IP address is in it.
