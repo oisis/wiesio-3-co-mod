@@ -23,7 +23,7 @@ What works in the code today:
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 
-In progress (milestones M4, "Fight together", and M5, "Shared world", in [ROADMAP.md](ROADMAP.md)):
+In progress (milestones M4, "Fight together", M5, "Shared world", and M6, "Story together", in [ROADMAP.md](ROADMAP.md)):
 
 - Monster puppets. The world authority's wolf packs show up on the other players' screens. When another player hits
   one of those wolves, the hit goes to the authority, which applies the damage the hit deals in that player's game
@@ -35,7 +35,7 @@ In progress (milestones M4, "Fight together", and M5, "Shared world", in [ROADMA
   The authority's monsters attack the other players too (tested with the common wolf and the nest's ghouls): a monster nearer another player than the authority runs
   at that player and bites them for its weapon's damage (their armour and Quen count), at most once per 2.5 s and not
   through a wall; the bitten player sees the bite on their screen.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.7.0 does not talk to 0.6.0). Keep this away from saves you care about: release scenario D1 in
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.8.0 does not talk to 0.7.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 - Death in a session. A player who dies while in a session is knocked out instead: they lie for about 9 s and get up
@@ -47,8 +47,11 @@ In progress (milestones M4, "Fight together", and M5, "Shared world", in [ROADMA
   for bombs and bolts. They are only shown: hits still go to the authority as before.
 - Loot from shared fights. When a monster of a shared fight dies, every player in range gets their own remains with
   their own loot, once per monster. Chests, herbs and money stay each player's own, in their own save.
+- The host's quest progress. The story follows the world authority's game: when its journal changes (a new objective,
+  an objective done, a quest completed), the other players get a notice with the quest's and the objective's title in
+  their own game language. Their own journal, quests and saves are not changed by it.
 
-Not done yet: other NPCs, quests, dialogs, cutscenes, a knocked-out player shown lying on the others' screens, each sign's and the crossbow's own animation on other
+Not done yet: other NPCs, quests that progress in the other players' saves, dialogs, cutscenes, a knocked-out player shown lying on the others' screens, each sign's and the crossbow's own animation on other
 players' screens, full host migration, PvP. The order is in [ROADMAP.md](ROADMAP.md).
 
 The mod has been tested in the game on Linux (Steam + Proton), against the relay and simulated players. The

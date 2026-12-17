@@ -11,7 +11,7 @@ What you set up:
    session code everybody shares.
 
 Everyone, the relay included, must run the same version: the same release zip, or the same `out/` folder built once
-and given to everybody. Different releases do not talk to each other (0.6.0 and 0.7.0 do not), and the relay refuses a
+and given to everybody. Different releases do not talk to each other (0.7.0 and 0.8.0 do not), and the relay refuses a
 player of another version.
 
 Windows players can follow this path from start to finish: [what you need](#what-you-need) → [get the build](#on-windows) →
