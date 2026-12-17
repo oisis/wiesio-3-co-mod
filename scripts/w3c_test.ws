@@ -3323,7 +3323,7 @@ function W3CTestNestShared() : bool
 	return true;
 }
 
-// snapshot_rejoin (T172b): we lead; the orbiter (player 2) gets our snapshot, leaves (LEAVE at 20 s of its clock), and
+// snapshot_rejoin (T172b): we lead; the orbiter (player 2) gets our snapshot, leaves (LEAVE at 30 s of its clock), and
 // the second fakeclient joins at once, within W3CPeerGoneTime (the relay gives it the free id): it gets its own.
 // snapshot_lead: the orbiter (player 1) leads, the second fakeclient is player 3; then the orbiter stops without a LEAVE.
 // While it is only quiet we send nothing; once it is gone we lead and player 3 gets our snapshot (the harness checks
@@ -3363,6 +3363,8 @@ function W3CTestSnapshot(lead : bool) : bool
 		}
 		if (w3cMobTestPhase == 2)
 		{
+			if (W3C_PeerSeq(2) == 0 && !theGame.W3CPeerKnown(2))
+				return W3CTestGhostFail("harness: player 2 was forgotten before the second peer came (not the re-join case)");
 			if (w3cTestTime > 60.0)
 				return W3CTestGhostFail(IntToString(snaps) + " snapshots 60 s after the second peer was started, expected 2");
 			if (snaps < 2)
@@ -3410,6 +3412,8 @@ function W3CTestSnapshot(lead : bool) : bool
 					+ IntToString(W3CWorldAuthority()));
 			if (snaps < 1)
 				return false;
+			if (w3cTestTime < 11.0)  // W3CQuestSnapshot: 12 s after we lead, so members have timed out player 1
+				return W3CTestGhostFail("the snapshot came " + FloatToStringPrec(w3cTestTime, 1) + " s after we lead, expected 12");
 			LogChannel('W3C', "W3C-TEST-INFO snapshot " + FloatToStringPrec(w3cTestTime, 1) + " s after we lead");
 			w3cMobTestPhase = 4;
 			w3cTestTime = 0.0;

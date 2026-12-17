@@ -135,9 +135,9 @@ case $SCENARIO in
     # (at 35 s, so the third has joined)
     nest_fanout) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --nest -1439519343 35 --seconds 86400)
         SECOND=(--orbit 4 --orbit-speed 0.5 --follow --seconds 86400) ;;
-    # T172b: we lead; the orbiter (player 2) leaves at 20 s and the second fakeclient joins right after (the same id,
+    # T172b: we lead; the orbiter (player 2) leaves at 30 s and the second fakeclient joins right after (the same id,
     # within W3CPeerGoneTime): each membership gets one snapshot
-    snapshot_rejoin) FIXTURE=white-orchard RELAY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --leave-at 20 --seconds 86400)
+    snapshot_rejoin) FIXTURE=white-orchard RELAY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --leave-at 30 --seconds 86400)
         SECOND=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
     # T172b: the orbiter (player 1) leads, we are 2, the second fakeclient 3; the orbiter is killed (no LEAVE): while it
     # is only quiet nothing is sent, once it is gone we lead ("lead from 1 to 0") and player 3 gets our snapshot
@@ -391,11 +391,12 @@ start_orbiter() {
     orbiter_pid=$!
 }
 
-# The second fakeclient joins once the script asks (and after the orbiter has its id, so the ids are known).
+# The second fakeclient joins once the script asks, and once the orbiter orbits (its id is known, and its centre is the
+# game's STATE, not the second's).
 start_second() {
     [[ ${#SECOND[@]} -gt 0 && -z $second_pid ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO start second peer' "$SLOG" || return 0
-    [[ -n $orbiter_pid ]] && grep -q '^ACK' "$RESULTS/fakeclient.log" || return 0
+    [[ -n $orbiter_pid && -f $RESULTS/fakeclient.log ]] && grep -q '^SELF' "$RESULTS/fakeclient.log" || return 0
     out/fakeclient --port 40198 --session "$session" "${SECOND[@]}" >"$RESULTS/fakeclient2.log" 2>&1 &
     second_pid=$!
     echo "ingame: second fakeclient started"
@@ -477,8 +478,9 @@ check_nest_fanout() {
     grep -q '^ACK 3$' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient is not player 3"; return 1; }
     awk '$1 == "EVENT" && $3 == 3 { n++; if ($2 == 1 && $5 == 0 && $6 == 0 && ((n == 1 && $4 == 2855447953) || (n == 2 && $4 == 3613840755))) ok++ }
         END { exit !(n == 2 && ok == 2) }' "$RESULTS/fakeclient2.log" || { echo "player 3 did not get the orbiter's blow, then ours, from us"; return 1; }
-    awk '$1 == "EVENT" && $3 == 3 { n++; if ($2 == 1 && $4 == 3613840755) ok++ } END { exit !(n == 1 && ok == 1) }' \
+    awk '$1 == "EVENT" && $3 == 3 { n++; if ($2 == 1 && $4 == 3613840755 && $5 == 0 && $6 == 0) ok++ } END { exit !(n == 1 && ok == 1) }' \
         "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our one NEST (its own came back?)"; return 1; }
+    grep -q 'W3C nest refused unknown-nest 1 from 2, 1 refused' "$SLOG" || { echo "no NEST refused for an unknown nest"; return 1; }
 }
 
 # snapshot_rejoin: one snapshot per membership: the orbiter's, then the second fakeclient's (its first QUEST).
@@ -488,19 +490,25 @@ check_snapshot() {
     [[ $SCENARIO == snapshot_lead ]] && own=2
     second=$(awk '$1 == "ACK" { print $2; exit }' "$RESULTS/fakeclient2.log")
     [[ -n $second ]] || { echo "the second fakeclient never joined"; return 1; }
+    # its only QUEST is our snapshot (the fakeclient applies no authority check: the ids and the count are the test)
     awk -v own="$own" -v q="${SNAP_IDS% *}" -v o="${SNAP_IDS#* }" '$1 == "EVENT" && $3 == 5 { n++
-            if (n == 1 && $2 == own && $4 == q && $5 == o && $6 == 1) ok++ }
-        END { exit !ok }' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient's first QUEST is not our snapshot $SNAP_IDS"; return 1; }
+            if ($2 == own && $4 == q && $5 == o && $6 == 1) ok++ }
+        END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient did not get exactly our snapshot $SNAP_IDS"; return 1; }
     if [[ $SCENARIO == snapshot_rejoin ]]; then
+        grep -q '^ACK 2$' "$RESULTS/fakeclient.log" || { echo "the orbiter is not player 2"; return 1; }
         [[ $second == 2 ]] || { echo "the second fakeclient is player $second, not 2 (the re-join with the same id is the case)"; return 1; }
-        [[ $(grep -c "W3C quest snapshot $SNAP_IDS to " "$SLOG") == 2 ]] || { echo "not exactly two snapshots"; return 1; }
-        grep -q "W3C quest snapshot $SNAP_IDS to $second" "$SLOG" || { echo "no snapshot to the second fakeclient (player $second)"; return 1; }
+        awk -v q="${SNAP_IDS% *}" -v o="${SNAP_IDS#* }" '$1 == "EVENT" && $3 == 5 { n++; if ($2 == 1 && $4 == q && $5 == o && $6 == 1) ok++ }
+            END { exit !(n == 1 && ok == 1) }' "$RESULTS/fakeclient.log" || { echo "the orbiter did not get exactly our snapshot $SNAP_IDS"; return 1; }
+        [[ $(grep -c 'W3C quest snapshot ' "$SLOG") == 2 && $(grep -c "W3C quest snapshot $SNAP_IDS to 2" "$SLOG") == 2 ]] \
+            || { echo "not exactly two snapshots, both $SNAP_IDS to 2"; return 1; }
         return 0
     fi
     [[ $second == 3 ]] || { echo "the second fakeclient is player $second, not 3"; return 1; }
     [[ $(grep -c 'W3C quest snapshot ' "$SLOG") == 1 ]] || { echo "not exactly one snapshot"; return 1; }
     grep -q "W3C quest snapshot $SNAP_IDS to 3" "$SLOG" || { echo "no snapshot to player 3"; return 1; }
-    grep -q 'W3C lead from 1 to 0' "$SLOG" || { echo "no 'W3C lead from 1 to 0'"; return 1; }
+    [[ $(grep -c 'W3C lead from 1 to 0' "$SLOG") == 1 ]] || { echo "not exactly one 'W3C lead from 1 to 0'"; return 1; }
+    ! awk '$1 == "EVENT" && $3 == 5 { found = 1 } END { exit !found }' "$RESULTS/fakeclient.log" \
+        || { echo "player 1 got a QUEST from us"; return 1; }
 }
 
 # nest_host, nest_client: the NEST for encounter 1 was refused (unknown-nest) and the nest was blown by the one from
