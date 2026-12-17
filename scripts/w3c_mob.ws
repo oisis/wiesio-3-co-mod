@@ -332,6 +332,7 @@ function W3CMobTick(area : int) : void
 	// sends no STATE, so there is no peer check
 	W3CMobEvents(world == 0 && area != 0 && W3C_PlayerId() != 0, area);  // hosting: as W3CMobHost below
 	W3CMobHost(world == 0 && area != 0 && W3C_PlayerId() != 0, now);
+	W3CMobChase(world == 0 && area != 0 && W3C_PlayerId() != 0, area, now);  // also to give the chasers back
 	if (world == 0 && area != 0 && W3C_PlayerId() != 0)
 		W3CMobHitMembers(area, now);
 	dt = 0.0;

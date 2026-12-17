@@ -255,7 +255,8 @@ released or saved.
 
 **MOBHIT (EVENT kind 4, protocol 16, T134).** Rule 6: the authority decides a monster's hit on a member, never the
 member. Every frame the authority checks each monster of its packs: alive, within 2.5 m of a member's last STATE in its
-area and facing it (60°), at most one MOBHIT per monster per 2.5 s, to one member; the damage is what the monster's
+area and facing it (60°), at most one MOBHIT per monster per 2.5 s, to one member (a monster nearer a member than the
+authority's player, within 15 m, is taken off its AI and driven at that member, T134b); the damage is what the monster's
 weapon deals before armour. The member takes a MOBHIT only from the world authority (`not-authority`, also while it is
 the authority itself), for a puppet it has of that pack and id (`unknown-mob`), with damage at least 1 (`damage`), and
 applies it to its player through the vanilla damage pipeline (its armour, its Quen). Refusals are logged as HIT

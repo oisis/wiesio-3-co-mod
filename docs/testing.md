@@ -43,7 +43,7 @@ Areas and their level 4 scenarios (`smoke` always):
 | horse, swimming, boat | `ghost_horse`, `ghost_gallop`, `ghost_swim`, `ghost_boat`, `ghost_boat_land` |
 | looks (equipment, `scripts/w3c_core.ws` look code) | `ghost_look` |
 | world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
-| monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130); monsters hurt members: `mobhit_host`, `mobhit_client` (T134, `scripts/w3c_mobhit.ws`) |
+| monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130); monsters hurt members: `mobhit_host`, `mobhit_chase`, `mobhit_client` (T134, T134b, `scripts/w3c_mobhit.ws`) |
 
 A change that only adds a packet type no scenario uses yet (like EVENT before its first script) is covered by levels
 0–2; its first script user brings the scenario.

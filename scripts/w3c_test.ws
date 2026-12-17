@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_client' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_chase'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast';
 }
 
@@ -1255,6 +1255,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'nest_host' || scenario == 'nest_client')
 	{
 		if (!W3CTestNestShared())
+			return;
+	}
+	else if (scenario == 'mobhit_chase')
+	{
+		if (!W3CTestMobChase())
 			return;
 	}
 	else if (scenario == 'mobhit_host')
@@ -2752,5 +2757,68 @@ function W3CTestMobHitMe() : bool
 	}
 	if (w3cTestTime > 150.0)
 		return W3CTestGhostFail("no MOBHIT taken in 150 s (" + IntToString(w3cMobHitMeRefused) + " refused)");
+	return false;
+}
+
+// mobhit_chase (T134b): we are the authority; we stand by a live wolf of our pack, the orbiter's puppet (player 2)
+// circles that spot, then we step 25 m away: a wolf nearer the puppet than us is driven at it and hits it (MOBHITs).
+@addMethod(CR4Player)
+function W3CTestMobChase() : bool
+{
+	var k : int;
+	var wolf : CNewNPC;
+	var d : float;
+
+	W3CTestHeal();
+	if (w3cMobTestPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		Teleport(Vector(-110.9, 16.7, 5.4, 1.0));
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // by a live wolf of our pack (it roams 40-70 m from its spot, T132)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("no wolf of our pack within 6 m in 120 s");
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		w3cMobTestNext = w3cTestTime + 5.0;
+		for (k = 0; k < w3cMobHostNpc.Size() && !wolf; k += 1)
+			if (w3cMobHostNpc[k] && w3cMobHostNpc[k].IsAlive() && w3cMobHostNpc[k].GetHealth() > 0.0)
+				wolf = w3cMobHostNpc[k];
+		if (!wolf)
+			return false;
+		d = VecDistance(wolf.GetWorldPosition(), GetWorldPosition());
+		if (d > 6.0)
+		{
+			Teleport(wolf.GetWorldPosition() + Vector(3.0, 0.0, 0.5, 0.0));
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the orbiter circles where we stand now
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // the puppet is up: we step away
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("no puppet of the orbiter in 120 s");
+		if (!theGame.GetEntityByTag(W3CPuppetTag(2)) || w3cTestTime < 5.0)
+			return false;
+		Teleport(GetWorldPosition() + Vector(25.0, 0.0, 1.0, 0.0));
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobHitMeSent >= 2)
+	{
+		LogChannel('W3C', "W3C-TEST PASS mobhit_chase");
+		return true;
+	}
+	if (w3cTestTime > 120.0)
+		return W3CTestGhostFail(IntToString(w3cMobHitMeSent) + " MOBHITs in 120 s after we stepped away, "
+			+ IntToString(w3cChaseNpc.Size()) + " chasing");
 	return false;
 }
