@@ -31,7 +31,8 @@ In progress (milestone M4, "Fight together", in [ROADMAP.md](ROADMAP.md)):
   it dies. Aard, Igni, crossbow bolts and bombs count too: a knockdown, stagger, burning, bleeding or poison that the hit puts
   on the wolf in that player's game is put on the authority's wolf as well, and the other players see a wolf lie down,
   burn, bleed or suffer poison on their screens too. The authority puts one effect of a kind on a wolf every 3 s at most.
-  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.3.0 does not talk to 0.2.0). Keep this away from saves you care about: release scenario D1 in
+  A monster nest one player blows up is blown up in every player's game; only the player who set the bomb gets its XP.
+  Only the common wolf, the ghouls of a nest and the Grapeshot bomb are tested. Every player and the relay need the same release (0.4.0 does not talk to 0.3.0). Keep this away from saves you care about: release scenario D1 in
   [docs/release-testing.md](docs/release-testing.md) (saving while the authority's wolves stand in for yours) has to
   pass before players get monster puppets.
 
