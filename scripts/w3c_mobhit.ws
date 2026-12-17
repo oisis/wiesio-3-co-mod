@@ -55,7 +55,9 @@ function W3CMobIsApplying() : bool
 }
 
 // T145: no bite through a wall: a static trace 1 m above the monster and the member (Terrain and Static hit buildings'
-// walls, T144). Collision far from our player may not be loaded: the trace then hits nothing and the bite goes as before.
+// walls and rocks, T144; vanilla's sign hits add Dynamic, Door, Destructible, which near the Hengestone nest also hit its
+// place of power: left out). Collision far from our player may not be loaded: the trace then hits nothing and the bite
+// goes as before. A chase is not gated: driven round the ruins a ghoul still reached the member (mobhit_chase_ghoul).
 function W3CMobLineClear(a : Vector, b : Vector) : bool
 {
 	var groups : array<name>;

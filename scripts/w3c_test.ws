@@ -2537,19 +2537,26 @@ function W3CTestMobHostNest() : bool
 
 // mob_wall (T145): a monster's bite needs a clear line to the member. At the fixture's spot in the village (T144 spike:
 // a building's wall 10.7 m away at 315 degrees, nothing within 20 m at 0 degrees) the line 12 m out is blocked at 315
-// and clear at 0.
+// and clear at 0, and so are 2 m lines (a bite's reach is 2.5 m) across that wall, both ways, and along the open one.
 @addMethod(CR4Player)
 function W3CTestMobWall() : bool
 {
 	var p : Vector;
+	var w : Vector;
+	var near : Vector;
+	var far : Vector;
 	var blocked : bool;
 	var clear : bool;
 
 	if (w3cTestTime < 5.0)
 		return false;
 	p = Vector(4.8, -15.1, 1.36, 1.0);  // the fixture's spot, on the ground (the player's feet)
-	blocked = !W3CMobLineClear(p, p + Vector(12.0 * CosF(Deg2Rad(315.0)), 12.0 * SinF(Deg2Rad(315.0)), 0.0, 0.0));
-	clear = W3CMobLineClear(p, p + Vector(12.0, 0.0, 0.0, 0.0));
+	w = Vector(CosF(Deg2Rad(315.0)), SinF(Deg2Rad(315.0)), 0.0, 0.0);
+	near = p + w * 9.7;
+	far = p + w * 11.7;
+	blocked = !W3CMobLineClear(p, p + w * 12.0) && !W3CMobLineClear(near, far) && !W3CMobLineClear(far, near);
+	clear = W3CMobLineClear(p, p + Vector(12.0, 0.0, 0.0, 0.0))
+		&& W3CMobLineClear(p + Vector(9.7, 0.0, 0.0, 0.0), p + Vector(11.7, 0.0, 0.0, 0.0));
 	if (!blocked || !clear)
 		return W3CTestGhostFail("the line through the wall is " + W3CTestBool(!blocked) + " clear, the open one "
 			+ W3CTestBool(clear));
