@@ -2373,8 +2373,11 @@ function W3CTestMobHitHost() : bool
 				// T142: the refusals the fakeclient does not cause, called as W3CMobEvents calls it for a received
 				// event: not the authority, an absent sender (player 4), no damage, the sender in another world
 				for (i = 0; i < w3cMobHostCount[slot]; i += 1)
-					if (W3CTestLiveHostMob() == w3cMobHostNpc[slot * W3CMobMax() + i])
+				{
+					npc = w3cMobHostNpc[slot * W3CMobMax() + i];
+					if (npc && npc.IsAlive() && npc.GetHealth() > 0.0)
 						break;
+				}
 				if (i >= w3cMobHostCount[slot])
 					return W3CTestGhostFail("no live wolf left for the refusal checks");
 				W3C_PeerSeq(2);
@@ -2768,6 +2771,15 @@ var w3cTestActFirstN : int;  // puppet_attack: puppet 2's action count and start
 @addField(CR4Player)
 var w3cTestActFirstAt : float;
 
+@addField(CR4Player)
+var w3cTestActLastN : int;  // puppet_attack: the count and start time seen last tick, and the closest two starts
+
+@addField(CR4Player)
+var w3cTestActLastAt : float;
+
+@addField(CR4Player)
+var w3cTestActMinGap : float;
+
 // mobhit_client (T134): the orbiter is the authority with the wolf pack; once its puppets are ours we can be hurt, and
 // its MOBHIT of 300 must hurt us through our armour (the harness reads the health in the log). mobhit_client_ghoul: the
 // same from a ghoul (T140: the puppet's own attack power must not scale it).
@@ -3002,8 +3014,8 @@ function W3CTestPlayerDeath() : bool
 	return true;
 }
 
-// puppet_attack (T124): the orbiter (player 2) sends an action every 2 s, kinds 1, 2, 3 in turn: its puppet must play
-// 6 of them, started (the harness checks all three kinds played). Then our own: a sign cast as vanilla records it must go out
+// puppet_attack (T124, T141): the orbiter (player 2) sends an action every 0.1 s, the kind 1, 2, 3 in turn once a second:
+// its puppet must start the latest at most once per 0.4 s and play 6 (the harness checks all three kinds played). Then our own: a sign cast as vanilla records it must go out
 // in our STATEs (kind 2, the harness).
 @addMethod(CR4Player)
 function W3CTestPuppetAttack() : bool
@@ -3025,20 +3037,29 @@ function W3CTestPuppetAttack() : bool
 			return W3CTestGhostFail("the orbiter's puppet did not play 6 actions in 120 s");
 		if (w3cPuppetActionCount.Size() < 3 || w3cPuppetActionCount[2] < 1)
 			return false;
-		if (w3cTestActFirstN == 0)
+		if (w3cTestActFirstN == 0 || w3cPuppetActionCount[2] < w3cTestActFirstN)  // the first action, or a respawned puppet
 		{
 			w3cTestActFirstN = w3cPuppetActionCount[2];
 			w3cTestActFirstAt = w3cPuppetActionAt[2];
+			w3cTestActLastN = w3cTestActFirstN;
+			w3cTestActLastAt = w3cTestActFirstAt;
+			w3cTestActMinGap = 1000.0;
 		}
-		if (w3cPuppetActionPlayed[2] < 6)
-			return false;
-		// T141: the orbiter acts every 0.1 s; its puppet starts the latest action once per gap, not each one
+		// T141: the orbiter acts every 0.1 s; its puppet starts the latest action once per gap, not each one. This tick
+		// runs every frame, the starts are 0.4 s apart: each one is seen alone, so its interval is the real one.
+		if (w3cPuppetActionCount[2] == w3cTestActLastN + 1)
+			w3cTestActMinGap = MinF(w3cTestActMinGap, w3cPuppetActionAt[2] - w3cTestActLastAt);
+		w3cTestActLastN = w3cPuppetActionCount[2];
+		w3cTestActLastAt = w3cPuppetActionAt[2];
 		n = w3cPuppetActionCount[2] - w3cTestActFirstN;
+		if (w3cPuppetActionPlayed[2] < 6 || n < 5)
+			return false;
 		span = w3cPuppetActionAt[2] - w3cTestActFirstAt;
-		if (n < 5 || span < n * W3CPuppetActionGap() - 0.05 || span > n * W3CPuppetActionGap() * 2.0)
-			return W3CTestGhostFail(IntToString(n) + " actions started in " + FloatToStringPrec(span, 2)
-				+ " s, not one per " + FloatToStringPrec(W3CPuppetActionGap(), 1) + " s");
-		LogChannel('W3C', "W3C-TEST-INFO " + IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s");
+		if (w3cTestActMinGap < W3CPuppetActionGap() - 0.01 || span > n * W3CPuppetActionGap() * 2.0)
+			return W3CTestGhostFail(IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s, the closest "
+				+ FloatToStringPrec(w3cTestActMinGap, 2) + " s apart: not one per " + FloatToStringPrec(W3CPuppetActionGap(), 1) + " s");
+		LogChannel('W3C', "W3C-TEST-INFO " + IntToString(n) + " actions started in " + FloatToStringPrec(span, 2) + " s, the closest "
+			+ FloatToStringPrec(w3cTestActMinGap, 2) + " s apart");
 		// vanilla's records as PerformCombatAction makes them (no real input in a scenario): a swing, a special attack's
 		// press and release (one swing), an item use (counts where the bomb or bolt leaves, not here), then a sign
 		seq = w3cActionSeq;

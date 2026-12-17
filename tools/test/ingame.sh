@@ -71,7 +71,7 @@ case $SCENARIO in
     player_death) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --seconds 300) ;;
     # T138: the orbiter sends 40 % health; we stand at half
     peer_health) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --health 40 --seconds 300) ;;
-    # T124, T141: an action every 0.1 s, kinds 1, 2, 3 in turn: the puppet plays the latest at most once per 0.4 s
+    # T124, T141: an action every 0.1 s, the kind 1, 2, 3 in turn once a second: the puppet plays the latest at most once per 0.4 s
     puppet_attack) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --attack 0 --attack-every 0.1 --seconds 300) ;;
     # a sailing peer circling the player in the same river; it leaves after 75 s, which must take its boat away
     ghost_boat) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.8 --sailing --seconds 75) ;;
@@ -518,7 +518,7 @@ check_mob_hit_host() {
     grep -q 'W3C mob hit refused unknown-pack from' "$SLOG" || { echo "no unknown-pack refusal"; return 1; }
     grep -q 'W3C mob hit refused unknown-mob from' "$SLOG" || { echo "no unknown-mob refusal"; return 1; }
     local why
-    for why in not-authority absent damage reach; do  # T142: called by the scenario
+    for why in not-authority absent damage reach; do  # T142: the scenario calls them and checks all 4 were refused
         grep -q "W3C mob hit refused $why from" "$SLOG" || { echo "no $why refusal"; return 1; }
     done
     grep -qE 'W3C mob hit [0-9]+ [0-9]+ [0-9]+ hp [0-9.]+ -> 0(\.0)?[[:space:]]*$' "$SLOG" || { echo "no HIT took a wolf to 0 health"; return 1; }
