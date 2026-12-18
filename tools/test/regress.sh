@@ -35,7 +35,7 @@ main() {
     if ((${#scenarios[@]} == 0)); then
         # compile and smoke need no setup, so they have no case label
         mapfile -t scenarios < <(echo compile; echo smoke
-            awk '/^case \$SCENARIO in/ {f = 1; next} f && /^esac/ {exit} f && match($0, /^    [a-z0-9_]+\)/) {print substr($0, 5, RLENGTH - 5)}' \
+            awk '/^case \$SCENARIO in/ {f = 1; next} f && /^esac/ {exit} f && match($0, /^    [a-z0-9_|]+\)/) {n = split(substr($0, 5, RLENGTH - 5), a, "|"); for (i = 1; i <= n; i++) print a[i]}' \
                 "$tree/tools/test/ingame.sh")
         ((${#scenarios[@]} > 2)) || { echo "regress: no scenarios found in ingame.sh's case block" >&2; exit 2; }
     fi
