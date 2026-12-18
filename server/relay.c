@@ -122,6 +122,16 @@ static void broadcast(const struct member *from, const struct w3c_packet *p)
     }
 }
 
+/* Bit n set: player id n is a member of the session. */
+static uint32_t member_mask(uint64_t session)
+{
+    uint32_t mask = 0;
+    for (int i = 0; i < MAX_MEMBERS; i++)
+        if (members[i].used && members[i].session == session)
+            mask |= 1u << members[i].player;
+    return mask;
+}
+
 static struct member *find_member(const struct sockaddr_in *a)
 {
     for (int i = 0; i < MAX_MEMBERS; i++) {
@@ -335,7 +345,7 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
             broadcast(m, p);
     } else if (p->type == W3C_PING) {
         struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq,
-                                  .token = m->token};
+                                  .members = member_mask(m->session), .token = m->token};
         send_packet(from, &pong);
     } else if (p->type == W3C_LEAVE) {
         remove_member(m, "leave");
