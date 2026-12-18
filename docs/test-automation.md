@@ -206,6 +206,13 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
 | `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions; then one with the default quota; then invalid `--max-per-ip` values | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and, while running, `reject suppressed 3` (rejects have their own budget of one line a second; join, leave, timeout and limit lines share one of 50 a second, counted in `suppressed <n>`); the default relay admits 8 and rejects the 9th; invalid values exit 2 |
 | `table-full` | a native relay with `--max-members 3 --max-per-ip 256`; two clients stay, a third joins and leaves, a fourth joins, a fifth tries; then invalid `--max-members` values | the fifth gets `JOIN_REJECT` "full" (the table holds 3 members); the fourth was admitted into the slot the leaver freed; invalid values (0, -1, 1025, x, empty) exit 2 |
+| `list-empty` | a `fakeclient --list` to a relay with no open world | `WORLDS 0` (the world cases run one after the other: they share the relay's open worlds and its one LIST bucket) |
+| `open-list` | A joins with `--open 7 --open-until 3`; B lists; 3 s after A's last OPEN B lists again; C opens and quits (`--leave-at`), B lists before and after | one world with A's code tag, area 7, players 1; then `WORLDS 0` while A is still a member; C listed, then `WORLDS 0` at once after its LEAVE; the relay logs `open s=<hint>... p=1`, never a code |
+| `list-closed` | two members of a session that never sends OPEN; B lists | `WORLDS 0` |
+| `list-full` | members join an open session one by one and a LIST follows each | with 4 members one world with players 4; with 5 members `WORLDS 0` |
+| `open-bad-token` | A sends OPEN with a wrong member token (`--bad-token`); B lists | `WORLDS 0`, no `open` line in the relay log |
+| `list-version` | `--list --version 9.9.9` | no answer after 3 s (exit 4) |
+| `list-limit` | `--list-flood 1000`: 1000 LISTs at once | 100..700 WORLDS answers (burst 400, then 200 a second); the relay logs `limit-list dropped <n>` |
 
 ### Level 3–4 (in game)
 

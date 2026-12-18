@@ -28,6 +28,12 @@
 #define BURST 120
 #define EVENT_RATE_PER_S 60
 #define EVENT_BURST 120
+/* LIST has one bucket for everybody: behind Traefik every source address is the proxy's. A LIST costs O(members) per candidate
+ * (OPEN_CANDIDATES at most), so 200 a second stay far below a core. */
+#define LIST_RATE_PER_S 200
+#define LIST_BURST 400
+#define OPEN_MS 3000        /* an OPEN keeps its world listed this long; a client repeats it each second */
+#define OPEN_CANDIDATES 16  /* open members one LIST looks at; ponytail: an attacker's full open sessions can hide others past this */
 _Static_assert(EVENT_RATE_PER_S >= 1000 / W3C_EVENT_INTERVAL_MS, "the relay must pass every EVENT a client may send");
 
 /* The relay sees a routing id, never the session code. Logs show only its top 16 bits, as the plugin's log does. */
@@ -49,6 +55,9 @@ struct member {
     int64_t last_seen;
     uint32_t gen;      /* membership generation, stamped into its STATE and LEAVE */
     uint64_t token;    /* random; its PING, STATE and LEAVE must carry it */
+    uint64_t open_code;  /* OPEN: the plaintext code of its open world (0: closed) */
+    uint8_t open_area;
+    int64_t open_until;  /* the OPEN is listed while now < open_until */
     struct bucket state; /* STATE, LOOK and MOBS */
     struct bucket event; /* EVENT */
 };
@@ -72,6 +81,7 @@ static struct log_budget member_log = {.max = 50, .label = "suppressed"}; /* the
 static struct {
     unsigned long long in, out, joins, leaves, timeouts, reject_version, reject_full, reject_cookie, limited, suppressed;
 } stats;
+static struct bucket list_bucket = {.credit = LIST_BURST * 1000};
 static int stats_every_s = 60; /* --stats-every */
 static int sock;
 static uint8_t secret[16]; /* JOIN cookies (server/cookie.h), random per relay run */
@@ -229,9 +239,8 @@ __attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b,
     return 1;
 }
 
-/* 1 if m may send one more packet through bucket b (rate packets a second, up to burst) now; else counts the drop.
- * label is "limit" (STATE, LOOK, MOBS) or "limit-event" in the log line. */
-static int within_rate(const struct member *m, struct bucket *b, int rate, int burst, const char *label, int64_t now)
+/* 1 if one more packet may pass bucket b (rate packets a second, up to burst) now; else counts the drop. */
+static int bucket_take(struct bucket *b, int rate, int burst, int64_t now)
 {
     b->credit += (now - b->credit_ms) * rate; /* ms * packets/s = thousandths of a packet */
     b->credit_ms = now;
@@ -243,9 +252,22 @@ static int within_rate(const struct member *m, struct bucket *b, int rate, int b
     }
     b->dropped++;
     stats.limited++;
-    /* one try a second per bucket over the limit; a suppressed line keeps the count for the next. Drops of the last
-     * second before the member stops or leaves are not logged. */
-    if (b->limit_logged == 0 || now - b->limit_logged >= 1000) {
+    return 0;
+}
+
+/* One limit line a second per bucket; a suppressed line keeps the count for the next. Drops of the last second before the
+ * member stops or leaves are not logged. */
+static int limit_line_due(const struct bucket *b, int64_t now)
+{
+    return b->limit_logged == 0 || now - b->limit_logged >= 1000;
+}
+
+/* 1 if m may send one more packet through bucket b now. label is "limit" (STATE, LOOK, MOBS) or "limit-event". */
+static int within_rate(const struct member *m, struct bucket *b, int rate, int burst, const char *label, int64_t now)
+{
+    if (bucket_take(b, rate, burst, now))
+        return 1;
+    if (limit_line_due(b, now)) {
         b->limit_logged = now;
         if (log_event(&member_log, "%s s=%04x... p=%u %s dropped %u\n", label, SESSION_HINT(m->session), m->player,
                       addr_str(&m->addr), b->dropped))
@@ -319,6 +341,69 @@ static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_
     send_packet(from, &ack);
 }
 
+/* Members of session; counts open worlds too. */
+static int session_size(uint64_t session)
+{
+    int n = 0;
+    for (int i = 0; i < MAX_MEMBERS; i++)
+        n += members[i].used && members[i].session == session;
+    return n;
+}
+
+/* The open worlds of sessions that are not full, at most W3C_WORLDS_MAX, one per session (its first opener in table order).
+ * O(members) per candidate, OPEN_CANDIDATES at most. */
+static void collect_worlds(struct w3c_packet *w, int64_t now)
+{
+    uint64_t seen[OPEN_CANDIDATES];
+    int checked = 0;
+    for (int i = 0; i < MAX_MEMBERS && w->worlds.count < W3C_WORLDS_MAX && checked < OPEN_CANDIDATES; i++) {
+        const struct member *m = &members[i];
+        if (!m->used || m->open_code == 0 || now >= m->open_until)
+            continue;
+        int again = 0;
+        for (int k = 0; k < checked; k++)
+            again |= seen[k] == m->session;
+        if (again)
+            continue;
+        seen[checked++] = m->session;
+        int players = session_size(m->session);
+        if (players >= W3C_MAX_PLAYERS)
+            continue;
+        int n = w->worlds.count++;
+        w->worlds.entry[n].code = m->open_code;
+        w->worlds.entry[n].area = m->open_area;
+        w->worlds.entry[n].players = (uint8_t)players;
+    }
+}
+
+/* LIST from anyone of this mod version: the open worlds, answered to its source, never larger than the LIST. */
+static void handle_list(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
+{
+    if (p->mod_version != mod_version) /* decode has refused other protocols */
+        return;
+    if (!bucket_take(&list_bucket, LIST_RATE_PER_S, LIST_BURST, now)) {
+        if (limit_line_due(&list_bucket, now)) {
+            list_bucket.limit_logged = now;
+            if (log_event(&member_log, "limit-list dropped %u\n", list_bucket.dropped))
+                list_bucket.dropped = 0;
+        }
+        return;
+    }
+    struct w3c_packet w = {.type = W3C_WORLDS, .session = p->session, .seq = p->seq};
+    collect_worlds(&w, now);
+    send_packet(from, &w);
+}
+
+/* OPEN from a member (token checked by the caller): its world is listed for the next OPEN_MS. */
+static void handle_open(struct member *m, const struct w3c_packet *p, int64_t now)
+{
+    if (m->open_until <= now)
+        log_event(&member_log, "open s=%04x... p=%u\n", SESSION_HINT(m->session), m->player);
+    m->open_code = p->open.code;
+    m->open_area = p->open.area;
+    m->open_until = now + OPEN_MS;
+}
+
 static void expire_members(int64_t now);
 
 static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, int64_t now)
@@ -332,7 +417,11 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
         handle_join_cookie(from, p, now);
         return;
     }
-    if (!w3c_is_sealed(p->type) && p->type != W3C_PING && p->type != W3C_LEAVE)
+    if (p->type == W3C_LIST) {
+        handle_list(from, p, now);
+        return;
+    }
+    if (!w3c_is_sealed(p->type) && p->type != W3C_PING && p->type != W3C_LEAVE && p->type != W3C_OPEN)
         return;
     struct member *m = find_member(from);
     /* a delayed packet from a previous session must not act on the current membership */
@@ -351,6 +440,8 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
                                   .token = m->token};
         member_gens(m->session, pong.member_gen);
         send_packet(from, &pong);
+    } else if (p->type == W3C_OPEN) {
+        handle_open(m, p, now);
     } else if (p->type == W3C_LEAVE) {
         remove_member(m, "leave");
     }
