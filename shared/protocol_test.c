@@ -422,6 +422,7 @@ int main(void)
     ev.event.to = 9;
     EVENT_BAD(w3c_put_u32(body + 24, 0));                /* no effect */
     EVENT_BAD(w3c_put_u32(body + 24, W3C_EFFECT_COUNT)); /* unknown effect */
+    EVENT_BAD(w3c_put_u32(body + 24, W3C_EFFECT_SLOWDOWN)); /* a duel HIT's effect, not a monster's */
     EVENT_BAD(w3c_put_u32(body + 16, 0));                /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 20, 0));                /* encounter 0 */
     /* NEST: the nest's encounter, not 0, and nothing else */
@@ -464,6 +465,9 @@ int main(void)
             {W3C_DUEL_HIT, 3, 4 | W3C_EFFECT_STAGGER << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_HIT, 3, (W3C_DUEL_POINTS - 1) | W3C_EFFECT_STAGGER << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_HIT, 3, 1 | W3C_EFFECT_BURNING << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_YRDEN << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_AXII << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_HIT, 3, 2 | W3C_EFFECT_SLOWDOWN << W3C_DUEL_SIGN_SHIFT},
         };
         static const struct {
             uint32_t op, a, b;

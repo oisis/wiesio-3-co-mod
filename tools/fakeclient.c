@@ -409,7 +409,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--effect") && has_arg) {
             char *end;
             hit_effect = strtol(argv[++i], &end, 10);
-            if (*argv[i] == '\0' || *end != '\0' || hit_effect < 1 || hit_effect >= W3C_EFFECT_COUNT)
+            if (*argv[i] == '\0' || *end != '\0' || hit_effect < 1 || hit_effect > W3C_EFFECT_STAGGER)
                 return usage();
         } else if (!strcmp(argv[i], "--event-loss") && has_arg) {
             char *end;

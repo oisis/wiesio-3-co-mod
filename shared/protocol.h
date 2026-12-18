@@ -49,7 +49,7 @@
  *     EVENT body, 28 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
  *       receiver's instance prefix as the sender has it bound, not 0), u32 seq (0 for ACK), u32 ack (the next seq expected from
  *       `to`, cumulative), u32 arg[3] (HIT: mob id 1..0xffff, encounter not 0, damage 0..INT32_MAX; EFFECT: mob id
- *       1..0xffff, encounter not 0, effect 1..W3C_EFFECT_COUNT - 1, enum w3c_effect; NEST: the blown nest's encounter, not
+ *       1..0xffff, encounter not 0, effect 1..W3C_EFFECT_STAGGER, enum w3c_effect; NEST: the blown nest's encounter, not
  *       0, then 0, 0; MOBHIT, the authority's monster hits `to`: as HIT, the monster's mob id, its encounter, the damage
  *       before `to`'s armour; QUEST, the world authority's journal changed: its quest's title string id 1..INT32_MAX, its
  *       objective's title string id 0..INT32_MAX (0: the quest itself), the status 1..3 (the game's EJournalStatus: active,
@@ -57,7 +57,7 @@
  *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
  *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the action counter 0..255 | enum w3c_duel_sign << 8
  *       (the swing or the sign cast); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
- *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni) or W3C_EFFECT_STAGGER (Aard));
+ *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni), W3C_EFFECT_STAGGER (Aard, Axii) or W3C_EFFECT_SLOWDOWN (Yrden));
  *       GOLD: op (enum w3c_gold_op: GIVE giver to receiver, GOT receiver to giver), the transfer id 1..INT32_MAX, the amount
  *       1..W3C_GOLD_MAX). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
@@ -86,7 +86,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 24
+#define W3C_PROTOCOL_VERSION 25
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -213,18 +213,27 @@ enum w3c_duel_reason {
 };
 
 /* What a CLAIM's hit was made with (bits 8.. of its arg 3), docs/m7-design.md section 8. Append only. */
-enum w3c_duel_sign { W3C_DUEL_SIGN_NONE = 0, W3C_DUEL_SIGN_AARD, W3C_DUEL_SIGN_IGNI, W3C_DUEL_SIGN_COUNT };
+enum w3c_duel_sign {
+    W3C_DUEL_SIGN_NONE = 0,
+    W3C_DUEL_SIGN_AARD,
+    W3C_DUEL_SIGN_IGNI,
+    W3C_DUEL_SIGN_YRDEN,
+    W3C_DUEL_SIGN_AXII,
+    W3C_DUEL_SIGN_COUNT
+};
 #define W3C_DUEL_SIGN_SHIFT 8 /* CLAIM: counter | sign << 8; HIT: points | effect << 8 */
 
 #define W3C_DUEL_POINTS 10 /* each player's at the start; a HIT carries what is left, the last one ends the duel */
 
-/* EFFECT codes: what a hit of a member puts on the authority's monster (scripts/w3c_mob.ws maps them to the game's). */
+/* EFFECT codes: what a hit of a member puts on the authority's monster (scripts/w3c_mob.ws maps them to the game's).
+ * SLOWDOWN is a duel HIT's effect only (Yrden); a monster's EFFECT event stops at STAGGER. */
 enum w3c_effect {
     W3C_EFFECT_KNOCKDOWN = 1,
     W3C_EFFECT_BURNING,
     W3C_EFFECT_BLEEDING,
     W3C_EFFECT_POISON,
     W3C_EFFECT_STAGGER,
+    W3C_EFFECT_SLOWDOWN,
     W3C_EFFECT_COUNT
 };
 
@@ -268,10 +277,10 @@ static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
         return a <= W3C_MAX_PLAYERS && b >= 1 && b < W3C_DUEL_REASON_COUNT;
     case W3C_DUEL_CLAIM:
         return player && (b >> W3C_DUEL_SIGN_SHIFT) < W3C_DUEL_SIGN_COUNT;
-    case W3C_DUEL_HIT: /* the effects a sign hit gives (m7-design section 8): none, burning (Igni), stagger (Aard) */
+    case W3C_DUEL_HIT: /* the effects a sign hit gives (m7-design section 8): none, burning (Igni), stagger (Aard, Axii), slowdown (Yrden) */
         return player && (b & 0xff) >= 1 && (b & 0xff) < W3C_DUEL_POINTS &&
                ((b >> W3C_DUEL_SIGN_SHIFT) == 0 || (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_BURNING ||
-                (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_STAGGER);
+                (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_STAGGER || (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_SLOWDOWN);
     case W3C_DUEL_CHALLENGE:
     case W3C_DUEL_ACCEPT:
     case W3C_DUEL_START:
@@ -290,7 +299,7 @@ static inline int w3c_event_valid(const struct w3c_event *e)
     if (e->kind == W3C_EVENT_HIT || e->kind == W3C_EVENT_MOBHIT)
         return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] <= INT32_MAX;
     if (e->kind == W3C_EVENT_EFFECT)
-        return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] >= 1 && e->arg[2] < W3C_EFFECT_COUNT;
+        return e->arg[0] >= 1 && e->arg[0] <= 0xffff && e->arg[1] != 0 && e->arg[2] >= 1 && e->arg[2] <= W3C_EFFECT_STAGGER;
     if (e->kind == W3C_EVENT_NEST)
         return e->arg[0] != 0 && !e->arg[1] && !e->arg[2];
     if (e->kind == W3C_EVENT_QUEST)
