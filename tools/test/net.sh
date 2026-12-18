@@ -282,6 +282,23 @@ case_leave() {
     ((d > 0 && d < 0x80000000)) || { echo "C's generation $gc is not newer than A's $ga"; return 1; }
 }
 
+case_leave-lost() {
+    # B never sees A's LEAVE (--drop-leave), but the relay's PONG mask drops A's bit once A is gone
+    local a=$TMP/ll-a b=$TMP/ll-b pb ida
+    fc --session 0x0702000000000702 --record --drop-leave --seconds 6 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 0x0702000000000702 --seconds 1 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    wait "$pb" || { echo "B failed"; return 1; }
+    ida=$(player_of "$a")
+    ! grep -q '^LEAVE' "$b" || { echo "B got a LEAVE"; return 1; }
+    # the mask has A's bit while A is in, and lacks it in a later PONG
+    local mask seen=0 gone=0
+    while read -r mask; do
+        if ((mask >> ida & 1)); then seen=1; elif ((seen)); then gone=1; fi
+    done < <(awk '/^PONG/ {print $4}' "$b")
+    ((seen && gone)) || { echo "no PONG mask with A's bit followed by one without it"; return 1; }
+}
+
 case_full-party() {
     local i rc=0
     for i in 1 2 3 4 5; do
@@ -453,7 +470,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
