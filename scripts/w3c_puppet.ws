@@ -175,10 +175,10 @@ function W3CPuppetOnelinerId(id : int) : int
 }
 
 // Minimap pin of a puppet: a dynamic map pin follows the entity with the tag. useAgents must be false for a spawned
-// NPC, and no pin type means "player", so it shows the quest "!" (witcherscript-api.md, Open question 15).
+// NPC. No pin type means "player"; 'HorseRacingNPC' draws a neutral blue dot (witcherscript-api.md §1.6a).
 function W3CPuppetPin(id : int, enable : bool) : void
 {
-	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), enable, 'QuestAvailable', false, true);
+	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), enable, 'HorseRacingNPC', false, true);
 }
 
 // No hyphens in name literals (REFUTED in game, T17); no string-to-name function exists in the vanilla scripts.

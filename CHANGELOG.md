@@ -3,6 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Partners show as a blue dot on the minimap (before: the quest "!").
+
 ## 0.20.1
 
 - Every player and the relay need 0.20.1: the relay refuses 0.20.0. The public relay `w3pvp.oisis.pl` runs 0.20.1.
