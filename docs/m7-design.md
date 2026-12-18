@@ -10,9 +10,9 @@ Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds o
 - Losing a duel is a knock-out (the M4 `Unconscious` state): the loser gets up again. No death, no loot, no XP, no
   reputation. Health goes back at the end to what it was at the start, and no save is made from the start until that
   is done, so nothing of the duel reaches either save.
-- Melee and four signs, Aard, Igni, Yrden and Axii (not Quen, section 8): the player's light and heavy attacks, with a sword or with fists (our action
-  kind 1, `scripts/w3c_action.ws`), and sign casts (action kind 2, section 8). Bombs and crossbows come later
-  (section 5).
+- Melee, four signs, Aard, Igni, Yrden and Axii (not Quen, section 8), and six bombs (section 9): the player's light and
+  heavy attacks, with a sword or with fists (our action kind 1, `scripts/w3c_action.ws`), sign casts (action kind 2,
+  section 8) and thrown bombs (action kind 3, section 9). Crossbows come later (section 5).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
   section 4).
 
@@ -70,12 +70,12 @@ One new EVENT kind DUEL (reliable, three ints):
 | 3 start | host → both | the opponent | 0 |
 | 4 end | host → each player the challenge or duel concerned | the winner, 0 none | the reason |
 | 5 forfeit | player → host | the opponent | 0 |
-| 6 hit claim | attacker → host | the victim | the action's counter value (bits 0..7) \| the sign << 8 (section 8) |
+| 6 hit claim | attacker → host | the victim | the action's counter value (bits 0..7) \| the sign << 8 (sections 8 and 9) |
 | 7 hit | host → victim | the attacker | the victim's duel points left, 1..9 (bits 0..7) \| the effect << 8 (section 8) |
 | 8 cancel | challenger → host | the challenged player | 0 |
 
 - `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
-  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni, 3 Yrden, 4 Axii) in bits 8.. with
+  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni, 3 Yrden, 4 Axii, 5..10 the bombs of section 9) in bits 8.. with
   nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING`, `W3C_EFFECT_STAGGER` or `W3C_EFFECT_SLOWDOWN` of `enum w3c_effect`) with
   nothing above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
   (`knockout`) only, no op 7.
@@ -151,12 +151,12 @@ One new EVENT kind DUEL (reliable, three ints):
    Known effect, to fix when the load case is handled: loading a save during a duel (or a real death that ends in a
    load) lets the cleanup write the duel's start health into the loaded player.
 
-## 5. Signs in, bombs and bolts later
+## 5. Signs and bombs in, bolts later
 
-Aard, Igni, Yrden and Axii are in (section 8). A sign's effect on the victim is only the part we can show without the
-game's damage: a stagger, a fire effect or a 2 s slowdown (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
+Aard, Igni, Yrden and Axii are in (section 8), and so are bombs (section 9). A sign's effect on the victim is only the part we can show without the
+game's damage: a stagger, a fire effect or a 2 s slowdown (section 8). Bolts have buffs (burning, knockdown) whose effects on the
 victim are game-made: the host would have to rebuild each from a kind code, as M4 did for monsters in T110 and T121
-with cooldowns per effect. They come after signs are played on two machines, on the same two packing fields.
+with cooldowns per effect. They come after signs and bombs are played on two machines, on the same two packing fields.
 
 ## 6. Spike (Sprint 62, `duel_probe`, 5 runs) and the trigger
 
@@ -203,6 +203,12 @@ with cooldowns per effect. They come after signs are played on two machines, on 
   - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts (Aard, Igni, Yrden from 2 m, Axii; Yrden from 4 m and Quen claim nothing) and a HIT with
     the slowdown effect (buff on, off after 3 s); its claims carry the sign
     in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
+- Bombs (section 9). Unit: the sign values 5..10 in op 6, good and bad. Game:
+  - `duel_bomb_host`: the game is the host and the victim. The fakeclient sends actions of kinds 1, 2 and 3 in turn and
+    claims bomb hits after them: a bomb claim for a sword action is `no-swing`; Grapeshot, Dancing Star, Northern Wind and
+    Devil's Puffball are accepted with the effects stagger, fire, slowdown and none; the game applies the first three.
+  - `duel_bomb_attack`: the game attacks the fakeclient host's puppet with a Grapeshot (thrown again until its blast
+    claims) and a Dancing Star; the claims reach the fakeclient with the bomb's sign, and exactly one Grapeshot blast claims.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.
 
 ## 8. Signs (Aard, Igni, Yrden, Axii; not Quen)
@@ -272,3 +278,50 @@ are its claims, checked by the host as for melee).
 - Axii counts only when the opponent is vanilla's own target of that cast (the attacker's script checks the entity's
   target list); the host cannot check it.
 - The Aard values are guesses until D11.
+
+## 9. Bombs (Grapeshot, Dancing Star, Devil's Puffball, Samum, Northern Wind, Dragon's Dream)
+
+Facts: `docs/re/witcherscript-api.md` section 4.3e. Code: `scripts/w3c_duel.ws`, `scripts/w3c_action.ws`.
+
+**Attacker.** A throw is an action of kind 3. `BombThrowRelease` notes it (`W3CActionNote(3)`) only on the change of
+`throwStage` to `TS_End`, so one throw is one action. In a duel it also sets the pending bomb: the counter of that action
+plus 1, and the time. The claim is made by the blast, not by the throw: the game wraps `W3Petard.ProcessEffect`, and the
+wrap acts only when:
+- the bomb's owner is the player and a bomb is pending;
+- the bomb is not the parent of a cluster (with `S_Alchemy_s11` the parent splits into cluster bombs and blows nothing
+  itself; its children are checked);
+- the bomb has a sign (below). Dimeritium and Moon Dust claim nothing.
+
+P is the explosion point (the bomb's position when the engine gives none). R is the larger of `GetImpactRange()` and
+`GetAoERange()`, at most 5 m. The bomb hits when `collidedTarget` is the opponent's puppet, or
+when the 2D distance from P to the puppet is at most R, the height difference is at most 2 m and the line from P to the
+puppet is clear (`W3CMobLineClear`). A hit sends op 6 with the counter and the sign and clears the pending. A cluster
+child's miss keeps it, so another child can still hit; any other miss clears it. The pending lapses 4 s after the throw, on the next throw, and wherever the sign
+pending is forgotten (`W3CDuelSignForget`).
+
+| Sign | Bomb | Effect on the victim |
+|---|---|---|
+| 5 | Grapeshot | stagger (5) |
+| 6 | Dancing Star | fire effect (2), as Igni |
+| 7 | Devil's Puffball | none |
+| 8 | Samum | stagger (5) |
+| 9 | Northern Wind | slowdown (6), 2 s |
+| 10 | Dragon's Dream | none |
+
+The levels of a bomb share its sign. The effects are those of section 8 (same victim code, same cooldown per effect group).
+
+**Host.** The host matches the claim to the attacker's action of kind 3 within 4 s (a bomb explodes within about 1 s of
+the release, and the claim follows the blast). It checks reach from the attacker's STATE (a host that throws: from where it stood at the release): 25 m of throw, 5 m of blast and
+2 m for both moving, 32 m in all, measured in 3D with no separate height cap (a bomb is thrown from a ledge or down a
+slope), and no facing check (a bomb flies where it is thrown). A bomb is one point, like a sword or
+a sign hit. The pace of section 8 applies: 0.5 s per attacker, and 1 s between two sign or bomb hits (bombs share the
+gap with signs). The noted actions are a ring of 8 per attacker. The effect and the tenth point are as in section 8.
+
+**Not covered.**
+- Water: vanilla drops a bomb that lands in deep water, or in water when the bomb has `noLoopEffectIfHitWater`
+  (`petard.ws:584`). Its flags are private and `stopCollisions` is set before the call (`StopFlying`), so the wrap cannot
+  tell, and such a bomb can still claim.
+- The thrower's own bomb hurts the thrower as in vanilla; not verified (D11).
+- Real input throws (aim, hold, the throw delay), cluster bombs and the other bomb types are D11
+  (`docs/release-testing.md`). The ranges are measured for Grapeshot and Dancing Star only (4.3e).
+- Bolts (section 5).

@@ -678,6 +678,19 @@ Paths are relative to `content/content0/scripts`.
 | `AddEffectCustom` of `EET_SlowdownFrost`, duration 2.0, on the player returns `EI_Pass` (3); `HasBuff` true at 0.5 s and false at 3 s; vitality unchanged (3500). It only scales the animation speed (`slowdownFrost.ws:20`); the multiplier is not readable from scripts (`actor.ws:1275` is private) | VERIFIED |
 | Real casts from the input (and the Axii target choice by the vanilla cone, `axiiEntity.ws:184`) | UNKNOWN, D11 |
 
+### 4.3e Bombs thrown by the player in a duel (T212 spike `bomb_probe`, 2026-12-18, one run, white-orchard fixture)
+
+| Fact | Status |
+|---|---|
+| The fixture's player has no bombs (`GetItemsByTag('Petard')` empty); `AddAnItem('Grapeshot 1')` and `AddAnItem('Dancing Star 1')` add one each with 2 charges (`SingletonItemGetAmmo`) | VERIFIED |
+| After `EquipItem(id, EES_Petard1)` and `SelectQuickslotItem(EES_Petard1)` (`playerWitcher.ws:6079`, `:5051`), a scripted `SetupCombatAction(EBAT_ItemUse, BS_Pressed)` throws the bomb: `BombThrowRelease` runs with `throwStage` `TS_End` 0.4 s after the press, before our scripted release (so `W3CActionNote(3)` fires; a tap throws), and a second time with `TS_End` 0.46 s later without a second bomb: kind 3 could be noted twice per throw. Fixed in 9d80324: `BombThrowRelease` notes the action only on the change of `throwStage` to `TS_End`; `duel_bomb_attack` shows claim counters 1 and 2 for two throws | VERIFIED |
+| `W3Petard.ProcessEffect(optional explosionPosition, optional collidedTarget)` (`petard.ws:571`) can be wrapped; the wrap sees `GetOwner() == thePlayer`, the protected `itemName` and `isCluster` (`petard.ws:42`, `:48`) from an `@addMethod(W3Petard)`. A thrown bomb explodes about 0.5 s after the press at 3-6 m | VERIFIED |
+| A Grapeshot thrown at the puppet 6 m ahead hit it directly: `collidedTarget` is the puppet (`characters\npc_entities\main_npc\geralt_npc.w2ent`), explosion 1.4 m from its centre. A Dancing Star at the puppet 3 m ahead (the puppet orbits) hit the ground 4.0 m from it: `collidedTarget` none | VERIFIED |
+| Ranges (`GetImpactRange()` / `GetAoERange()`, `petard.ws:1445-1446`): Grapeshot 1 4 / 0, Dancing Star 1 3 / 2. Other bombs and higher levels | VERIFIED for these two, UNKNOWN for the rest |
+| The duel puppet stays hostile (`GetAttitudeBetween` 2) 1 s and 4 s after either bomb and keeps following its STATE | VERIFIED |
+| The player's vitality stayed 3500 after both bombs (whether the player was inside the Dancing Star's range is not known: self-damage by the thrower's own bomb is not shown) | UNKNOWN |
+| Real throws from the input (aim, hold, the throw delay of 2 s per slot), clusters (`S_Alchemy_s11`), the other bomb types | UNKNOWN, D11 |
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when

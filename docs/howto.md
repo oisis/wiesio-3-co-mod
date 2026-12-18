@@ -465,7 +465,9 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
   hits on one player end the duel: the loser is knocked out, gets up with the health it had at the start, and nobody
   can save until then. Aard, Igni, Yrden and Axii count as hits too: Aard and Axii stagger the other player, Igni
   shows fire on them without burning their health, Yrden slows them for 2 s when you cast it with them inside its circle, and each counts
-  as one hit. Quen does not protect you in a duel (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
+  as one hit. Thrown bombs count too: Grapeshot, Dancing Star, Devil's Puffball, Samum, Northern Wind and Dragon's Dream take one
+  point when they hit the other player or blow up within 5 m of them (Grapeshot and Samum stagger, Dancing Star shows
+  fire, Northern Wind slows for 2 s). Quen does not protect you in a duel (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
 
 ### Monsters (in development)
 

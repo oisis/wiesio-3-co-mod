@@ -24,7 +24,7 @@ its remedy where there is one:
 | Who plays with whom, when, from which IP, and packet sizes and timing | The relay must route. It sees that an EVENT was sent, its size and timing. The target is sealed and the relay broadcasts every EVENT, but the reply pattern (the receiver's ACK some 20 ms + RTT later) reveals it. Hiding metadata would need padding and cover traffic, which costs too much for a game. |
 | Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
 | A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
-| A member claiming impossible duel hits (cheating) | The host checks each claim against its own view (reach, height, line, pace) and counts the points; a modded client gains what those checks allow. Limits per hit kind: `docs/m7-design.md`, sections 2 and 8. |
+| A member claiming impossible duel hits (cheating) | The host checks each claim against its own view (reach, height, line, pace) and counts the points; a modded client gains what those checks allow. Limits per hit kind: `docs/m7-design.md`, sections 2, 8 and 9. |
 | Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s; a forged PONG (protocol 24 carries the session's membership generations) can end a peer's membership until its next STATE (the PONG, 48 bytes, answers a 28-byte PING only to the member's own address and token, so it amplifies nothing toward a third party). Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already delays joins through the frozen JOIN frame (a forged REJECT version holds a join for up to 30 s per packet, a forged CHALLENGE). An off-path attacker does not see the token. |
 | Members are not authenticated to each other | The key is shared by the session. Someone who knows the code and sees a receiver's token (tokens are plaintext) can inject a STATE under any member's id. We trust that whoever has the code is a player. Remedy: NewSession. |
 | Former members | Anyone who once knew the code reads the session until NewSession. |
@@ -335,6 +335,15 @@ There is no consent: a member can send unwanted gold to anyone; one pending gift
 it. The receiver drops an amount that would overflow its gold. The game's own gold of the giver is not touched by the
 receiver's side. The relay
 reads nothing of it: it forwards a sealed EVENT it cannot open.
+
+**Bombs in duels (protocol 26, T213 to T215).** A bomb hit is a duel claim (EVENT kind 6, op 6) with the sign 5..10 in
+bits 8.. of arg 3; `w3c_event_valid` takes signs 0..10. Known limits: a modified client can claim a bomb hit anywhere
+within about 32 m of its STATE (the host's cap of 25 m throw, 5 m blast and 2 m of movement, so practically the whole
+duel), once a second (the gap it shares with signs), without having a bomb, and with the bomb type of its choice. The
+host sees only that the attacker noted an action of kind 3 within the last 4 s (2 s for signs). It is bounded by that pace,
+by the 3 s cooldown per effect group on the victim and by the ten points a knock-out takes (about 10 s at the earliest).
+The check is weaker than for signs, whose reach is at most 8 m, under the same trust model: a member's claims are
+checked for possibility, not proven.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

@@ -3,6 +3,15 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Duels: bombs count as hits too, one point each. Grapeshot and Samum stagger the other player, Dancing Star shows fire
+  on them without burning their health, Northern Wind slows them for 2 s, and Devil's Puffball and Dragon's Dream take
+  a point without an effect. The bomb has to hit the other player or blow up within 5 m of them (Dimeritium Bomb and
+  Moon Dust count for nothing).
+- Protocol 26: players on 0.16.0 or older cannot join a session with this version, and the relay refuses them.
+- A bomb throw is now noted once. Before, a release could note the same bomb twice.
+
 ## 0.16.0
 
 - Every player and the relay need 0.16.0: the relay refuses 0.15.0. The public relay `w3pvp.oisis.pl` runs 0.16.0.
