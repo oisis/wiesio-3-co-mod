@@ -120,10 +120,165 @@ function W3CMenuSynced() : bool
 	return was;
 }
 
+// Open worlds (docs/tickets/m9-open-worlds.md): what the plugin was told (W3C_SetOpen), when we were first seen joined
+// in this session (0 = not joined), and a Browse still waiting for its answer.
+@addField(CR4Player)
+var w3cMenuOpen : bool;
+
+@addField(CR4Player)
+var w3cMenuJoinedAt : float;
+
+@addField(CR4Player)
+var w3cMenuBrowsing : bool;
+
+// OpenWorld was set to false once this launch: a toggle saved by an earlier session never opens this one.
+@addField(CR4Game)
+var w3cMenuOpenReset : bool;
+
+@addMethod(CR4Game)
+function W3CMenuOpenReset() : bool
+{
+	var was : bool;
+
+	was = w3cMenuOpenReset;
+	w3cMenuOpenReset = true;
+	return was;
+}
+
+// The 16-bit tag of a world (the first quarter of its code) as 4 hex digits, as New session shows it.
+function W3CMenuTag(tag : int) : string
+{
+	var k : int;
+	var text : string;
+
+	for (k = 0; k < 4; k += 1)
+	{
+		text = StrMid("0123456789ABCDEF", tag % 16, 1) + text;
+		tag = tag / 16;
+	}
+	return text;
+}
+
 // Why the page cannot go online: the plugin has networking off (a bad key in the ini, see the plugin log).
 function W3CMenuNetOff() : void
 {
 	theGame.GetGuiManager().ShowNotification("Co-op: networking is off, see witcher3-coop.log");
+}
+
+// The session code changed under the player (digit, Online, New session, Join world, a new launch): the world is no longer
+// open to the list. The plugin clears its latch on every session change too; this resets the toggle and the plugin.
+@addMethod(CR4Player)
+function W3CMenuOpenOff(w : CInGameConfigWrapper) : void
+{
+	if (w.GetVarValue('W3Coop', 'OpenWorld') == "true")
+	{
+		w.SetVarValue('W3Coop', 'OpenWorld', "false");
+		theGame.SaveUserSettings();
+	}
+	if (w3cMenuOpen)
+		LogChannel('W3C', "W3C open world off");
+	w3cMenuOpen = false;
+	w3cMenuJoinedAt = 0;
+	W3C_SetOpen(0);
+}
+
+// The plugin's code (a new or a listed session) onto the page and Online on; false when the plugin has no code.
+@addMethod(CR4Player)
+function W3CMenuJoined(w : CInGameConfigWrapper) : bool
+{
+	if (!W3CMenuFill())
+		return false;
+	theGame.W3CNetNoticeReset();
+	w.SetVarValue('W3Coop', 'Online', "true");
+	w3cMenuOnline = "true";
+	w3cMenuSeenCode = W3CMenuCode();
+	W3CMenuOpenOff(w);
+	return true;
+}
+
+// OpenWorld is on and we are the host (player 1, or nobody below us was heard in the 10 s since we joined): the world is
+// open to the list. Otherwise it is refused and the toggle goes back to false.
+@addMethod(CR4Player)
+function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
+{
+	var status, own : int;
+	var now : float;
+	var host, want : bool;
+
+	status = W3C_Status();
+	own = 0;
+	host = false;
+	now = theGame.GetEngineTimeAsSeconds();
+	if (status != 2)
+		w3cMenuJoinedAt = 0;
+	else
+	{
+		if (w3cMenuJoinedAt == 0)
+			w3cMenuJoinedAt = now;
+		own = W3C_PlayerId();
+		host = own == 1 || (own > 1 && W3CWorldAuthority() == 0 && now - w3cMenuJoinedAt >= 10.0);
+	}
+	if (own != 0 && !host && w.GetVarValue('W3Coop', 'OpenWorld') == "true")
+	{
+		w.SetVarValue('W3Coop', 'OpenWorld', "false");
+		theGame.SaveUserSettings();
+		LogChannel('W3C', "W3C open world refused");
+		theGame.GetGuiManager().ShowNotification("Co-op: only the host can open the world");
+	}
+	want = host && w.GetVarValue('W3Coop', 'OpenWorld') == "true";
+	if (want == w3cMenuOpen)
+		return;
+	w3cMenuOpen = want;
+	if (want)
+	{
+		W3C_SetOpen(1);
+		LogChannel('W3C', "W3C open world on");
+		theGame.GetGuiManager().ShowNotification("Co-op: your world " + StrUpper(StrMid(W3CMenuPluginCode(), 0, 4))
+			+ " is open to the list");
+	}
+	else
+	{
+		W3C_SetOpen(0);
+		LogChannel('W3C', "W3C open world off");
+		theGame.GetGuiManager().ShowNotification("Co-op: world closed to the list; anyone who saw it can still join with its code until New session");
+	}
+}
+
+// The answer to a Browse as queued notices: a header, then one per world (at most W3C_WORLDS_MAX = 4).
+@addMethod(CR4Player)
+function W3CMenuBrowseTick() : void
+{
+	var n, i, players : int;
+	var text, area : string;
+
+	if (!w3cMenuBrowsing)
+		return;
+	n = W3C_Worlds();
+	if (n == -1)
+		return;
+	w3cMenuBrowsing = false;
+	LogChannel('W3C', "W3C worlds " + IntToString(n));
+	if (n < 0)
+		theGame.GetGuiManager().ShowNotification("Co-op: no answer from the relay (down, or another mod version)");
+	else if (n == 0)
+		theGame.GetGuiManager().ShowNotification("Co-op: no open worlds");
+	else
+	{
+		theGame.GetGuiManager().ShowNotification("Co-op: open worlds: " + IntToString(n) + " (pick one under World, then Join world)");
+		for (i = 0; i < n; i += 1)
+		{
+			area = W3CAreaDisplayName(W3C_World(i, 0));
+			if (area == "")
+				area = "unknown area";
+			players = W3C_World(i, 1);
+			text = "World " + IntToString(i + 1) + ": " + W3CMenuTag(W3C_World(i, 2)) + ", " + area + ", " + IntToString(players);
+			if (players == 1)
+				text += " player";
+			else
+				text += " players";
+			theGame.GetGuiManager().ShowNotification(text, 0, true);
+		}
+	}
 }
 
 // Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
@@ -136,6 +291,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	var w : CInGameConfigWrapper;
 	var online : string;
 	var code : string;
+	var world : int;
 
 	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud() || theGame.IsPaused())  // the HUD, out of menus
 		return;
@@ -143,17 +299,18 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	online = w.GetVarValue('W3Coop', 'Online');
 	if (online == "" && !theGame.W3CMenuSynced() && W3CMenuCode() != W3CMenuPluginCode() && W3CMenuFill())
 		theGame.SaveUserSettings();
+	code = W3CMenuCode();
+	if (!theGame.W3CMenuOpenReset() || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
+		W3CMenuOpenOff(w);
+	W3CMenuOpenTick(w);
+	W3CMenuBrowseTick();
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");
 		if (W3C_NewSession() == 0)
 			W3CMenuNetOff();
-		else if (W3CMenuFill())
+		else if (W3CMenuJoined(w))
 		{
-			theGame.W3CNetNoticeReset();
-			w.SetVarValue('W3Coop', 'Online', "true");
-			w3cMenuOnline = "true";
-			w3cMenuSeenCode = W3CMenuCode();
 			theGame.GetGuiManager().ShowNotification("Co-op: new session " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)) + " "
 				+ StrUpper(StrMid(w3cMenuSeenCode, 4, 4)) + " " + StrUpper(StrMid(w3cMenuSeenCode, 8, 4)) + " "
 				+ StrUpper(StrMid(w3cMenuSeenCode, 12, 4)));
@@ -175,7 +332,28 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.W3CGoldGive(W3CGoldAmount(StringToInt(w.GetVarValue('W3Coop', 'GoldAmount'), 0)));
 		return;
 	}
-	code = W3CMenuCode();
+	if (w.GetVarValue('W3Coop', 'Browse') == "true")  // one-shot: the answer comes to W3CMenuBrowseTick
+	{
+		w.SetVarValue('W3Coop', 'Browse', "false");
+		theGame.SaveUserSettings();
+		W3C_ListWorlds();
+		w3cMenuBrowsing = true;
+		return;
+	}
+	if (w.GetVarValue('W3Coop', 'JoinWorld') == "true")  // one-shot: joins the World listed by the last Browse, as New session joins its code
+	{
+		w.SetVarValue('W3Coop', 'JoinWorld', "false");
+		world = Max(StringToInt(w.GetVarValue('W3Coop', 'World'), 0), 0);  // unset reads -1: the first world
+		if (W3C_JoinWorld(world) == 1 && W3CMenuJoined(w))
+		{
+			LogChannel('W3C', "W3C join world " + IntToString(world));
+			theGame.GetGuiManager().ShowNotification("Co-op: joining world " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)));
+		}
+		else
+			theGame.GetGuiManager().ShowNotification("Co-op: browse first");
+		theGame.SaveUserSettings();
+		return;
+	}
 	// turned on without a relay or a full code, or the code cleared or set to all 0 while online (the old session stays)
 	if (online == "true" && (online != w3cMenuOnline || (code == "" && w3cMenuSeenCode != "")) && (W3C_NetReady() == 0 || code == ""))
 	{
