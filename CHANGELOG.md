@@ -3,6 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## 0.20.1
+
+- Every player and the relay need 0.20.1: the relay refuses 0.20.0. The public relay `w3pvp.oisis.pl` runs 0.20.1.
+- A player you mute while Voice is off stays muted when you turn Voice back on. Before, a mute dropped because another
+  player took that slot could cancel the new mute.
+
 ## 0.20.0
 
 - Every player and the relay need 0.20.0: the relay refuses 0.19.0. The public relay `w3pvp.oisis.pl` runs 0.20.0.
