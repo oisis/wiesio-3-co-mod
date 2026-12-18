@@ -32,6 +32,9 @@ its remedy where there is one:
 | Replay of a recording made before the receiver's membership | Closed in protocol 10 (T73): a new instance binds only when its STATE echoes the receiver's own instance (section 4), which is random per membership, so a recording of an earlier day, or of an earlier membership of the receiver, never binds and never displaces a present or silent member. Left: an injected old stream can take the slot's candidate and so delay the binding of a real new member (denial of service), and a 4-byte prefix matches by chance with probability 2^-32 per try, which an attacker cannot choose. |
 | Replay during the receiver's current membership | A stream recorded after it began echoes the receiver's current instance. Its counters are already accepted while the real member is there; once it has left (its instance stays bound, LEAVE retires nothing) or been replaced (retired; the receiver remembers the last 256 replaced instances), the replay is dropped. Left: a relay that held back the newest packets of a member can deliver them after its LEAVE with a newer generation, which shows the member's real recent moves once more, and the same holds for the first packets of a member the receiver never bound, held back and delivered late; a relay that held back a whole membership the receiver never saw and plays it later is the denial of service of the row above. A re-join through the options page always draws a new instance, even when the relay hands back the same token. |
 | Offline guessing of a code by someone who captured traffic or a routing id | See 2. |
+| An open world's code (protocol 28, M9) | Owner decision 2026-12-18, ACCEPTED: a session its host opens publishes its code in plaintext (OPEN) to the relay, to anyone on the path and to every player who lists the worlds. They can read and join it until New session, also after it is closed to the list. Remedy: open a world only to people you would give the code to; New session. Section 4a. |
+| Strangers in an open world | A stranger who joins an open world is a full member under the trust model above, with every accepted member capability (forged STATE under another id, unsolicited gold, nest blows that reach saves, and as world authority MOBHITs and QUEST notices). There is no kick. Remedy: New session. Section 4a. |
+| Listing impersonation | The relay does not bind the code in an OPEN to the opener's session (it links no crypto), and a tag is 16 bits of the code, which an opener chooses freely. A member can list a code whose tag and area copy a real open world, with its own session's player count; a joiner cannot tell the two entries apart and lands in the impostor's world. A stranger who joined an open world can also send its own code from there, and the session's entry shows whichever opener comes first in the relay's table; and anyone who knows a closed session's code (a former member) can join it and list it. A relay-side check (the routing id derived from the code equals the opener's session) would stop the last two, not a chosen tag; the relay links no crypto, so it is not made. Remedy: join only worlds you were told about; the README warns. Section 4a. |
 
 ## 2. Key source
 
@@ -349,6 +352,48 @@ checked for possibility, not proven.
 signs 0..11. The same limits as bombs: within 32 m of the attacker's STATE (the bombs' cap, which an Explosive Bolt's blast needs),
 under the same 1 s gap and the action of kind 3 within 4 s, which the host cannot tell from a bomb throw. A bolt has no
 effect on the victim, so only the ten points bound it.
+
+## 4a. Open worlds (protocol 28, M9)
+
+Status: owner decision 2026-12-18, ACCEPTED, with the design `docs/tickets/m9-open-worlds.md` (local) and its critique.
+
+What an open world publishes. A host turns on **Open world** on the options page. While its player is the host and the
+session's code is the very one it opened (the plugin latches it, below), each PING is followed by an OPEN: the 64-bit
+session code in plaintext, the area code and the member token. The relay keeps the entry for 3 s after the last OPEN and
+drops it at once when the member leaves or times out. Anyone with the same protocol and mod version sends a LIST and gets
+one WORLDS page of at most 4 entries: code, area, player count. A joiner derives the key and the routing id from the code
+as for a typed code.
+
+What that gives away, for open worlds only:
+- The relay operator, anyone on the path and everyone who listed the world learn its code. They can read the session's
+  traffic, including traffic recorded earlier (no forward secrecy), and join it, until New session. Closing the world
+  only takes it off the list.
+- A stranger who joins is a full member (section 1, "Members are not authenticated to each other"): every member limit
+  accepted in this document applies to it, nest blows that change saved state and gold included, and as the world
+  authority (the lowest id with a time of day, for example after the host leaves) MOBHITs and QUEST notices. There is
+  no kick: New session is the remedy, after which friends need the new code.
+- Listing impersonation: the relay does not check that an OPEN's code belongs to the opener's session, and a tag is the
+  code's top 16 bits, chosen by the opener. An impostor can duplicate a real entry's tag and area.
+
+What stays as before, for closed sessions. An unmodified client never sends an OPEN for them; the host-only rule and
+the latch live in the client, and the relay takes an OPEN from any member with its token, so a member who wants to
+publish a code can do so, as it could paste the code anywhere today. The plugin latches the code on opening
+(`open_code` = the session's code, set only while joined); it sends OPEN only while the session's code equals that latch,
+and any join, New session or other session change clears it, so a stale toggle cannot publish a friend's code after a
+handover or at the next launch. The script also turns **Open world** off when it refuses a player that is not the host,
+at every session code change and once at every launch. The relay still sees only the routing id of a closed session;
+the `capture` net case finds no code in a closed session's traffic, and `list-closed` finds no OPEN from it.
+
+Abuse. LIST is answered only to the same protocol and mod version, never larger than the request (LIST is padded to the
+WORLDS size, a compile-time assert), and under one global token bucket (a per-address limit means nothing behind
+Traefik, where every player has the same source address); drops are logged as `limit-list`. A flood can starve browsing
+for everyone: a denial of service on the list only, accepted and logged. A page holds 4 worlds and has no paging: the
+relay starts each LIST at the next slot of its table, so with more than 4 open worlds successive Browses show different
+ones, and a few cheap open sessions cannot keep the others off the list for good. WORLDS carries no address: only the
+relay sees who lists and who opens. Building a page costs one pass over the table
+per open member it looks at, at most 16 of them; open sessions that are full count against those 16, so someone who
+fills 16 open sessions hides the worlds behind them in the table (a denial of service on the list, as above). List spam by many open sessions is bounded by the member limits (`--max-per-ip`,
+`--max-members`; 256 together behind the proxy).
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

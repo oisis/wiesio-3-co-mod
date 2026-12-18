@@ -155,7 +155,8 @@ Goal: players find each other in the game and talk while they play. Asked for by
   mod records through Steam's voice API and sends over Steam's P2P, while this one runs on Steam, GOG and Epic and
   sends through our relay. Design first: capture, codec, bandwidth through the relay, encryption, Proton.
 
-Status: design (this milestone starts after M7's last item).
+Status: open worlds built (protocol 28, Sprint 75; `docs/protocol-security.md` section 4a: an open world publishes its
+code, owner decision 2026-12-18), tested on one machine with the fakeclient (`world_open`, `world_browse`); voice chat next.
 Exit: on two machines, player 2 finds player 1's open world in the menu and joins it, and both hear each other, louder
 when close.
 

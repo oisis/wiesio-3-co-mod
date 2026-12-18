@@ -3,6 +3,14 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Every player and the relay need the next version: protocol 28.
+- Open worlds: a host turns on **Open world**; others turn on **Browse**, see up to 4 open worlds as messages and join one
+  with **World** and **Join world**, without typing a code. An open world is public: the relay and everyone who lists it
+  learn its code, anyone who joins is a full player, and there is no kick. Only **New session** closes it for good.
+  Closed sessions are as before: their code never leaves your game.
+
 ## 0.18.0
 
 - Every player and the relay need 0.18.0: the relay refuses 0.17.1. The public relay `w3pvp.oisis.pl` runs 0.18.0.
