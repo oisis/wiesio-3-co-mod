@@ -5084,8 +5084,8 @@ function W3CTestDuelBoltAttack() : bool
 			ids = GetInventory().AddAnItem('Crossbow 1', 1);
 			if (ids.Size() == 0)
 				return W3CTestGhostFail("harness: no Crossbow 1");
-			GetWitcherPlayer().EquipItem(ids[0]);  // a bolt comes with it (playerWitcher.ws EquipItem)
 		}
+		GetWitcherPlayer().EquipItem(ids[0]);  // a bolt comes with it (playerWitcher.ws EquipItem)
 		GetWitcherPlayer().SelectQuickslotItem(EES_RangedWeapon);
 		SetIsAimingCrossbow(true);
 		w3cDuelTestAct = w3cActionSeq;

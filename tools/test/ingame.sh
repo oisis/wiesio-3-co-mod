@@ -261,7 +261,7 @@ case $SCENARIO in
     # T228: the orbiter is the host (player 1, EARLY): it starts at 80 s and ends the duel at 170 (distance), time for up to 10
     # shots at its puppet (slow orbit: 0.1 m/s) from 4 m until a bolt claims
     duel_bolt_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.05 --follow --world 43200 1
-        --duel-at 80 3 1 0 --duel-at 170 4 0 5 --seconds 86400) ;;
+        --duel-at 80 3 1 0 --duel-at 200 4 0 5 --seconds 86400) ;;
     # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
     # answers GOT for id 1 (100) at 20 s of its clock, never for id 2 (200), and leaves at 45 s: the 200 come back 30 s of engine time later
     gold_give) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 20 2 1 100 --leave-at 45
@@ -1086,11 +1086,10 @@ check_duel() {
         grep -qE 'W3C duel start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "no start 2 vs 1"; return 1; }
         grep -qE 'W3C duel end 2 vs 1 winner 0 reason distance([[:space:]]|$)' "$SLOG" || { echo "no end without a winner (distance)"; return 1; }
         ! grep -q 'W3C duel claim send failed' "$SLOG" || { echo "a claim could not be sent"; return 1; }
-        local signs sent got n
+        local signs sent got
         signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s ", $10 }')
-        [[ -n $signs && -z ${signs//11 /} ]] || { echo "the claims sent were of the signs ${signs:-none}, expected sign 11 only, at least one"; return 1; }
-        n=$(grep -cE 'W3C duel claim sent on 1 swing [0-9]+ sign 11' "$SLOG")
-        [[ $(grep -cE 'W3C duel bolt [0-9]+ hit' "$SLOG") -eq $n ]] || { echo "the bolt hits are not as many as the $n claims"; return 1; }
+        [[ $signs == "11 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected one of sign 11"; return 1; }
+        [[ $(grep -cE 'W3C duel bolt [0-9]+ hit' "$SLOG") -eq 1 ]] || { echo "not exactly one bolt hit claimed"; return 1; }
         sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
         got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
         [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }

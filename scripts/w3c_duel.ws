@@ -134,10 +134,8 @@ function W3CDuelSignEffect(sign : int) : int
 // know the attacker's Yrden skills, so it takes the cap. A bomb's reach is the host's cap from the thrower's position.
 function W3CDuelSignReach(sign : int, alt : bool) : float
 {
-	if (sign == 11)
-		return 25.0;  // a bolt: the throw range, MAX_THROW_RANGE (docs/m7-design.md section 10)
 	if (sign >= 5)
-		return 30.0;  // a bomb: the throw's 25 m plus 5 m, the cap of its blast
+		return 30.0;  // a bomb or a bolt: the throw's 25 m plus 5 m, the cap of a bomb's or an Explosive Bolt's blast
 	if (sign == 1 && alt)
 		return 4.0;
 	if (sign == 1)
@@ -1025,7 +1023,7 @@ function W3CDuelJudge(from : int, victim : int, j : int, sign : int) : void
 		reach = W3CDuelSignReach(sign, false) + 2.0;  // as a swing's: plus 2 m for both moving; no facing check, the caster turns during the cast
 	swing = w3cDuelSwPos[j];
 	there = W3CDuelPos(victim);
-	if (sign >= 5)  // a bomb flies from a ledge or down a slope: its reach is in 3D, no height cap
+	if (sign >= 5)  // a bomb or a bolt flies from a ledge or down a slope: its reach is in 3D, no height cap
 		far = VecDistance(swing, there) > reach;
 	else
 		far = VecDistance2D(swing, there) > reach || AbsF(swing.Z - there.Z) > W3CDuelHostHeight();
@@ -1864,13 +1862,18 @@ function W3CDuelBoltHit(victim : CGameplayEntity) : void
 }
 
 // playerBoltProjectile.ws:55, called once per actor a bolt reaches (docs/re 4.3f). Ours in a duel: handed to the player
-// before vanilla's action, which our ProcessAction wrap swallows on a player puppet (w3c_mob.ws).
+// after vanilla's action, which our ProcessAction wrap swallows on a player puppet (w3c_mob.ws), as a sign's cast is.
 @wrapMethod(W3BoltProjectile)
 function ProcessDamageAction(victim : CGameplayEntity, pos : Vector, boneName : name)
 {
-	if (caster == thePlayer && thePlayer)
-		thePlayer.W3CDuelBoltHit(victim);
+	var ours : bool;
+
+	ours = false;
+	if (thePlayer && caster == thePlayer)
+		ours = true;
 	wrappedMethod(victim, pos, boneName);
+	if (ours)
+		thePlayer.W3CDuelBoltHit(victim);
 }
 
 // petard.ws:571. Our own bomb in a duel: its kind and blast, handed to the player (a parent of cluster bombs blows nothing).

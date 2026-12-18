@@ -346,7 +346,7 @@ The check is weaker than for signs, whose reach is at most 8 m, under the same t
 checked for possibility, not proven.
 
 **Crossbow bolts in duels (protocol 27, T227).** A bolt hit is a duel claim with the sign 11; `w3c_event_valid` takes
-signs 0..11. The same limits as bombs: within 27 m of the attacker's STATE (25 m of throw range and 2 m of movement),
+signs 0..11. The same limits as bombs: within 32 m of the attacker's STATE (the bombs' cap, which an Explosive Bolt's blast needs),
 under the same 1 s gap and the action of kind 3 within 4 s, which the host cannot tell from a bomb throw. A bolt has no
 effect on the victim, so only the ten points bound it.
 

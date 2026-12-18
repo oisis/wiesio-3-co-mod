@@ -338,8 +338,8 @@ Facts: `docs/re/witcherscript-api.md` section 4.3f. Code: `scripts/w3c_duel.ws`,
 **Attacker.** A shot is an action of kind 3, as a bomb throw: the wrap of `RangedWeapon.OnWeaponShootStart` notes it
 (`W3CActionNote(3)`, one action per shot). In a duel it also sets the pending bolt: the counter of that action plus 1, the
 time and where we stood. The claim is made by the hit, not by the shot: the game wraps
-`W3BoltProjectile.ProcessDamageAction`, the one call that sees a bolt reach an actor (a miss calls nothing), and before
-the vanilla call it claims when:
+`W3BoltProjectile.ProcessDamageAction`, the one call that sees a bolt reach an actor (a miss calls nothing), and after
+the vanilla call (which our `ProcessAction` wrap swallows on a puppet) it claims when:
 - the bolt's caster is the player and a bolt is pending, at most 4 s old;
 - the victim is the opponent's puppet.
 
@@ -351,8 +351,9 @@ The pending lapses 4 s after the shot, on the next shot, and wherever the sign p
 Explosive, ...), one point per shot.
 
 **Host.** As for a bomb (section 9): the claim matches the attacker's action of kind 3 within 4 s (a bolt flies 25 m in
-well under a second). Reach from the attacker's STATE (a host that shoots: from where it stood at the shot): the throw
-range of 25 m (`MAX_THROW_RANGE`) and 2 m for both moving, 27 m in 3D, no height cap and no facing check. One point, no
+well under a second). Reach from the attacker's STATE (a host that shoots: from where it stood at the shot): the bomb's
+cap, 25 m of throw range (`MAX_THROW_RANGE`), 5 m for an Explosive Bolt's blast and 2 m for both moving, 32 m in 3D, no
+height cap and no facing check. One point, no
 effect (HIT effect 0). The pace of section 8 applies: 0.5 s per attacker and 1 s between two sign, bomb or bolt hits.
 
 **Protocol 27.** The sign 11 (`W3C_DUEL_SIGN_BOLT`) is new: a protocol 26 game refuses it in `w3c_duel_valid`, so the
@@ -361,8 +362,11 @@ version goes up. Nothing else changes on the wire.
 **Not covered.**
 - The host cannot tell a bomb's action from a bolt's (both kind 3): a claim of either sign matches either action. One
   point per action either way.
-- Under water the throw range is 5 m (`UNDERWATER_THROW_RANGE`); the host keeps 27 m (a duel in water ends anyway,
+- Under water the throw range is 5 m (`UNDERWATER_THROW_RANGE`); the host keeps 32 m (a duel in water ends anyway,
   section 4).
+- One pending shot: a bolt still in flight when the next shot leaves claims the newer shot's action, and if both hit,
+  the second finds nothing pending. A bolt flies 25 m in under a second, so this needs two shots within its flight; it
+  can lose a point, never add one.
 - Special bolts are not tested in the game (their levels 10 to 20 are above the fixture's player): by reading they call
   the same method. Real aiming with the camera, special bolts and explosive self-damage are D11
   (`docs/release-testing.md`).
