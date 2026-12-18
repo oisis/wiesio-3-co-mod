@@ -400,14 +400,22 @@ case_stats() {
     grep -q '^listening' "$log" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
     out/fakeclient --port "$port" --session 1301 --seconds 3 --leave-at 1 >"$TMP/st-a" || rc=$?
     out/fakeclient --port "$port" --session 1302 --version 9.9.9 >"$TMP/st-b" || true
+    out/fakeclient --port "$port" --session 1303 --bad-cookie --seconds 0 >"$TMP/st-c" 2>&1 || true
     sleep 4
     kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
     [[ $rc == 0 ]] || { echo "joining client rc=$rc"; return 1; }
     grep -Eq '^stats up=[0-9]+ .* joins=[1-9]' "$log" || { echo "no stats line with a join: $(grep '^stats' "$log")"; return 1; }
     grep -Eq '^stats .* rejects=[1-9][0-9]*/' "$log" || { echo "no stats line with a version reject: $(grep '^stats' "$log")"; return 1; }
+    grep -Eq '^stats .* rejects=[0-9]+/[0-9]+/[1-9]' "$log" || { echo "no stats line with a bad cookie: $(grep '^stats' "$log")"; return 1; }
+    grep -Eq '^stats .* leaves=[1-9]' "$log" || { echo "no stats line with a leave: $(grep '^stats' "$log")"; return 1; }
+    grep -Eq '^stats up=[0-9]+ sessions=1 members=1 in=[1-9][0-9]* out=[1-9]' "$log" || { echo "no stats line with the member: $(grep '^stats' "$log")"; return 1; }
+    # counts are per line: the last one, a second after everything ended, is idle
+    grep '^stats' "$log" | tail -n 1 | grep -Eq ' joins=0 leaves=0 timeouts=0 rejects=0/0/0 ' || { echo "last stats line not idle: $(grep '^stats' "$log" | tail -n 1)"; return 1; }
     grep -Eq '^stats up=[0-9]+ sessions=0 members=0 ' "$log" || { echo "no stats line with members=0: $(grep '^stats' "$log")"; return 1; }
-    rc=0; timeout 2 out/relay --stats-every 0 "$port" >/dev/null 2>&1 || rc=$?
-    [[ $rc == 2 ]] || { echo "--stats-every 0: rc=$rc, want 2"; return 1; }
+    for v in 0 -1 3601 x ''; do
+        rc=0; timeout 2 out/relay --stats-every "$v" "$port" >/dev/null 2>&1 || rc=$?
+        [[ $rc == 2 ]] || { echo "--stats-every '$v': rc=$rc, want 2"; return 1; }
+    done
 }
 
 case_duel() {

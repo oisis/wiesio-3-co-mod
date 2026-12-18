@@ -69,7 +69,7 @@ static struct log_budget reject_log = {.max = 1, .label = "reject suppressed"};
 static struct log_budget member_log = {.max = 50, .label = "suppressed"}; /* the concurrent net.sh cases stay well below */
 /* Counts since the last stats line (T179), printed by print_stats and then reset. */
 static struct {
-    unsigned in, out, joins, leaves, timeouts, reject_version, reject_full, limited, suppressed;
+    unsigned long long in, out, joins, leaves, timeouts, reject_version, reject_full, reject_cookie, limited, suppressed;
 } stats;
 static int stats_every_s = 60; /* --stats-every */
 static int sock;
@@ -104,10 +104,8 @@ static void send_packet(const struct sockaddr_in *to, struct w3c_packet *p)
     uint8_t buf[W3C_MAX_PACKET];
     p->mod_version = mod_version;
     size_t len = w3c_encode(p, buf, sizeof buf);
-    if (len) {
+    if (len && sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to) >= 0)
         stats.out++;
-        sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to);
-    }
 }
 
 /* Sends p to every other member of the sender's session; p carries the sender's table identity, each copy the
@@ -276,8 +274,10 @@ static void handle_join(const struct sockaddr_in *from, const struct w3c_packet 
 /* JOIN_COOKIE with this address's cookie: the sender owns the address, so it may join. */
 static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_packet *p, int64_t now)
 {
-    if (!cookie_ok(secret, from->sin_addr.s_addr, from->sin_port, p->cookie, epoch_now(now)))
+    if (!cookie_ok(secret, from->sin_addr.s_addr, from->sin_port, p->cookie, epoch_now(now))) {
+        stats.reject_cookie++;
         return; /* spoofed or stale: no reply */
+    }
     if (p->mod_version != mod_version) {
         reject(from, p, W3C_REJECT_VERSION);
         return;
@@ -375,10 +375,10 @@ static void print_stats(int64_t now, int64_t start)
             first &= !(members[j].used && members[j].session == members[i].session);
         sessions += first;
     }
-    printf("stats up=%lld sessions=%d members=%d in=%u out=%u joins=%u leaves=%u timeouts=%u rejects=%u/%u limited=%u "
-           "suppressed=%u\n",
+    printf("stats up=%lld sessions=%d members=%d in=%llu out=%llu joins=%llu leaves=%llu timeouts=%llu rejects=%llu/%llu/%llu "
+           "limited=%llu suppressed=%llu\n",
            (long long)((now - start) / 1000), sessions, used, stats.in, stats.out, stats.joins, stats.leaves,
-           stats.timeouts, stats.reject_version, stats.reject_full, stats.limited, stats.suppressed);
+           stats.timeouts, stats.reject_version, stats.reject_full, stats.reject_cookie, stats.limited, stats.suppressed);
     memset(&stats, 0, sizeof stats);
 }
 

@@ -75,7 +75,7 @@ see `docs/testing.md`.)
 The relay has no port or endpoint for it. It prints one line to its log every 60 seconds (`--stats-every S`, 1 to 3600):
 
 ```
-stats up=3600 sessions=2 members=5 in=41200 out=96000 joins=3 leaves=2 timeouts=0 rejects=1/0 limited=0 suppressed=0
+stats up=3600 sessions=2 members=5 in=41200 out=96000 joins=3 leaves=2 timeouts=0 rejects=1/0/0 limited=0 suppressed=0
 ```
 
 ```bash
@@ -87,7 +87,7 @@ ssh oisis-ovh kubectl -n witcher3-coop logs deploy/witcher3-coop-relay | grep '^
 - The rest count packets and events since the previous stats line.
   - `in`: packets received that decode. `out`: packets sent, a forwarded packet once per recipient.
   - `joins`, `leaves`, `timeouts`: members added, members that sent LEAVE, members dropped for silence.
-  - `rejects=<version>/<full>`: JOIN refusals by reason.
+  - `rejects=<version>/<full>/<cookie>`: JOIN refusals by reason; `cookie` counts JOIN_COOKIEs with a wrong or stale cookie, which get no reply (spoofed sources, or a client that took more than the cookie's lifetime).
   - `limited`: packets dropped by the per-member rate limit.
   - `suppressed`: log lines left out by the log budgets (a flood of log lines).
 - The line has no addresses or session codes.
