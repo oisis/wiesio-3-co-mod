@@ -557,6 +557,20 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 	w3cDuelOutB.PushBack(b);
 }
 
+// The host's answer to a request it refuses (an op 4 with no winner). An op 4 already queued for the peer ends whatever it
+// had pending, so a second one adds nothing: a peer that withholds its acks and repeats refusable requests holds one
+// entry, never the room of the starts and ends of the others (op 3 and op 4 are never evicted).
+@addMethod(CR4Game)
+function W3CDuelSendRefusal(to : int, reason : int) : void
+{
+	var i : int;
+
+	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
+		if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == 4)
+			return;
+	W3CDuelSendTo(to, 4, 0, reason);
+}
+
 @addMethod(CR4Game)
 function W3CDuelOutErase(i : int) : void
 {
@@ -728,7 +742,7 @@ function W3CDuelHostChallengeOp(ch : int, tgt : int) : void
 	if (reason != 0)
 	{
 		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(reason));
-		W3CDuelSendTo(ch, 4, 0, reason);
+		W3CDuelSendRefusal(ch, reason);
 		return;
 	}
 	w3cDuelChTo[ch] = tgt;
@@ -749,7 +763,7 @@ function W3CDuelHostAccept(acc : int, ch : int) : void
 	if (ch < 1 || ch > 5 || w3cDuelChTo[ch] != acc)
 	{
 		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(13));
-		W3CDuelSendTo(acc, 4, 0, 13);  // the challenge lapsed, was cancelled or never was
+		W3CDuelSendRefusal(acc, 13);  // the challenge lapsed, was cancelled or never was
 		return;
 	}
 	reason = W3CDuelRefusal(acc, ch, true);
@@ -781,7 +795,7 @@ function W3CDuelHostCancel(ch : int, tgt : int) : void
 	{
 		W3CDuelRefuse("W3C duel cancel from " + IntToString(ch) + " refused " + W3CDuelReasonName(13));
 		if (w3cDuelWith[ch] == 0)
-			W3CDuelSendTo(ch, 4, 0, 3);  // not a start on its way: its pending challenge is gone here
+			W3CDuelSendRefusal(ch, 3);  // not a start on its way: its pending challenge is gone here
 		return;
 	}
 	LogChannel('W3C', "W3C duel cancel from " + IntToString(ch) + " to " + IntToString(tgt));
@@ -795,7 +809,7 @@ function W3CDuelHostForfeit(id : int, opp : int) : void
 	{
 		W3CDuelRefuse("W3C duel forfeit from " + IntToString(id) + " refused no-duel");
 		if (w3cDuelWith[id] == 0)
-			W3CDuelSendTo(id, 4, 0, 2);  // its duel is gone here: its own end may have been lost
+			W3CDuelSendRefusal(id, 2);  // its duel is gone here: its own end may have been lost
 		return;
 	}
 	W3CDuelHostEnd(id, opp, 2);
@@ -1233,10 +1247,13 @@ function W3CDuelBegin(opp : int) : void
 	w3cDuelEffectAt[6] = 0.0;
 	thePlayer.W3CDuelSignForget();  // a sign pressed before the duel claims nothing in it
 	W3CDuelPending();
-	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
-	// health stays and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock.
+	// Getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start health stays
+	// and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock. Down outside a
+	// duel (a fall before the host knew): we get up at M4's health, so that is the one to give back at the end.
 	if (!w3cDuelKnocked && !thePlayer.W3CDuelIsDown())
 		w3cDuelStartHealth = thePlayer.GetStat(BCS_Vitality);
+	else if (!w3cDuelKnocked)
+		w3cDuelStartHealth = thePlayer.GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0;
 	if (!w3cDuelLocked)
 	{
 		CreateNoSaveLock("w3c_duel", w3cDuelLock, true, false);
