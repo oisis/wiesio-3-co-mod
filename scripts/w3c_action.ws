@@ -40,12 +40,16 @@ function SetCombatAction(action : EBufferActionType)
 }
 
 // A bomb leaves on the release unless vanilla aborts it (a friendly in the way: BombThrowAbort sets TS_Stop,
-// r4Player.ws:14651).
+// r4Player.ws:14651). The stage stays TS_End until BombThrowCleanUp (r4Player.ws:14526), and a release can call this
+// again meanwhile (docs/re 4.3e): only the change to TS_End is a throw.
 @wrapMethod(CR4Player)
 function BombThrowRelease()
 {
+	var before : float;
+
+	before = GetBehaviorVariable('throwStage');
 	wrappedMethod();
-	if (GetBehaviorVariable('throwStage') == (float)(int)TS_End)
+	if (before != (float)(int)TS_End && GetBehaviorVariable('throwStage') == (float)(int)TS_End)
 	{
 		W3CActionNote(3);
 		W3CDuelBombThrown();  // its blast claims it (w3c_duel.ws)
