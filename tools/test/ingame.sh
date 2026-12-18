@@ -1254,7 +1254,7 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}|([0-9a-f]{4} ){3}[0-9a-f]{4}' "$SLOG"; then
         finish 1 "ingame: join_ingame wrote a session code into scriptslog.txt"
     fi
-    if [[ $SCENARIO == world_* ]] && ! msg=$(check_world); then
+    if [[ $SCENARIO == world_open || $SCENARIO == world_browse ]] && ! msg=$(check_world); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == ghost_boat_land ]] && [[ $(grep -Ec 'W3C puppet boat refused [1-5]: no water' "$SLOG") != 1 ]]; then

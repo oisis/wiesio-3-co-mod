@@ -67,7 +67,7 @@ static uint64_t open_code;
 /* The last Browse (W3C_ListWorlds), guarded by lock. state: -1 pending, -2 no answer, >= 0 the number of entries. */
 static struct {
     int state, sends;
-    uint32_t seq; /* of the last LIST sent: the only answer taken */
+    uint32_t seq[2]; /* of the LIST and its resend of this Browse: the only answers taken */
     uint64_t started_ms;
     struct {
         uint64_t code;
@@ -199,8 +199,7 @@ static void send_list_due(uint64_t now)
         (worlds.sends == 0 || (worlds.sends == 1 && now - worlds.started_ms >= LIST_RESEND_MS))) {
         struct w3c_packet list = {.type = W3C_LIST};
         send_packet(&list);
-        worlds.seq = list.seq;
-        worlds.sends++;
+        worlds.seq[worlds.sends++] = list.seq;
     }
     ReleaseSRWLockExclusive(&lock);
 }
@@ -210,10 +209,11 @@ static void take_worlds(const struct w3c_packet *p)
 {
     int count = -1;
     AcquireSRWLockExclusive(&lock);
-    if (worlds.state == -1 && p->seq == worlds.seq) {
+    int ours = worlds.sends >= 1 && (p->seq == worlds.seq[0] || (worlds.sends == 2 && p->seq == worlds.seq[1]));
+    if (worlds.state == -1 && ours) {
         count = 0;
         for (int i = 0; i < p->worlds.count; i++) {
-            if (p->worlds.entry[i].code != session_id) {
+            if (session.status == W3C_OFF || p->worlds.entry[i].code != session_id) { /* not the session we are in */
                 worlds.entry[count].code = p->worlds.entry[i].code;
                 worlds.entry[count].area = p->worlds.entry[i].area;
                 worlds.entry[count].players = p->worlds.entry[i].players;
@@ -592,6 +592,7 @@ void net_leave(void)
     AcquireSRWLockExclusive(&lock);
     if (net_running) {
         request = REQ_LEAVE;
+        open_code = 0;
     }
     ReleaseSRWLockExclusive(&lock);
 }
@@ -616,11 +617,13 @@ int net_new_session(void)
     return running;
 }
 
-void net_set_open(int on)
+int net_set_open(int on)
 {
     AcquireSRWLockExclusive(&lock);
     open_code = on && request == REQ_NONE && session.status == W3C_JOINED ? session_id : 0;
+    int open = open_code != 0;
     ReleaseSRWLockExclusive(&lock);
+    return open;
 }
 
 void net_list_worlds(void)

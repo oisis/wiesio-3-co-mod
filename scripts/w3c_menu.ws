@@ -156,18 +156,26 @@ function W3CMenuNetOff() : void
 	theGame.GetGuiManager().ShowNotification("Co-op: networking is off, see witcher3-coop.log");
 }
 
-// The session code changed under the player (digit, Online, New session, Join world, a new launch): the world is no longer
-// open to the list. The plugin clears its latch on every session change too; this resets the toggle and the plugin.
+// The session code changed under the player (digit, Online, New session, Join world), or a launch, a loaded save or a
+// travel made a new player: the world is no longer open to the list. The plugin clears its latch on every session change
+// too; this resets the toggle and the plugin, and tells the player when the toggle was on.
 @addMethod(CR4Player)
 function W3CMenuOpenOff(w : CInGameConfigWrapper) : void
 {
+	var was : bool;
+
+	was = w3cMenuOpen;
 	if (w.GetVarValue('W3Coop', 'OpenWorld') == "true")
 	{
 		w.SetVarValue('W3Coop', 'OpenWorld', "false");
 		theGame.SaveUserSettings();
+		was = true;
 	}
-	if (w3cMenuOpen)
+	if (was)
+	{
 		LogChannel('W3C', "W3C open world off");
+		theGame.GetGuiManager().ShowNotification("Co-op: Open world is off again (session change, load or travel)");
+	}
 	w3cMenuOpen = false;
 	w3cMenuJoinedAt = 0;
 	W3C_SetOpen(0);
@@ -187,8 +195,9 @@ function W3CMenuJoined(w : CInGameConfigWrapper) : bool
 	return true;
 }
 
-// OpenWorld is on and we are the host (player 1, or nobody below us was heard in the 10 s since we joined): the world is
-// open to the list. Otherwise it is refused and the toggle goes back to false.
+// OpenWorld is on and we are the host (player 1, or nobody below us was heard in the 10 s since we joined) of the session
+// the page shows: the world is open to the list. A player that is not the host is refused and the toggle goes back to
+// false; a page code that differs from the joined one (Online never used) waits.
 @addMethod(CR4Player)
 function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 {
@@ -214,16 +223,19 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 		w.SetVarValue('W3Coop', 'OpenWorld', "false");
 		theGame.SaveUserSettings();
 		W3C_SetOpen(0);
+		w3cMenuOpen = false;
 		LogChannel('W3C', "W3C open world refused");
 		theGame.GetGuiManager().ShowNotification("Co-op: only the host can open the world");
+		return;
 	}
-	want = host && w.GetVarValue('W3Coop', 'OpenWorld') == "true";
+	want = host && w.GetVarValue('W3Coop', 'OpenWorld') == "true" && W3CMenuCode() == W3CMenuPluginCode();
 	if (want == w3cMenuOpen)
 		return;
-	w3cMenuOpen = want;
 	if (want)
 	{
-		W3C_SetOpen(1);
+		if (W3C_SetOpen(1) != 1)  // the session changed under us: try again on the next tick
+			return;
+		w3cMenuOpen = true;
 		LogChannel('W3C', "W3C open world on");
 		theGame.GetGuiManager().ShowNotification("Co-op: your world " + StrUpper(StrMid(W3CMenuPluginCode(), 0, 4))
 			+ " is open to the list");
@@ -231,6 +243,7 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 	else
 	{
 		W3C_SetOpen(0);
+		w3cMenuOpen = false;
 		LogChannel('W3C', "W3C open world off");
 		theGame.GetGuiManager().ShowNotification("Co-op: world closed to the list; anyone who saw it can still join with its code until New session");
 	}

@@ -520,6 +520,25 @@ case_open-list() {
     [[ $(<"$TMP/ol-4") == "WORLDS 0" ]] || { kill "$pa" 2>/dev/null; echo "C's world listed after its LEAVE: $(cat "$TMP/ol-4")"; return 1; }
     wait "$pa" || { echo "A failed"; return 1; }
     relay_grep -q "^open s=$(hint_of "$a")\.\.\. p=1\$" || { echo "no open line for A"; return 1; }
+    ! relay_grep -Eiq '4242000000000401|4343000000000402' || { echo "the relay logged an open world's code"; return 1; }
+}
+
+case_list-page() {
+    # 6 open worlds, a page holds 4: two LISTs in a row show all 6 (each starts where the previous one stopped)
+    local pids=() i tags
+    for i in 1 2 3 4 5 6; do
+        fc --session "0x606${i}000000000600" --open "$i" --seconds 6 >"$TMP/lp-$i" & pids+=($!)
+    done
+    for i in 1 2 3 4 5 6; do
+        wait_ack "$TMP/lp-$i" || { kill "${pids[@]}" 2>/dev/null; echo "member $i got no ACK"; return 1; }
+    done
+    sleep 1.5
+    fc --list >"$TMP/lp-a" || { kill "${pids[@]}" 2>/dev/null; echo "list a: exit $?"; return 1; }
+    fc --list >"$TMP/lp-b" || { kill "${pids[@]}" 2>/dev/null; echo "list b: exit $?"; return 1; }
+    for p in "${pids[@]}"; do wait "$p" || { echo "client failed"; return 1; }; done
+    [[ $(head -1 "$TMP/lp-a") == "WORLDS 4" ]] || { echo "first page: $(cat "$TMP/lp-a")"; return 1; }
+    tags=$(cat "$TMP/lp-a" "$TMP/lp-b" | awk '$1 == "WORLD" { print $2 }' | sort -u | tr '\n' ' ')
+    [[ $tags == "6061 6062 6063 6064 6065 6066 " ]] || { echo "two pages show: $tags"; return 1; }
 }
 
 case_list-closed() {
@@ -579,7 +598,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-list_cases=(list-empty open-list list-closed list-full open-bad-token list-version list-limit)
+list_cases=(list-empty open-list list-closed list-full list-page open-bad-token list-version list-limit)
 cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full "${list_cases[@]}")
 for c in "${cases[@]}"; do
     [[ " ${list_cases[*]} " == *" $c "* ]] || run_case "$c" &  # separate sessions, so cases run concurrently

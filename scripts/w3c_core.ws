@@ -28,10 +28,10 @@ import function W3C_Join(q0 : int, q1 : int, q2 : int, q3 : int);
 import function W3C_Leave();
 import function W3C_NewSession() : int;
 import function W3C_CodeQuarter(i : int) : int;
-// Open worlds (T232, scripts/w3c_menu.ws): W3C_SetOpen(1) opens the joined session to the list, 0 closes it; W3C_ListWorlds asks the
+// Open worlds (T232, scripts/w3c_menu.ws): W3C_SetOpen(1) opens the joined session to the list (1 if it did), 0 closes it; W3C_ListWorlds asks the
 // relay; W3C_Worlds is -1 pending, -2 no answer, else the count (at most 4); W3C_World(i, field): 0 area, 1 players, 2 tag
 // (the first 16 bits of the code); W3C_JoinWorld(i) joins listed world i: 1 if a join was requested.
-import function W3C_SetOpen(on : int);
+import function W3C_SetOpen(on : int) : int;
 import function W3C_ListWorlds();
 import function W3C_Worlds() : int;
 import function W3C_World(i : int, field : int) : int;

@@ -296,9 +296,7 @@ static void native_code_quarter(void *ctx, void *frame, void *result)
 static void native_set_open(void *ctx, void *frame, void *result)
 {
     (void)ctx;
-    (void)result;
-    net_set_open(read_int_parameter(frame));
-    return_void(frame);
+    return_int(frame, result, net_set_open(read_int_parameter(frame)));
 }
 
 static void native_list_worlds(void *ctx, void *frame, void *result)
