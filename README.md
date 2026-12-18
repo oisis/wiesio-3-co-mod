@@ -36,6 +36,9 @@ What works in the code today:
   your microphone picks up to every member of the session (the game shows a notice at every session change), and
   recording only runs while the game window has focus and no menu is open (loopback, a test mode, records without
   focus and sends nothing). Voice is encrypted end to end like the rest; the relay can see who talks and when.
+- Finding each other (M10, in development): partners are a blue dot on the minimap and a pin on the world map; a party
+  panel (off by default) lists their health, distance or area and connection; **Travel to** a partner from the Co-op
+  page, in the same world or another one, without the autosave of fast travel.
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 

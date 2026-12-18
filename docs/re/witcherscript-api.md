@@ -169,7 +169,23 @@ HUD text (screenshots):
 - UNKNOWN: a one-liner (`CR4HudModuleOneliners.OnCreateOneliner(puppet, text, id)`) over the puppet: the module was
   found, the puppet was off screen in the screenshots.
 
-Travel (not reached: the run stopped at the world map). Facts from the scripts (VERIFIED in the scripts, UNKNOWN in
+Script compile (VERIFIED 2026-12-19, T246, two `compile` runs): inside `@wrapMethod(CR4GuiManager) function
+ShowNotification(...)`, reading or writing fields we added to `CR4Game` as `theGame.w3cField` fails the script compile
+(the game disables the mod, no message); the same wrap calling an `@addMethod(CR4Game)` method that touches those
+fields compiles. `theGame.<added field>` from `CR4Player` methods compiles (w3c_test.ws), so the cause is UNKNOWN beyond
+this wrap; in a wrap of a GUI class, call a method.
+
+Travel (VERIFIED 2026-12-19, T247/T248, scenarios `travel_peer`, `travel_world`):
+- Same world: `FadeOutAsync(0)`, `TeleportWithRotation(peer STATE position)`, 1 s later
+  `GetWorld().NavigationFindSafeSpot(target, 0.5, 5.0, spot)` succeeds (0.1 m from a target on the ground 25 m away),
+  `TeleportWithRotation(spot)`, `FadeInAsync(1.0)`.
+- Another world: `ScheduleWorldChangeToPosition(GetWorldPathFromAreaType('AN_NMLandNovigrad'), pos, rot)` from White
+  Orchard puts the player exactly at `pos` (0.0 m) when `pos` is on the ground; no save is written (user saves
+  unchanged) and the plugin keeps the membership (same player id, no `rejoin:`). A `pos` in the air (z 196.85 at
+  Velen's default spawn 54.85, -5.46, where the ground is at z 11) is accepted: the player falls to the ground, and
+  `NavigationFindSafeSpot` round the airborne target fails for 15 s.
+
+Earlier (spike S2, not reached: the run stopped at the world map). Facts from the scripts (VERIFIED in the scripts, UNKNOWN in
 the game for M10): same area `TeleportWithRotation` behind `FadeOutAsync(0)` / `FadeInAsync` like
 `OnTeleportPlayerToPlayableArea` (`r4Player.ws:15913`); a free spot `GetWorld().NavigationFindSafeSpot(pos, r, search,
 out spot)`; gate candidates `IsActionAllowed(EIAB_FastTravel)` (and `EIAB_FastTravelGlobal` for another world),
