@@ -203,7 +203,7 @@ with cooldowns per effect. They come after signs and bombs are played on two mac
   - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts (Aard, Igni, Yrden from 2 m, Axii; Yrden from 4 m and Quen claim nothing) and a HIT with
     the slowdown effect (buff on, off after 3 s); its claims carry the sign
     in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
-- Bombs (section 9). Unit: the sign values 5..10 in op 6 and op 7, good and bad. Game:
+- Bombs (section 9). Unit: the sign values 5..10 in op 6, good and bad. Game:
   - `duel_bomb_host`: the game is the host and the victim. The fakeclient sends actions of kinds 1, 2 and 3 in turn and
     claims bomb hits after them: a bomb claim for a sword action is `no-swing`; Grapeshot, Dancing Star, Northern Wind and
     Devil's Puffball are accepted with the effects stagger, fire, slowdown and none; the game applies the first three.
@@ -312,13 +312,15 @@ The levels of a bomb share its sign. The effects are those of section 8 (same vi
 
 **Host.** The host matches the claim to the attacker's action of kind 3 within 4 s (a bomb explodes within about 1 s of
 the release, and the claim follows the blast). It checks reach from the attacker's STATE: 25 m of throw, 5 m of blast and
-2 m for both moving, 32 m in all, no facing check (a bomb flies where it is thrown). A bomb is one point, like a sword or
+2 m for both moving, 32 m in all, measured in 3D with no separate height cap (a bomb is thrown from a ledge or down a
+slope), and no facing check (a bomb flies where it is thrown). A bomb is one point, like a sword or
 a sign hit. The pace of section 8 applies: 0.5 s per attacker, and 1 s between two sign or bomb hits (bombs share the
 gap with signs). The noted actions are a ring of 8 per attacker. The effect and the tenth point are as in section 8.
 
 **Not covered.**
-- Deep water: vanilla drops a bomb that lands in deep water, and the private flag `isInDeepWater` is not read, so such a
-  bomb can still claim.
+- Water: vanilla drops a bomb that lands in deep water, or in water when the bomb has `noLoopEffectIfHitWater`
+  (`petard.ws:584`). Its flags are private and `stopCollisions` is set before the call (`StopFlying`), so the wrap cannot
+  tell, and such a bomb can still claim.
 - The thrower's own bomb hurts the thrower as in vanilla; not verified (D11).
 - Real input throws (aim, hold, the throw delay), cluster bombs and the other bomb types are D11
   (`docs/release-testing.md`). The ranges are measured for Grapeshot and Dancing Star only (4.3e).

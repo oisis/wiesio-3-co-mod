@@ -1026,6 +1026,7 @@ function W3CDuelJudge(from : int, victim : int, j : int, sign : int) : void
 	var swing : Vector;
 	var there : Vector;
 	var line : string;
+	var far : bool;
 
 	now = GetEngineTimeAsSeconds();
 	w3cDuelSwUsed[j] = true;
@@ -1046,8 +1047,11 @@ function W3CDuelJudge(from : int, victim : int, j : int, sign : int) : void
 		reach = W3CDuelSignReach(sign, false) + 2.0;  // as a swing's: plus 2 m for both moving; no facing check, the caster turns during the cast
 	swing = w3cDuelSwPos[j];
 	there = W3CDuelPos(victim);
-	if (w3cDuelSwArea[j] == 0 || w3cDuelSwArea[j] != W3CDuelArea(victim) || VecDistance2D(swing, there) > reach
-		|| AbsF(swing.Z - there.Z) > W3CDuelHostHeight())
+	if (sign >= 5)  // a bomb flies from a ledge or down a slope: its reach is in 3D, no height cap
+		far = VecDistance(swing, there) > reach;
+	else
+		far = VecDistance2D(swing, there) > reach || AbsF(swing.Z - there.Z) > W3CDuelHostHeight();
+	if (w3cDuelSwArea[j] == 0 || w3cDuelSwArea[j] != W3CDuelArea(victim) || far)
 	{
 		W3CDuelRefuse(line + "reach");
 		return;
@@ -1776,7 +1780,7 @@ function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range
 	cnt = w3cBombPending - 1;
 	now = theGame.GetEngineTimeAsSeconds();
 	opp = theGame.W3CDuelOpponent();
-	if (opp == 0 || cnt < 0 || now - w3cBombAt > W3CDuelBombWindow())
+	if (opp == 0 || cnt < 0 || now - w3cBombAt > W3CDuelBombWindow() || now < w3cBombAt)
 	{
 		w3cBombPending = 0;
 		return;
@@ -1814,7 +1818,8 @@ function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range
 }
 
 // petard.ws:571. Our own bomb in a duel: its kind and blast, handed to the player (a parent of cluster bombs blows nothing).
-// The deep-water drop (isInDeepWater, private) is not read: a bomb lost in deep water may still claim.
+// Vanilla's water drop (petard.ws:584: isInWater and isInDeepWater are private, stopCollisions is set before the call by
+// StopFlying) cannot be read: a bomb lost in water may still claim.
 @wrapMethod(W3Petard)
 function ProcessEffect(optional explosionPosition : Vector, optional collidedTarget : CGameplayEntity)
 {
