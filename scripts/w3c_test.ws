@@ -4607,7 +4607,7 @@ function W3CTestDuelSignHost(points : int, refused : int, scenario : string) : b
 			return false;
 		}
 		if (w3cDuelTestStep != points)
-			return W3CTestGhostFail("the duel ended without our having " + IntToString(points) + " points left (four accepted hits)");
+			return W3CTestGhostFail("the duel ended without our having " + IntToString(points) + " points left");
 		w3cMobTestPhase = 4;
 		w3cTestTime = 0.0;
 		return false;
@@ -5016,9 +5016,9 @@ function W3CTestDuelBombAttack() : bool
 	return true;
 }
 
-// duel_bolt_attack: the orbiter is the host (player 1, EARLY): 80 s its start, 170 the end (no winner). From the start we
+// duel_bolt_attack: the orbiter is the host (player 1, EARLY): 80 s its start, 200 the end (no winner). From the start we
 // shoot its puppet (docs/re 4.3f: a scripted shot hit 1 of 10): placed 4 m from where the puppet will be in 1 s (its
-// velocity, w3cPuppetVel), on the line from there to us and facing it, 0.5 s to settle, equip the crossbow once, select it,
+// velocity, w3cPuppetVel), on the line from there to us and facing it, 0.5 s to settle, equip the crossbow, select it,
 // aim, press, release 0.5 s later, the verdict 3.5 s after the release. Again until a bolt claimed (pending taken; a
 // miss calls nothing, so the pending stays; at most 10 shots). INFO bolt <step> <claimed|missed|none>. One shot is one
 // action. The harness reads the claims and the orbiter's EVENTs.

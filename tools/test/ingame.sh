@@ -258,8 +258,8 @@ case $SCENARIO in
     # no-swing); 44.1 for action 176 (kind 3: accepted, 9 left, no effect), 50.1 for action 200 (8 left); 56 the orbiter forfeits.
     duel_bolt_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 0 --attack-every 0.25
         --duel-at 12 1 1 0 --duel-at 39.1 6 1 2972 --duel-at 44.1 6 1 2992 --duel-at 50.1 6 1 3016 --duel-at 56 5 1 0 --seconds 400) ;;
-    # T228: the orbiter is the host (player 1, EARLY): it starts at 80 s and ends the duel at 170 (distance), time for up to 10
-    # shots at its puppet (slow orbit: 0.1 m/s) from 4 m until a bolt claims
+    # T228: the orbiter is the host (player 1, EARLY): it starts at 80 s and ends the duel at 200 (distance), time for up to 10
+    # shots at its puppet (slow orbit: 0.05) from 4 m until a bolt claims
     duel_bolt_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.05 --follow --world 43200 1
         --duel-at 80 3 1 0 --duel-at 200 4 0 5 --seconds 86400) ;;
     # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
