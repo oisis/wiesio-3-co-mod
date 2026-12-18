@@ -698,9 +698,19 @@ int net_send_event(int to, int kind, int a, int b, int c)
         return 0;
     const uint32_t arg[3] = {(uint32_t)a, (uint32_t)b, (uint32_t)c};
     AcquireSRWLockExclusive(&lock);
-    int queued = session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+    int key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
-    return queued;
+    return key;
+}
+
+int net_event_key(int id)
+{
+    if (id < 1 || id > W3C_MAX_PLAYERS)
+        return 0;
+    AcquireSRWLockShared(&lock);
+    int key = (int)session_event_key(&session, id);
+    ReleaseSRWLockShared(&lock);
+    return key;
 }
 
 /* Script thread only: the event net_next_event popped, so its fields stay together. */

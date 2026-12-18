@@ -934,7 +934,7 @@ int main(void)
         const uint32_t zero_mob_first[3] = {0, 6, 7};
         const uint32_t ack_args[3] = {0, 0, 0}; /* a valid ACK body */
         assert(session_event_send(&s, 3, W3C_EVENT_ACK, ack_args, 1) == 0); /* an ACK is the channel's own */
-        assert(session_event_send(&s, 3, W3C_EVENT_DUEL + 1, arg, 1) == 0); /* unknown kind */
+        assert(session_event_send(&s, 3, W3C_EVENT_GOLD + 1, arg, 1) == 0); /* unknown kind */
         const uint32_t duel_bad[3] = {W3C_DUEL_HIT, 2, W3C_DUEL_POINTS};
         assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel_bad, 1) == 0);
         const uint32_t quest_inactive[3] = {5, 6, 0};
@@ -950,16 +950,16 @@ int main(void)
         assert(session_event_send(&s, 4, W3C_EVENT_HIT, arg, 1) == 0);      /* not present */
         assert(session_event_send(&s, 9, W3C_EVENT_HIT, arg, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1 + W3C_PEER_TIMEOUT_MS + 1) == 0); /* not alive */
-        assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, effect, 1) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, effect, 1) != 0);
         const uint32_t nest[3] = {0xA9330891u, 0, 0};
-        assert(session_event_send(&s, 3, W3C_EVENT_NEST, nest, 1) == 1);
-        assert(session_event_send(&s, 3, W3C_EVENT_MOBHIT, arg, 1) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_NEST, nest, 1) != 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_MOBHIT, arg, 1) != 0);
         const uint32_t quest[3] = {1077, 0, 2};
-        assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest, 1) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest, 1) != 0);
         const uint32_t duel[3] = {W3C_DUEL_CLAIM, 3, 255};
-        assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel, 1) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel, 1) != 0);
         for (int i = 5; i < W3C_REL_WINDOW; i++)
-            assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 1);
+            assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) != 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
         assert(out.arg[2] == W3C_EFFECT_BURNING);
@@ -1019,12 +1019,35 @@ int main(void)
         assert(s.rel.peer[3].base == 1 && s.rel.peer[3].next == 1 && s.rel.peer[3].expect == 1);
         s.own_echo = OWN_ECHO;
         assert(event_peer(&s, 3) != NULL && session_take_event_drops(&s) == 0); /* nothing in flight to drop */
+
+        /* the stream key: 0 without a stream, changes with either half, kept across a LEAVE mark */
+        {
+            uint32_t key = session_event_key(&s, 3), saved_instance = w3c_get_u32(s.peers[3].chan.instance);
+            assert(key != 0 && key == (OWN_ECHO ^ saved_instance));
+            s.own_echo = OWN_ECHO + 1;
+            assert(session_event_key(&s, 3) != key);
+            s.own_echo = 0;
+            assert(session_event_key(&s, 3) == 0);
+            s.own_echo = OWN_ECHO;
+            s.peers[3].chan.instance[0] ^= 1;
+            assert(session_event_key(&s, 3) != key && session_event_key(&s, 3) != 0);
+            s.peers[3].chan.instance[0] ^= 1;
+            s.peers[3].left = 1;
+            assert(session_event_key(&s, 3) == key);
+            s.peers[3].left = 0;
+            s.peers[3].chan.bound = 0;
+            assert(session_event_key(&s, 3) == 0);
+            s.peers[3].chan.bound = 1;
+            s.status = W3C_JOINING;
+            assert(session_event_key(&s, 3) == 0);
+            s.status = W3C_JOINED;
+        }
         feed(&s, gen_pkt(W3C_STATE, 3, 40, 7), 4 + W3C_PONG_TIMEOUT_MS);
         assert(session_peer_alive(&s, 3, 4 + W3C_PONG_TIMEOUT_MS));
-        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 4 + W3C_PONG_TIMEOUT_MS) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 4 + W3C_PONG_TIMEOUT_MS) == session_event_key(&s, 3) && session_event_key(&s, 3) != 0);
         feed(&s, gen_pkt(W3C_STATE, 3, 1, 8), 5 + W3C_PONG_TIMEOUT_MS); /* a new member: another prefix */
         assert(s.peers[3].chan.bound && w3c_get_u32(s.peers[3].chan.instance) != peer_prefix);
-        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 5 + W3C_PONG_TIMEOUT_MS) == 1);
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 5 + W3C_PONG_TIMEOUT_MS) != 0);
         assert(session_take_event_drops(&s) == 1 && s.rel.peer[3].base == 1 && s.rel.peer[3].next == 2);
         assert(session_event_poll(&s, &last, 5 + W3C_PONG_TIMEOUT_MS, &out) == 3 && out.seq == 1 &&
                out.echo == w3c_get_u32(s.peers[3].chan.instance));

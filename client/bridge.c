@@ -135,7 +135,7 @@ static void native_mob_f(void *ctx, void *frame, void *result)
     return_float(frame, result, net_mob_f(slot, i, field));
 }
 
-/* W3C_SendEvent(to, kind, a, b, c: int): int, 1 queued, 0 not */
+/* W3C_SendEvent(to, kind, a, b, c: int): int, the stream key (not 0) when queued, 0 when not */
 static void native_send_event(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -145,6 +145,13 @@ static void native_send_event(void *ctx, void *frame, void *result)
     int b = read_int_parameter(frame);
     int c = read_int_parameter(frame);
     return_int(frame, result, net_send_event(to, kind, a, b, c));
+}
+
+/* W3C_EventKey(id: int): int, the key of the stream with player id (0 = none); a changed key means the events in flight are gone */
+static void native_event_key(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_event_key(read_int_parameter(frame)));
 }
 
 /* W3C_NextEvent(): int, the kind of the next received event (0 = none); captures it for W3C_EventField */
@@ -312,6 +319,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_MobInt", native_mob_int},
         {"W3C_MobF", native_mob_f},
         {"W3C_SendEvent", native_send_event},
+        {"W3C_EventKey", native_event_key},
         {"W3C_NextEvent", native_next_event},
         {"W3C_EventField", native_event_field},
         {"W3C_Status", native_status},
