@@ -1001,7 +1001,7 @@ int main(void)
         assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest_inactive, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_MOBHIT, zero_mob_first, 1) == 0); /* as HIT: mob 0 is invalid */
         assert(session_event_send(&s, 3, W3C_EVENT_NEST, arg, 1) == 0); /* a NEST carries its encounter only */
-        const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_COUNT}, no_effect[3] = {5, 6, 0}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
+        const uint32_t bad_effect[3] = {5, 6, W3C_EFFECT_SLOWDOWN}, no_effect[3] = {5, 6, 0}, effect[3] = {5, 6, W3C_EFFECT_BURNING};
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, bad_effect, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_EFFECT, no_effect, 1) == 0);
         const uint32_t zero_mob[3] = {0, 6, 7};

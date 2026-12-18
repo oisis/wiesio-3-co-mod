@@ -115,6 +115,9 @@ failure here becomes a fix in the next sprint.
     staggers the other, Igni shows fire for about 2 s without taking health; an Aard tap from 7 m or with the other
     behind you takes nothing (record the farthest Aard and the widest angle that still hit: the Aard values are guesses,
     `docs/m7-design.md` section 8);
+  - Yrden (tap) with the other player 2 m away and Axii (tap) at the other player from 4 m: each counts one point; Yrden
+    slows the other for about 2 s, Axii staggers; Yrden with the other 4 m away and Axii from 7 m take nothing; a Quen
+    of the victim does not stop the point; Yrden and Axii held (alternate) take nothing;
   - open the Options Co-op page during a duel for under 10 s and turn on Duel to forfeit: the duel ends by forfeit and no new
     challenge follows when the menu closes (a visit over 10 s ends it as `quiet`, no winner);
   - open Options for over 10 s during a duel: it ends (`quiet`, no winner); close the menu and turn Duel on at once: no new

@@ -79,18 +79,21 @@ function W3CDuelSignGap() : float
 }
 
 // Signs on the wire (CLAIM arg 2 = counter | sign * 256, HIT arg 2 = points left | effect * 256): sign 0 sword, 1 Aard,
-// 2 Igni; the effect is a shared/protocol.h w3c_effect code, 0 none, 2 burning, 5 stagger.
+// 2 Igni, 3 Yrden, 4 Axii; the effect is a shared/protocol.h w3c_effect code, 0 none, 2 burning, 5 stagger, 6 slowdown.
 function W3CDuelSignEffect(sign : int) : int
 {
-	if (sign == 1)
+	if (sign == 1 || sign == 4)
 		return 5;
 	if (sign == 2)
 		return 2;
+	if (sign == 3)
+		return 6;
 	return 0;
 }
 
 // How far the sign reaches from the caster (vanilla's aspects, docs/re 4.3c; Aard's are the owner's numbers): the Aard
-// alternate is a sphere.
+// alternate is a sphere. Yrden's is its range cap and Axii's the live W3AxiiEntity distance (docs/re 4.3d); the host cannot
+// know the attacker's Yrden skills, so it takes the cap.
 function W3CDuelSignReach(sign : int, alt : bool) : float
 {
 	if (sign == 1 && alt)
@@ -103,7 +106,7 @@ function W3CDuelSignReach(sign : int, alt : bool) : float
 // Half the angle (degrees) the target may be off our heading; 180 = no facing check (the Aard sphere).
 function W3CDuelSignHalfCone(sign : int, alt : bool) : float
 {
-	if (sign == 1 && alt)
+	if (sign == 3 || (sign == 1 && alt))  // Yrden's trap lies at the caster: no cone
 		return 180.0;
 	if (sign == 2 && alt)
 		return 11.25;
@@ -303,7 +306,7 @@ function W3CDuelSize() : void
 	w3cDuelHitAt.Resize(6);
 	w3cDuelPackAt.Resize(6);
 	w3cDuelSignAt.Resize(6);
-	w3cDuelEffectAt.Resize(6);
+	w3cDuelEffectAt.Resize(7);  // indexed by W3CMobEffectGroup(code): codes 1..6, so 7 slots
 	w3cDuelSwingSeq.Resize(6);
 	w3cDuelSwNext.Resize(6);
 	w3cDuelSwCnt.Resize(24);
@@ -947,7 +950,7 @@ function W3CDuelClaim(from : int, victim : int, packed : int) : void
 		W3CDuelRefuse(line + "no-duel");
 		return;
 	}
-	if (sign > 2)
+	if (sign > 4)
 	{
 		W3CDuelRefuse(line + "no-swing");
 		return;
@@ -1184,6 +1187,7 @@ function W3CDuelBegin(opp : int) : void
 	w3cDuelOpp = opp;
 	w3cDuelEffectAt[1] = 0.0;
 	w3cDuelEffectAt[2] = 0.0;
+	w3cDuelEffectAt[6] = 0.0;
 	thePlayer.W3CDuelSignForget();  // a sign pressed before the duel claims nothing in it
 	W3CDuelPending();
 	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
@@ -1247,18 +1251,20 @@ function W3CDuelApplyHit(attacker : int, packed : int) : void
 		W3CDuelEffect(effect);
 }
 
-// The effect of a sign hit on us (docs/re 4.3c): codes of shared/protocol.h w3c_effect, 2 burning and 5 stagger only. One
-// effect group per W3CMobEffectCooldown(), as the monsters' (T121). Stagger is vanilla's buff, which costs no health; fire
-// is the FX alone (no burning buff), stopped by W3CDuelFireTick.
+// The effect of a sign hit on us (docs/re 4.3c, 4.3d): codes of shared/protocol.h w3c_effect, 2 burning, 5 stagger and 6
+// slowdown only. One effect group per W3CMobEffectCooldown(), as the monsters' (T121). Stagger is vanilla's buff, which
+// costs no health; fire is the FX alone (no burning buff), stopped by W3CDuelFireTick; slowdown is EET_SlowdownFrost for 2 s
+// (no health cost), removed with the duel by W3CDuelFireTick.
 @addMethod(CR4Game)
 function W3CDuelEffect(code : int) : void
 {
 	var group : int;
 	var now : float;
 	var result : EEffectInteract;
+	var params : SCustomEffectParams;
 	var outcome : string;
 
-	if (code != 2 && code != 5)
+	if (code != 2 && code != 5 && code != 6)
 	{
 		LogChannel('W3C', "W3C duel effect " + IntToString(code) + " unknown");
 		return;
@@ -1277,6 +1283,16 @@ function W3CDuelEffect(code : int) : void
 		if (!EffectInteractionSuccessfull(result))  // effectTypes.ws:109
 			outcome = "denied";
 	}
+	else if (code == 6)
+	{
+		params.effectType = EET_SlowdownFrost;  // effectTypes.ws:187
+		params.creator = thePlayer;
+		params.sourceName = "w3c_duel";
+		params.duration = 2.0;
+		result = thePlayer.AddEffectCustom(params);  // actor.ws:3900, SCustomEffectParams effectTypes.ws:9
+		if (!EffectInteractionSuccessfull(result))
+			outcome = "denied";
+	}
 	else if (!thePlayer.IsEffectActive('critical_burning'))  // entity.ws:270; a real fire's FX is not ours to stop
 	{
 		thePlayer.PlayEffect('critical_burning');  // entity.ws:261
@@ -1287,7 +1303,8 @@ function W3CDuelEffect(code : int) : void
 	LogChannel('W3C', "W3C duel effect " + IntToString(code) + " " + outcome);
 }
 
-// The fire of a duel Igni hit ends after 2 s, or with the duel: nothing else stops it (docs/re 4.3c).
+// The fire of a duel Igni hit ends after 2 s, or with the duel: nothing else stops it (docs/re 4.3c). A duel Yrden's
+// slowdown ends by itself after 2 s; a duel's end removes it at once.
 @addMethod(CR4Game)
 function W3CDuelFireTick(now : float, force : bool) : void
 {
@@ -1296,6 +1313,8 @@ function W3CDuelFireTick(now : float, force : bool) : void
 		thePlayer.StopEffect('critical_burning');  // entity.ws:263
 		w3cDuelFireStopAt = 0.0;
 	}
+	if (force)
+		thePlayer.RemoveBuff(EET_SlowdownFrost, true, "w3c_duel");  // actor.ws:3924; a no-op without that buff
 }
 
 // op 4: the duel ends, or the pending challenge does.
@@ -1563,7 +1582,7 @@ function W3CDuelOwnSwing() : void
 }
 
 // A sign we cast (OnSignCastPerformed, vanilla playerWitcher.ws:9557; our press, W3CActionNote(2), noted the counter): in
-// a duel, does an Aard or Igni reach the opponent's puppet? Same decision as a swing's, with the sign's own reach and cone.
+// a duel, does an Aard, Igni, Yrden or Axii reach the opponent's puppet? Same decision as a swing's, with the sign's own reach and cone.
 @wrapMethod(W3PlayerWitcher)
 function OnSignCastPerformed(signType : ESignType, isAlternate : bool)
 {
@@ -1583,7 +1602,9 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 	var dist : float;
 	var dz : float;
 	var angle : float;
+	var reach : float;
 	var why : string;
+	var axii : W3AxiiEntity;
 
 	cnt = w3cSignPending - 1;
 	w3cSignPending = 0;  // one claim per press: the fallback throw's second call of the same cast finds nothing
@@ -1594,6 +1615,10 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 		sign = 1;
 	else if (signType == ST_Igni)
 		sign = 2;
+	else if (signType == ST_Yrden && !alt)  // the alternate Yrden places its trap after the channel, past the claim window
+		sign = 3;
+	else if (signType == ST_Axii && !alt)
+		sign = 4;
 	else
 		return;
 	puppet = W3CDuelPuppet(opp);
@@ -1608,12 +1633,19 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 	dz = AbsF(mine.Z - theirs.Z);
 	angle = AbsF(AngleDistance(GetHeading(), VecHeading(theirs - mine)));
 	why = "";
-	if (dist > W3CDuelSignReach(sign, alt) || dz > W3CDuelHostHeight())
+	reach = W3CDuelSignReach(sign, alt);
+	if (sign == 3)  // the trap lies at the caster: its range, capped as the host's
+		reach = MinF(W3CDuelYrdenRange(), reach);
+	if (sign == 4)
+		axii = (W3AxiiEntity)GetWitcherPlayer().GetSignEntity(ST_Axii);  // playerWitcher.ws:2246
+	if (dist > reach || dz > W3CDuelHostHeight())
 		why = "reach";
 	else if (angle > W3CDuelSignHalfCone(sign, alt))
 		why = "facing";
 	else if (!W3CMobLineClear(mine, theirs))
 		why = "line";
+	else if (sign == 4 && axii && !axii.W3CAxiiHas(puppet))  // vanilla's Axii affects only the targets it picked. A real cast
+		why = "target";  // has its entity at the hook (docs/re 4.3d); only duel_sign_attack's simulated hook has none
 	if (why != "")
 	{
 		theGame.W3CDuelRefuse("W3C duel sign " + IntToString(cnt) + " missed " + why + ": dist "
@@ -1621,6 +1653,38 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 		return;
 	}
 	theGame.W3CDuelOwnClaim(opp, cnt, sign);
+}
+
+// Yrden's trap range as vanilla computes it (yrdenEntity.ws:146-153, 962-973): the sign's range, times the skill s42's
+// modifier, times the Gryphon set's trigger scale.
+@addMethod(CR4Player)
+function W3CDuelYrdenRange() : float
+{
+	var range : float;
+	var attr : SAbilityAttributeValue;
+	var min : SAbilityAttributeValue;
+	var max : SAbilityAttributeValue;
+
+	range = CalculateAttributeValue(GetSkillAttributeValue(S_Magic_3, 'range', false, true));  // r4Player.ws:12151
+	if (CanUseSkill(S_Magic_s42))  // r4Player.ws:12201
+	{
+		attr = GetSkillAttributeValue(S_Magic_s42, 'range', false, true);
+		range *= 1 + attr.valueMultiplicative * GetSkillLevel(S_Magic_s42);  // r4Player.ws:12029
+	}
+	if (GetWitcherPlayer().IsSetBonusActive(EISB_Gryphon_2))  // playerWitcher.ws:10958
+	{
+		theGame.GetDefinitionsManager().GetAbilityAttributeValue('GryphonSetBonusYrdenEffect', 'trigger_scale', min, max);  // definitionsManager.ws:214
+		if (min.valueAdditive > 0.0)  // a missing definition must not shrink the trap to nothing
+			range *= min.valueAdditive;
+	}
+	return range;
+}
+
+// Is npc one of the targets this Axii picked (axiiEntity.ws:21, 169-220; the hook fires in its OnEnded, :386)?
+@addMethod(W3AxiiEntity)
+function W3CAxiiHas(npc : CActor) : bool
+{
+	return targets.Contains(npc);
 }
 
 @addMethod(CR4Player)

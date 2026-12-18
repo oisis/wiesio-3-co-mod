@@ -10,7 +10,7 @@ Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds o
 - Losing a duel is a knock-out (the M4 `Unconscious` state): the loser gets up again. No death, no loot, no XP, no
   reputation. Health goes back at the end to what it was at the start, and no save is made from the start until that
   is done, so nothing of the duel reaches either save.
-- Melee and two signs, Aard and Igni: the player's light and heavy attacks, with a sword or with fists (our action
+- Melee and four signs, Aard, Igni, Yrden and Axii (not Quen, section 8): the player's light and heavy attacks, with a sword or with fists (our action
   kind 1, `scripts/w3c_action.ws`), and sign casts (action kind 2, section 8). Bombs and crossbows come later
   (section 5).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
@@ -75,8 +75,8 @@ One new EVENT kind DUEL (reliable, three ints):
 | 8 cancel | challenger → host | the challenged player | 0 |
 
 - `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
-  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni) in bits 8.. with
-  nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING` or `W3C_EFFECT_STAGGER` of `enum w3c_effect`) with
+  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni, 3 Yrden, 4 Axii) in bits 8.. with
+  nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING`, `W3C_EFFECT_STAGGER` or `W3C_EFFECT_SLOWDOWN` of `enum w3c_effect`) with
   nothing above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
   (`knockout`) only, no op 7.
 - A game takes ops 1, 3, 4 and 7 only from the current authority, and op 7 only for its current opponent; anything else
@@ -153,8 +153,8 @@ One new EVENT kind DUEL (reliable, three ints):
 
 ## 5. Signs in, bombs and bolts later
 
-Aard and Igni are in (section 8). A sign's effect on the victim is only the part we can show without the game's
-damage: a stagger, or a fire effect (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
+Aard, Igni, Yrden and Axii are in (section 8). A sign's effect on the victim is only the part we can show without the
+game's damage: a stagger, a fire effect or a 2 s slowdown (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
 victim are game-made: the host would have to rebuild each from a kind code, as M4 did for monsters in T110 and T121
 with cooldowns per effect. They come after signs are played on two machines, on the same two packing fields.
 
@@ -197,23 +197,25 @@ with cooldowns per effect. They come after signs are played on two machines, on 
 - Signs (section 8). Unit: the packing of op 6 and op 7, good and bad (a sign or an effect out of range, bits above,
   the sword's values unchanged). Game, with scripted casts (one real Igni per run, then direct `OnSignCastPerformed`
   calls, `docs/re/witcherscript-api.md` section 4.3c):
-  - `duel_sign_host`: the game is the host and the victim. The fakeclient claims sign hits (Aard, Igni) after its
-    sign actions: accepted ones with op 7 carrying the effect, a claim with no sign action of the same kind
-    (`no-swing`), a second sign hit within 1 s (`rate`), `reach`; the game applies the stagger and the fire effect.
-  - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts; its claims carry the sign
+  - `duel_sign_host`: the game is the host and the victim. The fakeclient claims sign hits (Aard, Igni, Yrden, Axii) after its
+    sign actions: accepted ones with the effect (stagger, fire, slowdown, stagger), a claim with no sign action of the same kind
+    (`no-swing`), a second sign hit within 1 s (`rate`), `reach`; the game applies the stagger, fire and slowdown effects.
+  - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts (Aard, Igni, Yrden from 2 m, Axii; Yrden from 4 m and Quen claim nothing) and a HIT with
+    the slowdown effect (buff on, off after 3 s); its claims carry the sign
     in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.
 
-## 8. Signs (Aard and Igni)
+## 8. Signs (Aard, Igni, Yrden, Axii; not Quen)
 
-Facts: `docs/re/witcherscript-api.md` sections 4.3b and 4.3c.
+Facts: `docs/re/witcherscript-api.md` sections 4.3b, 4.3c and 4.3d.
 
 **Attacker.** The attacker's game claims a sign hit as it claims a swing (section 2), from
-`W3PlayerWitcher.OnSignCastPerformed`, for Aard or Igni, during a duel, and only for a cast our action hook
+`W3PlayerWitcher.OnSignCastPerformed`, for Aard, Igni, Yrden or Axii, during a duel, and only for a cast our action hook
 `W3CActionNote(2)` noted: one claim per action counter, so the second fallback call for the same cast is ignored. It
 checks the opponent's puppet by script: 2D distance, height at most 2 m, angle within half the cone, a clear line
 (`W3CMobLineClear`). The Aard alternate cast is a sphere: no angle. It sends op 6 with arg 3 = counter (bits 0..7) |
-sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2 }`.
+sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2, YRDEN = 3, AXII = 4 }`. Axii also needs the opponent's puppet among the
+targets of the live `W3AxiiEntity` (vanilla affects only those, `axiiEntity.ws:169-220`); the claim is refused `target` otherwise.
 
 | Cast | Reach | Cone | Status |
 |---|---|---|---|
@@ -221,6 +223,8 @@ sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2 }`.
 | Igni channel | 5 m | 22.5 degrees (+-11.25) | one claim, at the channel start only |
 | Aard | 6 m | +-30 degrees | UNKNOWN: no scripted Aard cast (4.3c), D11 checks it |
 | Aard sphere | 4 m | none | UNKNOWN, as above |
+| Yrden | the trap's range (vanilla `range` of `S_Magic_3`, 2.70 m measured, times the `S_Magic_s42` and Gryphon set modifiers), at most 5 m, round the caster | none | 4.3d; normal cast only |
+| Axii | 5 m (the live entity's `distance`) | +-30 degrees | 4.3d; normal cast only |
 
 The values are conservative: they miss rather than hit.
 
@@ -229,10 +233,12 @@ within 1 s for a sword and 2 s for a sign (press to perform measured 0.46 s). It
 sign's reach plus 2 m, no facing check, because the STATE heading is from before the cast turns the caster
 (`playerWitcher.ws:7230`). The existing limit of 0.5 s per attacker applies, plus 1 s between two sign hits. A sign hit
 is one point, like a sword hit. The host sends op 7 with arg 3 = points left (bits 0..7) | effect << 8, the effect
-from `enum w3c_effect`: Aard 5 (stagger), Igni 2 (burning), sword 0. The tenth point sends op 4 only, as before.
+from `enum w3c_effect`: Aard 5 (stagger), Igni 2 (burning), Yrden 6 (slowdown, protocol 25), Axii 5, sword 0. The host
+checks Yrden and Axii against 5 m + 2 m: it cannot know the attacker's skills. The tenth point sends op 4 only, as before.
 
 **Victim.** It applies the effect only from op 7 of the authority for its own duel (section 3):
 - stagger: `AddEffectDefault(EET_Stagger)`, VERIFIED to cost no health;
+- slowdown: `EET_SlowdownFrost` for 2 s (animation speed only, no health, 4.3d), removed at the duel's end;
 - burning: the fire effect only, `PlayEffect('critical_burning')` and its own `StopEffect` after 2 s. No `EET_Burning`
   buff: its damage over time takes real health;
 - 3 s cooldown per effect group;
@@ -242,6 +248,11 @@ Rule 6 holds: no client decides a hit against itself, and the host does not deci
 are its claims, checked by the host as for melee).
 
 **Decisions.**
+- Quen counts for nothing: a shield would be the victim's game deciding that a hit against it is absorbed (rule 6), and
+  the STATE tells the host only that a sign was cast, not which (section 2: Quen does not apply).
+- Yrden and Axii count only as normal casts: the alternate Yrden places its trap after the channel, and the alternate
+  Axii ends with it, both later than the host's 2 s window.
+- Axii staggers rather than confuses: `W3ConfuseEffect` blocks attacks, dodges and signs, which would give free points.
 - Aard staggers, it does not knock down: a knockdown of 2-3 s would give 3-4 free sword points.
 - Igni is fire effect only: the burning damage takes real health and could end a duel by `down`.
 - No new op: the same packing and one code path for sword and sign.
@@ -255,4 +266,9 @@ are its claims, checked by the host as for melee).
   The knock-out still takes ten accepted hits, about 5 s at the earliest, as for melee. This is the trust model of
   `docs/protocol-security.md` (a member's claims are checked for possibility, not proven); the host's own checks are
   what limits a cheat.
+- Yrden and Axii: the host checks 5 m + 2 m = 7 m from any side, as it cannot know the attacker's skills. The attacker's
+  game caps Yrden's range (its own `S_Magic_s42` skill and the Gryphon set change it, 4.3d) at 5 m.
+- Axii shares the 3 s stagger cooldown with Aard.
+- Axii counts only when the opponent is vanilla's own target of that cast (the attacker's script checks the entity's
+  target list); the host cannot check it.
 - The Aard values are guesses until D11.
