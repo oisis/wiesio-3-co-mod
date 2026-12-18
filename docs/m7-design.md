@@ -10,8 +10,9 @@ Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds o
 - Losing a duel is a knock-out (the M4 `Unconscious` state): the loser gets up again. No death, no loot, no XP, no
   reputation. Health goes back at the end to what it was at the start, and no save is made from the start until that
   is done, so nothing of the duel reaches either save.
-- Melee only: the player's light and heavy attacks, with a sword or with fists (our action kind 1,
-  `scripts/w3c_action.ws`). Signs, bombs and crossbows come later (section 5).
+- Melee and two signs, Aard and Igni: the player's light and heavy attacks, with a sword or with fists (our action
+  kind 1, `scripts/w3c_action.ws`), and sign casts (action kind 2, section 8). Bombs and crossbows come later
+  (section 5).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
   section 4).
 
@@ -69,12 +70,14 @@ One new EVENT kind DUEL (reliable, three ints):
 | 3 start | host → both | the opponent | 0 |
 | 4 end | host → each player the challenge or duel concerned | the winner, 0 none | the reason |
 | 5 forfeit | player → host | the opponent | 0 |
-| 6 hit claim | attacker → host | the victim | the swing's counter value |
-| 7 hit | host → victim | the attacker | the victim's duel points left, 1..9 |
+| 6 hit claim | attacker → host | the victim | the action's counter value (bits 0..7) \| the sign << 8 (section 8) |
+| 7 hit | host → victim | the attacker | the victim's duel points left, 1..9 (bits 0..7) \| the effect << 8 (section 8) |
 | 8 cancel | challenger → host | the challenged player | 0 |
 
 - `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
-  codes below; op 6's counter 0..255; op 7's points 1..9; arg 3 = 0 where the table says 0. The tenth hit sends op 4
+  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni) in bits 8.. with
+  nothing above; op 7's points 1..9 in bits 0..7 and the effect (`enum w3c_effect`, 0 none) in bits 8.. with nothing
+  above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
   (`knockout`) only, no op 7.
 - A game takes ops 1, 3, 4 and 7 only from the current authority, and op 7 only for its current opponent; anything else
   is logged and dropped, so a member cannot hurt another member by sending op 7 itself. The host takes ops 1, 2, 5, 6
@@ -148,11 +151,12 @@ One new EVENT kind DUEL (reliable, three ints):
    Known effect, to fix when the load case is handled: loading a save during a duel (or a real death that ends in a
    load) lets the cleanup write the duel's start health into the loaded player.
 
-## 5. Why melee only (for now)
+## 5. Signs in, bombs and bolts later
 
-Signs, bombs and bolts have buffs (burning, knockdown) whose effects on the victim are game-made: the host would have
-to rebuild each from a kind code, as M4 did for monsters in T110 and T121 with cooldowns per effect. A melee hit is one
-duel point. Signs come after the first duel is played on two machines, reusing the EFFECT kinds and their cooldowns.
+Aard and Igni are in (section 8). A sign's effect on the victim is only the part we can show without the game's
+damage: a stagger, or a fire effect (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
+victim are game-made: the host would have to rebuild each from a kind code, as M4 did for monsters in T110 and T121
+with cooldowns per effect. They come after signs are played on two machines, on the same two packing fields.
 
 ## 6. Spike (Sprint 62, `duel_probe`, 5 runs) and the trigger
 
@@ -190,4 +194,61 @@ duel point. Signs come after the first duel is played on two machines, reusing t
   - Not automated, D11 in `docs/release-testing.md`: the host as the attacker (`W3CDuelOwnClaim` with the authority 0: each
     side once as the host), the refusal `far`, an authority change and the `quiet` local end,
     the referee's `distance` end and a player leaving.
+- Signs (section 8). Unit: the packing of op 6 and op 7, good and bad (a sign or an effect out of range, bits above,
+  the sword's values unchanged). Game, with scripted casts (one real Igni per run, then direct `OnSignCastPerformed`
+  calls, `docs/re/witcherscript-api.md` section 4.3c):
+  - `duel_sign_host`: the game is the host and the victim. The fakeclient claims sign hits (Aard, Igni) after its
+    sign actions: accepted ones with op 7 carrying the effect, a claim with no sign action of the same kind
+    (`no-swing`), a second sign hit within 1 s (`rate`), `reach`; the game applies the stagger and the fire effect.
+  - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts; its claims carry the sign
+    in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.
+
+## 8. Signs (Aard and Igni)
+
+Facts: `docs/re/witcherscript-api.md` sections 4.3b and 4.3c.
+
+**Attacker.** The attacker's game claims a sign hit as it claims a swing (section 2), from
+`W3PlayerWitcher.OnSignCastPerformed`, for Aard or Igni, during a duel, and only for a cast our action hook
+`W3CActionNote(2)` noted: one claim per action counter, so the second fallback call for the same cast is ignored. It
+checks the opponent's puppet by script: 2D distance, height at most 2 m, angle within half the cone, a clear line
+(`W3CMobLineClear`). The Aard alternate cast is a sphere: no angle. It sends op 6 with arg 3 = counter (bits 0..7) |
+sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2 }`.
+
+| Cast | Reach | Cone | Status |
+|---|---|---|---|
+| Igni | 5 m | 60 degrees (+-30) | measured, kept short on purpose |
+| Igni channel | 5 m | 22.5 degrees (+-11.25) | one claim, at the channel start only |
+| Aard | 6 m | +-30 degrees | UNKNOWN: no scripted Aard cast (4.3c), D11 checks it |
+| Aard sphere | 4 m | none | UNKNOWN, as above |
+
+The values are conservative: they miss rather than hit.
+
+**Host.** The host matches the claim to the attacker's action of the same kind (sword with kind 1, sign with kind 2),
+within 1 s for a sword and 2 s for a sign (press to perform measured 0.46 s). It checks reach with its own view: the
+sign's reach plus 2 m, no facing check, because the STATE heading is from before the cast turns the caster
+(`playerWitcher.ws:7230`). The existing limit of 0.5 s per attacker applies, plus 1 s between two sign hits. A sign hit
+is one point, like a sword hit. The host sends op 7 with arg 3 = points left (bits 0..7) | effect << 8, the effect
+from `enum w3c_effect`: Aard 5 (stagger), Igni 2 (burning), sword 0. The tenth point sends op 4 only, as before.
+
+**Victim.** It applies the effect only from op 7 of the authority for its own duel (section 3):
+- stagger: `AddEffectDefault(EET_Stagger)`, VERIFIED to cost no health;
+- burning: the fire effect only, `PlayEffect('critical_burning')` and its own `StopEffect` after 2 s. No `EET_Burning`
+  buff: its damage over time takes real health;
+- 3 s cooldown per effect group;
+- Quen or Mutagen 8 may deny the stagger. That is cosmetic: the host counts the point.
+
+Rule 6 holds: no client decides a hit against itself, and the host does not decide hits against the host (its own hits
+are its claims, checked by the host as for melee).
+
+**Decisions.**
+- Aard staggers, it does not knock down: a knockdown of 2-3 s would give 3-4 free sword points.
+- Igni is fire effect only: the burning damage takes real health and could end a duel by `down`.
+- No new op: the same packing and one code path for sword and sign.
+- No facing check on the host, for the reason above.
+
+**Known limits.**
+- An Igni channel counts only at its start.
+- A modded client can claim sign hits up to the host's reach, bounded by the pace limits. The trust model of
+  `docs/protocol-security.md` is unchanged.
+- The Aard values are guesses until D11.

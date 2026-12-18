@@ -452,6 +452,10 @@ int main(void)
             {W3C_DUEL_END, 0, W3C_DUEL_KNOCKOUT}, {W3C_DUEL_END, W3C_MAX_PLAYERS, W3C_DUEL_REASON_COUNT - 1},
             {W3C_DUEL_FORFEIT, 3, 0}, {W3C_DUEL_CLAIM, 4, 0}, {W3C_DUEL_CLAIM, 4, 255}, {W3C_DUEL_HIT, 5, 1},
             {W3C_DUEL_HIT, 5, W3C_DUEL_POINTS - 1}, {W3C_DUEL_CANCEL, 1, 0},
+            {W3C_DUEL_CLAIM, 2, 7 | W3C_DUEL_SIGN_AARD << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_CLAIM, 2, 255 | (W3C_DUEL_SIGN_COUNT - 1) << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_HIT, 3, 4 | W3C_EFFECT_STAGGER << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_HIT, 3, (W3C_DUEL_POINTS - 1) | (W3C_EFFECT_COUNT - 1) << W3C_DUEL_SIGN_SHIFT},
         };
         static const struct {
             uint32_t op, a, b;
@@ -461,8 +465,11 @@ int main(void)
             {W3C_DUEL_START, 2, 1}, {W3C_DUEL_FORFEIT, 2, 1}, {W3C_DUEL_CANCEL, 2, 1}, /* a value where 0 belongs */
             {W3C_DUEL_END, W3C_MAX_PLAYERS + 1, W3C_DUEL_KNOCKOUT}, {W3C_DUEL_END, 1, 0},
             {W3C_DUEL_END, 1, W3C_DUEL_REASON_COUNT},                                  /* winner, reason */
-            {W3C_DUEL_CLAIM, 0, 1}, {W3C_DUEL_CLAIM, 1, 256},                          /* victim, counter */
+            {W3C_DUEL_CLAIM, 0, 1}, {W3C_DUEL_CLAIM, 1, W3C_DUEL_SIGN_COUNT << W3C_DUEL_SIGN_SHIFT}, /* victim, sign */
+            {W3C_DUEL_CLAIM, 1, 1u << 16}, {W3C_DUEL_CLAIM, 1, 0x80000000u},      /* bits above the sign */
             {W3C_DUEL_HIT, 0, 1}, {W3C_DUEL_HIT, 1, 0}, {W3C_DUEL_HIT, 1, W3C_DUEL_POINTS}, /* attacker, points */
+            {W3C_DUEL_HIT, 1, 0x100}, {W3C_DUEL_HIT, 1, 1 | W3C_EFFECT_COUNT << W3C_DUEL_SIGN_SHIFT}, /* effect only, effect */
+            {W3C_DUEL_HIT, 1, 1u << 16}, {W3C_DUEL_HIT, 1, 1 | 0x80000000u},       /* bits above the effect */
         };
         for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
             p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_DUEL, .echo = 1, .seq = 1, .arg = {good[i].op, good[i].a, good[i].b}};

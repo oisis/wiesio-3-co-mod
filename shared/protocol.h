@@ -53,8 +53,9 @@
  *       objective's title string id 0..INT32_MAX (0: the quest itself), the status 1..3 (the game's EJournalStatus: active,
  *       success, failed); DUEL, M7 (docs/m7-design.md section 3): op (enum w3c_duel_op), then per op: CHALLENGE, ACCEPT,
  *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
- *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the swing's action counter 0..255; HIT the
- *       attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1). A reliable, ordered
+ *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the action counter 0..255 | enum w3c_duel_sign << 8
+ *       (the swing or the sign cast); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
+ *       | enum w3c_effect (0 none) << 8). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
@@ -81,7 +82,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 21
+#define W3C_PROTOCOL_VERSION 22
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -202,6 +203,10 @@ enum w3c_duel_reason {
     W3C_DUEL_REASON_COUNT
 };
 
+/* What a CLAIM's hit was made with (bits 8.. of its arg 3), docs/m7-design.md section 8. Append only. */
+enum w3c_duel_sign { W3C_DUEL_SIGN_NONE = 0, W3C_DUEL_SIGN_AARD, W3C_DUEL_SIGN_IGNI, W3C_DUEL_SIGN_COUNT };
+#define W3C_DUEL_SIGN_SHIFT 8 /* CLAIM: counter | sign << 8; HIT: points | effect << 8 */
+
 #define W3C_DUEL_POINTS 10 /* each player's at the start; a HIT carries what is left, the last one ends the duel */
 
 /* EFFECT codes: what a hit of a member puts on the authority's monster (scripts/w3c_mob.ws maps them to the game's). */
@@ -252,9 +257,9 @@ static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
     case W3C_DUEL_END:
         return a <= W3C_MAX_PLAYERS && b >= 1 && b < W3C_DUEL_REASON_COUNT;
     case W3C_DUEL_CLAIM:
-        return player && b <= 0xff;
+        return player && (b >> W3C_DUEL_SIGN_SHIFT) < W3C_DUEL_SIGN_COUNT;
     case W3C_DUEL_HIT:
-        return player && b >= 1 && b < W3C_DUEL_POINTS;
+        return player && (b & 0xff) >= 1 && (b & 0xff) < W3C_DUEL_POINTS && (b >> W3C_DUEL_SIGN_SHIFT) < W3C_EFFECT_COUNT;
     case W3C_DUEL_CHALLENGE:
     case W3C_DUEL_ACCEPT:
     case W3C_DUEL_START:
