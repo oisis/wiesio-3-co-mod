@@ -3,6 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Duels (in development): Aard and Igni count as duel hits, one point each like a sword hit. Aard staggers the other
+  player and Igni sets them alight for show; neither takes health. The host checks each sign hit the same way as a
+  sword hit. The protocol changes (22): every player and the relay need the next version.
+
 ## 0.12.1
 
 - Every player and the relay need 0.12.1: the relay refuses 0.12.0. The public relay `w3pvp.oisis.pl` runs 0.12.1.

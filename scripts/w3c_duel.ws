@@ -68,6 +68,48 @@ function W3CDuelHitGap() : float
 	return 0.5;  // at most one accepted hit per attacker in this time
 }
 
+function W3CDuelSignWindow() : float
+{
+	return 2.0;  // a sign's claim matches a sign action noted at most this long before (the cast lands about 0.5 s after the press)
+}
+
+function W3CDuelSignGap() : float
+{
+	return 1.0;  // at most one accepted sign hit per attacker in this time
+}
+
+// Signs on the wire (CLAIM arg 2 = counter | sign * 256, HIT arg 2 = points left | effect * 256): sign 0 sword, 1 Aard,
+// 2 Igni; the effect is a shared/protocol.h w3c_effect code, 0 none, 2 burning, 5 stagger.
+function W3CDuelSignEffect(sign : int) : int
+{
+	if (sign == 1)
+		return 5;
+	if (sign == 2)
+		return 2;
+	return 0;
+}
+
+// How far the sign reaches from the caster (vanilla's aspects, docs/re 4.3c; Aard's are the owner's numbers): the Aard
+// alternate is a sphere.
+function W3CDuelSignReach(sign : int, alt : bool) : float
+{
+	if (sign == 1 && alt)
+		return 4.0;
+	if (sign == 1)
+		return 6.0;
+	return 5.0;
+}
+
+// Half the angle (degrees) the target may be off our heading; 180 = no facing check (the Aard sphere).
+function W3CDuelSignHalfCone(sign : int, alt : bool) : float
+{
+	if (sign == 1 && alt)
+		return 180.0;
+	if (sign == 2 && alt)
+		return 11.25;
+	return 30.0;
+}
+
 function W3CDuelClaimHold() : float
 {
 	return 0.5;  // a claim waits this long for the STATE of its swing
@@ -200,6 +242,15 @@ var w3cDuelHitAt : array<float>;
 var w3cDuelPackAt : array<float>;
 
 @addField(CR4Game)
+var w3cDuelSignAt : array<float>;  // per attacker: its last accepted sign hit
+
+@addField(CR4Game)
+var w3cDuelEffectAt : array<float>;  // our own game, per W3CMobEffectGroup: when a duel effect last landed on us
+
+@addField(CR4Game)
+var w3cDuelFireStopAt : float;  // when our fire effect from a duel Igni hit stops (0 none)
+
+@addField(CR4Game)
 var w3cDuelSwingSeq : array<int>;  // per attacker: the counter last noted, -1 none
 
 // Noted swings, 4 per attacker (index id * 4 + ring slot): counter, arrival, the attacker's position and area then, used.
@@ -221,6 +272,9 @@ var w3cDuelSwArea : array<int>;
 @addField(CR4Game)
 var w3cDuelSwUsed : array<bool>;
 
+@addField(CR4Game)
+var w3cDuelSwKind : array<int>;  // 1 sword, 2 sign
+
 // Held claims, 2 per attacker (index id * 2 + slot): counter, arrival, victim. HoldAt 0 = free.
 @addField(CR4Game)
 var w3cDuelHoldCnt : array<int>;
@@ -230,6 +284,9 @@ var w3cDuelHoldAt : array<float>;
 
 @addField(CR4Game)
 var w3cDuelHoldVictim : array<int>;
+
+@addField(CR4Game)
+var w3cDuelHoldSign : array<int>;
 
 @addMethod(CR4Game)
 function W3CDuelSize() : void
@@ -245,6 +302,8 @@ function W3CDuelSize() : void
 	w3cDuelFarAt.Resize(6);
 	w3cDuelHitAt.Resize(6);
 	w3cDuelPackAt.Resize(6);
+	w3cDuelSignAt.Resize(6);
+	w3cDuelEffectAt.Resize(6);
 	w3cDuelSwingSeq.Resize(6);
 	w3cDuelSwNext.Resize(6);
 	w3cDuelSwCnt.Resize(24);
@@ -252,9 +311,11 @@ function W3CDuelSize() : void
 	w3cDuelSwPos.Resize(24);
 	w3cDuelSwArea.Resize(24);
 	w3cDuelSwUsed.Resize(24);
+	w3cDuelSwKind.Resize(24);
 	w3cDuelHoldCnt.Resize(12);
 	w3cDuelHoldAt.Resize(12);
 	w3cDuelHoldVictim.Resize(12);
+	w3cDuelHoldSign.Resize(12);
 	for (id = 0; id < 6; id += 1)
 		w3cDuelSwingSeq[id] = -1;
 }
@@ -766,6 +827,7 @@ function W3CDuelClearSwings(id : int) : void
 
 	for (j = id * 4; j < id * 4 + 4; j += 1)
 		w3cDuelSwAt[j] = 0.0;
+	w3cDuelSignAt[id] = 0.0;
 	W3CDuelClearHolds(id);
 }
 
@@ -779,7 +841,7 @@ function W3CDuelClearHolds(id : int) : void
 // ---- the host: swings and claims ----
 
 // Every new STATE of peer id (W3CPuppetUpdate, right after W3C_PeerSeq(id)), with or without its puppet and in any area:
-// a new melee counter is a swing, noted while it duels, with where it stood. The counter of the first STATE is an old
+// a new melee or sign counter is an action, noted while it duels, with where it stood. The counter of the first STATE is an old
 // action (-1 until then); a peer that is gone starts anew.
 @addMethod(CR4Game)
 function W3CDuelNotePeer(id : int, present : bool) : void
@@ -800,15 +862,15 @@ function W3CDuelNotePeer(id : int, present : bool) : void
 	cnt = (int)W3C_Peer(id, 11);
 	prev = w3cDuelSwingSeq[id];
 	w3cDuelSwingSeq[id] = cnt;
-	if (prev < 0 || prev == cnt || kind != 1 || w3cDuelWith[id] == 0)  // the table is empty unless we host
+	if (prev < 0 || prev == cnt || (kind != 1 && kind != 2) || w3cDuelWith[id] == 0)  // the table is empty unless we host
 		return;
 	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	area = (int)W3C_Peer(id, 5);
-	W3CDuelNoteSwing(id, cnt, pos, area);
+	W3CDuelNoteSwing(id, cnt, pos, area, kind);
 }
 
 @addMethod(CR4Game)
-function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int) : void
+function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int, kind : int) : void
 {
 	var j : int;
 	var h : int;
@@ -821,28 +883,39 @@ function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int) : void
 	w3cDuelSwPos[j] = pos;
 	w3cDuelSwArea[j] = area;
 	w3cDuelSwUsed[j] = false;
+	w3cDuelSwKind[j] = kind;
 	for (h = 0; h < 2; h += 1)  // a claim that came before its swing's STATE
 	{
 		k = id * 2 + h;
-		if (w3cDuelHoldAt[k] > 0.0 && w3cDuelHoldCnt[k] == cnt && w3cDuelSwAt[j] - w3cDuelHoldAt[k] <= W3CDuelClaimHold())  // an older one expires
+		if (w3cDuelHoldAt[k] > 0.0 && w3cDuelHoldCnt[k] == cnt && (w3cDuelHoldSign[k] > 0) == (kind == 2) && w3cDuelSwAt[j] - w3cDuelHoldAt[k] <= W3CDuelClaimHold())  // an older one expires
 		{
 			w3cDuelHoldAt[k] = 0.0;
-			W3CDuelJudge(id, w3cDuelHoldVictim[k], j);
+			W3CDuelJudge(id, w3cDuelHoldVictim[k], j, w3cDuelHoldSign[k]);
 			return;
 		}
 	}
 }
 
-// The noted swing of attacker id with counter cnt that nothing has used yet: its index, -1 none, -2 only a used one.
+// The noted action of attacker id with counter cnt and the claim's kind (sign 0 sword = kind 1, else a sign = kind 2) that
+// nothing has used yet: its index, -1 none, -2 only a used one.
 @addMethod(CR4Game)
-function W3CDuelFindSwing(id : int, cnt : int, now : float) : int
+function W3CDuelFindSwing(id : int, cnt : int, sign : int, now : float) : int
 {
 	var j : int;
 	var used : bool;
+	var window : float;
+	var kind : int;
 
+	window = W3CDuelSwingWindow();
+	kind = 1;
+	if (sign > 0)
+	{
+		window = W3CDuelSignWindow();
+		kind = 2;
+	}
 	for (j = id * 4; j < id * 4 + 4; j += 1)
 	{
-		if (w3cDuelSwCnt[j] != cnt || w3cDuelSwAt[j] <= 0.0 || now - w3cDuelSwAt[j] > W3CDuelSwingWindow())
+		if (w3cDuelSwCnt[j] != cnt || w3cDuelSwKind[j] != kind || w3cDuelSwAt[j] <= 0.0 || now - w3cDuelSwAt[j] > window)
 			continue;
 		if (!w3cDuelSwUsed[j])
 			return j;
@@ -853,10 +926,12 @@ function W3CDuelFindSwing(id : int, cnt : int, now : float) : int
 	return -1;
 }
 
-// The attacker's claim (op 6, or ours as the host): the victim, the swing's counter.
+// The attacker's claim (op 6, or ours as the host): the victim, the swing's counter | sign * 256.
 @addMethod(CR4Game)
-function W3CDuelClaim(from : int, victim : int, cnt : int) : void
+function W3CDuelClaim(from : int, victim : int, packed : int) : void
 {
+	var cnt : int;
+	var sign : int;
 	var j : int;
 	var h : int;
 	var k : int;
@@ -864,16 +939,23 @@ function W3CDuelClaim(from : int, victim : int, cnt : int) : void
 	var line : string;
 
 	now = GetEngineTimeAsSeconds();
+	cnt = packed & 255;
+	sign = packed / 256;
 	line = "W3C duel claim from " + IntToString(from) + " refused ";
 	if (victim < 1 || victim > 5 || w3cDuelWith[from] != victim)
 	{
 		W3CDuelRefuse(line + "no-duel");
 		return;
 	}
-	j = W3CDuelFindSwing(from, cnt, now);
+	if (sign > 2)
+	{
+		W3CDuelRefuse(line + "no-swing");
+		return;
+	}
+	j = W3CDuelFindSwing(from, cnt, sign, now);
 	if (j >= 0)
 	{
-		W3CDuelJudge(from, victim, j);
+		W3CDuelJudge(from, victim, j, sign);
 		return;
 	}
 	for (h = 0; h < 2 && j == -1; h += 1)  // its swing's STATE may still be on its way (-2: the swing was counted already)
@@ -884,6 +966,7 @@ function W3CDuelClaim(from : int, victim : int, cnt : int) : void
 			w3cDuelHoldCnt[k] = cnt;
 			w3cDuelHoldAt[k] = now;
 			w3cDuelHoldVictim[k] = victim;
+			w3cDuelHoldSign[k] = sign;
 			return;
 		}
 	}
@@ -892,9 +975,12 @@ function W3CDuelClaim(from : int, victim : int, cnt : int) : void
 
 // The claim against swing j of attacker `from`: one hit per swing; rate, then the reach by the STATEs the host has.
 @addMethod(CR4Game)
-function W3CDuelJudge(from : int, victim : int, j : int) : void
+function W3CDuelJudge(from : int, victim : int, j : int, sign : int) : void
 {
 	var now : float;
+	var reach : float;
+	var effect : int;
+	var suffix : string;
 	var swing : Vector;
 	var there : Vector;
 	var line : string;
@@ -907,27 +993,39 @@ function W3CDuelJudge(from : int, victim : int, j : int) : void
 		W3CDuelRefuse(line + "down");
 		return;
 	}
-	if (now - w3cDuelHitAt[from] < W3CDuelHitGap() && now >= w3cDuelHitAt[from])
+	if ((now - w3cDuelHitAt[from] < W3CDuelHitGap() && now >= w3cDuelHitAt[from])
+		|| (sign > 0 && now - w3cDuelSignAt[from] < W3CDuelSignGap() && now >= w3cDuelSignAt[from]))
 	{
 		W3CDuelRefuse(line + "rate");
 		return;
 	}
+	reach = W3CDuelHostReach();
+	if (sign > 0)
+		reach = W3CDuelSignReach(sign, false) + 2.0;  // as a swing's: plus 2 m for both moving; no facing check, the caster turns during the cast
 	swing = w3cDuelSwPos[j];
 	there = W3CDuelPos(victim);
-	if (w3cDuelSwArea[j] == 0 || w3cDuelSwArea[j] != W3CDuelArea(victim) || VecDistance2D(swing, there) > W3CDuelHostReach()
+	if (w3cDuelSwArea[j] == 0 || w3cDuelSwArea[j] != W3CDuelArea(victim) || VecDistance2D(swing, there) > reach
 		|| AbsF(swing.Z - there.Z) > W3CDuelHostHeight())
 	{
 		W3CDuelRefuse(line + "reach");
 		return;
 	}
 	w3cDuelHitAt[from] = now;
+	if (sign > 0)
+	{
+		w3cDuelSignAt[from] = now;
+		suffix = " sign " + IntToString(sign);
+	}
 	w3cDuelLeft[victim] -= 1;
 	LogChannel('W3C', "W3C duel claim from " + IntToString(from) + " on " + IntToString(victim) + " swing "
-		+ IntToString(w3cDuelSwCnt[j]) + " accepted, " + IntToString(w3cDuelLeft[victim]) + " left");
+		+ IntToString(w3cDuelSwCnt[j]) + " accepted, " + IntToString(w3cDuelLeft[victim]) + " left" + suffix);
 	if (w3cDuelLeft[victim] <= 0)
 		W3CDuelHostEnd(from, from, 1);  // the tenth hit: knock-out, no op 7
 	else
-		W3CDuelSendTo(victim, 7, from, w3cDuelLeft[victim]);
+	{
+		effect = W3CDuelSignEffect(sign);
+		W3CDuelSendTo(victim, 7, from, w3cDuelLeft[victim] + effect * 256);
+	}
 }
 
 // ---- the host: every frame ----
@@ -1084,6 +1182,9 @@ function W3CDuelBegin(opp : int) : void
 	w3cDuelFrom = 0;
 	w3cDuelTo = 0;
 	w3cDuelOpp = opp;
+	w3cDuelEffectAt[1] = 0.0;
+	w3cDuelEffectAt[2] = 0.0;
+	thePlayer.W3CDuelSignForget();  // a sign pressed before the duel claims nothing in it
 	W3CDuelPending();
 	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
 	// health stays and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock.
@@ -1121,10 +1222,14 @@ function W3CDuelHostile() : void
 // A hit on us (op 7): the health is the duel points left, 10 % of the maximum each. Only the opponent's, only from the
 // authority (W3CDuelEvent); the damage manager is not used, so our dodge, parry and Quen have no say (rule 6).
 @addMethod(CR4Game)
-function W3CDuelApplyHit(attacker : int, left : int) : void
+function W3CDuelApplyHit(attacker : int, packed : int) : void
 {
 	var why : string;
+	var left : int;
+	var effect : int;
 
+	left = packed & 255;
+	effect = packed / 256;
 	if (w3cDuelOpp == 0)
 		why = "no-duel";
 	else if (attacker != w3cDuelOpp)
@@ -1138,6 +1243,59 @@ function W3CDuelApplyHit(attacker : int, left : int) : void
 	}
 	thePlayer.ForceSetStat(BCS_Vitality, thePlayer.GetStatMax(BCS_Vitality) * (float)left / (float)W3CDuelStartPoints());
 	LogChannel('W3C', "W3C duel hit from " + IntToString(attacker) + ", " + IntToString(left) + " left");
+	if (effect != 0)
+		W3CDuelEffect(effect);
+}
+
+// The effect of a sign hit on us (docs/re 4.3c): codes of shared/protocol.h w3c_effect, 2 burning and 5 stagger only. One
+// effect group per W3CMobEffectCooldown(), as the monsters' (T121). Stagger is vanilla's buff, which costs no health; fire
+// is the FX alone (no burning buff), stopped by W3CDuelFireTick.
+@addMethod(CR4Game)
+function W3CDuelEffect(code : int) : void
+{
+	var group : int;
+	var now : float;
+	var result : EEffectInteract;
+	var outcome : string;
+
+	if (code != 2 && code != 5)
+	{
+		LogChannel('W3C', "W3C duel effect " + IntToString(code) + " unknown");
+		return;
+	}
+	now = GetEngineTimeAsSeconds();
+	group = W3CMobEffectGroup(code);
+	if (w3cDuelEffectAt[group] > 0.0 && now - w3cDuelEffectAt[group] < W3CMobEffectCooldown() && now >= w3cDuelEffectAt[group])
+	{
+		LogChannel('W3C', "W3C duel effect " + IntToString(code) + " cooling");
+		return;
+	}
+	outcome = "applied";
+	if (code == 5)
+	{
+		result = thePlayer.AddEffectDefault(EET_Stagger, NULL, "w3c_duel");  // actor.ws:3909
+		if (!EffectInteractionSuccessfull(result))  // effectTypes.ws:109
+			outcome = "denied";
+	}
+	else if (!thePlayer.IsEffectActive('critical_burning'))  // entity.ws:270; a real fire's FX is not ours to stop
+	{
+		thePlayer.PlayEffect('critical_burning');  // entity.ws:261
+		w3cDuelFireStopAt = now + 2.0;
+	}
+	if (outcome == "applied")
+		w3cDuelEffectAt[group] = now;
+	LogChannel('W3C', "W3C duel effect " + IntToString(code) + " " + outcome);
+}
+
+// The fire of a duel Igni hit ends after 2 s, or with the duel: nothing else stops it (docs/re 4.3c).
+@addMethod(CR4Game)
+function W3CDuelFireTick(now : float, force : bool) : void
+{
+	if (w3cDuelFireStopAt > 0.0 && (force || now >= w3cDuelFireStopAt))
+	{
+		thePlayer.StopEffect('critical_burning');  // entity.ws:263
+		w3cDuelFireStopAt = 0.0;
+	}
 }
 
 // op 4: the duel ends, or the pending challenge does.
@@ -1179,6 +1337,7 @@ function W3CDuelFinish(winner : int, reason : int) : void
 
 	opp = w3cDuelOpp;
 	w3cDuelEndedAt = GetEngineTimeAsSeconds();
+	W3CDuelFireTick(w3cDuelEndedAt, true);
 	LogChannel('W3C', "W3C duel end " + IntToString(W3C_PlayerId()) + " vs " + IntToString(opp) + " winner "
 		+ IntToString(winner) + " reason " + W3CDuelReasonName(reason));
 	if (winner != 0)
@@ -1400,26 +1559,104 @@ function W3CDuelOwnSwing() : void
 			+ FloatToStringPrec(dist, 2) + ", dz " + FloatToStringPrec(dz, 2) + ", angle " + FloatToStringPrec(angle, 1));
 		return;
 	}
-	theGame.W3CDuelOwnClaim(opp, w3cActionSeq);
+	theGame.W3CDuelOwnClaim(opp, w3cActionSeq, 0);
 }
+
+// A sign we cast (OnSignCastPerformed, vanilla playerWitcher.ws:9557; our press, W3CActionNote(2), noted the counter): in
+// a duel, does an Aard or Igni reach the opponent's puppet? Same decision as a swing's, with the sign's own reach and cone.
+@wrapMethod(W3PlayerWitcher)
+function OnSignCastPerformed(signType : ESignType, isAlternate : bool)
+{
+	wrappedMethod(signType, isAlternate);
+	W3CDuelOwnSign(signType, isAlternate);
+}
+
+@addMethod(CR4Player)
+function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
+{
+	var opp : int;
+	var sign : int;
+	var cnt : int;
+	var puppet : CNewNPC;
+	var mine : Vector;
+	var theirs : Vector;
+	var dist : float;
+	var dz : float;
+	var angle : float;
+	var why : string;
+
+	cnt = w3cSignPending - 1;
+	w3cSignPending = 0;  // one claim per press: the fallback throw's second call of the same cast finds nothing
+	opp = theGame.W3CDuelOpponent();
+	if (opp == 0 || cnt < 0)
+		return;
+	if (signType == ST_Aard)
+		sign = 1;
+	else if (signType == ST_Igni)
+		sign = 2;
+	else
+		return;
+	puppet = W3CDuelPuppet(opp);
+	if (!puppet)
+	{
+		theGame.W3CDuelRefuse("W3C duel sign " + IntToString(cnt) + " missed no-puppet");
+		return;
+	}
+	mine = GetWorldPosition();
+	theirs = puppet.GetWorldPosition();
+	dist = VecDistance2D(mine, theirs);
+	dz = AbsF(mine.Z - theirs.Z);
+	angle = AbsF(AngleDistance(GetHeading(), VecHeading(theirs - mine)));
+	why = "";
+	if (dist > W3CDuelSignReach(sign, alt) || dz > W3CDuelHostHeight())
+		why = "reach";
+	else if (angle > W3CDuelSignHalfCone(sign, alt))
+		why = "facing";
+	else if (!W3CMobLineClear(mine, theirs))
+		why = "line";
+	if (why != "")
+	{
+		theGame.W3CDuelRefuse("W3C duel sign " + IntToString(cnt) + " missed " + why + ": dist "
+			+ FloatToStringPrec(dist, 2) + ", dz " + FloatToStringPrec(dz, 2) + ", angle " + FloatToStringPrec(angle, 1));
+		return;
+	}
+	theGame.W3CDuelOwnClaim(opp, cnt, sign);
+}
+
+@addMethod(CR4Player)
+function W3CDuelSignForget() : void
+{
+	w3cSignPending = 0;
+}
+
+@addField(CR4Player)
+var w3cSignPending : int;  // the counter of our last sign press + 1 until its cast claims it (W3CActionNote), 0 none
 
 // The claim of our swing: to the host, or (we are the host) noted and judged here.
 @addMethod(CR4Game)
-function W3CDuelOwnClaim(victim : int, cnt : int) : void
+function W3CDuelOwnClaim(victim : int, cnt : int, sign : int) : void
 {
 	var auth : int;
+	var kind : int;
+	var suffix : string;
 
 	W3CDuelSize();
 	auth = W3CWorldAuthority();
 	if (auth == 0)
 	{
-		W3CDuelNoteSwing(W3C_PlayerId(), cnt, thePlayer.GetWorldPosition(), W3CDuelArea(W3C_PlayerId()));
-		W3CDuelClaim(W3C_PlayerId(), victim, cnt);
+		kind = 1;
+		if (sign > 0)
+			kind = 2;
+		W3CDuelNoteSwing(W3C_PlayerId(), cnt, thePlayer.GetWorldPosition(), W3CDuelArea(W3C_PlayerId()), kind);
+		W3CDuelClaim(W3C_PlayerId(), victim, cnt + sign * 256);
+		return;
 	}
-	else if (W3C_SendEvent(auth, 6, 6, victim, cnt) != 0)
-		LogChannel('W3C', "W3C duel claim sent on " + IntToString(victim) + " swing " + IntToString(cnt));
+	if (sign > 0)
+		suffix = " sign " + IntToString(sign);
+	if (W3C_SendEvent(auth, 6, 6, victim, cnt + sign * 256) != 0)
+		LogChannel('W3C', "W3C duel claim sent on " + IntToString(victim) + " swing " + IntToString(cnt) + suffix);
 	else
-		W3CDuelRefuse("W3C duel claim send failed on " + IntToString(victim) + " swing " + IntToString(cnt));
+		W3CDuelRefuse("W3C duel claim send failed on " + IntToString(victim) + " swing " + IntToString(cnt) + suffix);
 }
 
 // ---- every frame (W3CPuppetTick, after the peers' STATEs were read) ----
@@ -1428,6 +1665,7 @@ function W3CDuelOwnClaim(victim : int, cnt : int) : void
 function W3CDuelTick(now : float) : void
 {
 	W3CDuelSize();
+	W3CDuelFireTick(now, false);
 	W3CDuelPauseCheck(now);
 	if (W3CDuelHosting())
 	{

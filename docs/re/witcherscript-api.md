@@ -647,6 +647,21 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
   heading. A test that must face a target places the player along its own heading (`VecFromHeading(GetHeading())`)
   and swings a later frame.
 
+### 4.3c Signs cast by the player (T182 spike `sign_probe`, 2026-12-18, 3 runs, white-orchard fixture)
+
+Paths are relative to `content/content0/scripts`.
+
+| Fact | Status |
+|---|---|
+| A committed cast reaches `W3PlayerWitcher.OnSignCastPerformed(signType, isAlternate)` (`game/player/playerWitcher.ws:9557`, a `public function` overriding `CActor`'s empty one, `game/actor.ws:7269`); `@wrapMethod(W3PlayerWitcher)` works. Callers: Aard `aardEntity.ws:271` (both modes), Igni `igniEntity.ws:366` (normal), `:500` (channel start, `true`), and the short-channel fallback throw `signEntity.ws:742` (a second call for the same cast) | VERIFIED (Igni, logged `sign=2 alt=0`); Aard from the scripts only |
+| A scripted cast as the input does it (`SetEquippedSign` + `SetupCombatAction(EBAT_CastSign, BS_Pressed)`, `game/player/playerInput.ws:2860-2861`): the first Igni of a run reached `OnSignCastPerformed` 0.46 s later. A second cast 0.3 or 1.0 s after it, of either sign, never did (3 s wait), even with stamina refilled. Aard by script never did, first or not (no hostile target near: likely `CastSignFriendly`, a gesture without a throw, `r4Player.ws:11201`) | VERIFIED (first Igni), UNKNOWN why the later ones stop |
+| Igni aspects on the live entity (`W3IgniEntity.aspects`, `editable var`, readable from our code): 0 normal cone 60, distance 5; 1 channel cone 22.5, distance 5; 3 entries (2: Glyphword 7 sphere). `cone` is the full angle (the fallback throw uses `ShootCakeProjectileAtPosition(60, ...)` with 5 m, `signEntity.ws:723,732`) | VERIFIED |
+| Aard aspects: the entity exists only while Aard is cast; no Aard was cast by script, so its cone, distance and sphere radius are UNKNOWN. Vanilla's own "can attack" heuristic uses 9 m for Aard and 6 m for Igni (`r4Player.ws:11052-11078`) | UNKNOWN |
+| `AddEffectDefault(EET_Stagger, NULL, "...")` on the player returns `EI_Pass` (3), `HasBuff(EET_Stagger)` is true 2 s later and vitality is unchanged (3500 before and after) | VERIFIED |
+| `PlayEffect('critical_burning')` on the player: `IsEffectActive` true at once and still true 2 s later although `AddTimer('Runeword1DisableFireFX', 1.0)` ran: that timer stops the FX only through the burning buff's logic, so our code must call `StopEffect('critical_burning')` itself. No `EET_Burning` buff, vitality unchanged | VERIFIED |
+| Script pitfall seen while writing the spike: `theGame.W3CTestWorldScenario()` (a global function called as a method), a name literal for a `string` parameter (`'x'` for `srcName`), and a long `LogChannel` with `FloatToStringPrec(theGame.GetEngineTimeAsSeconds(), 2)` inside the wrap each disabled the mod (no message in `scriptslog.txt`). The shortened wrap compiled | VERIFIED (compile), exact cause of the last one UNKNOWN |
+| Writing a `CR4Player` field from a `CR4Game` method as `thePlayer.w3cField = 0;` disabled the mod (T187 review, 2026-12-18); a `CR4Player` method that sets it, called as `thePlayer.W3CMethod()`, compiles. Reading `theGame` fields from `CR4Player` code works | VERIFIED (compile) |
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when
