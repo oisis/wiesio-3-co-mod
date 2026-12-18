@@ -453,8 +453,8 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
 - Choose the amount in **Gold amount** (10, 50, 100, 500, 1000 or 5000 crowns) on the Co-op options page and turn on
   **Give gold** (it turns itself off again). The nearest player within 10 m gets it: they see the coins and "Player n
   gave you n crowns", you see "Player n received n crowns". Your game does not save until then. One gift at a time.
-- If that player leaves the session first, the gold comes back to you 30 s later ("Gold for player n came back"). If it
-  never comes, leave the session and it comes back 30 s later. Do not load a save while a gift is on its way: the save
+- If that player leaves the session first, the gold comes back to you 30 s later ("Gold for player n came back"). If that
+  player's game crashes, the gold comes back about 45 s later. Do not load a save while a gift is on its way: the save
   has the gold you had then (release scenario D12 in [release-testing.md](release-testing.md), not passed yet).
 
 ### Duels (in development)
