@@ -455,7 +455,8 @@ int main(void)
             {W3C_DUEL_CLAIM, 2, 7 | W3C_DUEL_SIGN_AARD << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_CLAIM, 2, 255 | (W3C_DUEL_SIGN_COUNT - 1) << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_HIT, 3, 4 | W3C_EFFECT_STAGGER << W3C_DUEL_SIGN_SHIFT},
-            {W3C_DUEL_HIT, 3, (W3C_DUEL_POINTS - 1) | (W3C_EFFECT_COUNT - 1) << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_HIT, 3, (W3C_DUEL_POINTS - 1) | W3C_EFFECT_STAGGER << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_HIT, 3, 1 | W3C_EFFECT_BURNING << W3C_DUEL_SIGN_SHIFT},
         };
         static const struct {
             uint32_t op, a, b;
@@ -469,6 +470,7 @@ int main(void)
             {W3C_DUEL_CLAIM, 1, 1u << 16}, {W3C_DUEL_CLAIM, 1, 0x80000000u},      /* bits above the sign */
             {W3C_DUEL_HIT, 0, 1}, {W3C_DUEL_HIT, 1, 0}, {W3C_DUEL_HIT, 1, W3C_DUEL_POINTS}, /* attacker, points */
             {W3C_DUEL_HIT, 1, 0x100}, {W3C_DUEL_HIT, 1, 1 | W3C_EFFECT_COUNT << W3C_DUEL_SIGN_SHIFT}, /* effect only, effect */
+            {W3C_DUEL_HIT, 1, 1 | W3C_EFFECT_KNOCKDOWN << W3C_DUEL_SIGN_SHIFT}, /* an effect no sign gives */
             {W3C_DUEL_HIT, 1, 1u << 16}, {W3C_DUEL_HIT, 1, 1 | 0x80000000u},       /* bits above the effect */
         };
         for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {

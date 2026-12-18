@@ -55,7 +55,7 @@
  *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
  *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the action counter 0..255 | enum w3c_duel_sign << 8
  *       (the swing or the sign cast); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
- *       | enum w3c_effect (0 none) << 8). A reliable, ordered
+ *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni) or W3C_EFFECT_STAGGER (Aard)). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
@@ -258,8 +258,10 @@ static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
         return a <= W3C_MAX_PLAYERS && b >= 1 && b < W3C_DUEL_REASON_COUNT;
     case W3C_DUEL_CLAIM:
         return player && (b >> W3C_DUEL_SIGN_SHIFT) < W3C_DUEL_SIGN_COUNT;
-    case W3C_DUEL_HIT:
-        return player && (b & 0xff) >= 1 && (b & 0xff) < W3C_DUEL_POINTS && (b >> W3C_DUEL_SIGN_SHIFT) < W3C_EFFECT_COUNT;
+    case W3C_DUEL_HIT: /* the effects a sign hit gives (m7-design section 8): none, burning (Igni), stagger (Aard) */
+        return player && (b & 0xff) >= 1 && (b & 0xff) < W3C_DUEL_POINTS &&
+               ((b >> W3C_DUEL_SIGN_SHIFT) == 0 || (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_BURNING ||
+                (b >> W3C_DUEL_SIGN_SHIFT) == W3C_EFFECT_STAGGER);
     case W3C_DUEL_CHALLENGE:
     case W3C_DUEL_ACCEPT:
     case W3C_DUEL_START:

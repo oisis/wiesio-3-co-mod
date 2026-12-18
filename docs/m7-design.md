@@ -249,6 +249,10 @@ are its claims, checked by the host as for melee).
 
 **Known limits.**
 - An Igni channel counts only at its start.
-- A modded client can claim sign hits up to the host's reach, bounded by the pace limits. The trust model of
-  `docs/protocol-security.md` is unchanged.
+- A modded client can claim sign hits up to the host's reach (8 m for Aard, 7 m for Igni, from any side: the host
+  checks no facing, and an Aard sphere is checked as an Aard cone), as often as the pace limits allow (a sign hit a
+  second, any hit every 0.5 s): the host does not see stamina. Each Aard hit staggers the victim at most every 3 s.
+  The knock-out still takes ten accepted hits, about 5 s at the earliest, as for melee. This is the trust model of
+  `docs/protocol-security.md` (a member's claims are checked for possibility, not proven); the host's own checks are
+  what limits a cheat.
 - The Aard values are guesses until D11.
