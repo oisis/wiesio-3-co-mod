@@ -142,10 +142,26 @@ the update check are in the launcher. The release process is in `deploy/README.m
 Exit: on every supported platform a new player installs from the release page, joins a session and passes
 release scenarios A–B.
 
+### M9: Find and talk
+
+Goal: players find each other in the game and talk while they play. Asked for by the owner on 2026-12-18.
+- Open worlds: a host can mark its session open, and the mod's menu in the game lists the open sessions on the relay
+  (host, players, version) and joins one without typing a code. Closed sessions stay as today: the relay never learns
+  their code. Design first: what an open session publishes, and how the relay lists it without weakening closed ones
+  (`docs/protocol-security.md`).
+- Proximity voice chat: push-to-talk, the other players' voices louder the closer they are and panned to where they
+  stand, a mute per player. Reuse the playback, distance, pan and AGC of the owner's earlier mod
+  [nightreign-pvp](https://github.com/oisis/nightreign-pvp) (`mod/dll/voice.h`). Capture and transport are new: that
+  mod records through Steam's voice API and sends over Steam's P2P, while this one runs on Steam, GOG and Epic and
+  sends through our relay. Design first: capture, codec, bandwidth through the relay, encryption, Proton.
+
+Status: design (this milestone starts after M7's last item).
+Exit: on two machines, player 2 finds player 1's open world in the menu and joins it, and both hear each other, louder
+when close.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
-- Proximity voice chat (reuse from [nightreign-pvp](https://github.com/oisis/nightreign-pvp), the owner's earlier mod; needs a new transport).
 - String support in natives (WitcherNativeBridge master build or own C implementation), only if binary packets stop being enough.
 - Precompiled script blob and mod.io distribution (REDkit, Windows only).
 - macOS support beyond the experimental launch script.
