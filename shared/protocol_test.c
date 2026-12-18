@@ -36,7 +36,77 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
         assert(memcmp(out.sealed, in.sealed, w3c_sealed_size(in.type)) == 0);
     if (in.type == W3C_JOIN_COOKIE)
         assert(out.cookie == in.cookie && out.session_hi == in.session_hi);
+    if (in.type == W3C_OPEN)
+        assert(out.open.code == in.open.code && out.open.area == in.open.area);
+    if (in.type == W3C_WORLDS) {
+        assert(out.worlds.count == in.worlds.count);
+        for (int i = 0; i < in.worlds.count; i++)
+            assert(out.worlds.entry[i].code == in.worlds.entry[i].code &&
+                   out.worlds.entry[i].area == in.worlds.entry[i].area &&
+                   out.worlds.entry[i].players == in.worlds.entry[i].players);
+    }
     assert(out.token == in.token);
+}
+
+/* OPEN, LIST, WORLDS (protocol 28): layouts, sizes, the refusals. */
+static void open_worlds_tests(void)
+{
+    uint8_t buf[W3C_MAX_PACKET];
+    struct w3c_packet p, out;
+    size_t len;
+
+    assert(W3C_HEADER_SIZE + W3C_OPEN_SIZE == 40 && W3C_HEADER_SIZE + W3C_LIST_SIZE == 72);
+    assert(W3C_WORLDS_SIZE == 52 && W3C_WORLDS_SIZE <= W3C_LIST_SIZE);
+    p = make(W3C_OPEN);
+    p.open.code = 0x0123456789ABCDEFull;
+    p.open.area = 7;
+    p.token = 0x1122334455667788ull;
+    roundtrip(p, W3C_HEADER_SIZE + W3C_OPEN_SIZE);
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(buf[20] == 0xEF && buf[27] == 0x01 && buf[28] == 7 && buf[29] == 0 && buf[32] == 0x88); /* code, area, token */
+    buf[30] = 1; /* a padding byte */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    p.open.code = 0; /* no code */
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    assert(w3c_decode(buf, len - 1, &out) == W3C_ERR_LENGTH);
+
+    p = make(W3C_LIST);
+    roundtrip(p, W3C_HEADER_SIZE + W3C_LIST_SIZE);
+    len = w3c_encode(&p, buf, sizeof buf);
+    buf[len - 1] = 1; /* the padding is zero */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    assert(w3c_decode(buf, len - 1, &out) == W3C_ERR_LENGTH);
+
+    p = make(W3C_WORLDS);
+    roundtrip(p, W3C_HEADER_SIZE + W3C_WORLDS_SIZE); /* none */
+    p.worlds.count = W3C_WORLDS_MAX;
+    for (int i = 0; i < W3C_WORLDS_MAX; i++) {
+        p.worlds.entry[i].code = 0x1000000000000001ull * (uint64_t)(i + 1);
+        p.worlds.entry[i].area = (uint8_t)(i + 2);
+        p.worlds.entry[i].players = (uint8_t)(i + 1); /* 1..4 */
+    }
+    roundtrip(p, W3C_HEADER_SIZE + W3C_WORLDS_SIZE);
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(buf[20] == W3C_WORLDS_MAX && buf[24] == 0x01 && buf[32] == 2 && buf[33] == 1); /* count, entry 0 */
+    buf[33] = W3C_MAX_PLAYERS; /* a full session is never listed */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[33] = 0;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[33] = 1;
+    buf[34] = 1; /* the entry's zero bytes */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    buf[34] = 0;
+    buf[20] = W3C_WORLDS_MAX + 1;
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    p.worlds.count = 1;
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(w3c_decode(buf, len, &out) == 0 && out.worlds.count == 1 && out.worlds.entry[1].code == 0);
+    buf[24 + W3C_WORLD_ENTRY + 3] = 1; /* a byte of an entry past count */
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
+    p.worlds.entry[0].code = 0;
+    len = w3c_encode(&p, buf, sizeof buf);
+    assert(w3c_decode(buf, len, &out) == W3C_ERR_VALUE);
 }
 
 /* A STATE or LOOK body through w3c_body_put and w3c_body_get. */
@@ -196,8 +266,9 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
-    buf[6] = W3C_EVENT + 1;
+    buf[6] = W3C_WORLDS + 1;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
+    open_worlds_tests();
 
     /* handshake frame: a JOIN or JOIN_REJECT of another protocol version decodes, a foreign REJECT reads as version */
     p = make(W3C_JOIN);

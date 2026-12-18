@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -45,6 +45,10 @@ SECOND=()     # a second fakeclient (fakeclient2.log): starts once the script lo
 SECOND_EARLY=""  # the second fakeclient starts right after the early orbiter, before the game joins: it is player 2
 KILL_SECOND=""   # "stop orbiter" kills the second fakeclient instead of the orbiter
 THIRD=()      # a third fakeclient (fakeclient3.log): starts once the script logs W3C-TEST-INFO start third peer
+LOCAL_ONLY=""   # open worlds are listed to everyone: only on the local relay (RELAY_TARGET=ovh refused)
+PRESET_OPEN=""   # the user settings start with OpenWorld on (it must be off once the page ticks)
+OTHER_SESSION="" # the fakeclients' session is another than the game's
+WORLD_PEER=()    # world_open: a fakeclient that joins the game's open world (--join-open), started once the world is open
 SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
@@ -262,6 +266,12 @@ case $SCENARIO in
     # shots at its puppet (slow orbit: 0.05) from 4 m until a bolt claims
     duel_bolt_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.05 --follow --world 43200 1
         --duel-at 80 3 1 0 --duel-at 200 4 0 5 --seconds 86400) ;;
+    # M9 open worlds (docs/tickets/m9-open-worlds.md): world_open, we are host of a session alone: closed it is not listed, open
+    # (OpenWorld on) a --join-open peer finds and joins it, closed again it is gone after 4 s. world_browse, OpenWorld preset on in
+    # the user settings; a peer hosts an open world (area 1) in another session, we Browse, pick world 0 and join it
+    world_open) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 LOCAL_ONLY=1 WORLD_PEER=(--join-open --orbit 3 --orbit-speed 0.8 --seconds 400) ;;
+    world_browse) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 LOCAL_ONLY=1 PRESET_OPEN=1 OTHER_SESSION=1
+        ORBIT=(--open 1 --orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
     # answers GOT for id 1 (100) at 20 s of its clock, never for id 2 (200), and leaves at 45 s: the 200 come back 30 s of engine time later
     gold_give) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 20 2 1 100 --leave-at 45
@@ -283,7 +293,7 @@ ssh_relay() { timeout 30 ssh -o BatchMode=yes -o ConnectTimeout=10 "$RELAY_SSH" 
 case ${RELAY_TARGET:-local} in
     local) ;;
     ovh)
-        if [[ -z $RELAY || -n $RESTART$UPDATE$NO_RELAY || ${#RELAY_ARGS[@]} -gt 0 ]]; then
+        if [[ -z $RELAY || -n $RESTART$UPDATE$NO_RELAY$LOCAL_ONLY || ${#RELAY_ARGS[@]} -gt 0 ]]; then
             echo "ingame: $SCENARIO cannot run against the public relay (it needs no relay, or restarts, replaces or configures one): run it locally" >&2
             exit 2
         fi
@@ -479,6 +489,10 @@ if [[ -n $KEEP_USER ]]; then
     fi
 fi
 
+if [[ -n $PRESET_OPEN ]]; then  # a toggle saved by an earlier session: the page must reset it at the launch
+    printf '[W3Coop]\nOpenWorld=true\n' >>"$USER_SETTINGS"
+fi
+
 if [[ -n $FIXTURE ]]; then
     placed=1  # the targets did not exist at the start, so cleanup may remove them
     cp "$FIXTURE_DIR/fixture.sav" "$FIXTURE_SAV"
@@ -501,6 +515,7 @@ if [[ -n $RELAY ]]; then
     else
         printf 'relay=localhost\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"  # a host name: resolved by the plugin
     fi
+    [[ -z $OTHER_SESSION ]] || session=0x$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # the game's own is the control file's
     if [[ -n $RECORDER ]]; then
         # runs until cleanup kills it
         out/fakeclient "${FC_RELAY[@]}" --session "$session" --record --seconds 86400 >"$RESULTS/fakeclient.log" 2>&1 &
@@ -653,6 +668,41 @@ update_relay() {
     echo "ingame: relay updated"
 }
 
+# world_open: the harness lists the relay's open worlds at the script's marks, the peer joins the world that is open.
+wo_closed_list=""
+wo_peer=""
+wo_closed=""
+wo_after=""
+world_open_steps() {
+    local i
+    [[ $SCENARIO == world_open ]] && fresh "$SLOG" || return 0
+    if [[ -z $wo_closed_list ]] && grep -q 'W3C-TEST-INFO world list closed' "$SLOG"; then
+        wo_closed_list=1
+        out/fakeclient "${FC_RELAY[@]}" --list >"$RESULTS/list-closed.log" 2>&1 || true
+        { docker logs "$RELAY_NAME" 2>&1 | grep -c 'open s=' || true; } >"$RESULTS/open-before.txt"
+        echo "ingame: listed before OpenWorld: $(head -n 1 "$RESULTS/list-closed.log")"
+    fi
+    if [[ -z $wo_peer ]] && grep -q 'W3C-TEST-INFO world open on' "$SLOG"; then
+        wo_peer=1
+        for i in $(seq 10); do  # the plugin's first OPEN may still be on its way
+            out/fakeclient "${FC_RELAY[@]}" --list >"$RESULTS/list-open.log" 2>&1 || true
+            grep -q '^WORLDS 1$' "$RESULTS/list-open.log" && break
+            sleep 1
+        done
+        out/fakeclient "${FC_RELAY[@]}" "${WORLD_PEER[@]}" >"$RESULTS/fakeclient.log" 2>&1 &
+        orbiter_pid=$!
+        echo "ingame: join-open peer started ($(head -n 1 "$RESULTS/list-open.log"))"
+    fi
+    if [[ -z $wo_closed ]] && grep -q 'W3C-TEST-INFO world closed' "$SLOG"; then
+        wo_closed=$SECONDS
+    fi
+    if [[ -n $wo_closed && -z $wo_after ]] && ((SECONDS - wo_closed >= 5)); then  # the relay forgets a world 4 s after its last OPEN
+        wo_after=1
+        out/fakeclient "${FC_RELAY[@]}" --list >"$RESULTS/list-after.log" 2>&1 || true
+        echo "ingame: listed after OpenWorld off: $(head -n 1 "$RESULTS/list-after.log")"
+    fi
+}
+
 deadline=$((SECONDS + TIMEOUT))
 result=""
 while ((SECONDS < deadline)); do
@@ -662,6 +712,7 @@ while ((SECONDS < deadline)); do
     start_orbiter
     start_second
     start_third
+    world_open_steps
     kill_orbiter
     restart_relay
     update_relay
@@ -1113,6 +1164,36 @@ check_duel() {
     esac
 }
 
+# world_open: closed it was not listed and the relay had no OPEN; open it was (1 world) and the peer joined it; closed again
+# the list was empty after 5 s. world_browse: the list had the peer's world (plugin and script), World 0 joined it, and our own
+# toggle never opened our session.
+check_world() {
+    local code='[0-9a-f]{16}'
+    grep -Eqi "$code" "$BIN/witcher3-coop.log" && { echo "a whole session code is in the plugin log"; return 1; }
+    grep -Eqi "$code|([0-9a-f]{4} ){3}[0-9a-f]{4}" "$SLOG" && { echo "a whole session code is in scriptslog.txt"; return 1; }
+    relay_log "$RESULTS/relay-world.log" || { echo "the relay's log could not be read"; return 1; }
+    grep -q '^open s=' "$RESULTS/relay-world.log" || { echo "the relay never logged an OPEN"; return 1; }
+    grep -q 'W3C peer in session ' "$SLOG" || { echo "no peer in the game's session"; return 1; }
+    if [[ $SCENARIO == world_open ]]; then
+        grep -q '^WORLDS 0$' "$RESULTS/list-closed.log" || { echo "the closed world was listed or the list got no answer (list-closed.log)"; return 1; }
+        [[ $(cat "$RESULTS/open-before.txt") == 0 ]] || { echo "the relay saw an OPEN before OpenWorld"; return 1; }
+        grep -q '^WORLDS 1$' "$RESULTS/list-open.log" || { echo "the open world was not listed (list-open.log)"; return 1; }
+        grep -q '^ACK 2$' "$RESULTS/fakeclient.log" || { echo "the --join-open peer is not player 2 (fakeclient.log)"; return 1; }
+        grep -q '^WORLDS 0$' "$RESULTS/list-after.log" || { echo "the closed world is still listed 5 s after (list-after.log)"; return 1; }
+        [[ $(grep -c 'W3C open world on' "$SLOG") == 1 && $(grep -c 'W3C open world off' "$SLOG") == 1 ]] ||
+            { echo "not exactly one 'open world on' and one 'open world off'"; return 1; }
+        [[ $(grep -aoE 'W3C open world (on|off)' "$SLOG" | tr -d '\r' | tr '\n' ',') == "W3C open world on,W3C open world off," ]] ||
+            { echo "'open world on' and 'open world off' out of order"; return 1; }
+        return 0
+    fi
+    grep -q 'W3C-TEST-INFO world OpenWorld at start false' "$SLOG" || { echo "OpenWorld was not preset on and reset (an unset toggle reads '', the reset writes false)"; return 1; }
+    ! grep -q 'W3C open world on' "$SLOG" || { echo "our own world was opened: OpenWorld was not reset at the launch"; return 1; }
+    grep -q 'W3C worlds 1' "$SLOG" || { echo "no 'W3C worlds 1'"; return 1; }
+    grep -q 'worlds 1' "$BIN/witcher3-coop.log" || { echo "no 'worlds 1' in the plugin log"; return 1; }
+    grep -qE 'W3C join world 0([[:space:]]|$)' "$SLOG" || { echo "no 'W3C join world 0'"; return 1; }
+    grep -q '^ACK 1$' "$RESULTS/fakeclient.log" || { echo "the hosting peer is not player 1 (fakeclient.log)"; return 1; }
+}
+
 check_send_state() {
     local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
@@ -1172,6 +1253,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == join_ingame ]] && grep -Eqi '[0-9a-f]{16}|([0-9a-f]{4} ){3}[0-9a-f]{4}' "$SLOG"; then
         finish 1 "ingame: join_ingame wrote a session code into scriptslog.txt"
+    fi
+    if [[ $SCENARIO == world_open || $SCENARIO == world_browse ]] && ! msg=$(check_world); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == ghost_boat_land ]] && [[ $(grep -Ec 'W3C puppet boat refused [1-5]: no water' "$SLOG") != 1 ]]; then
         finish 1 "ingame: ghost_boat_land passed in the script but scriptslog.txt has not exactly one boat refused line"

@@ -293,6 +293,40 @@ static void native_code_quarter(void *ctx, void *frame, void *result)
     return_int(frame, result, net_code_quarter(read_int_parameter(frame)));
 }
 
+static void native_set_open(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_set_open(read_int_parameter(frame)));
+}
+
+static void native_list_worlds(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    net_list_worlds();
+    return_void(frame);
+}
+
+static void native_worlds(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_worlds());
+}
+
+static void native_world(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int i = read_int_parameter(frame);
+    int field = read_int_parameter(frame);
+    return_int(frame, result, net_world(i, field));
+}
+
+static void native_join_world(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_join_world(read_int_parameter(frame)));
+}
+
 static void native_net_ready(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -355,6 +389,11 @@ int bridge_init(const char *test_scenario)
         {"W3C_Leave", native_leave},
         {"W3C_NewSession", native_new_session},
         {"W3C_CodeQuarter", native_code_quarter},
+        {"W3C_SetOpen", native_set_open},
+        {"W3C_ListWorlds", native_list_worlds},
+        {"W3C_Worlds", native_worlds},
+        {"W3C_World", native_world},
+        {"W3C_JoinWorld", native_join_world},
         {"W3C_NetReady", native_net_ready},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {

@@ -12,7 +12,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
-		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive'
+		|| scenario == 'world_open' || scenario == 'world_browse';
 }
 
 @addField(CR4Game)
@@ -1263,6 +1264,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestJoinIngame())
 			return;
 	}
+	else if (scenario == 'world_open' || scenario == 'world_browse')
+	{
+		if (!W3CTestOpenWorld(scenario))
+			return;
+	}
 	else if (scenario == 'world_sync')
 	{
 		if (!W3CTestWorldSync())
@@ -1581,6 +1587,132 @@ function W3CTestJoinIngame() : bool
 	{
 		LogChannel('W3C', "W3C-TEST PASS join_ingame");
 		return true;
+	}
+	return false;
+}
+
+// world_open and world_browse (M9, docs/tickets/m9-open-worlds.md; the harness reacts to the INFO lines, tools/test/ingame.sh).
+// world_open: we are player 1 of a session alone, closed: INFO "world list closed" (the harness lists: nothing, and the
+// relay has seen no OPEN); 12 s later OpenWorld on; once the menu opened it, INFO "world open on" (the harness starts a
+// --join-open peer); its puppet comes; OpenWorld off; once the menu closed it, INFO "world closed" (the harness lists 5 s
+// later: nothing); PASS 20 s after.
+// world_browse: we are alone in our own session; the harness starts a peer that hosts an open world in another one (INFO
+// "waiting for peer"); Browse until the list has the world, World 0 and JoinWorld: the plugin's code is another, we are
+// in the peer's session and its puppet comes. OpenWorld was preset on in the user settings: it must be off by now.
+@addField(CR4Player)
+var w3cOwPhase : int;
+
+@addField(CR4Player)
+var w3cOwSince : float;
+
+@addField(CR4Player)
+var w3cOwTries : int;
+
+@addField(CR4Player)
+var w3cOwOld : string;
+
+@addMethod(CR4Player)
+function W3CTestOwStep(phase : int, info : string) : void
+{
+	w3cOwPhase = phase;
+	w3cOwSince = w3cTestTime;
+	if (info != "")
+		LogChannel('W3C', "W3C-TEST-INFO " + info);
+}
+
+@addMethod(CR4Player)
+function W3CTestOpenWorld(scenario : name) : bool
+{
+	var w : CInGameConfigWrapper;
+	var status : int;
+	var waited, limit : float;
+
+	w = theGame.GetInGameConfigWrapper();
+	status = W3C_Status();
+	waited = w3cTestTime - w3cOwSince;
+	limit = 20.0;
+	if (w3cOwPhase == 0)
+		limit = 40.0;
+	else if ((scenario == 'world_open' && w3cOwPhase == 3) || (scenario == 'world_browse' && w3cOwPhase == 4))
+		limit = 60.0;  // a puppet
+	else if (scenario == 'world_open' && w3cOwPhase == 6)
+		limit = 30.0;  // the 20 s wait
+	if (waited > limit)
+		return W3CTestGhostFail("phase " + IntToString(w3cOwPhase) + " not done in " + FloatToStringPrec(limit, 0) + " s: status "
+			+ IntToString(status) + ", worlds " + IntToString(W3C_Worlds()) + ", open " + w.GetVarValue('W3Coop', 'OpenWorld')
+			+ ", puppet " + IntToString(W3CTestAnyPuppet()));
+	if (w3cOwPhase == 0)
+	{
+		if (w.GetGroupIdx("W3Coop") < 0)
+			return W3CTestGhostFail("the options page is not installed");
+		if (status == 2 && W3C_PlayerId() == 1 && W3CMenuCode() != "")  // the page has the code once the menu timer ticked (the toggle is reset by then)
+		{
+			// unset reads "" and the reset writes "false" only over "true": "false" here means the preset on was read and reset
+			LogChannel('W3C', "W3C-TEST-INFO world OpenWorld at start " + w.GetVarValue('W3Coop', 'OpenWorld'));
+			if (w.GetVarValue('W3Coop', 'OpenWorld') == "true" || w3cMenuOpen)
+				return W3CTestGhostFail("OpenWorld is still on after the first menu tick");
+			w3cOwOld = W3CMenuPluginCode();
+			if (scenario == 'world_open')
+				W3CTestOwStep(1, "world list closed");
+			else
+				W3CTestOwStep(1, "waiting for peer");
+		}
+		else if (w3cTestTime > 30.0)
+			return W3CTestGhostFail("not alone in a session: status " + IntToString(status) + ", page '" + W3CMenuCode() + "'");
+	}
+	else if (scenario == 'world_open')
+	{
+		if (w3cOwPhase == 1 && waited >= 12.0)  // the harness lists meanwhile
+		{
+			w.SetVarValue('W3Coop', 'OpenWorld', "true");
+			W3CTestOwStep(2, "world open requested");
+		}
+		else if (w3cOwPhase == 2 && w3cMenuOpen)
+			W3CTestOwStep(3, "world open on");
+		else if (w3cOwPhase == 3 && W3CTestAnyPuppet() != 0)
+			W3CTestOwStep(4, "world peer joined");
+		else if (w3cOwPhase == 4 && waited >= 3.0)
+		{
+			w.SetVarValue('W3Coop', 'OpenWorld', "false");
+			W3CTestOwStep(5, "world close requested");
+		}
+		else if (w3cOwPhase == 5 && !w3cMenuOpen)
+			W3CTestOwStep(6, "world closed");
+		else if (w3cOwPhase == 6 && waited >= 20.0)
+		{
+			LogChannel('W3C', "W3C-TEST PASS world_open");
+			return true;
+		}
+	}
+	else
+	{
+		if (w3cOwPhase == 1 && waited >= 6.0)  // the peer joins, then opens each second
+		{
+			w.SetVarValue('W3Coop', 'Browse', "true");
+			w3cOwTries += 1;
+			W3CTestOwStep(2, "");
+		}
+		else if (w3cOwPhase == 2 && !w3cMenuBrowsing && w.GetVarValue('W3Coop', 'Browse') == "false")
+		{
+			if (W3C_Worlds() >= 1)
+				W3CTestOwStep(3, "world browsed");
+			else if (w3cOwTries >= 5)
+				return W3CTestGhostFail("Browse found no world after " + IntToString(w3cOwTries) + " tries");
+			else
+				W3CTestOwStep(1, "");
+		}
+		else if (w3cOwPhase == 3)
+		{
+			w.SetVarValue('W3Coop', 'World', "0");
+			w.SetVarValue('W3Coop', 'JoinWorld', "true");
+			W3CTestOwStep(4, "world join requested");
+		}
+		else if (w3cOwPhase == 4 && status == 2 && W3CMenuPluginCode() != w3cOwOld && W3CMenuCode() == W3CMenuPluginCode()
+			&& w.GetVarValue('W3Coop', 'JoinWorld') == "false" && W3CTestAnyPuppet() != 0)
+		{
+			LogChannel('W3C', "W3C-TEST PASS world_browse");
+			return true;
+		}
 	}
 	return false;
 }

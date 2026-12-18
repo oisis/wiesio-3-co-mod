@@ -492,13 +492,118 @@ case_gold() {
         { echo "A did not get the four GOLDs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 
+# The world cases share the relay's one LIST bucket and its table of open worlds, so they run one after the other.
+case_list-empty() {
+    fc --list >"$TMP/le" || { echo "exit $?"; return 1; }
+    [[ $(<"$TMP/le") == "WORLDS 0" ]] || { echo "want WORLDS 0: $(cat "$TMP/le")"; return 1; }
+}
+
+case_open-list() {
+    # A opens world 0x4242... (area 7) for 3 s: B lists it, with A's tag; 3 s after A's last OPEN it is gone, A still a member;
+    # C opens and quits (LEAVE): gone at once
+    local a=$TMP/ol-a c=$TMP/ol-c pa pc
+    fc --session 0x4242000000000401 --open 7 --open-until 3 --seconds 8 >"$a" & pa=$!
+    wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
+    sleep 1
+    fc --list >"$TMP/ol-1" || { kill "$pa" 2>/dev/null; echo "list 1: exit $?"; return 1; }
+    [[ $(<"$TMP/ol-1") == $'WORLDS 1\nWORLD 4242 7 1' ]] || { kill "$pa" 2>/dev/null; echo "want A's world: $(cat "$TMP/ol-1")"; return 1; }
+    sleep 5.5
+    fc --list >"$TMP/ol-2" || { kill "$pa" 2>/dev/null; echo "list 2: exit $?"; return 1; }
+    [[ $(<"$TMP/ol-2") == "WORLDS 0" ]] || { kill "$pa" 2>/dev/null; echo "A's world still listed: $(cat "$TMP/ol-2")"; return 1; }
+    fc --session 0x4343000000000402 --open 9 --seconds 5 --leave-at 2 >"$c" & pc=$!
+    wait_ack "$c" || { kill "$pa" "$pc" 2>/dev/null; echo "C got no ACK"; return 1; }
+    sleep 0.5
+    fc --list >"$TMP/ol-3" || { kill "$pa" "$pc" 2>/dev/null; echo "list 3: exit $?"; return 1; }
+    [[ $(<"$TMP/ol-3") == $'WORLDS 1\nWORLD 4343 9 1' ]] || { kill "$pa" "$pc" 2>/dev/null; echo "want C's world: $(cat "$TMP/ol-3")"; return 1; }
+    wait "$pc" || { kill "$pa" 2>/dev/null; echo "C failed"; return 1; }
+    fc --list >"$TMP/ol-4" || { kill "$pa" 2>/dev/null; echo "list 4: exit $?"; return 1; }
+    [[ $(<"$TMP/ol-4") == "WORLDS 0" ]] || { kill "$pa" 2>/dev/null; echo "C's world listed after its LEAVE: $(cat "$TMP/ol-4")"; return 1; }
+    wait "$pa" || { echo "A failed"; return 1; }
+    relay_grep -q "^open s=$(hint_of "$a")\.\.\. p=1\$" || { echo "no open line for A"; return 1; }
+    ! relay_grep -Eiq '4242000000000401|4343000000000402' || { echo "the relay logged an open world's code"; return 1; }
+}
+
+case_list-page() {
+    # 6 open worlds, a page holds 4: two LISTs in a row show all 6 (each starts where the previous one stopped)
+    local pids=() i tags
+    for i in 1 2 3 4 5 6; do
+        fc --session "0x606${i}000000000600" --open "$i" --seconds 6 >"$TMP/lp-$i" & pids+=($!)
+    done
+    for i in 1 2 3 4 5 6; do
+        wait_ack "$TMP/lp-$i" || { kill "${pids[@]}" 2>/dev/null; echo "member $i got no ACK"; return 1; }
+    done
+    sleep 1.5
+    fc --list >"$TMP/lp-a" || { kill "${pids[@]}" 2>/dev/null; echo "list a: exit $?"; return 1; }
+    fc --list >"$TMP/lp-b" || { kill "${pids[@]}" 2>/dev/null; echo "list b: exit $?"; return 1; }
+    for p in "${pids[@]}"; do wait "$p" || { echo "client failed"; return 1; }; done
+    [[ $(head -1 "$TMP/lp-a") == "WORLDS 4" ]] || { echo "first page: $(cat "$TMP/lp-a")"; return 1; }
+    tags=$(cat "$TMP/lp-a" "$TMP/lp-b" | awk '$1 == "WORLD" { print $2 }' | sort -u | tr '\n' ' ')
+    [[ $tags == "6061 6062 6063 6064 6065 6066 " ]] || { echo "two pages show: $tags"; return 1; }
+}
+
+case_list-closed() {
+    local a=$TMP/lc-a b=$TMP/lc-b pa pb
+    fc --session 0x5151000000000501 --seconds 4 >"$a" & pa=$!
+    fc --session 0x5151000000000501 --seconds 4 >"$b" & pb=$!
+    { wait_ack "$a" && wait_ack "$b"; } || { kill "$pa" "$pb" 2>/dev/null; echo "no ACK"; return 1; }
+    sleep 1
+    fc --list >"$TMP/lc" || { kill "$pa" "$pb" 2>/dev/null; echo "list: exit $?"; return 1; }
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    [[ $(<"$TMP/lc") == "WORLDS 0" ]] || { echo "a session without OPEN is listed: $(cat "$TMP/lc")"; return 1; }
+}
+
+case_list-full() {
+    # 4 members of an open session: listed with players 4; the fifth fills it: not listed
+    local pids=() i
+    for i in 1 2 3 4 5; do
+        fc --session 0x5252000000000502 --open 3 --seconds 6 >"$TMP/lf-$i" & pids+=($!)
+        wait_ack "$TMP/lf-$i" || { kill "${pids[@]}" 2>/dev/null; echo "member $i got no ACK"; return 1; }
+        sleep 0.3
+        fc --list >"$TMP/lf-list-$i" || { kill "${pids[@]}" 2>/dev/null; echo "list $i: exit $?"; return 1; }
+    done
+    for p in "${pids[@]}"; do wait "$p" || { echo "client failed"; return 1; }; done
+    [[ $(<"$TMP/lf-list-4") == $'WORLDS 1\nWORLD 5252 3 4' ]] || { echo "four members: $(cat "$TMP/lf-list-4")"; return 1; }
+    [[ $(<"$TMP/lf-list-5") == "WORLDS 0" ]] || { echo "a full session is listed: $(cat "$TMP/lf-list-5")"; return 1; }
+}
+
+case_open-bad-token() {
+    local a=$TMP/obt-a pa
+    fc --session 0x5353000000000503 --open 5 --bad-token --seconds 3 >"$a" & pa=$!
+    wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
+    sleep 1.5
+    fc --list >"$TMP/obt" || { kill "$pa" 2>/dev/null; echo "list: exit $?"; return 1; }
+    wait "$pa" || { echo "A failed"; return 1; }
+    [[ $(<"$TMP/obt") == "WORLDS 0" ]] || { echo "an OPEN with a wrong token is listed: $(cat "$TMP/obt")"; return 1; }
+    ! relay_grep -q "^open s=$(hint_of "$a")" || { echo "relay logged an open for a bad token"; return 1; }
+}
+
+case_list-version() {
+    local rc=0
+    fc --list --version 9.9.9 >"$TMP/lv" || rc=$?
+    [[ $rc == 4 ]] || { echo "rc=$rc, want 4 (no answer): $(cat "$TMP/lv")"; return 1; }
+}
+
+case_list-limit() {
+    # 1000 LISTs at once: the one bucket (burst 400, 200 a second) answers about 400, drops the rest and logs it
+    local n
+    fc --list-flood 1000 >"$TMP/ll" || { echo "exit $?"; return 1; }
+    n=$(awk '/^ANSWERS/ {print $2}' "$TMP/ll")
+    ((n >= 100 && n <= 700)) || { echo "$n answers to 1000 LISTs, want 100..700"; return 1; }
+    sleep 1.2 # the drop line of the last second is printed with the next packet or tick
+    relay_grep -Eq '^limit-list dropped [0-9]+$' || { echo "no limit-list line"; return 1; }
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full)
-for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
+list_cases=(list-empty open-list list-closed list-full list-page open-bad-token list-version list-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full "${list_cases[@]}")
+for c in "${cases[@]}"; do
+    [[ " ${list_cases[*]} " == *" $c "* ]] || run_case "$c" &  # separate sessions, so cases run concurrently
+done
+for c in "${list_cases[@]}"; do run_case "$c"; done &
 wait
 
 failed=0

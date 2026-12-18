@@ -28,6 +28,13 @@
  *   PONG: u32 membership generation for each player id 1..W3C_MAX_PLAYERS in order (0 = no member with that id in the sender's session),
  *     u64 member token; 28 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
+ *   OPEN (member to relay, no reply; docs/protocol-security.md, "Open worlds"): u64 session code (not 0, PLAINTEXT: an open
+ *     world publishes its code), u8 area (the STATE area code, 0..255), 3 zero bytes, u64 member token; 20 bytes. Only sent
+ *     by a member whose player turned on Open world for that very session.
+ *   LIST (anyone to relay): W3C_LIST_SIZE zero bytes, padding so that the answer is never larger than the request.
+ *   WORLDS (relay to the LIST's source; header seq and session echo the LIST's): u8 count (0..W3C_WORLDS_MAX), 3 zero
+ *     bytes, then W3C_WORLDS_MAX entries of 12 bytes: u64 code (not 0), u8 area, u8 players (1..W3C_MAX_PLAYERS - 1), u16
+ *     zero; the entries from count on are all zero. W3C_WORLDS_SIZE bytes.
  *   STATE, LOOK, MOBS, EVENT: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
  *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
@@ -86,7 +93,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 27
+#define W3C_PROTOCOL_VERSION 28
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -96,6 +103,12 @@
 #define W3C_JOIN_COOKIE_SIZE 8
 #define W3C_DAY_SECONDS 86400u
 #define W3C_LEAVE_SIZE 12
+#define W3C_OPEN_SIZE (8 + 4 + W3C_TOKEN_SIZE) /* u64 code, u8 area, 3 zero, u64 token */
+#define W3C_WORLDS_MAX 4                       /* entries in a WORLDS: one page, the notices show 4 at a time */
+#define W3C_WORLD_ENTRY 12                     /* u64 code, u8 area, u8 players, u16 zero */
+#define W3C_WORLDS_SIZE (4 + W3C_WORLDS_MAX * W3C_WORLD_ENTRY)
+#define W3C_LIST_SIZE W3C_WORLDS_SIZE /* padding: a LIST is never smaller than its answer (no amplification) */
+_Static_assert(W3C_WORLDS_SIZE <= W3C_LIST_SIZE, "WORLDS must not be larger than LIST");
 #define W3C_PONG_SIZE (4 * W3C_MAX_PLAYERS + W3C_TOKEN_SIZE) /* u32 member generation per player id, u64 token */
 #define W3C_LOOK_NAME 48 /* item name bytes in a LOOK */
 #define W3C_INSTANCE_SIZE 16 /* random per membership; with the u64 counter it is the 24-byte nonce */
@@ -157,7 +170,10 @@ enum w3c_type {
     W3C_JOIN_COOKIE,
     W3C_LOOK,
     W3C_MOBS,
-    W3C_EVENT
+    W3C_EVENT,
+    W3C_OPEN,  /* 13, protocol 28 */
+    W3C_LIST,  /* 14 */
+    W3C_WORLDS /* 15 */
 };
 /* LOOK slots: what a puppet wears (docs/re/witcherscript-api.md, "Puppet appearance"). Append only. */
 enum w3c_look_slot {
@@ -331,7 +347,7 @@ struct w3c_packet {
     uint32_t mod_version, session, seq; /* session: routing id, low half */
     uint32_t gen;   /* STATE, LOOK, MOBS, EVENT, LEAVE */
     uint32_t member_gen[W3C_MAX_PLAYERS]; /* PONG: generation of the member with player id i + 1; 0 = none */
-    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, LEAVE */
+    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, LEAVE, OPEN */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
     uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS, EVENT: nonce || ciphertext || mac, as on the wire */
     union {
@@ -347,6 +363,17 @@ struct w3c_packet {
         } look;
         struct w3c_mobs mobs; /* MOBS: the body, filled by w3c_body_get; records from count on are zero */
         struct w3c_event event; /* EVENT: the body, filled by w3c_body_get */
+        struct {
+            uint64_t code;
+            uint8_t area;
+        } open; /* OPEN */
+        struct {
+            uint8_t count;
+            struct {
+                uint64_t code;
+                uint8_t area, players;
+            } entry[W3C_WORLDS_MAX]; /* from count on: zero */
+        } worlds; /* WORLDS */
     };
 };
 
@@ -426,6 +453,12 @@ static inline int w3c_payload_size(uint8_t type)
         return W3C_MOBS_SIZE;
     case W3C_EVENT:
         return W3C_EVENT_SIZE;
+    case W3C_OPEN:
+        return W3C_OPEN_SIZE;
+    case W3C_LIST:
+        return W3C_LIST_SIZE;
+    case W3C_WORLDS:
+        return W3C_WORLDS_SIZE;
     default:
         return -1;
     }
@@ -598,9 +631,24 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
     } else if (p->type == W3C_JOIN_COOKIE) {
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
+    } else if (p->type == W3C_OPEN) {
+        w3c_put_u64(buf + 20, p->open.code);
+        buf[28] = p->open.area;
+        memset(buf + 29, 0, 3);
+    } else if (p->type == W3C_LIST) {
+        memset(buf + 20, 0, W3C_LIST_SIZE);
+    } else if (p->type == W3C_WORLDS) {
+        memset(buf + 20, 0, W3C_WORLDS_SIZE);
+        buf[20] = p->worlds.count;
+        for (int i = 0; i < p->worlds.count && i < W3C_WORLDS_MAX; i++) {
+            uint8_t *e = buf + 24 + W3C_WORLD_ENTRY * i;
+            w3c_put_u64(e, p->worlds.entry[i].code);
+            e[8] = p->worlds.entry[i].area;
+            e[9] = p->worlds.entry[i].players;
+        }
     }
     if (p->type == W3C_JOIN_ACK || p->type == W3C_PING || p->type == W3C_PONG || p->type == W3C_LEAVE ||
-        w3c_is_sealed(p->type))
+        p->type == W3C_OPEN || w3c_is_sealed(p->type))
         w3c_put_u64(buf + len - W3C_TOKEN_SIZE, p->token);
     return len;
 }
@@ -650,9 +698,37 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
     } else if (out.type == W3C_JOIN_COOKIE) {
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);
+    } else if (out.type == W3C_OPEN) {
+        out.open.code = w3c_get_u64(buf + 20);
+        out.open.area = buf[28];
+        if (out.open.code == 0 || buf[29] || buf[30] || buf[31])
+            return W3C_ERR_VALUE;
+    } else if (out.type == W3C_LIST) {
+        for (size_t i = 0; i < W3C_LIST_SIZE; i++)
+            if (buf[20 + i])
+                return W3C_ERR_VALUE;
+    } else if (out.type == W3C_WORLDS) {
+        out.worlds.count = buf[20];
+        if (out.worlds.count > W3C_WORLDS_MAX || buf[21] || buf[22] || buf[23])
+            return W3C_ERR_VALUE;
+        for (int i = 0; i < W3C_WORLDS_MAX; i++) {
+            const uint8_t *e = buf + 24 + W3C_WORLD_ENTRY * i;
+            uint64_t code = w3c_get_u64(e);
+            if (i >= out.worlds.count) {
+                for (int k = 0; k < W3C_WORLD_ENTRY; k++)
+                    if (e[k])
+                        return W3C_ERR_VALUE;
+                continue;
+            }
+            if (code == 0 || e[9] < 1 || e[9] >= W3C_MAX_PLAYERS || e[10] || e[11])
+                return W3C_ERR_VALUE;
+            out.worlds.entry[i].code = code;
+            out.worlds.entry[i].area = e[8];
+            out.worlds.entry[i].players = e[9];
+        }
     }
     if (out.type == W3C_JOIN_ACK || out.type == W3C_PING || out.type == W3C_PONG || out.type == W3C_LEAVE ||
-        w3c_is_sealed(out.type))
+        out.type == W3C_OPEN || w3c_is_sealed(out.type))
         out.token = w3c_get_u64(buf + len - W3C_TOKEN_SIZE);
     *p = out;
     return 0;

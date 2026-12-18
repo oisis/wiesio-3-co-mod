@@ -150,6 +150,40 @@ static int receive(struct w3c_packet *p, int64_t timeout_ms)
     return 1;
 }
 
+static void print_worlds(const struct w3c_packet *w)
+{
+    printf("WORLDS %u\n", w->worlds.count);
+    for (int i = 0; i < w->worlds.count; i++) /* the tag only, as the relay's log: a test joins through --join-open */
+        printf("WORLD %04x %u %u\n", (unsigned)(w->worlds.entry[i].code >> 48), w->worlds.entry[i].area, w->worlds.entry[i].players);
+}
+
+/* LIST, again after 1 s, until an answer or 3 s; 1 and the WORLDS in w, or 0. */
+static int list_worlds(struct w3c_packet *w)
+{
+    for (int attempt = 0; attempt < 3; attempt++) {
+        struct w3c_packet list = {.type = W3C_LIST, .seq = (uint32_t)attempt};
+        if (attempt < 2)
+            send_packet(&list);
+        int64_t end = now_ms() + 1000;
+        while (now_ms() < end)
+            if (receive(w, end - now_ms()) && w->type == W3C_WORLDS)
+                return 1;
+    }
+    return 0;
+}
+
+/* n LISTs at once, then the number of WORLDS that came back within 1 s. */
+static void list_flood(long n)
+{
+    struct w3c_packet list = {.type = W3C_LIST}, r;
+    for (long i = 0; i < n; i++)
+        send_packet(&list);
+    long answers = 0;
+    for (int64_t end = now_ms() + 1000; now_ms() < end;)
+        answers += receive(&r, end - now_ms()) && r.type == W3C_WORLDS;
+    printf("ANSWERS %ld\n", answers);
+}
+
 /* JOIN every 500 ms for 3 s; each CHALLENGE is answered by one JOIN_COOKIE. Returns the player id, or exits. */
 static int join(void)
 {
@@ -258,7 +292,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--host A.B.C.D] [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--duel-at S OP ARG2 ARG3]... [--gold-at S OP ID AMOUNT]... [--orbit-peer ID] [--follow] [--bad-cookie] [--bad-token] [--drop-leave] [--record]\n\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--orbit-peer ID (needs --orbit): the orbit centre is the first STATE of player ID, not of whoever comes first (several fakeclients in one session).\n--duel-at S OP ARG2 ARG3 (up to 32 with --gold-at together, rising S; needs --orbit): at S seconds of its orbit, a reliable DUEL (kind 6) to the orbited peer with those fields (enum w3c_duel_op and the bounds of w3c_duel_valid, shared/protocol.h).\n--gold-at S OP ID AMOUNT: the same for a GOLD (kind 7; enum w3c_gold_op, id 1..INT32_MAX, amount 1..W3C_GOLD_MAX).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--host A.B.C.D] [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--duel-at S OP ARG2 ARG3]... [--gold-at S OP ID AMOUNT]... [--orbit-peer ID] [--follow] [--bad-cookie] [--bad-token] [--open AREA [--open-until S]] [--list | --list-flood N | --join-open] [--drop-leave] [--record]\n\n--open AREA: once joined, an OPEN (session code in the clear, AREA 0..255) every second, until S seconds with --open-until S.\n--list: LIST (no session), prints WORLDS <n> and WORLD <code tag> <area> <players> per entry, exits 0 on an answer, 4 on none. --list-flood N: N LISTs at once, prints ANSWERS <n>. --join-open: LIST, then joins the first world listed.\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--orbit-peer ID (needs --orbit): the orbit centre is the first STATE of player ID, not of whoever comes first (several fakeclients in one session).\n--duel-at S OP ARG2 ARG3 (up to 32 with --gold-at together, rising S; needs --orbit): at S seconds of its orbit, a reliable DUEL (kind 6) to the orbited peer with those fields (enum w3c_duel_op and the bounds of w3c_duel_valid, shared/protocol.h).\n--gold-at S OP ID AMOUNT: the same for a GOLD (kind 7; enum w3c_gold_op, id 1..INT32_MAX, amount 1..W3C_GOLD_MAX).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -278,6 +312,10 @@ int main(int argc, char **argv)
     uint32_t health = 0;        /* --health PCT: PCT + 1 in the STATE flags' health bits; 0 = unknown */
     long attack = -1;           /* --attack KIND: an action of KIND (0: 1..3 in turn) every attack_every s; -1 = none */
     double attack_every = 0;    /* --attack-every S; 0 = not given (2 s) */
+    long open_area = -1;        /* --open AREA: an OPEN with each second; -1 = never */
+    double open_until = -1;     /* --open-until S: no OPEN from S seconds after the ACK on; -1 = for ever */
+    int list = 0, join_open = 0; /* --list, --join-open */
+    long flood = 0;             /* --list-flood N */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     double orbit_to[4];
@@ -323,6 +361,25 @@ int main(int argc, char **argv)
             record = 1;
         } else if (!strcmp(argv[i], "--follow")) {
             follow = 1;
+        } else if (!strcmp(argv[i], "--list")) {
+            list = 1;
+        } else if (!strcmp(argv[i], "--join-open")) {
+            join_open = 1;
+        } else if (!strcmp(argv[i], "--list-flood") && has_arg) {
+            char *end;
+            flood = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || flood < 1 || flood > 100000)
+                return usage();
+        } else if (!strcmp(argv[i], "--open") && has_arg) {
+            char *end;
+            open_area = strtol(argv[++i], &end, 10);
+            if (!isdigit((unsigned char)*argv[i]) || *end != '\0' || open_area > 255)
+                return usage();
+        } else if (!strcmp(argv[i], "--open-until") && has_arg) {
+            char *end;
+            open_until = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(open_until >= 0) || open_until > 86400)
+                return usage();
         } else if (!strcmp(argv[i], "--bad-cookie")) {
             bad_cookie = 1;
         } else if (!strcmp(argv[i], "--drop-leave")) {
@@ -617,6 +674,8 @@ int main(int argc, char **argv)
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after || mob_state_bits)) || (mob_state_bits && mob_n[0] < 2) || (hit_effect && !hit_dmg) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (attack_every > 0 && attack < 0) || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)) || (mobhit_dmg && (!orbit_radius || !mob_packs)) || (quest_arg[0] && (!orbit_radius || silent)) || (scheds && (!orbit_radius || silent)) || (orbit_peer && !orbit_radius) || (leave_at >= 0 && (silent || record)))
         return usage();
+    if (list + join_open + (flood > 0) > 1 || ((list || flood) && (open_area >= 0 || silent || record)) || (open_until >= 0 && open_area < 0) || (open_area >= 0 && silent))
+        return usage();
     if (local_port && host_given && host.s_addr != htonl(INADDR_LOOPBACK))
         return usage(); /* --local-port binds loopback: it reaches only a loopback relay */
     if (!attack_every)
@@ -624,11 +683,6 @@ int main(int argc, char **argv)
     if (!orbit_speed)
         orbit_speed = 1.6;
     setvbuf(stdout, NULL, _IOLBF, 0);
-    w3c_derive_keys(&keys, code);
-    session = (uint32_t)keys.routing;
-    session_hi = (uint32_t)(keys.routing >> 32);
-    printf("HINT %04x\n", (unsigned)(keys.routing >> 48)); /* what the relay logs for this session */
-
     struct sockaddr_in relay = {.sin_family = AF_INET, .sin_port = htons((uint16_t)port)};
     relay.sin_addr = host;
     sock = socket(AF_INET, SOCK_DGRAM, 0);
@@ -638,6 +692,30 @@ int main(int argc, char **argv)
         perror("fakeclient: socket/connect");
         return 1;
     }
+    if (flood) {
+        list_flood(flood);
+        return 0;
+    }
+    if (list || join_open) {
+        struct w3c_packet w;
+        if (!list_worlds(&w)) {
+            printf("NOREPLY\n");
+            return 4;
+        }
+        print_worlds(&w);
+        if (list)
+            return 0;
+        if (!w.worlds.count) {
+            printf("NO-WORLD\n");
+            return 4;
+        }
+        code = w.worlds.entry[0].code;
+    }
+    w3c_derive_keys(&keys, code);
+    session = (uint32_t)keys.routing;
+    session_hi = (uint32_t)(keys.routing >> 32);
+    printf("HINT %04x\n", (unsigned)(keys.routing >> 48)); /* what the relay logs for this session */
+
     own_id = (uint8_t)join();
     printf("ACK %d\n", own_id);
     if (!w3c_sender_member(&tx, token, random_bytes)) {
@@ -660,7 +738,13 @@ int main(int argc, char **argv)
     long hits_sent = 0;
     int64_t next_hit = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
+    int64_t next_open = start, open_end = open_until < 0 ? INT64_MAX : start + (int64_t)(open_until * 1000);
     while (now_ms() < end) {
+        if (open_area >= 0 && now_ms() >= next_open && now_ms() < open_end) {
+            struct w3c_packet open = {.type = W3C_OPEN, .token = sent_token, .open = {.code = code, .area = (uint8_t)open_area}};
+            send_packet(&open);
+            next_open += 1000;
+        }
         if ((record || (orbit_radius && !have_centre)) && now_ms() >= next_ping) { /* keep membership while the peer loads */
             struct w3c_packet ping = {.type = W3C_PING, .token = sent_token};
             send_packet(&ping);
@@ -836,6 +920,8 @@ int main(int argc, char **argv)
             wake = next_mobs;
         if (record || (orbit_radius && !have_centre))
             wake = next_ping < end ? next_ping : end;
+        if (open_area >= 0 && next_open < open_end && next_open < wake)
+            wake = next_open;
         if (!silent && !record && next_event < wake)
             wake = next_event;
         if (receive(&r, wake - now_ms())) {
