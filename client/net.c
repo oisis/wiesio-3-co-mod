@@ -753,6 +753,14 @@ void net_set_state(float x, float y, float z, float yaw, float speed, int area, 
     ReleaseSRWLockExclusive(&lock);
 }
 
+int net_rtt(void)
+{
+    AcquireSRWLockShared(&lock);
+    int rtt = session.status == W3C_JOINED ? (int)session.rtt_ms : 0;
+    ReleaseSRWLockShared(&lock);
+    return rtt;
+}
+
 int net_status(void)
 {
     AcquireSRWLockShared(&lock);
@@ -850,6 +858,7 @@ int net_voice_send(const uint8_t *data, int len)
 static struct {
     int present;
     uint32_t seq;
+    uint32_t age_ms; /* since the last STATE, when the snapshot was taken */
     struct w3c_packet state;
 } peer_snapshot[W3C_MAX_PLAYERS + 1];
 
@@ -859,9 +868,11 @@ int net_peer_seq(int id)
         return 0;
     }
     AcquireSRWLockShared(&lock);
-    int alive = session_peer_alive(&session, id, (uint32_t)GetTickCount64());
+    uint32_t now_ms = (uint32_t)GetTickCount64();
+    int alive = session_peer_alive(&session, id, now_ms);
     if (alive) {
         peer_snapshot[id].seq = session.peers[id].last_seq;
+        peer_snapshot[id].age_ms = now_ms - session.peers[id].last_heard_ms;
         peer_snapshot[id].state = session.peers[id].last_state;
     }
     ReleaseSRWLockShared(&lock);
@@ -905,6 +916,8 @@ float net_peer_field(int id, int field)
         return (float)((st->state.flags & W3C_STATE_ACTION_MASK) >> W3C_STATE_ACTION_SHIFT);
     case 11: /* the action counter, 0..255 */
         return (float)((st->state.flags & W3C_STATE_ACTION_SEQ_MASK) >> W3C_STATE_ACTION_SEQ_SHIFT);
+    case 12: /* ms since the last STATE, at most W3C_PEER_TIMEOUT_MS: exact in a float */
+        return (float)peer_snapshot[id].age_ms;
     default:
         return 0.0f;
     }

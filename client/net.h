@@ -57,6 +57,8 @@ int net_ready(void);
 
 /* 0 off, 1 joining, 2 joined, -1 rejected (version), -2 rejected (full), -3 relay unreachable (still trying). */
 int net_status(void);
+/* Round trip of our last answered PING to the relay, ms; 0 while not joined or before the first PONG. */
+int net_rtt(void);
 
 /* Own player id, 0 until joined. */
 int net_player_id(void);

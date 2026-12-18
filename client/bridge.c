@@ -195,6 +195,12 @@ static void native_status(void *ctx, void *frame, void *result)
     return_int(frame, result, net_status());
 }
 
+static void native_rtt(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_rtt());
+}
+
 static void native_player_id(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -407,6 +413,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_NextEvent", native_next_event},
         {"W3C_EventField", native_event_field},
         {"W3C_Status", native_status},
+        {"W3C_Rtt", native_rtt},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},
         {"W3C_Peer", native_peer},

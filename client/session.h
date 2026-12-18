@@ -96,6 +96,7 @@ struct w3c_session {
         int open;                             /* sent and not answered yet */
     } pings[W3C_PINGS_TRACKED];
     unsigned ping_next;
+    uint32_t rtt_ms;                          /* round trip of the last answered PING; 0 = none yet */
     struct w3c_peer peers[W3C_MAX_PLAYERS + 1]; /* indexed by player id, [0] unused */
     uint8_t retired[W3C_RETIRED_INSTANCES][W3C_INSTANCE_SIZE]; /* a ring: the last ones retired */
     unsigned retired_count;
