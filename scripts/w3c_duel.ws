@@ -1276,7 +1276,7 @@ function W3CDuelEffect(code : int) : void
 		if (!EffectInteractionSuccessfull(result))  // effectTypes.ws:109
 			outcome = "denied";
 	}
-	else
+	else if (!thePlayer.IsEffectActive('critical_burning'))  // entity.ws:270; a real fire's FX is not ours to stop
 	{
 		thePlayer.PlayEffect('critical_burning');  // entity.ws:261
 		w3cDuelFireStopAt = now + 2.0;
