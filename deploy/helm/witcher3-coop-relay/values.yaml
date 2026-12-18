@@ -6,8 +6,8 @@ image:
 relay:
   port: 40100 # UDP, IPv4 only
   # members per source address. Behind Traefik's UDP proxy every player arrives from the Traefik pod, so a per-IP limit
-  # cannot work: 256 = MAX_MEMBERS (server/relay.c) disables it. The per-member rate limits still apply.
-  maxPerIp: 256
+  # cannot work: 1024 = MAX_MEMBERS (server/relay.c) disables it. The per-member rate limits still apply.
+  maxPerIp: 1024
   modVersion: "" # --mod-version X.Y.Z; empty = the relay's built-in version
 
 # The relay is reached through the cluster's Traefik with a UDP entryPoint: IngressRouteUDP -> ClusterIP Service. The
