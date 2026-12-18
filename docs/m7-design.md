@@ -75,8 +75,8 @@ One new EVENT kind DUEL (reliable, three ints):
 | 8 cancel | challenger → host | the challenged player | 0 |
 
 - `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
-  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni) in bits 8.. with
-  nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING` or `W3C_EFFECT_STAGGER` of `enum w3c_effect`) with
+  codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni, 3 Yrden, 4 Axii) in bits 8.. with
+  nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING`, `W3C_EFFECT_STAGGER` or `W3C_EFFECT_SLOWDOWN` of `enum w3c_effect`) with
   nothing above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
   (`knockout`) only, no op 7.
 - A game takes ops 1, 3, 4 and 7 only from the current authority, and op 7 only for its current opponent; anything else
@@ -210,11 +210,12 @@ with cooldowns per effect. They come after signs are played on two machines, on 
 Facts: `docs/re/witcherscript-api.md` sections 4.3b, 4.3c and 4.3d.
 
 **Attacker.** The attacker's game claims a sign hit as it claims a swing (section 2), from
-`W3PlayerWitcher.OnSignCastPerformed`, for Aard or Igni, during a duel, and only for a cast our action hook
+`W3PlayerWitcher.OnSignCastPerformed`, for Aard, Igni, Yrden or Axii, during a duel, and only for a cast our action hook
 `W3CActionNote(2)` noted: one claim per action counter, so the second fallback call for the same cast is ignored. It
 checks the opponent's puppet by script: 2D distance, height at most 2 m, angle within half the cone, a clear line
 (`W3CMobLineClear`). The Aard alternate cast is a sphere: no angle. It sends op 6 with arg 3 = counter (bits 0..7) |
-sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2 }`.
+sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2, YRDEN = 3, AXII = 4 }`. Axii also needs the opponent's puppet among the
+targets of the live `W3AxiiEntity` (vanilla affects only those, `axiiEntity.ws:169-220`); the claim is refused `target` otherwise.
 
 | Cast | Reach | Cone | Status |
 |---|---|---|---|
@@ -265,4 +266,9 @@ are its claims, checked by the host as for melee).
   The knock-out still takes ten accepted hits, about 5 s at the earliest, as for melee. This is the trust model of
   `docs/protocol-security.md` (a member's claims are checked for possibility, not proven); the host's own checks are
   what limits a cheat.
+- Yrden and Axii: the host checks 5 m + 2 m = 7 m from any side, as it cannot know the attacker's skills. The attacker's
+  game caps Yrden's range (its own `S_Magic_s42` skill and the Gryphon set change it, 4.3d) at 5 m.
+- Axii shares the 3 s stagger cooldown with Aard.
+- Axii counts only when the opponent is vanilla's own target of that cast (the attacker's script checks the entity's
+  target list); the host cannot check it.
 - The Aard values are guesses until D11.

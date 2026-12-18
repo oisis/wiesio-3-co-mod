@@ -4472,18 +4472,18 @@ function W3CTestDuelSignHost() : bool
 		w3cDuelTestStep = 0;
 		return false;
 	}
-	if (w3cMobTestPhase == 3)  // the duel runs until the forfeit; 8 points left were seen (the Igni hit)
+	if (w3cMobTestPhase == 3)  // the duel runs until the forfeit; 6 points left were seen (the fourth sign hit)
 	{
-		if (theGame.W3CDuelPointsOf(1) == 8)
-			w3cDuelTestStep = 8;
+		if (theGame.W3CDuelPointsOf(1) == 6)
+			w3cDuelTestStep = 6;
 		if (theGame.W3CDuelOpponent() == 2)
 		{
 			if (w3cTestTime > 200.0)
 				return W3CTestGhostFail("the duel is still on 200 s after its start, points left " + IntToString(theGame.W3CDuelPointsOf(1)));
 			return false;
 		}
-		if (w3cDuelTestStep != 8)
-			return W3CTestGhostFail("the duel ended without our having 8 points left (two sign hits)");
+		if (w3cDuelTestStep != 6)
+			return W3CTestGhostFail("the duel ended without our having 6 points left (four sign hits)");
 		w3cMobTestPhase = 4;
 		w3cTestTime = 0.0;
 		return false;

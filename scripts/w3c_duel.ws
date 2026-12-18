@@ -106,7 +106,7 @@ function W3CDuelSignReach(sign : int, alt : bool) : float
 // Half the angle (degrees) the target may be off our heading; 180 = no facing check (the Aard sphere).
 function W3CDuelSignHalfCone(sign : int, alt : bool) : float
 {
-	if (sign == 1 && alt)
+	if (sign == 3 || (sign == 1 && alt))  // Yrden's trap lies at the caster: no cone
 		return 180.0;
 	if (sign == 2 && alt)
 		return 11.25;
@@ -1604,6 +1604,7 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 	var angle : float;
 	var reach : float;
 	var why : string;
+	var axii : W3AxiiEntity;
 
 	cnt = w3cSignPending - 1;
 	w3cSignPending = 0;  // one claim per press: the fallback throw's second call of the same cast finds nothing
@@ -1633,14 +1634,17 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 	angle = AbsF(AngleDistance(GetHeading(), VecHeading(theirs - mine)));
 	why = "";
 	reach = W3CDuelSignReach(sign, alt);
-	if (sign == 3)  // the trap lies at the caster: its range (yrdenEntity.ws:146), capped as the host's
-		reach = MinF(CalculateAttributeValue(GetSkillAttributeValue(S_Magic_3, 'range', false, true)), reach);  // r4Player.ws:12151
+	if (sign == 3)  // the trap lies at the caster: its range, capped as the host's
+		reach = MinF(W3CDuelYrdenRange(), reach);
+	axii = (W3AxiiEntity)GetWitcherPlayer().GetSignEntity(ST_Axii);  // playerWitcher.ws:2246
 	if (dist > reach || dz > W3CDuelHostHeight())
 		why = "reach";
-	else if (sign != 3 && angle > W3CDuelSignHalfCone(sign, alt))  // Yrden has no cone
+	else if (angle > W3CDuelSignHalfCone(sign, alt))
 		why = "facing";
 	else if (!W3CMobLineClear(mine, theirs))
 		why = "line";
+	else if (sign == 4 && axii && !axii.W3CAxiiHas(puppet))  // vanilla's Axii affects only the targets it picked; with no live
+		why = "target";  // entity (duel_sign_attack simulates the hook without a cast) there is nothing to check
 	if (why != "")
 	{
 		theGame.W3CDuelRefuse("W3C duel sign " + IntToString(cnt) + " missed " + why + ": dist "
@@ -1648,6 +1652,37 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 		return;
 	}
 	theGame.W3CDuelOwnClaim(opp, cnt, sign);
+}
+
+// Yrden's trap range as vanilla computes it (yrdenEntity.ws:146-153, 962-973): the sign's range, times the skill s42's
+// modifier, times the Gryphon set's trigger scale.
+@addMethod(CR4Player)
+function W3CDuelYrdenRange() : float
+{
+	var range : float;
+	var attr : SAbilityAttributeValue;
+	var min : SAbilityAttributeValue;
+	var max : SAbilityAttributeValue;
+
+	range = CalculateAttributeValue(GetSkillAttributeValue(S_Magic_3, 'range', false, true));  // r4Player.ws:12151
+	if (CanUseSkill(S_Magic_s42))  // r4Player.ws:12201
+	{
+		attr = GetSkillAttributeValue(S_Magic_s42, 'range', false, true);
+		range *= 1 + attr.valueMultiplicative * GetSkillLevel(S_Magic_s42);  // r4Player.ws:12029
+	}
+	if (GetWitcherPlayer().IsSetBonusActive(EISB_Gryphon_2))  // playerWitcher.ws:10958
+	{
+		theGame.GetDefinitionsManager().GetAbilityAttributeValue('GryphonSetBonusYrdenEffect', 'trigger_scale', min, max);  // definitionsManager.ws:214
+		range *= min.valueAdditive;
+	}
+	return range;
+}
+
+// Is npc one of the targets this Axii picked (axiiEntity.ws:21, 169-220; the hook fires in its OnEnded, :386)?
+@addMethod(W3AxiiEntity)
+function W3CAxiiHas(npc : CActor) : bool
+{
+	return targets.Contains(npc);
 }
 
 @addMethod(CR4Player)
