@@ -46,6 +46,14 @@ static struct local_state local_state; /* guarded by lock */
 static char local_look[W3C_LOOK_SLOTS][W3C_LOOK_NAME + 1]; /* guarded by lock; W3C_SetLook fills it */
 static uint32_t local_look_set;                            /* guarded by lock: bit per slot the scripts set */
 static struct local_mobs local_mobs[W3C_MOB_SLOTS];        /* guarded by lock */
+/* Encoded frames from the voice thread (net_voice_send) waiting for the network thread; a full queue drops its oldest. */
+#define VOICE_TX_QUEUE 4
+static struct {
+    uint16_t len;
+    uint8_t data[W3C_VOICE_OPUS_MAX];
+} voice_tx[VOICE_TX_QUEUE];
+static unsigned voice_tx_head, voice_tx_count; /* guarded by lock */
+static uint16_t voice_seq;                     /* frame seq of the next VOICE, +1 per frame sent: network thread only */
 
 static SOCKET sock = INVALID_SOCKET;
 static char relay_name[W3C_RELAY_NAME_SIZE]; /* from the config: IPv4 literal or host name */
@@ -129,6 +137,28 @@ static void send_state(uint64_t token, uint8_t own_id)
     uint64_t updated = local_state.updated_ms;
     ReleaseSRWLockShared(&lock);
     if (updated != 0 && GetTickCount64() - updated < STATE_MAX_AGE_MS) {
+        send_sealed(&p, own_id);
+    }
+}
+
+/* Sends every frame the voice thread queued (W3C_VOICE_FRAME_MS apart, so one or two per call). */
+static void send_voice(uint64_t token, uint8_t own_id)
+{
+    for (;;) {
+        struct w3c_packet p = {.type = W3C_VOICE, .token = token};
+        AcquireSRWLockExclusive(&lock);
+        int have = voice_tx_count > 0;
+        if (have) {
+            p.voice.len = voice_tx[voice_tx_head].len;
+            memcpy(p.voice.data, voice_tx[voice_tx_head].data, sizeof p.voice.data);
+            voice_tx_head = (voice_tx_head + 1) % VOICE_TX_QUEUE;
+            voice_tx_count--;
+        }
+        ReleaseSRWLockExclusive(&lock);
+        if (!have) {
+            return;
+        }
+        p.voice.seq = voice_seq++;
         send_sealed(&p, own_id);
     }
 }
@@ -466,6 +496,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 send_event(token, own_id, &event_peer);
                 next_event = now + W3C_EVENT_INTERVAL_MS;
             }
+            send_voice(token, own_id);
             if (now >= next_look) {
                 send_look(token, own_id, look_slot);
                 look_slot = (look_slot + 1) % W3C_LOOK_SLOTS;
@@ -752,6 +783,60 @@ int net_player_id(void)
     int id = session.own_id;
     ReleaseSRWLockShared(&lock);
     return id;
+}
+
+int net_voice_take(int id, struct w3c_voice_frame *frame, struct net_voice_peer *peer)
+{
+    memset(peer, 0, sizeof *peer);
+    if (id < 1 || id > W3C_MAX_PLAYERS) {
+        return 0;
+    }
+    AcquireSRWLockExclusive(&lock); /* session_voice_take pops the ring */
+    peer->changes = session_voice_member_changes(&session, id);
+    peer->alive = session_peer_alive(&session, id, (uint32_t)GetTickCount64());
+    if (peer->alive) {
+        const struct w3c_packet *st = &session.peers[id].last_state;
+        peer->x = st->state.x;
+        peer->y = st->state.y;
+        peer->z = st->state.z;
+        peer->area = st->state.area;
+    }
+    int got = session_voice_take(&session, id, frame);
+    ReleaseSRWLockExclusive(&lock);
+    return got;
+}
+
+void net_voice_self(struct net_voice_self *self)
+{
+    AcquireSRWLockShared(&lock);
+    self->fresh = local_state.updated_ms != 0 && GetTickCount64() - local_state.updated_ms < STATE_MAX_AGE_MS;
+    self->x = local_state.x;
+    self->y = local_state.y;
+    self->z = local_state.z;
+    self->yaw = local_state.yaw;
+    self->area = local_state.area;
+    ReleaseSRWLockShared(&lock);
+}
+
+int net_voice_send(const uint8_t *data, int len)
+{
+    if (len < 1 || len > W3C_VOICE_OPUS_MAX) {
+        return 0;
+    }
+    AcquireSRWLockExclusive(&lock);
+    int joined = session.status == W3C_JOINED;
+    if (joined) {
+        if (voice_tx_count == VOICE_TX_QUEUE) {
+            voice_tx_head = (voice_tx_head + 1) % VOICE_TX_QUEUE;
+            voice_tx_count--;
+        }
+        unsigned at = (voice_tx_head + voice_tx_count++) % VOICE_TX_QUEUE;
+        voice_tx[at].len = (uint16_t)len;
+        memcpy(voice_tx[at].data, data, (size_t)len);
+        memset(voice_tx[at].data + len, 0, W3C_VOICE_OPUS_MAX - (size_t)len);
+    }
+    ReleaseSRWLockExclusive(&lock);
+    return joined;
 }
 
 /* Peer snapshot taken by net_peer_seq and read by net_peer_field. Only the script thread calls the natives, so it

@@ -3,6 +3,7 @@
 
 #include "config.h"
 #include "protocol.h"
+#include "session.h"
 
 /* Starts the UDP thread if a relay is configured (port and session optional; without a session it waits, status 0, for
  * net_join), otherwise logs why not. Call after bridge_init. */
@@ -32,6 +33,24 @@ void net_list_worlds(void);
 int net_worlds(void);
 int net_world(int i, int field);
 int net_join_world(int i);
+/* Voice (client/voice.c, docs/tickets/m9-voice.md). net_voice_take pops the oldest received VOICE of player id into frame
+ * (1, or 0 for none) and always fills peer: alive, the counter that changes whenever the slot's membership changes
+ * (session_voice_member_changes) and, when alive, the position and area of its last STATE. net_voice_self: our own last
+ * state from the scripts (fresh: written within 500 ms). net_voice_send queues an Opus frame (1..W3C_VOICE_OPUS_MAX bytes)
+ * for the network thread, which seals and sends it as a VOICE: 1 queued, 0 when not joined (nothing is kept). Any thread. */
+struct net_voice_peer {
+    int alive;
+    uint32_t changes, area;
+    float x, y, z;
+};
+struct net_voice_self {
+    int fresh;
+    uint32_t area;
+    float x, y, z, yaw;
+};
+int net_voice_take(int id, struct w3c_voice_frame *frame, struct net_voice_peer *peer);
+void net_voice_self(struct net_voice_self *self);
+int net_voice_send(const uint8_t *data, int len);
 /* 1 while the network thread runs and serves the calls above, else 0. */
 int net_ready(void);
 
