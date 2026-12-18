@@ -24,7 +24,9 @@
  *   JOIN, CHALLENGE: none
  *   JOIN_COOKIE: u32 cookie (from CHALLENGE), u32 routing id high half (the header field is the low half); 8 bytes
  *   JOIN_REJECT: u8 reason (enum w3c_reject)
- *   JOIN_ACK, PING, PONG: u64 member token; 8 bytes
+ *   JOIN_ACK, PING: u64 member token; 8 bytes
+ *   PONG: u32 membership generation for each player id 1..W3C_MAX_PLAYERS in order (0 = no member with that id in the sender's session),
+ *     u64 member token; 28 bytes
  *   LEAVE: u32 membership generation, u64 member token; 12 bytes
  *   STATE, LOOK, MOBS, EVENT: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
  *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
@@ -84,7 +86,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 23
+#define W3C_PROTOCOL_VERSION 24
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -94,6 +96,7 @@
 #define W3C_JOIN_COOKIE_SIZE 8
 #define W3C_DAY_SECONDS 86400u
 #define W3C_LEAVE_SIZE 12
+#define W3C_PONG_SIZE (4 * W3C_MAX_PLAYERS + W3C_TOKEN_SIZE) /* u32 member generation per player id, u64 token */
 #define W3C_LOOK_NAME 48 /* item name bytes in a LOOK */
 #define W3C_INSTANCE_SIZE 16 /* random per membership; with the u64 counter it is the 24-byte nonce */
 #define W3C_NONCE_SIZE 24
@@ -311,6 +314,7 @@ struct w3c_packet {
     uint8_t type, player;
     uint32_t mod_version, session, seq; /* session: routing id, low half */
     uint32_t gen;   /* STATE, LOOK, MOBS, EVENT, LEAVE */
+    uint32_t member_gen[W3C_MAX_PLAYERS]; /* PONG: generation of the member with player id i + 1; 0 = none */
     uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, LEAVE */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
     uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS, EVENT: nonce || ciphertext || mac, as on the wire */
@@ -391,8 +395,9 @@ static inline int w3c_payload_size(uint8_t type)
         return W3C_JOIN_COOKIE_SIZE;
     case W3C_JOIN_ACK:
     case W3C_PING:
-    case W3C_PONG:
         return W3C_TOKEN_SIZE;
+    case W3C_PONG:
+        return W3C_PONG_SIZE;
     case W3C_JOIN_REJECT:
         return 1;
     case W3C_LEAVE:
@@ -571,6 +576,9 @@ static inline size_t w3c_encode(const struct w3c_packet *p, uint8_t *buf, size_t
         w3c_put_u32(buf + W3C_HEADER_SIZE + sealed, p->gen);
     } else if (p->type == W3C_LEAVE) {
         w3c_put_u32(buf + 20, p->gen);
+    } else if (p->type == W3C_PONG) {
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            w3c_put_u32(buf + 20 + 4 * i, p->member_gen[i]);
     } else if (p->type == W3C_JOIN_COOKIE) {
         w3c_put_u32(buf + 20, p->cookie);
         w3c_put_u32(buf + 24, p->session_hi);
@@ -620,6 +628,9 @@ static inline int w3c_decode(const uint8_t *buf, size_t len, struct w3c_packet *
         out.gen = w3c_get_u32(buf + W3C_HEADER_SIZE + sealed);
     } else if (out.type == W3C_LEAVE) {
         out.gen = w3c_get_u32(buf + 20);
+    } else if (out.type == W3C_PONG) {
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            out.member_gen[i] = w3c_get_u32(buf + 20 + 4 * i);
     } else if (out.type == W3C_JOIN_COOKIE) {
         out.cookie = w3c_get_u32(buf + 20);
         out.session_hi = w3c_get_u32(buf + 24);

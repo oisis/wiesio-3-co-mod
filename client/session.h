@@ -52,7 +52,7 @@ struct w3c_candidate {
 
 struct w3c_peer {
     struct w3c_chan chan;
-    int present;            /* a STATE was accepted and no LEAVE since */
+    int present;            /* a STATE was accepted and no LEAVE (or PONG ending it) since */
     uint32_t gen;           /* membership generation of the accepted STATEs */
     int left;               /* a LEAVE was seen for this player id at left_ms: STATEs up to left_gen are stale */
     uint32_t left_gen, left_ms;
@@ -119,7 +119,8 @@ int session_take_echo_report(struct w3c_session *s);
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
 /* 1 if id is a remote peer that is a member of our session as we know it: seen (a STATE) and not left (a LEAVE, which
- * the relay sends on a member's leave and on its timeout), however old its last STATE (STATEs stop in a game menu).
+ * the relay sends on a member's leave and on its timeout, or a fresh PONG that lists no or another generation for it
+ * while it was last heard strictly before that PING was sent), however old its last STATE (STATEs stop in a game menu).
  * session_start clears it (our own leave, or a re-join after losing the relay): a peer is a member again with its next
  * STATE. 0 for an invalid id, ourselves, or when we are not joined. */
 int session_peer_member(const struct w3c_session *s, int id);
@@ -178,7 +179,8 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * the slot's bound one binds it only if its echo for our slot is own_echo (it heard our instance: not a replay); and p->seq becomes the low 32 bits of the counter. A new instance retires the slot's old one and ends
  * its presence and look. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
- * of a generation seen leaving, it is dropped. A LEAVE applies to the current generation or a newer one; it keeps the
+ * of a generation seen leaving, it is dropped. A PONG answering a PING of ours ends the membership of every present peer whose id it lists with another generation
+ * (0 = none) if the peer was last heard strictly before that PING was sent (as a LEAVE, with the left mark). A LEAVE applies to the current generation or a newer one; it keeps the
  * peer's instance and counters (a LEAVE is not authenticated): the next occupant's instance retires it.
  * Returns the player id of a STATE, LOOK, MOBS or EVENT that failed its MAC when that is to be logged (once per player,
  * at most once a second), else 0. */

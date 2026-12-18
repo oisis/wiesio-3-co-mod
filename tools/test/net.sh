@@ -282,6 +282,28 @@ case_leave() {
     ((d > 0 && d < 0x80000000)) || { echo "C's generation $gc is not newer than A's $ga"; return 1; }
 }
 
+case_leave-lost() {
+    # B never sees A's LEAVE (--drop-leave), but the relay's PONG drops A's generation once A is gone; C then takes
+    # A's freed id and the PONG lists C's newer generation there
+    local a=$TMP/ll-a b=$TMP/ll-b c=$TMP/ll-c pb ida ga gc
+    fc --session 0x0702000000000702 --record --drop-leave --seconds 9 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 0x0702000000000702 --seconds 2 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    sleep 1.5  # a PONG with A's id free
+    fc --session 0x0702000000000702 --seconds 2 >"$c" || { kill "$pb" 2>/dev/null; echo "C failed"; return 1; }
+    wait "$pb" || { echo "B failed"; return 1; }
+    ida=$(player_of "$a")
+    [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
+    ! grep -q '^LEAVE' "$b" || { echo "B got a LEAVE"; return 1; }
+    ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
+    gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
+    [[ -n $ga && -n $gc && $ga != "$gc" ]] || { echo "STATE generations of A '$ga' and C '$gc'"; return 1; }
+    # the PONGs list A's generation for its id while A is in, then 0, then C's
+    local pong_gens
+    pong_gens=$(awk -v col=$((5 + ida)) '/^PONG/ {print $col}' "$b" | uniq | paste -sd' ')
+    [[ $pong_gens == *"0 $gc"* && $pong_gens == *"$ga 0"* ]] || { echo "PONG generations for id $ida: $pong_gens, want $ga, 0, $gc"; return 1; }
+}
+
 case_full-party() {
     local i rc=0
     for i in 1 2 3 4 5; do
@@ -453,7 +475,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

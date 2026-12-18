@@ -25,7 +25,7 @@ its remedy where there is one:
 | Denial of service: a relay that drops or delays packets, an observer that floods | Encryption cannot stop either. Rate limits (T67) and the cookie handshake stay. |
 | A member spoofing its own position (cheating) | A peer always sees what other peers send. PvP rule 6 (the host decides hits) handles fairness. |
 | A member claiming impossible duel hits (cheating) | The host checks each claim against its own view (reach, height, line, pace) and counts the points; a modded client gains what those checks allow. Limits per hit kind: `docs/m7-design.md`, sections 2 and 8. |
-| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s. Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already delays joins through the frozen JOIN frame (a forged REJECT version holds a join for up to 30 s per packet, a forged CHALLENGE). An off-path attacker does not see the token. |
+| Client-to-relay signalling: JOIN, CHALLENGE, JOIN_COOKIE, PING, PONG, LEAVE and member tokens | These carry no game data. An on-path observer who sees a token can spoof a LEAVE or PING for that member (a kick), and a forged relay LEAVE hides a peer for 10 s; a forged PONG (protocol 24 carries the session's membership generations) can end a peer's membership until its next STATE (the PONG, 48 bytes, answers a 28-byte PING only to the member's own address and token, so it amplifies nothing toward a third party). Accepted (decision 4): an attacker on the path can drop the packets anyway, and one who can only inject already delays joins through the frozen JOIN frame (a forged REJECT version holds a join for up to 30 s per packet, a forged CHALLENGE). An off-path attacker does not see the token. |
 | Members are not authenticated to each other | The key is shared by the session. Someone who knows the code and sees a receiver's token (tokens are plaintext) can inject a STATE under any member's id. We trust that whoever has the code is a player. Remedy: NewSession. |
 | Former members | Anyone who once knew the code reads the session until NewSession. |
 | No forward secrecy | Traffic captured today is readable by whoever learns the code later (an ini file, a screenshot, a chat). Remedy: NewSession. |
@@ -324,9 +324,8 @@ relay's LEAVE ends it) for 30 s, never on STATE silence alone (STATEs stop in a 
 and never destroys it. The receiver keeps one entry per sender and drops it only when the giver's stream key changes. The stream key is captured
 with the event when it is popped (`W3C_EventField(4)`); GOT is queued only on the gift's own stream
 (`W3C_SendEventOn`: the key is compared with the GIVE's atomically with the queue, else not queued and no gold) and the giver when GOT is accepted. The relay's LEAVE is one
-unacknowledged packet: if it is lost, the receiver stays a member in our view, the 30 s refund does not come and the
-giver's saves stay locked until it leaves the session; no gold is lost or duplicated (a member list in the relay's PONG
-would close this, not done).
+unacknowledged packet; if it is lost, the PONG's membership generations end the receiver's membership in our view within about 1-2 s after the relay drops
+it (its generation is not listed, and it was last heard strictly before the PING that PONG answers; it gets the same left mark as on a LEAVE), and the 30 s rule counts from then.
 The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the giver (about
 one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a refund instead
 of a loss; a long outage that ends in a re-join, and an on-path attacker that forges LEAVEs, can do the same
