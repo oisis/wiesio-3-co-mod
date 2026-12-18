@@ -138,6 +138,9 @@ static void body_roundtrip(const struct w3c_packet *in)
             assert(out.mobs.rec[i].z == in->mobs.rec[i].z && out.mobs.rec[i].yaw == in->mobs.rec[i].yaw);
             assert(out.mobs.rec[i].speed == in->mobs.rec[i].speed);
         }
+    } else if (in->type == W3C_VOICE) {
+        assert(out.voice.seq == in->voice.seq && out.voice.len == in->voice.len);
+        assert(memcmp(out.voice.data, in->voice.data, out.voice.len) == 0);
     } else {
         assert(out.look.slot == in->look.slot && strcmp(out.look.name, in->look.name) == 0);
     }
@@ -228,6 +231,7 @@ int main(void)
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
     assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 284 && W3C_EVENT_SIZE == 80 && W3C_MAX_PACKET == 304);
+    assert(W3C_VOICE_SIZE == 216 && W3C_HEADER_SIZE + W3C_VOICE_SIZE == 236 && W3C_VOICE_BODY == 164);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* sealed part, generation, token */
     assert(memcmp(buf + 20, p.sealed, 96) == 0); /* nonce 24, body 56, mac 16 */
     assert(buf[116] == 0x0D && buf[119] == 0xFE && buf[120] == 0x88 && buf[127] == 0x11);
@@ -266,7 +270,7 @@ int main(void)
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     buf[6] = 99;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
-    buf[6] = W3C_WORLDS + 1;
+    buf[6] = W3C_VOICE + 1;
     assert(w3c_decode(buf, len, &out) == W3C_ERR_TYPE);
     open_worlds_tests();
 
@@ -283,7 +287,7 @@ int main(void)
     len = w3c_encode(&p, buf, sizeof buf);
     buf[20] = 99; /* any reason byte */
     assert(w3c_decode(buf, len, &out) == 0 && out.protocol == 1 && out.reason == W3C_REJECT_VERSION);
-    for (int t = W3C_JOIN_ACK; t <= W3C_EVENT; t++) { /* nothing else crosses versions */
+    for (int t = W3C_JOIN_ACK; t <= W3C_VOICE; t++) { /* nothing else crosses versions */
         if (t == W3C_JOIN_REJECT)
             continue;
         p = make((uint8_t)t);
@@ -302,7 +306,7 @@ int main(void)
     /* STATE (a protocol 7 size), LEAVE, JOIN_ACK, PING, PONG and LOOK without their token */
     len = encode_state(buf);
     assert(w3c_decode(buf, len - W3C_TOKEN_SIZE, &out) == W3C_ERR_LENGTH);
-    for (int t = W3C_JOIN_ACK; t <= W3C_EVENT; t++) {
+    for (int t = W3C_JOIN_ACK; t <= W3C_VOICE; t++) {
         if (t != W3C_JOIN_ACK && t != W3C_PING && t != W3C_PONG && t != W3C_LEAVE && !w3c_is_sealed((uint8_t)t))
             continue;
         p = make((uint8_t)t);
@@ -454,6 +458,41 @@ int main(void)
 #undef MOBS_BAD
     p = make(W3C_MOBS);
     assert(w3c_encode(&p, buf, W3C_MAX_PACKET - 1) == 0);
+
+    /* VOICE: 236 bytes on the wire; length 0, above W3C_VOICE_OPUS_MAX and data after the length are refused */
+    p = make(W3C_VOICE);
+    p.voice.seq = 0xFFFE;
+    p.voice.len = 37;
+    for (int i = 0; i < p.voice.len; i++)
+        p.voice.data[i] = (uint8_t)(i + 1);
+    p.gen = 3;
+    p.token = 0x0102030405060708ull;
+    roundtrip(p, 236);
+    w3c_body_put(&p, body);
+    assert(body[0] == 0xFE && body[1] == 0xFF && body[2] == 37 && body[3] == 0 && body[4] == 1 && body[40] == 37 && body[41] == 0);
+    struct w3c_packet vo = make(W3C_VOICE);
+    body_roundtrip(&p);
+    assert(w3c_body_get(&vo, body) == 0 && vo.voice.seq == 0xFFFE && vo.voice.len == 37 && vo.voice.data[36] == 37 &&
+           vo.voice.data[37] == 0);
+    vo.voice.len = 9; /* an error leaves p as it was */
+#define VOICE_BAD(edit)                                                 \
+    do {                                                                \
+        w3c_body_put(&p, body);                                         \
+        edit;                                                           \
+        assert(w3c_body_get(&vo, body) == W3C_ERR_VALUE && vo.voice.len == 9); \
+    } while (0)
+    VOICE_BAD(w3c_put_u16(body + 2, 0));                       /* length 0 */
+    VOICE_BAD(w3c_put_u16(body + 2, W3C_VOICE_OPUS_MAX + 1)); /* length 161 */
+    VOICE_BAD(w3c_put_u16(body + 2, 0xFFFF));
+    VOICE_BAD(body[4 + 37] = 1);                               /* a byte after the data */
+    VOICE_BAD(body[4 + W3C_VOICE_OPUS_MAX - 1] = 1);           /* the last byte */
+    p.voice.len = W3C_VOICE_OPUS_MAX; /* the largest frame is valid */
+    memset(p.voice.data, 0xAB, sizeof p.voice.data);
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&vo, body) == 0 && vo.voice.len == W3C_VOICE_OPUS_MAX && vo.voice.data[159] == 0xAB);
+    p.voice.len = 0; /* put never reads past the data */
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&vo, body) == W3C_ERR_VALUE);
 
     /* EVENT: a HIT and an ACK round trip (80 bytes sealed, 100 with the header); every bad body is refused */
     p = make(W3C_EVENT);

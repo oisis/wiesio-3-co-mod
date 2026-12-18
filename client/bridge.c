@@ -5,6 +5,7 @@
 #include "config.h"
 #include "log.h"
 #include "net.h"
+#include "voice.h"
 #include "wnb.h"
 
 static wnb_get_api_version_fn get_api_version;
@@ -333,6 +334,33 @@ static void native_net_ready(void *ctx, void *frame, void *result)
     return_int(frame, result, net_ready());
 }
 
+/* W3C_Voice(mode, key, volume, mute: int): int, 1 when the values are in range and taken (client/voice.h) */
+static void native_voice(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int mode = read_int_parameter(frame);
+    int key = read_int_parameter(frame);
+    int volume = read_int_parameter(frame);
+    int mute = read_int_parameter(frame);
+    return_int(frame, result, voice_set(mode, key, volume, mute));
+}
+
+/* W3C_VoiceCleared(): int, the mute bits the plugin dropped because the slot changed member (client/voice.h) */
+static void native_voice_cleared(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, voice_cleared());
+}
+
+/* W3C_Listener(heading: float): the camera heading in degrees, every frame */
+static void native_listener(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    voice_listener(read_float_parameter(frame));
+    return_void(frame);
+}
+
 static int fail(const char *reason, const char *detail)
 {
     log_line("bridge failed: %s%s", reason, detail);
@@ -395,6 +423,9 @@ int bridge_init(const char *test_scenario)
         {"W3C_World", native_world},
         {"W3C_JoinWorld", native_join_world},
         {"W3C_NetReady", native_net_ready},
+        {"W3C_Voice", native_voice},
+        {"W3C_VoiceCleared", native_voice_cleared},
+        {"W3C_Listener", native_listener},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {
         if (!register_native(natives[i].name, natives[i].impl)) {

@@ -128,6 +128,41 @@ case_flood() {
     (($(docker logs "$NAME" 2>&1 | grep -c "^limit s=$hint\.\.\. p=$ida ") <= 4)) || { echo "more than one limit line a second"; return 1; }
 }
 
+case_voice() {
+    # A talks for 5 s (25 Opus VOICEs a second); B and C record about 125 each, in order, 1..160 bytes, none echoed to A.
+    # D floods 100 VOICEs a second for 3 s next to its normal STATEs: the relay limits the voice bucket only
+    local a=$TMP/vo-a b=$TMP/vo-b c=$TMP/vo-c d=$TMP/vo-d e=$TMP/vo-e pa pb pc pd pe ida idd got hint r n bad gaps
+    fc --session 0x00d5000000000510 --record --seconds 8 >"$b" & pb=$!
+    fc --session 0x00d5000000000510 --record --seconds 8 >"$c" & pc=$!
+    { wait_ack "$b" && wait_ack "$c"; } || { kill "$pb" "$pc" 2>/dev/null; echo "B or C got no ACK"; return 1; }
+    fc --session 0x00d5000000000510 --voice 440 --seconds 5 >"$a" & pa=$!
+    fc --session 0x00d5000000000511 --record --seconds 6 >"$e" & pe=$!
+    wait_ack "$e" || { kill "$pa" "$pb" "$pc" "$pe" 2>/dev/null; echo "E got no ACK"; return 1; }
+    fc --session 0x00d5000000000511 --voice-flood 100 --seconds 3 >"$d" & pd=$!
+    local rc=0 p
+    for p in "$pa" "$pb" "$pc" "$pd" "$pe"; do wait "$p" || rc=1; done  # plain `wait a b ...` reports only the last
+    ((rc == 0)) || { echo "client failed"; return 1; }
+    ida=$(player_of "$a")
+    for r in "$b" "$c"; do
+        got=$(awk -v id="$ida" '$1 == "VOICE" && $2 == id {n++; if ($4 < 1 || $4 > 160) bad++; if (n > 1 && $3 != (last + 1) % 65536) gaps++; last = $3}
+            END {print n + 0, bad + 0, gaps + 0}' "$r")
+        read -r n bad gaps <<<"$got"
+        ((n >= 100 && n <= 130)) || { echo "$(basename "$r") got $n VOICE from A in 5 s, want 100..130 (125 sent)"; return 1; }
+        ((bad == 0)) || { echo "$(basename "$r"): a VOICE length outside 1..160"; return 1; }
+        ((gaps <= 5)) || { echo "$(basename "$r"): $gaps gaps in A's VOICE seq on loopback"; return 1; }
+    done
+    ! grep -q '^VOICE ' "$a" || { echo "A got VOICE lines: an echo to the sender"; return 1; }
+    idd=$(player_of "$d")
+    hint=$(hint_of "$d")
+    got=$(awk -v id="$idd" '$1 == "VOICE" && $2 == id {n++} END {print n + 0}' "$e")
+    ((got >= 60 && got <= 200)) || { echo "E got $got VOICE from D in 3 s, want 60..200 (burst 30 + 30 a second; 300 sent)"; return 1; }
+    got=$(awk -v id="$idd" '$1 == "STATE" && $2 == id {n++} END {print n + 0}' "$e")
+    ((got >= 45)) || { echo "E got only $got STATE from D in 3 s (60 sent): the voice flood limited them"; return 1; }
+    docker logs "$NAME" >"$TMP/voice-relay.log" 2>&1
+    grep -Eq "^limit-voice s=$hint\.\.\. p=$idd .* dropped [0-9]+\$" "$TMP/voice-relay.log" || { echo "no limit-voice line for D"; return 1; }
+    ! grep -Eq "^limit s=$hint\.\.\. p=$idd " "$TMP/voice-relay.log" || { echo "the relay limited D's STATEs"; return 1; }
+}
+
 case_mobs() {
     # A sends 4 encounters x 8 wolves (one MOBS every 50 ms, in turn); B records: every encounter arrives with 8 records,
     # each slot at 4 Hz or more, and the relay's rate limit never fires (20 STATE + 20 MOBS a second)
@@ -599,7 +634,7 @@ run_case() {
 }
 
 list_cases=(list-empty open-list list-closed list-full list-page open-bad-token list-version list-limit)
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full "${list_cases[@]}")
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs voice events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full "${list_cases[@]}")
 for c in "${cases[@]}"; do
     [[ " ${list_cases[*]} " == *" $c "* ]] || run_case "$c" &  # separate sessions, so cases run concurrently
 done

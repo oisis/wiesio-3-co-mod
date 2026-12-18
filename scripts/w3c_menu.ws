@@ -136,6 +136,13 @@ var w3cMenuBrowsing : bool;
 @addField(CR4Player)
 var w3cMenuOpenInit : bool;
 
+// Voice: what the plugin was told, as 1 + mode + 4 key + 32 volume + 128 mute (0 = nothing yet), and the mode it had.
+@addField(CR4Player)
+var w3cMenuVoiceSent : int;
+
+@addField(CR4Player)
+var w3cMenuVoiceMode : int;
+
 // The 16-bit tag of a world (the first quarter of its code) as 4 hex digits, as New session shows it.
 function W3CMenuTag(tag : int) : string
 {
@@ -178,6 +185,41 @@ function W3CMenuOpenOff(w : CInGameConfigWrapper) : void
 	w3cMenuOpen = false;
 	w3cMenuJoinedAt = 0;
 	W3C_SetOpen(0);
+	W3CMenuMutesOff(w);
+	w3cMenuVoiceSent = 0;  // the next W3CMenuVoiceTick sends the settings and shows the mode notice again
+	w3cMenuVoiceMode = 0;
+}
+
+// The page's Mute player toggle of player id (1..5): a name literal does not take a string.
+function W3CMenuMuteVar(id : int) : name
+{
+	switch (id)
+	{
+		case 1: return 'MuteP1';
+		case 2: return 'MuteP2';
+		case 3: return 'MuteP3';
+		case 4: return 'MuteP4';
+		default: return 'MuteP5';
+	}
+}
+
+// Mutes are for one session: the page's Mute player toggles go back to false with every session change and each new player.
+@addMethod(CR4Player)
+function W3CMenuMutesOff(w : CInGameConfigWrapper) : void
+{
+	var id : int;
+	var was : bool;
+
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (w.GetVarValue('W3Coop', W3CMenuMuteVar(id)) == "true")
+		{
+			w.SetVarValue('W3Coop', W3CMenuMuteVar(id), "false");
+			was = true;
+		}
+	}
+	if (was)
+		theGame.SaveUserSettings();
 }
 
 // The plugin's code (a new or a listed session) onto the page and Online on; false when the plugin has no code.
@@ -260,6 +302,82 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 	}
 }
 
+// Windows VK code and display name of the Voice key option (unset '-1' reads as Mouse 4): XBUTTON1, XBUTTON2, CAPITAL, INSERT, PAUSE.
+function W3CMenuVoiceKey(index : int) : int
+{
+	switch (index)
+	{
+		case 1: return 6;
+		case 2: return 20;
+		case 3: return 45;
+		case 4: return 19;
+		default: return 5;
+	}
+}
+
+function W3CMenuVoiceKeyName(index : int) : string
+{
+	switch (index)
+	{
+		case 1: return "Mouse 5";
+		case 2: return "Caps Lock";
+		case 3: return "Insert";
+		case 4: return "Pause";
+		default: return "Mouse 4";
+	}
+}
+
+// Voice options to the plugin once and whenever the mode, key, volume or a mute changes; a notice when the mode changes.
+@addMethod(CR4Player)
+function W3CMenuVoiceTick(w : CInGameConfigWrapper) : void
+{
+	var mode, key, volume, mute, bit, id, pack, cleared : int;
+
+	mode = StringToInt(w.GetVarValue('W3Coop', 'Voice'), 0);  // unset reads -1: Off
+	if (mode < 0 || mode > 3)
+		mode = 0;
+	key = StringToInt(w.GetVarValue('W3Coop', 'VoiceKey'), 0);
+	if (key < 0 || key > 4)
+		key = 0;
+	volume = StringToInt(w.GetVarValue('W3Coop', 'VoiceVolume'), 3);  // unset reads -1: 100 %
+	if (volume < 0 || volume > 3)
+		volume = 3;
+	cleared = W3C_VoiceCleared() / 2;  // bit 0 is player 1 from here on
+	mute = 0;
+	bit = 2;
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (w.GetVarValue('W3Coop', W3CMenuMuteVar(id)) == "true")
+		{
+			if (cleared % 2 == 1)  // another player took the slot: the plugin dropped this mute
+			{
+				w.SetVarValue('W3Coop', W3CMenuMuteVar(id), "false");
+				theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " changed, mute cleared");
+			}
+			else
+				mute += bit;
+		}
+		cleared = cleared / 2;
+		bit *= 2;
+	}
+	pack = 1 + mode + 4 * key + 32 * volume + 128 * mute;
+	if (pack == w3cMenuVoiceSent)
+		return;
+	W3C_Voice(mode, W3CMenuVoiceKey(key), 25 * (volume + 1), mute);
+	w3cMenuVoiceSent = pack;
+	if (mode == w3cMenuVoiceMode)
+		return;
+	w3cMenuVoiceMode = mode;
+	if (mode == 2)
+		theGame.GetGuiManager().ShowNotification("Co-op: microphone is open, everyone in the session hears you");
+	else if (mode == 1)
+		theGame.GetGuiManager().ShowNotification("Co-op: push-to-talk on (" + W3CMenuVoiceKeyName(key) + ")");
+	else if (mode == 0)
+		theGame.GetGuiManager().ShowNotification("Co-op: voice off");
+	else
+		theGame.GetGuiManager().ShowNotification("Co-op: voice loopback test on");
+}
+
 // The answer to a Browse as queued notices: a header, then one per world (at most W3C_WORLDS_MAX = 4).
 @addMethod(CR4Player)
 function W3CMenuBrowseTick() : void
@@ -323,6 +441,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	}
 	W3CMenuOpenTick(w);
 	W3CMenuBrowseTick();
+	W3CMenuVoiceTick(w);
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");

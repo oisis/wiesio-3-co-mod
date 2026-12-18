@@ -349,6 +349,36 @@
 					<Option id="15" displayName="F"><Entry varId="C15" value="15"/></Option>
 				</OptionsArray>
 			</Var>
+			<Var id="Voice" displayName="Voice" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="Off"><Entry varId="Voice" value="0"/></Option>
+					<Option id="1" displayName="Push-to-talk"><Entry varId="Voice" value="1"/></Option>
+					<Option id="2" displayName="Open mic"><Entry varId="Voice" value="2"/></Option>
+					<Option id="3" displayName="Loopback (test)"><Entry varId="Voice" value="3"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="VoiceKey" displayName="Voice key" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="Mouse 4"><Entry varId="VoiceKey" value="0"/></Option>
+					<Option id="1" displayName="Mouse 5"><Entry varId="VoiceKey" value="1"/></Option>
+					<Option id="2" displayName="Caps Lock"><Entry varId="VoiceKey" value="2"/></Option>
+					<Option id="3" displayName="Insert"><Entry varId="VoiceKey" value="3"/></Option>
+					<Option id="4" displayName="Pause"><Entry varId="VoiceKey" value="4"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="VoiceVolume" displayName="Voice volume" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="25%"><Entry varId="VoiceVolume" value="0"/></Option>
+					<Option id="1" displayName="50%"><Entry varId="VoiceVolume" value="1"/></Option>
+					<Option id="2" displayName="75%"><Entry varId="VoiceVolume" value="2"/></Option>
+					<Option id="3" displayName="100%"><Entry varId="VoiceVolume" value="3"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="MuteP1" displayName="Mute player 1" displayType="TOGGLE"/>
+			<Var id="MuteP2" displayName="Mute player 2" displayType="TOGGLE"/>
+			<Var id="MuteP3" displayName="Mute player 3" displayType="TOGGLE"/>
+			<Var id="MuteP4" displayName="Mute player 4" displayType="TOGGLE"/>
+			<Var id="MuteP5" displayName="Mute player 5" displayType="TOGGLE"/>
 		</VisibleVars>
 	</Group>
 </UserConfig>

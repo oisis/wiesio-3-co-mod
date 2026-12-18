@@ -28,6 +28,14 @@ What works in the code today:
   lists it, and anyone who joins is a full player, with no way to kick them; only **New session** closes it for good.
   Open a world only to people you would give the code to, and join only worlds you were told about (a fake entry can
   copy a real one's tag).
+- Proximity voice chat (M9, in development, off by default): on the Co-op options page set **Voice** to Push-to-talk
+  (hold the **Voice key**: Mouse 4 by default, or Mouse 5, Caps Lock, Insert, Pause) or Open mic. Players hear each
+  other at full volume up to 5 m, fading linearly to silence at 40 m, and not at all in another area; the sound is
+  panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute player 1..5** toggle
+  per player are on the same page; mutes are not saved and clear when the session changes. Open mic sends everything
+  your microphone picks up to every member of the session (the game shows a notice at every session change), and
+  recording only runs while the game window has focus and no menu is open (loopback, a test mode, records without
+  focus and sends nothing). Voice is encrypted end to end like the rest; the relay can see who talks and when.
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 
@@ -126,7 +134,7 @@ server/Dockerfile         builds the relay image from out/
 tools/third_party.txt     pinned versions and checksums of the third-party files
 tools/launch/             launch scripts for Windows and Linux
 vendor/README.txt         where to put WitcherNativeBridge
-docs/testers.md, docs/howto.md, docs/release-testing.md, README.md, LICENSE and the Monocypher licence
+docs/testers.md, docs/howto.md, docs/release-testing.md, README.md, LICENSE, the Monocypher licence and the Opus licence (`third_party/opus/COPYING`)
 ```
 
 Two files are not in the zip because we may not ship them. The installer downloads the Ultimate ASI Loader itself.
@@ -153,6 +161,8 @@ rules, commands) and [docs/testing.md](docs/testing.md).
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG.
 - [Monocypher](https://github.com/LoupVaillant/Monocypher) (CC0-1.0 or BSD-2-Clause) by Loup Vaillant and contributors,
   vendored unmodified in `third_party/monocypher` for the encryption.
+- [Opus](https://opus-codec.org) 1.6.1 (BSD-3-Clause) by Xiph.Org and contributors, a subset vendored unmodified in
+  `third_party/opus` for voice chat.
 
 The Witcher 3 is a trademark of CD PROJEKT S.A. This project is not affiliated with or endorsed by CD PROJEKT RED.
 

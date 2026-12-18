@@ -28,6 +28,9 @@
 #define BURST 120
 #define EVENT_RATE_PER_S 60
 #define EVENT_BURST 120
+/* VOICE: a talking client sends one every W3C_VOICE_FRAME_MS; a bucket of its own, so voice cannot starve the state stream. */
+#define VOICE_RATE_PER_S 30
+#define VOICE_BURST 30
 /* LIST has one bucket for everybody: behind Traefik every source address is the proxy's. A LIST costs O(members) per candidate
  * (OPEN_CANDIDATES at most), so 200 a second stay far below a core. */
 #define LIST_RATE_PER_S 200
@@ -35,6 +38,7 @@
 #define OPEN_MS 3000        /* an OPEN keeps its world listed this long; a client repeats it each second */
 #define OPEN_CANDIDATES 16  /* open members one LIST looks at; ponytail: an attacker's full open sessions can hide others past this */
 _Static_assert(EVENT_RATE_PER_S >= 1000 / W3C_EVENT_INTERVAL_MS, "the relay must pass every EVENT a client may send");
+_Static_assert(VOICE_RATE_PER_S >= 1000 / W3C_VOICE_FRAME_MS, "the relay must pass every VOICE a client may send");
 
 /* The relay sees a routing id, never the session code. Logs show only its top 16 bits, as the plugin's log does. */
 #define SESSION_HINT(routing) ((unsigned)((routing) >> 48))
@@ -60,6 +64,7 @@ struct member {
     int64_t open_until;  /* the OPEN is listed while now < open_until */
     struct bucket state; /* STATE, LOOK and MOBS */
     struct bucket event; /* EVENT */
+    struct bucket voice; /* VOICE */
 };
 
 static struct member members[MAX_MEMBERS];
@@ -203,7 +208,8 @@ static struct member *add_member(const struct sockaddr_in *from, uint64_t sessio
     *slot = (struct member){.used = 1, .session = session, .player = (uint8_t)id, .addr = *from, .last_seen = now,
                             .gen = next_gen_now(), .token = token,
                             .state = {.credit = BURST * 1000, .credit_ms = now},
-                            .event = {.credit = EVENT_BURST * 1000, .credit_ms = now}};
+                            .event = {.credit = EVENT_BURST * 1000, .credit_ms = now},
+                            .voice = {.credit = VOICE_BURST * 1000, .credit_ms = now}};
     return slot;
 }
 
@@ -262,7 +268,7 @@ static int limit_line_due(const struct bucket *b, int64_t now)
     return b->limit_logged == 0 || now - b->limit_logged >= 1000;
 }
 
-/* 1 if m may send one more packet through bucket b now. label is "limit" (STATE, LOOK, MOBS) or "limit-event". */
+/* 1 if m may send one more packet through bucket b now. label is "limit" (STATE, LOOK, MOBS), "limit-event" or "limit-voice". */
 static int within_rate(const struct member *m, struct bucket *b, int rate, int burst, const char *label, int64_t now)
 {
     if (bucket_take(b, rate, burst, now))
@@ -434,8 +440,9 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
     p->player = m->player;
     p->gen = m->gen;
     if (w3c_is_sealed(p->type)) {
-        int ok = p->type == W3C_EVENT ? within_rate(m, &m->event, EVENT_RATE_PER_S, EVENT_BURST, "limit-event", now)
-                                      : within_rate(m, &m->state, RATE_PER_S, BURST, "limit", now);
+        int ok = p->type == W3C_EVENT   ? within_rate(m, &m->event, EVENT_RATE_PER_S, EVENT_BURST, "limit-event", now)
+                 : p->type == W3C_VOICE ? within_rate(m, &m->voice, VOICE_RATE_PER_S, VOICE_BURST, "limit-voice", now)
+                                        : within_rate(m, &m->state, RATE_PER_S, BURST, "limit", now);
         if (ok)
             broadcast(m, p);
     } else if (p->type == W3C_PING) {
