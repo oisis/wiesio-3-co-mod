@@ -1380,12 +1380,12 @@ timer function W3CTestTick(dt : float, id : int) : void
 	}
 	else if (scenario == 'duel_sign_host')
 	{
-		if (!W3CTestDuelSignHost(6, 3))
+		if (!W3CTestDuelSignHost(6, 3, "duel_sign_host"))
 			return;
 	}
 	else if (scenario == 'duel_bomb_host')
 	{
-		if (!W3CTestDuelSignHost(6, 1))
+		if (!W3CTestDuelSignHost(6, 1, "duel_bomb_host"))
 			return;
 	}
 	else if (scenario == 'duel_sign_attack')
@@ -4443,7 +4443,7 @@ function W3CTestDuelReferee() : bool
 // duel_bomb_host runs the same function (points 6, one refusal): a kind 3 action every 0.25 s per --attack 0, claims in
 // tools/test/ingame.sh. The harness reads the exact lines (tools/test/ingame.sh check_duel).
 @addMethod(CR4Player)
-function W3CTestDuelSignHost(points : int, refused : int) : bool
+function W3CTestDuelSignHost(points : int, refused : int, scenario : string) : bool
 {
 	var challenger : bool;
 	var left : string;
@@ -4507,10 +4507,7 @@ function W3CTestDuelSignHost(points : int, refused : int) : bool
 		return W3CTestGhostFail(left);
 	if (theGame.w3cDuelRefused != refused)
 		return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals, expected " + IntToString(refused));
-	if (refused == 1)
-		LogChannel('W3C', "W3C-TEST PASS duel_bomb_host");
-	else
-		LogChannel('W3C', "W3C-TEST PASS duel_sign_host");
+	LogChannel('W3C', "W3C-TEST PASS " + scenario);
 	return true;
 }
 
@@ -4783,6 +4780,7 @@ function W3CTestDuelBombAttack() : bool
 	var mp : Vector;
 	var verdict : string;
 	var msg : string;
+	var bomb : name;
 
 	if (w3cMobTestPhase < 2)
 	{
@@ -4831,9 +4829,15 @@ function W3CTestDuelBombAttack() : bool
 	{
 		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
 		if (step == 0)
-			ids = GetInventory().AddAnItem('Grapeshot 1', 1);
+			bomb = 'Grapeshot 1';
 		else
-			ids = GetInventory().AddAnItem('Dancing Star 1', 1);
+			bomb = 'Dancing Star 1';
+		ids = GetInventory().GetItemsByName(bomb);  // a retry throws the one added before, refilled
+		if (ids.Size() == 0)
+			ids = GetInventory().AddAnItem(bomb, 1);
+		if (ids.Size() == 0)
+			return W3CTestGhostFail("harness: no " + NameToString(bomb));
+		GetInventory().SingletonItemSetAmmo(ids[0], GetInventory().SingletonItemGetMaxAmmo(ids[0]));  // inventoryComponent.ws:3612, 3784
 		GetWitcherPlayer().EquipItem(ids[0], EES_Petard1);
 		GetWitcherPlayer().SelectQuickslotItem(EES_Petard1);
 		w3cDuelTestSeq = theGame.w3cDuelRefused;
@@ -4854,10 +4858,12 @@ function W3CTestDuelBombAttack() : bool
 	{
 		if (w3cActionSeq == w3cDuelTestAct)  // never thrown
 			verdict = "none";
-		else if (theGame.w3cDuelRefused != w3cDuelTestSeq)  // a blast that missed is a refusal
+		else if (w3cActionSeq != (w3cDuelTestAct + 1) % 256)  // one throw is one action (BombThrowRelease, w3c_action.ws)
+			return W3CTestGhostFail("a throw noted " + IntToString((w3cActionSeq - w3cDuelTestAct + 256) % 256) + " actions");
+		else if (w3cBombPending != 0 || theGame.w3cDuelRefused != w3cDuelTestSeq)  // no blast, or one that missed
 			verdict = "missed";
 		else
-			verdict = "claimed";  // the pending is not read: the second BombThrowRelease call renews it after the claim
+			verdict = "claimed";
 		LogChannel('W3C', "W3C-TEST-INFO bomb " + IntToString(step) + " " + verdict);
 		w3cMobTestNext = w3cTestTime + 0.5;
 		w3cMobTestPhase = 2;
