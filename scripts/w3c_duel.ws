@@ -1746,6 +1746,9 @@ var w3cBombPending : int;  // the counter of our last bomb throw + 1 until a bla
 @addField(CR4Player)
 var w3cBombAt : float;  // engine seconds of that throw
 
+@addField(CR4Player)
+var w3cBombPos : Vector;  // where we stood at that throw: the host judges its own bomb from there, as a member's from its STATE
+
 // The release of our bomb (BombThrowRelease, w3c_action.ws, after W3CActionNote(3)): in a duel its blast may claim the
 // action just noted. It runs once per throw, on the change of throwStage to TS_End (docs/re 4.3e).
 @addMethod(CR4Player)
@@ -1758,13 +1761,14 @@ function W3CDuelBombThrown() : void
 	now = theGame.GetEngineTimeAsSeconds();
 	w3cBombPending = w3cActionSeq + 1;
 	w3cBombAt = now;
+	w3cBombPos = GetWorldPosition();
 }
 
 // A bomb of ours blew at pos (the W3Petard.ProcessEffect wrap below) with the sign of its kind and the blast's range: does it
-// reach the opponent's puppet? Hit directly, or inside the range, within the height and in line of sight. A miss keeps the
-// pending, a cluster bomb's child may still hit; it lapses after W3CDuelBombWindow().
+// reach the opponent's puppet? Hit directly, or inside the range, within the height and in line of sight. A cluster child's miss keeps the
+// pending (another child may still hit), any other miss clears it; it lapses after W3CDuelBombWindow().
 @addMethod(CR4Player)
-function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range : float) : void
+function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range : float, cluster : bool) : void
 {
 	var opp : int;
 	var cnt : int;
@@ -1788,6 +1792,8 @@ function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range
 	puppet = W3CDuelPuppet(opp);
 	if (!puppet)
 	{
+		if (!cluster)
+			w3cBombPending = 0;
 		theGame.W3CDuelRefuse("W3C duel bomb " + IntToString(cnt) + " missed no-puppet");
 		return;
 	}
@@ -1807,6 +1813,8 @@ function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range
 	}
 	if (why != "")
 	{
+		if (!cluster)  // only another child of a cluster bomb can still hit
+			w3cBombPending = 0;
 		theGame.W3CDuelRefuse("W3C duel bomb " + IntToString(cnt) + " missed " + why + ": dist "
 			+ FloatToStringPrec(dist, 2) + ", dz " + FloatToStringPrec(dz, 2) + ", range " + FloatToStringPrec(range, 1));
 		return;
@@ -1845,7 +1853,7 @@ function W3CDuelBombReport(explosionPosition : Vector, collidedTarget : CGamepla
 	if (pos == Vector(0, 0, 0))  // as petard.ws:616
 		pos = GetWorldPosition();
 	range = MinF(MaxF(GetImpactRange(), GetAoERange()), 5.0);
-	thePlayer.W3CDuelBombBlast(sign, pos, collidedTarget, range);
+	thePlayer.W3CDuelBombBlast(sign, pos, collidedTarget, range, isCluster);
 }
 
 // The claim of our swing: to the host, or (we are the host) noted and judged here.
@@ -1855,13 +1863,17 @@ function W3CDuelOwnClaim(victim : int, cnt : int, sign : int) : void
 	var auth : int;
 	var kind : int;
 	var suffix : string;
+	var pos : Vector;
 
 	W3CDuelSize();
 	auth = W3CWorldAuthority();
 	if (auth == 0)
 	{
 		kind = W3CDuelSignKind(sign);
-		W3CDuelNoteSwing(W3C_PlayerId(), cnt, thePlayer.GetWorldPosition(), W3CDuelArea(W3C_PlayerId()), kind);
+		pos = thePlayer.GetWorldPosition();
+		if (kind == 3)
+			pos = thePlayer.w3cBombPos;  // where the bomb left, as a member's throw is noted from its STATE
+		W3CDuelNoteSwing(W3C_PlayerId(), cnt, pos, W3CDuelArea(W3C_PlayerId()), kind);
 		W3CDuelClaim(W3C_PlayerId(), victim, cnt + sign * 256);
 		return;
 	}

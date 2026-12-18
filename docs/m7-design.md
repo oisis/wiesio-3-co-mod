@@ -295,8 +295,8 @@ wrap acts only when:
 P is the explosion point (the bomb's position when the engine gives none). R is the larger of `GetImpactRange()` and
 `GetAoERange()`, at most 5 m. The bomb hits when `collidedTarget` is the opponent's puppet, or
 when the 2D distance from P to the puppet is at most R, the height difference is at most 2 m and the line from P to the
-puppet is clear (`W3CMobLineClear`). A hit sends op 6 with the counter and the sign and clears the pending. A miss keeps
-it, so a cluster child can still hit. The pending lapses 4 s after the throw, on the next throw, and wherever the sign
+puppet is clear (`W3CMobLineClear`). A hit sends op 6 with the counter and the sign and clears the pending. A cluster
+child's miss keeps it, so another child can still hit; any other miss clears it. The pending lapses 4 s after the throw, on the next throw, and wherever the sign
 pending is forgotten (`W3CDuelSignForget`).
 
 | Sign | Bomb | Effect on the victim |
@@ -311,7 +311,7 @@ pending is forgotten (`W3CDuelSignForget`).
 The levels of a bomb share its sign. The effects are those of section 8 (same victim code, same cooldown per effect group).
 
 **Host.** The host matches the claim to the attacker's action of kind 3 within 4 s (a bomb explodes within about 1 s of
-the release, and the claim follows the blast). It checks reach from the attacker's STATE: 25 m of throw, 5 m of blast and
+the release, and the claim follows the blast). It checks reach from the attacker's STATE (a host that throws: from where it stood at the release): 25 m of throw, 5 m of blast and
 2 m for both moving, 32 m in all, measured in 3D with no separate height cap (a bomb is thrown from a ledge or down a
 slope), and no facing check (a bomb flies where it is thrown). A bomb is one point, like a sword or
 a sign hit. The pace of section 8 applies: 0.5 s per attacker, and 1 s between two sign or bomb hits (bombs share the
