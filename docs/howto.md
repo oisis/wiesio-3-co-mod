@@ -473,8 +473,8 @@ Voice is off by default: nothing records and nothing is sent until you turn it o
    with people you want to hear you all the time.
 4. Set **Voice volume** (25, 50, 75 or 100 %) for how loud the other players are. **Mute player 1** to **Mute player
    5** silences one player. Mutes are not saved: they clear when the session changes. When another player takes a muted
-   slot, the mute stops applying to the newcomer while the toggle still shows on; turn it off and on to mute the new
-   player.
+   slot, the toggle turns itself off with a notice ("Co-op: player N changed, mute cleared"); turn it on again to mute
+   the newcomer.
 5. Other players are at full volume up to 5 m from you, fade out linearly to silence at 40 m, and are silent in another
    area. Their voice is panned left or right by where they stand relative to your camera.
 

@@ -9,6 +9,10 @@
  * player id 1..W3C_MAX_PLAYERS. Returns 1 when the values are in range and taken, else 0 (nothing changes). */
 int voice_set(int mode, int key, int volume, int mute);
 
+/* W3C_VoiceCleared, from the script thread: mute bits (1 << id) the plugin dropped because another player took the slot;
+ * the page toggle of such a player must go off. */
+int voice_cleared(void);
+
 /* W3C_Listener, from the script thread every frame: the camera heading in degrees. */
 void voice_listener(float heading);
 

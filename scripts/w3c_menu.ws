@@ -331,7 +331,7 @@ function W3CMenuVoiceKeyName(index : int) : string
 @addMethod(CR4Player)
 function W3CMenuVoiceTick(w : CInGameConfigWrapper) : void
 {
-	var mode, key, volume, mute, bit, id, pack : int;
+	var mode, key, volume, mute, bit, id, pack, cleared : int;
 
 	mode = StringToInt(w.GetVarValue('W3Coop', 'Voice'), 0);  // unset reads -1: Off
 	if (mode < 0 || mode > 3)
@@ -342,12 +342,22 @@ function W3CMenuVoiceTick(w : CInGameConfigWrapper) : void
 	volume = StringToInt(w.GetVarValue('W3Coop', 'VoiceVolume'), 3);  // unset reads -1: 100 %
 	if (volume < 0 || volume > 3)
 		volume = 3;
+	cleared = W3C_VoiceCleared() / 2;  // bit 0 is player 1 from here on
 	mute = 0;
 	bit = 2;
 	for (id = 1; id <= 5; id += 1)
 	{
 		if (w.GetVarValue('W3Coop', W3CMenuMuteVar(id)) == "true")
-			mute += bit;
+		{
+			if (cleared % 2 == 1)  // another player took the slot: the plugin dropped this mute
+			{
+				w.SetVarValue('W3Coop', W3CMenuMuteVar(id), "false");
+				theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " changed, mute cleared");
+			}
+			else
+				mute += bit;
+		}
+		cleared = cleared / 2;
 		bit *= 2;
 	}
 	pack = 1 + mode + 4 * key + 32 * volume + 128 * mute;

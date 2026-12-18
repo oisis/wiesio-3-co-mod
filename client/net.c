@@ -820,6 +820,7 @@ void net_voice_self(struct net_voice_self *self)
     self->z = local_state.z;
     self->yaw = local_state.yaw;
     self->area = local_state.area;
+    self->joined = session.status == W3C_JOINED;
     ReleaseSRWLockShared(&lock);
 }
 

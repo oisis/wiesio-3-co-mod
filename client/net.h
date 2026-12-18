@@ -47,6 +47,7 @@ struct net_voice_self {
     uint32_t age_ms;
     uint32_t area;
     float x, y, z, yaw;
+    int joined; /* 1 while JOINED in a session */
 };
 int net_voice_take(int id, struct w3c_voice_frame *frame, struct net_voice_peer *peer);
 void net_voice_self(struct net_voice_self *self);

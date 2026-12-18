@@ -40,6 +40,8 @@ import function W3C_JoinWorld(i : int) : int;
 // Windows VK code; the volume in percent (25 to 100); a mute mask with bit (1 << id) per muted player id; 1 if accepted.
 // W3C_Listener tells the plugin which way the camera looks.
 import function W3C_Voice(mode : int, key : int, volume : int, mute : int) : int;
+// W3C_VoiceCleared() is the mask of players whose mute the plugin dropped because another player took the slot.
+import function W3C_VoiceCleared() : int;
 import function W3C_Listener(heading : float);
 // 1 while the network thread runs (a relay is configured), else 0.
 import function W3C_NetReady() : int;

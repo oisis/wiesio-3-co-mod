@@ -345,6 +345,13 @@ static void native_voice(void *ctx, void *frame, void *result)
     return_int(frame, result, voice_set(mode, key, volume, mute));
 }
 
+/* W3C_VoiceCleared(): int, the mute bits the plugin dropped because the slot changed member (client/voice.h) */
+static void native_voice_cleared(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, voice_cleared());
+}
+
 /* W3C_Listener(heading: float): the camera heading in degrees, every frame */
 static void native_listener(void *ctx, void *frame, void *result)
 {
@@ -417,6 +424,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_JoinWorld", native_join_world},
         {"W3C_NetReady", native_net_ready},
         {"W3C_Voice", native_voice},
+        {"W3C_VoiceCleared", native_voice_cleared},
         {"W3C_Listener", native_listener},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {

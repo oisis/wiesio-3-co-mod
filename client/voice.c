@@ -47,6 +47,7 @@ static IXAudio2 *xa;
 /* Mute bits cleared by a member change: the page may still send them (its toggle stays on until the player turns it
  * off), so they stay ignored until the page drops them. Effective mute = cfg_mute & ~ignored. */
 static int ignored;
+static _Atomic int cleared; /* copy of ignored for the script thread, written by the voice thread only */
 static unsigned out_channels = 2;
 static _Alignas(16) char enc_mem[OPUS_ENC_MEM];
 static _Alignas(16) char dec_mem[SLOTS][OPUS_DEC_MEM];
@@ -221,6 +222,7 @@ static void sync_member(int id, const struct net_voice_peer *peer, int page)
     int bit = 1 << id;
     if (page & ~ignored & bit) {
         ignored |= bit;
+        cleared = ignored;
         log_line("voice: p=%d changed, mute cleared", id);
     }
 }
@@ -241,6 +243,7 @@ static void receive(uint32_t now)
     float heading = listener_forward_heading(&self);
     int page = cfg_mute;
     ignored &= page;
+    cleared = ignored;
     float volume = (float)cfg_volume / 100.0f;
     for (int id = 1; id <= W3C_MAX_PLAYERS; id++) {
         struct speaker *s = &spk[id];
@@ -378,6 +381,12 @@ static void capture_frame(const short *pcm, int mode, uint32_t now)
     if (n <= 0) {
         return;
     }
+    if (mode == 3) {
+        speaker_play(&spk[0], 0, loop_seq++, pkt, n, now);
+        speaker_apply(&spk[0], 1.0f, 0.0f);
+    } else if (!net_voice_send(pkt, n)) {
+        return;
+    }
     if (cap.frames == 0) {
         cap.log_ms = now;
     }
@@ -386,12 +395,6 @@ static void capture_frame(const short *pcm, int mode, uint32_t now)
     for (int i = 0; i < FRAME; i++) {
         int v = pcm[i] < 0 ? -pcm[i] : pcm[i];
         cap.peak = v > cap.peak ? v : cap.peak;
-    }
-    if (mode == 3) {
-        speaker_play(&spk[0], 0, loop_seq++, pkt, n, now);
-        speaker_apply(&spk[0], 1.0f, 0.0f);
-    } else {
-        net_voice_send(pkt, n);
     }
 }
 
@@ -405,8 +408,8 @@ static int game_has_focus(void)
     return pid == GetCurrentProcessId();
 }
 
-/* Loopback records always (a test mode); the others only while the game has the focus and our state is young and has
- * been young for CAP_STABLE_MS. Losing that closes the microphone at once. */
+/* Loopback records always (a test mode); the others only while joined in a session, the game has the focus and our
+ * state is young and has been young for CAP_STABLE_MS. Losing that closes the microphone at once. */
 static int capture_eligible(int mode, uint32_t now)
 {
     static int was_fresh;
@@ -416,6 +419,10 @@ static int capture_eligible(int mode, uint32_t now)
     }
     struct net_voice_self self;
     net_voice_self(&self);
+    if (!self.joined) {
+        was_fresh = 0;
+        return 0;
+    }
     if (self.age_ms > CAP_FRESH_MS) { /* a menu, the pause or a loading screen, where voice cannot be turned off by game input */
         was_fresh = 0;
         return 0;
@@ -583,6 +590,11 @@ static DWORD WINAPI voice_thread(LPVOID arg)
 }
 
 /* ---- script thread ---- */
+
+int voice_cleared(void)
+{
+    return cleared;
+}
 
 int voice_set(int mode, int key, int volume, int mute)
 {
