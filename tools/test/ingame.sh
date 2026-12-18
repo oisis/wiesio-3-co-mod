@@ -1170,7 +1170,7 @@ check_duel() {
 check_world() {
     local code='[0-9a-f]{16}'
     grep -Eqi "$code" "$BIN/witcher3-coop.log" && { echo "a whole session code is in the plugin log"; return 1; }
-    grep -Eqi "$code" "$SLOG" && { echo "a whole session code is in scriptslog.txt"; return 1; }
+    grep -Eqi "$code|([0-9a-f]{4} ){3}[0-9a-f]{4}" "$SLOG" && { echo "a whole session code is in scriptslog.txt"; return 1; }
     relay_log "$RESULTS/relay-world.log" || { echo "the relay's log could not be read"; return 1; }
     grep -q '^open s=' "$RESULTS/relay-world.log" || { echo "the relay never logged an OPEN"; return 1; }
     grep -q 'W3C peer in session ' "$SLOG" || { echo "no peer in the game's session"; return 1; }

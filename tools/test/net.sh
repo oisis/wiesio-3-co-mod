@@ -567,13 +567,13 @@ case_list-full() {
 }
 
 case_open-bad-token() {
-    local a=$TMP/ob-a pa
+    local a=$TMP/obt-a pa
     fc --session 0x5353000000000503 --open 5 --bad-token --seconds 3 >"$a" & pa=$!
     wait_ack "$a" || { kill "$pa" 2>/dev/null; echo "A got no ACK"; return 1; }
     sleep 1.5
-    fc --list >"$TMP/ob" || { kill "$pa" 2>/dev/null; echo "list: exit $?"; return 1; }
+    fc --list >"$TMP/obt" || { kill "$pa" 2>/dev/null; echo "list: exit $?"; return 1; }
     wait "$pa" || { echo "A failed"; return 1; }
-    [[ $(<"$TMP/ob") == "WORLDS 0" ]] || { echo "an OPEN with a wrong token is listed: $(cat "$TMP/ob")"; return 1; }
+    [[ $(<"$TMP/obt") == "WORLDS 0" ]] || { echo "an OPEN with a wrong token is listed: $(cat "$TMP/obt")"; return 1; }
     ! relay_grep -q "^open s=$(hint_of "$a")" || { echo "relay logged an open for a bad token"; return 1; }
 }
 

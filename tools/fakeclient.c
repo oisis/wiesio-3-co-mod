@@ -378,7 +378,7 @@ int main(int argc, char **argv)
         } else if (!strcmp(argv[i], "--open-until") && has_arg) {
             char *end;
             open_until = strtod(argv[++i], &end);
-            if (*argv[i] == '\0' || *end != '\0' || !(open_until >= 0) || !isfinite(open_until))
+            if (*argv[i] == '\0' || *end != '\0' || !(open_until >= 0) || open_until > 86400)
                 return usage();
         } else if (!strcmp(argv[i], "--bad-cookie")) {
             bad_cookie = 1;

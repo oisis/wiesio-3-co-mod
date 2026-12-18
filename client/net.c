@@ -23,6 +23,7 @@
 #define UNREACHABLE_RESOLVE_MS 30000 /* the relay may have moved: look its name up again this often */
 #define LIST_RESEND_MS 1000   /* a LIST without an answer is sent once more after this */
 #define LIST_GIVE_UP_MS 3000  /* then the browse has no answer */
+#define OPEN_MAX_AGE_MS 60000 /* no OPEN once the scripts went quiet this long (the player quit to the main menu) */
 
 /* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
@@ -95,7 +96,8 @@ static void send_open(uint8_t own_id, uint64_t token)
     AcquireSRWLockShared(&lock);
     open.open.code = open_code;
     open.open.area = (uint8_t)(local_state.area > 255 ? 255 : local_state.area);
-    int send = open_code != 0 && open_code == session_id;
+    uint64_t updated = local_state.updated_ms;
+    int send = open_code != 0 && open_code == session_id && updated != 0 && GetTickCount64() - updated < OPEN_MAX_AGE_MS;
     ReleaseSRWLockShared(&lock);
     if (send) {
         send_packet(&open);
@@ -210,7 +212,7 @@ static void take_worlds(const struct w3c_packet *p)
     int count = -1;
     AcquireSRWLockExclusive(&lock);
     int ours = worlds.sends >= 1 && (p->seq == worlds.seq[0] || (worlds.sends == 2 && p->seq == worlds.seq[1]));
-    if (worlds.state == -1 && ours) {
+    if (worlds.state == -1 && ours && GetTickCount64() - worlds.started_ms < LIST_GIVE_UP_MS) {
         count = 0;
         for (int i = 0; i < p->worlds.count; i++) {
             if (session.status == W3C_OFF || p->worlds.entry[i].code != session_id) { /* not the session we are in */
@@ -511,6 +513,11 @@ static DWORD WINAPI net_thread(LPVOID arg)
             continue;
         }
         last = status;
+        if (status != W3C_JOINED) { /* membership ended: the scripts open it again only once they see us host again */
+            AcquireSRWLockExclusive(&lock);
+            open_code = 0;
+            ReleaseSRWLockExclusive(&lock);
+        }
         if (status == W3C_JOINED) {
             log_line("joined p=%u", (unsigned)own_id);
         } else if (status == W3C_UNREACHABLE) {
