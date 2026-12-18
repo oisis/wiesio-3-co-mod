@@ -366,6 +366,33 @@ int main(void)
     feed(&s, pkt(W3C_JOIN_ACK, 2, 0), 0);
     assert(s.status == W3C_JOINED);
 
+    /* a PONG whose member mask lacks a peer that was quiet for W3C_MEMBER_QUIET_MS ends it (its LEAVE was lost); no left
+     * mark, so its next STATE binds again */
+    {
+        struct w3c_packet pong = pkt(W3C_PONG, 2, 10);
+        pong.members = 1u << 2; /* only ourselves */
+        joined(&s);
+        feed(&s, pkt(W3C_STATE, 3, 1), 1000);
+        session_ping_sent(&s, 10, 3500);
+        feed(&s, pong, 3999); /* heard 2999 ms ago */
+        assert(session_peer_member(&s, 3));
+        session_ping_sent(&s, 11, 4000);
+        pong.seq = 12; /* no such PING */
+        feed(&s, pong, 4500);
+        assert(session_peer_member(&s, 3));
+        pong.seq = 11;
+        pong.members |= 1u << 3; /* listed: quiet for 60 s changes nothing */
+        feed(&s, pong, 61000);
+        assert(session_peer_member(&s, 3));
+        session_ping_sent(&s, 13, 61000);
+        pong.seq = 13;
+        pong.members = 1u << 2;
+        feed(&s, pong, 61000 + 1);
+        assert(!session_peer_member(&s, 3) && !s.peers[3].left);
+        feed(&s, pkt(W3C_STATE, 3, 2), 61002);
+        assert(session_peer_member(&s, 3));
+    }
+
     /* a PONG counts only for a PING sent within the PONG timeout, and only once */
     joined(&s);
     session_ping_sent(&s, 10, 1000);

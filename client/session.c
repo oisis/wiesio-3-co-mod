@@ -88,6 +88,17 @@ static int answers_join(const struct w3c_session *s, uint32_t seq)
     return s->join_sent && (int32_t)(seq - s->join_first) >= 0 && (int32_t)(s->join_last - seq) >= 0;
 }
 
+/* Ends a peer's membership; the left mark is the caller's. */
+static void clear_peer(struct w3c_peer *peer)
+{
+    uint32_t look_changes = peer->look_changes;
+    struct w3c_chan chan = peer->chan; /* a LEAVE is not authenticated: it must not lock the instance out, and it
+                                        * may be a late one of the previous occupant; the next instance retires it */
+    memset(peer, 0, sizeof *peer);
+    peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
+    peer->chan = chan;
+}
+
 /* 1 for the first PONG of a PING sent within the PONG timeout. */
 static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
 {
@@ -424,8 +435,15 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         s->token = p->token;
         s->since_ms = now_ms;
     } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {
-        if (answers_ping(s, p->seq, now_ms))
+        if (answers_ping(s, p->seq, now_ms)) {
             s->since_ms = now_ms;
+            for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a LEAVE lost on the way: the relay no longer lists it */
+                struct w3c_peer *peer = &s->peers[id];
+                if (id != s->own_id && peer->present && !(p->members >> id & 1) &&
+                    now_ms - peer->last_heard_ms >= W3C_MEMBER_QUIET_MS)
+                    clear_peer(peer);
+            }
+        }
     } else if (s->status != W3C_JOINED || p->player == s->own_id) {
         return 0;
     } else if (w3c_is_sealed(p->type)) {
@@ -445,12 +463,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
             return 0; /* a late LEAVE of the previous occupant */
         if (p->gen != peer->left_gen && left_since(peer, p->gen, now_ms))
             return 0; /* older than the newest LEAVE */
-        uint32_t look_changes = peer->look_changes;
-        struct w3c_chan chan = peer->chan; /* a LEAVE is not authenticated: it must not lock the instance out, and it
-                                            * may be a late one of the previous occupant; the next instance retires it */
-        memset(peer, 0, sizeof *peer);
-        peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
-        peer->chan = chan;
+        clear_peer(peer);
         peer->left = 1;
         peer->left_gen = p->gen;
         peer->left_ms = now_ms;

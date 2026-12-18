@@ -26,6 +26,7 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 
 /* JOINED without a PONG for this long (pings go out every second): the relay lost us (restart, path), re-join. */
 #define W3C_PONG_TIMEOUT_MS 5000
+#define W3C_MEMBER_QUIET_MS 3000 /* a peer absent from the PONG's member mask and silent this long has left (its LEAVE was lost) */
 
 /* PINGs remembered for matching PONGs; at one a second this outlasts the PONG timeout. */
 #define W3C_PINGS_TRACKED 8
