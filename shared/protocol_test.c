@@ -491,6 +491,7 @@ int main(void)
             {0, 1, 1}, {W3C_GOLD_OP_COUNT, 1, 1},                              /* op */
             {W3C_GOLD_GIVE, 0, 1}, {W3C_GOLD_GOT, 0x80000000u, 1},             /* id 0, id past INT32_MAX */
             {W3C_GOLD_GIVE, 1, 0}, {W3C_GOLD_GOT, 1, W3C_GOLD_MAX + 1},        /* amount */
+            {W3C_GOLD_GIVE, 1, 0xFFFFFFFFu}, {W3C_GOLD_GIVE, 1, 0x80000000u},  /* amount -1 and past INT32_MAX as a script int */
         };
         for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
             p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_GOLD, .echo = 1, .seq = 1, .arg = {good[i][0], good[i][1], good[i][2]}};
