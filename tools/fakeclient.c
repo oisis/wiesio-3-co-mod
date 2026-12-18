@@ -214,8 +214,12 @@ static void print_packet(const struct w3c_packet *p)
         printf("\n");
     } else if (p->type == W3C_EVENT)
         handle_event(p);
-    else if (p->type == W3C_PONG)
-        printf("PONG %u members 0x%x\n", p->seq, (unsigned)p->members);
+    else if (p->type == W3C_PONG) {
+        unsigned mask = 0;
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            mask |= (p->member_gen[i] != 0) << (i + 1);
+        printf("PONG %u members 0x%x\n", p->seq, mask);
+    }
 }
 
 #define MOBS_INTERVAL_MS 50 /* as the plugin: one MOBS, the next pack each time */

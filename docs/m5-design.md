@@ -75,9 +75,11 @@ Refund and drop.
   a refund then would duplicate the gold. Membership ends only with a LEAVE, which is the relay's word that the member
   is gone (it sends one on an explicit leave and when the member times out, 10 s). Our own leave clears our view of the
   members, so the 30 s rule refunds after our own leave as well ("leave the session to take it back" is true).
-- The relay's LEAVE is one unacknowledged packet. If it is lost, the member mask in the relay's PONG (every second,
-  protocol 24) ends the peer: a peer missing from a fresh PONG's mask and not heard for 3 s (`W3C_MEMBER_QUIET_MS`) is
-  treated as left, so the 30 s rule counts from then. A peer in a menu stays in the mask, so its quiet STATEs never end it.
+- The relay's LEAVE is one unacknowledged packet. If it is lost, the membership generations in the relay's PONG
+  (every second, protocol 24, one per player id, 0 = none) end the peer: a present peer whose generation the PONG lists
+  as another one or 0, and that was last heard before the PING the PONG answers was sent, is treated as left, so the
+  30 s rule counts from then (within about 1-2 s after the relay drops the member). A peer in a menu keeps its generation
+  in the PONG, so its quiet STATEs never end it; a peer heard after the PING is kept (the PONG may predate its join).
 - The receiver drops its entry only when the giver's stream key changed. There is no time-based drop: while the key is
   the same it retries GOT every frame, and it queues once the giver is alive again. A timeout there left the giver
   waiting for gold the receiver had dropped.
@@ -145,8 +147,8 @@ from the templates, so they should be).
 ### 5. Host migration
 
 Checked on one machine (T157, `host_leave`, 2026-12-17). The world authority is whoever has the lowest id among the
-present players (`W3CWorldAuthority`). When it quits (its LEAVE), the members see that within a tick (a lost LEAVE: within about 4 s,
-through the PONG's member mask); on a lost
+present players (`W3CWorldAuthority`). When it quits (its LEAVE), the members see that within a tick (a lost LEAVE: within about 1-2 s after the relay drops the member,
+through the PONG's membership generations); on a lost
 connection they see it after the plugin's 10 s peer timeout. Each member then releases every pack: the puppets go, the
 encounter comes back on, and its own wolves are back within 30 s. The next player by id leads the world, and its own
 monsters go out as MOBS. Nothing is carried over: what was hurt or killed in the fight starts again from each game's own

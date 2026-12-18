@@ -99,15 +99,16 @@ static void clear_peer(struct w3c_peer *peer)
     peer->chan = chan;
 }
 
-/* 1 for the first PONG of a PING sent within the PONG timeout. */
-static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms)
+/* 1 for the first PONG of a PING sent within the PONG timeout; *sent_ms is then when that PING was sent. */
+static int answers_ping(struct w3c_session *s, uint32_t seq, uint32_t now_ms, uint32_t *sent_ms)
 {
     for (int i = 0; i < W3C_PINGS_TRACKED; i++) {
         if (s->pings[i].open && s->pings[i].seq == seq) {
             for (int j = 0; j < W3C_PINGS_TRACKED; j++) /* older PINGs: their late PONGs prove nothing newer */
                 if ((int32_t)(s->pings[j].sent_ms - s->pings[i].sent_ms) <= 0)
                     s->pings[j].open = 0;
-            return now_ms - s->pings[i].sent_ms <= W3C_PONG_TIMEOUT_MS;
+            *sent_ms = s->pings[i].sent_ms;
+            return now_ms - *sent_ms <= W3C_PONG_TIMEOUT_MS;
         }
     }
     return 0;
@@ -435,12 +436,13 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         s->token = p->token;
         s->since_ms = now_ms;
     } else if (p->type == W3C_PONG && s->status == W3C_JOINED && p->player == s->own_id) {
-        if (answers_ping(s, p->seq, now_ms)) {
+        uint32_t sent_ms;
+        if (answers_ping(s, p->seq, now_ms, &sent_ms)) {
             s->since_ms = now_ms;
-            for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a LEAVE lost on the way: the relay no longer lists it */
+            for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a LEAVE lost on the way: the relay lists no such member */
                 struct w3c_peer *peer = &s->peers[id];
-                if (id != s->own_id && peer->present && !(p->members >> id & 1) &&
-                    now_ms - peer->last_heard_ms >= W3C_MEMBER_QUIET_MS)
+                if (id != s->own_id && peer->present && p->member_gen[id - 1] != peer->gen &&
+                    (int32_t)(sent_ms - peer->last_heard_ms) >= 0) /* heard after the PING: the PONG may predate it */
                     clear_peer(peer);
             }
         }

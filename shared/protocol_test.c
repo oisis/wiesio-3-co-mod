@@ -31,7 +31,7 @@ static void roundtrip(struct w3c_packet in, size_t expect_len)
     if (in.type == W3C_LEAVE || w3c_is_sealed(in.type))
         assert(out.gen == in.gen);
     if (in.type == W3C_PONG)
-        assert(out.members == in.members);
+        assert(memcmp(out.member_gen, in.member_gen, sizeof in.member_gen) == 0);
     if (w3c_is_sealed(in.type))
         assert(memcmp(out.sealed, in.sealed, w3c_sealed_size(in.type)) == 0);
     if (in.type == W3C_JOIN_COOKIE)
@@ -98,13 +98,12 @@ int main(void)
     roundtrip(make(W3C_JOIN), W3C_HEADER_SIZE);
     p = make(W3C_PONG);
     p.token = 0x1122334455667788ull;
-    p.members = 0x2A; /* players 1, 3 and 5 */
+    p.member_gen[0] = 0x01020304u; /* players 1, 3 and 5 are members */
+    p.member_gen[2] = 7;
+    p.member_gen[4] = 0xFFFFFFFFu;
     roundtrip(p, W3C_HEADER_SIZE + W3C_PONG_SIZE);
-    assert(w3c_encode(&p, buf, sizeof buf) == 32 && buf[20] == 0x2A && buf[21] == 0 && buf[24] == 0x88 && buf[31] == 0x11);
-    for (uint32_t bad = 1; bad; bad <<= 1) { /* only bits 1..W3C_MAX_PLAYERS may be set */
-        w3c_put_u32(buf + 20, bad);
-        assert(w3c_decode(buf, 32, &out) == ((bad & 0x3E) ? 0 : W3C_ERR_VALUE));
-    }
+    assert(w3c_encode(&p, buf, sizeof buf) == 48 && buf[20] == 0x04 && buf[23] == 0x01 && buf[28] == 7 && buf[31] == 0 &&
+           buf[39] == 0xFF && buf[40] == 0x88 && buf[47] == 0x11);
     p = make(W3C_CHALLENGE);
     p.seq = 0xC00C1E5u; /* the cookie */
     roundtrip(p, W3C_HEADER_SIZE);

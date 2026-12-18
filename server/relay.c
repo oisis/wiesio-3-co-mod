@@ -122,14 +122,12 @@ static void broadcast(const struct member *from, const struct w3c_packet *p)
     }
 }
 
-/* Bit n set: player id n is a member of the session. */
-static uint32_t member_mask(uint64_t session)
+/* gen[id - 1] = the generation of the session's member with player id; 0 = none. */
+static void member_gens(uint64_t session, uint32_t gen[W3C_MAX_PLAYERS])
 {
-    uint32_t mask = 0;
     for (int i = 0; i < MAX_MEMBERS; i++)
         if (members[i].used && members[i].session == session)
-            mask |= 1u << members[i].player;
-    return mask;
+            gen[members[i].player - 1] = members[i].gen;
 }
 
 static struct member *find_member(const struct sockaddr_in *a)
@@ -164,7 +162,8 @@ static uint32_t next_gen_now(void)
     uint64_t ms = (uint64_t)wall.tv_sec * 1000 + (uint64_t)wall.tv_nsec / 1000000;
     if (next_gen < ms)
         next_gen = ms;
-    return (uint32_t)next_gen++;
+    uint32_t gen = (uint32_t)next_gen++;
+    return gen ? gen : 1; /* 0 = no member in a PONG */
 }
 
 /* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
@@ -345,7 +344,8 @@ static void handle_packet(const struct sockaddr_in *from, struct w3c_packet *p, 
             broadcast(m, p);
     } else if (p->type == W3C_PING) {
         struct w3c_packet pong = {.type = W3C_PONG, .player = m->player, .session = p->session, .seq = p->seq,
-                                  .members = member_mask(m->session), .token = m->token};
+                                  .token = m->token};
+        member_gens(m->session, pong.member_gen);
         send_packet(from, &pong);
     } else if (p->type == W3C_LEAVE) {
         remove_member(m, "leave");
