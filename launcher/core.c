@@ -956,7 +956,15 @@ static int remove_install(void)
      * the file is ours whatever it holds now */
     int result = CORE_OK, kept = 0;
     char **backup = calloc(count + 1, sizeof *backup), **sha = calloc(count + 1, sizeof *sha);
-    for (size_t i = 0; backup != NULL && sha != NULL && i < count && result == CORE_OK; i++) {
+    if (backup == NULL || sha == NULL) {
+        free(backup);
+        free(sha);
+        free(lines);
+        free(text);
+        return fail(CORE_FAIL, "out of memory");
+    }
+    /* everything is checked before anything changes: a refused run leaves the game folder as it was */
+    for (size_t i = 0; i < count && result == CORE_OK; i++) {
         char *tab = strchr(lines[i], '\t');
         if (tab != NULL) {
             *tab = '\0';
@@ -970,20 +978,30 @@ static int remove_install(void)
         if (!test_rel(lines[i]) || (backup[i] && !test_rel(backup[i])) ||
             (sha[i] && (strlen(sha[i]) != 64 || strspn(sha[i], "0123456789abcdefABCDEF") != 64))) {
             result = fail(CORE_FAIL, "bad manifest line %zu: %s", i + 1, lines[i]);
+        } else if (sha[i] != NULL) { /* from here on sha[i] != NULL means: replaced since install, never touch it */
+            char hex[65];
+            if (!game_exists(lines[i])) {
+                sha[i] = NULL;
+            } else if (!sha256_file(in_game(a, lines[i]), hex)) {
+                result = fs_fail("read", a);
+            } else if (ieq(hex, sha[i])) {
+                sha[i] = NULL;
+            } else { /* another mod (ReShade, another ASI loader) or the player replaced it */
+                info("  %s changed since install (another mod?), kept", lines[i]);
+                if (backup[i] != NULL && game_exists(backup[i])) {
+                    info("  the game's own file stays in %s", backup[i]);
+                    kept = 1;
+                }
+            }
         }
     }
-    for (size_t i = 0; backup != NULL && sha != NULL && i < count && result == CORE_OK; i++) {
+    if (result == CORE_OK && kept) {
+        result = fail(CORE_FAIL, "a game file changed since install and its original in *.w3c-backup are both there (see "
+                                 "the log), nothing was changed: move one of them out of the game folder, then try again");
+    }
+    for (size_t i = 0; i < count && result == CORE_OK; i++) {
         const char *rel = lines[i];
-        if (ends_with(rel, "/")) {
-            continue;
-        }
-        if (sha[i] != NULL && game_exists(rel) && !sha_matches(in_game(a, rel), sha[i])) {
-            /* another mod (ReShade, another ASI loader) or the player replaced it: theirs now, never delete it */
-            info("  %s changed since install (another mod?), kept", rel);
-            if (backup[i] != NULL && game_exists(backup[i])) {
-                info("  the game's own file stays in %s", backup[i]);
-                kept = 1;
-            }
+        if (ends_with(rel, "/") || sha[i] != NULL) {
             continue;
         }
         if (backup[i] == NULL) {
@@ -1001,7 +1019,7 @@ static int remove_install(void)
             info("  backup %s missing, kept %s", backup[i], rel);
         }
     }
-    for (size_t i = count; backup != NULL && i-- > 0 && result == CORE_OK;) { /* created dirs, deepest first */
+    for (size_t i = count; i-- > 0 && result == CORE_OK;) { /* created dirs, deepest first */
         if (!ends_with(lines[i], "/")) {
             continue;
         }
@@ -1009,13 +1027,6 @@ static int remove_install(void)
         if (!g_dry && !sys_rmdir(in_game(a, lines[i]))) {
             info("  kept %s (not empty)", lines[i]);
         }
-    }
-    if (backup == NULL || sha == NULL) {
-        result = fail(CORE_FAIL, "out of memory");
-    }
-    if (result == CORE_OK && kept) { /* the manifest stays: once one of the two is moved away, the next run finishes */
-        result = fail(CORE_FAIL, "a game file changed since install was kept and its original is still in *.w3c-backup "
-                                 "(see the log): move one of them out of the game folder, then try again");
     }
     if (result == CORE_OK) {
         say("remove manifest");
@@ -1257,7 +1268,7 @@ static int install_item(const struct item *it)
     if (r == CORE_OK && !g_dry && !sys_rename(tmp, dest)) {
         r = fs_fail("rename", tmp);
     }
-    if (sys_exists(tmp)) {
+    if (!g_dry && sys_exists(tmp)) {
         sys_remove(tmp);
     }
     return r;

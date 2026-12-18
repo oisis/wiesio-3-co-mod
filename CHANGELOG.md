@@ -5,9 +5,10 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
-- Launcher: Install, Update and Uninstall never delete or overwrite a file that another mod (ReShade, another ASI
-  loader) or you replaced after our install. They keep it, and when the game's original is still in `.w3c-backup`, they
-  stop and ask you to move one of the two away.
+- Launcher: Uninstall no longer deletes a file that another mod (ReShade, another ASI loader) or you replaced after
+  our install, and Install or Update moves such a file aside as `.w3c-backup` instead of overwriting it. When the
+  game's original of that file is still in `.w3c-backup`, both stop before changing anything and ask you to move one
+  of the two away.
 
 ## 0.17.0
 

@@ -110,10 +110,12 @@ cli install >/dev/null || fail "install failed"
 echo reshade >"$dll" && echo "player's asi" >"$asi"
 changed=$(snapshot)
 if cli install >"$tmp/log" 2>&1; then fail "install over a changed dinput8.dll did not abort"; fi
+[[ $(snapshot) == "$changed" ]] || fail "a refused install changed the game dir"
 grep -q 'dinput8.dll changed since install' "$tmp/log" || fail "no 'changed since install' line: $(cat "$tmp/log")"
 [[ $(cat "$dll") == reshade && $(cat "$dll.w3c-backup") == "the player's own dinput8" ]] || fail "install overwrote a changed file or its backup"
 [[ $(cat "$asi") == "player's asi" ]] || fail "install removed a changed file of ours"
 if cli uninstall >"$tmp/log" 2>&1; then fail "uninstall over a changed dinput8.dll reported success"; fi
+[[ $(snapshot) == "$changed" ]] || fail "a refused uninstall changed the game dir"
 [[ $(cat "$dll") == reshade && $(cat "$dll.w3c-backup") == "the player's own dinput8" ]] || fail "uninstall touched a changed file"
 rm "$dll" "$asi"  # the player moves the other mod away: the next uninstall finishes
 cli uninstall >"$tmp/log" || fail "uninstall after the changed file was moved failed: $(cat "$tmp/log")"
@@ -121,7 +123,7 @@ cli uninstall >"$tmp/log" || fail "uninstall after the changed file was moved fa
 [[ $changed != "$before" ]] || fail "the changed-file case changed nothing"
 # a manifest without the sha256 column (older launchers): uninstall removes our files as before
 cli install >/dev/null || fail "install failed"
-sed -i 's/\t[0-9a-f]\{64\}$//' "$game/witcher3-coop.install"
+sed -i 's/\t\{1,2\}[0-9a-f]\{64\}$//' "$game/witcher3-coop.install"
 ! grep -q '[0-9a-f]\{64\}' "$game/witcher3-coop.install" || fail "sha256 column still in the manifest"
 cli uninstall >"$tmp/log" || fail "uninstall of an old manifest failed: $(cat "$tmp/log")"
 [[ $(snapshot) == "$before" ]] || fail "uninstall of an old manifest did not restore the game dir"
