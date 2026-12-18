@@ -67,6 +67,11 @@ struct log_budget {
 };
 static struct log_budget reject_log = {.max = 1, .label = "reject suppressed"};
 static struct log_budget member_log = {.max = 50, .label = "suppressed"}; /* the concurrent net.sh cases stay well below */
+/* Counts since the last stats line (T179), printed by print_stats and then reset. */
+static struct {
+    unsigned in, out, joins, leaves, timeouts, reject_version, reject_full, limited, suppressed;
+} stats;
+static int stats_every_s = 60; /* --stats-every */
 static int sock;
 static uint8_t secret[16]; /* JOIN cookies (server/cookie.h), random per relay run */
 static uint32_t mod_version = W3C_MOD_VERSION; /* --mod-version overrides it for tests */
@@ -99,8 +104,10 @@ static void send_packet(const struct sockaddr_in *to, struct w3c_packet *p)
     uint8_t buf[W3C_MAX_PACKET];
     p->mod_version = mod_version;
     size_t len = w3c_encode(p, buf, sizeof buf);
-    if (len)
+    if (len) {
+        stats.out++;
         sendto(sock, buf, len, 0, (const struct sockaddr *)to, sizeof *to);
+    }
 }
 
 /* Sends p to every other member of the sender's session; p carries the sender's table identity, each copy the
@@ -134,6 +141,10 @@ static void remove_member(struct member *m, const char *why)
     log_event(&member_log, "%s s=%04x... p=%u %s\n", why, SESSION_HINT(m->session), m->player, addr_str(&m->addr));
     struct w3c_packet leave = {.type = W3C_LEAVE, .player = m->player, .session = (uint32_t)m->session, .gen = m->gen};
     m->used = 0;
+    if (strcmp(why, "timeout") == 0)
+        stats.timeouts++;
+    else
+        stats.leaves++;
     broadcast(m, &leave);
 }
 
@@ -195,6 +206,7 @@ __attribute__((format(printf, 2, 3))) static int log_event(struct log_budget *b,
     flush_log(b, now);
     if (b->lines >= b->max) {
         b->quiet++;
+        stats.suppressed++;
         return 0;
     }
     if (b->lines++ == 0)
@@ -219,6 +231,7 @@ static int within_rate(const struct member *m, struct bucket *b, int rate, int b
         return 1;
     }
     b->dropped++;
+    stats.limited++;
     /* one try a second per bucket over the limit; a suppressed line keeps the count for the next. Drops of the last
      * second before the member stops or leaves are not logged. */
     if (b->limit_logged == 0 || now - b->limit_logged >= 1000) {
@@ -233,6 +246,10 @@ static int within_rate(const struct member *m, struct bucket *b, int rate, int b
 /* Answers in the JOIN's own protocol version (handshake frame, shared/protocol.h). */
 static void reject(const struct sockaddr_in *to, const struct w3c_packet *join, uint8_t reason)
 {
+    if (reason == W3C_REJECT_VERSION)
+        stats.reject_version++;
+    else
+        stats.reject_full++;
     log_event(&reject_log, "reject %s %s\n", reason == W3C_REJECT_VERSION ? "version" : "full", addr_str(to));
     struct w3c_packet p = {.protocol = join->protocol, .type = W3C_JOIN_REJECT, .session = join->session,
                            .seq = join->seq, .reason = reason};
@@ -280,6 +297,7 @@ static void handle_join_cookie(const struct sockaddr_in *from, const struct w3c_
             reject(from, p, W3C_REJECT_FULL);
             return;
         }
+        stats.joins++;
         log_event(&member_log, "join s=%04x... p=%u %s\n", SESSION_HINT(m->session), m->player, addr_str(from));
     }
     /* a repeated join is re-ACKed but keeps nothing alive: only PING/STATE with the token refresh last_seen */
@@ -338,13 +356,35 @@ static void receive_one(void)
     socklen_t flen = sizeof from;
     ssize_t n = recvfrom(sock, buf, sizeof buf, 0, (struct sockaddr *)&from, &flen);
     struct w3c_packet p;
-    if (n >= 0 && w3c_decode(buf, (size_t)n, &p) == 0)
+    if (n >= 0 && w3c_decode(buf, (size_t)n, &p) == 0) {
+        stats.in++;
         handle_packet(&from, &p, now_ms());
+    }
+}
+
+/* One line of health for the operator, outside the log budgets (the caller prints at most one a second). No addresses. */
+static void print_stats(int64_t now, int64_t start)
+{
+    int used = 0, sessions = 0;
+    for (int i = 0; i < MAX_MEMBERS; i++) {
+        if (!members[i].used)
+            continue;
+        used++;
+        int first = 1;
+        for (int j = 0; j < i; j++)
+            first &= !(members[j].used && members[j].session == members[i].session);
+        sessions += first;
+    }
+    printf("stats up=%lld sessions=%d members=%d in=%u out=%u joins=%u leaves=%u timeouts=%u rejects=%u/%u limited=%u "
+           "suppressed=%u\n",
+           (long long)((now - start) / 1000), sessions, used, stats.in, stats.out, stats.joins, stats.leaves,
+           stats.timeouts, stats.reject_version, stats.reject_full, stats.limited, stats.suppressed);
+    memset(&stats, 0, sizeof stats);
 }
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [--max-per-ip N] [port 1-65535]\n");
+    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [--max-per-ip N] [--stats-every S] [port 1-65535]\n");
     return 2;
 }
 
@@ -368,6 +408,12 @@ int main(int argc, char **argv)
             if (*v == '\0' || *end != '\0' || n < 1 || n > MAX_MEMBERS)
                 return usage();
             max_per_ip = (int)n;
+        } else if (strcmp(argv[i], "--stats-every") == 0) {
+            char *end;
+            long n = strtol(v, &end, 10);
+            if (*v == '\0' || *end != '\0' || n < 1 || n > 3600)
+                return usage();
+            stats_every_s = (int)n;
         } else {
             return usage();
         }
@@ -397,6 +443,7 @@ int main(int argc, char **argv)
     }
 
     printf("listening %ld\n", port);
+    int64_t start = now_ms(), next_stats = start + stats_every_s * 1000;
     struct pollfd pfd = {.fd = sock, .events = POLLIN};
     while (!stop) {
         if (poll(&pfd, 1, 1000) > 0)
@@ -404,6 +451,10 @@ int main(int argc, char **argv)
         expire_members(now_ms());
         flush_log(&reject_log, now_ms());
         flush_log(&member_log, now_ms());
+        if (now_ms() >= next_stats) {
+            print_stats(now_ms(), start);
+            next_stats = now_ms() + stats_every_s * 1000;
+        }
     }
     flush_log(&reject_log, now_ms() + 1000);
     flush_log(&member_log, now_ms() + 1000);

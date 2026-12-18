@@ -132,6 +132,9 @@ Goal: something anyone can install and play.
 - One-click installers per platform, auto-update check, public relay hosting with monitoring.
 - Player docs, release process, crash reports.
 
+Status: the relay reports its health in its own log (monitoring, `deploy/README.md` "Monitoring"). The installers and
+the update check are in the launcher. The release process is in `deploy/README.md` "Release".
+
 Exit: on every supported platform a new player installs from the release page, joins a session and passes
 release scenarios A–B.
 

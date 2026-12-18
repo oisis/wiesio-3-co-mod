@@ -70,6 +70,36 @@ joins from outside: `ACK` means the relay answers, `RELAY-VERSION x.y.z` and `RE
 itself it proves the port mapping, not the firewall. The in-game scenarios run against this relay with `RELAY_TARGET=ovh`,
 see `docs/testing.md`.)
 
+## Monitoring
+
+The relay has no port or endpoint for it. It prints one line to its log every 60 seconds (`--stats-every S`, 1 to 3600):
+
+```
+stats up=3600 sessions=2 members=5 in=41200 out=96000 joins=3 leaves=2 timeouts=0 rejects=1/0 limited=0 suppressed=0
+```
+
+```bash
+ssh oisis-ovh kubectl -n witcher3-coop logs deploy/witcher3-coop-relay | grep '^stats'
+```
+
+- `up`: seconds since the relay started.
+- `sessions`, `members`: right now. A session is one routing id, a member one player.
+- The rest count packets and events since the previous stats line.
+  - `in`: packets received that decode. `out`: packets sent, a forwarded packet once per recipient.
+  - `joins`, `leaves`, `timeouts`: members added, members that sent LEAVE, members dropped for silence.
+  - `rejects=<version>/<full>`: JOIN refusals by reason.
+  - `limited`: packets dropped by the per-member rate limit.
+  - `suppressed`: log lines left out by the log budgets (a flood of log lines).
+- The line has no addresses or session codes.
+
+The chart passes `--max-per-ip` and `--mod-version` from `values.yaml` but no `--stats-every`, so the default of 60
+applies.
+
+Alert on:
+- No `stats` line for 3 minutes: the relay is down or stuck.
+- `rejects` version rising: players run another release than the relay.
+- `limited` rising: a client floods the relay.
+
 ## Rollback
 
 Revert the `iac-ovh` commit (chart + `chart_version`) and let Argo CD sync, or in the Argo CD UI roll back the

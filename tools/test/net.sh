@@ -392,6 +392,24 @@ case_relay-mod-version() {
     done
 }
 
+case_stats() {
+    # a native relay with a stats line every second: a join, a leave and a version reject show up in it
+    local port=$((PORT + 5)) pr rc=0 log=$TMP/st-relay
+    out/relay --stats-every 1 "$port" >"$log" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$log" 2>/dev/null && break; sleep 0.1; done
+    grep -q '^listening' "$log" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
+    out/fakeclient --port "$port" --session 1301 --seconds 3 --leave-at 1 >"$TMP/st-a" || rc=$?
+    out/fakeclient --port "$port" --session 1302 --version 9.9.9 >"$TMP/st-b" || true
+    sleep 4
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    [[ $rc == 0 ]] || { echo "joining client rc=$rc"; return 1; }
+    grep -Eq '^stats up=[0-9]+ .* joins=[1-9]' "$log" || { echo "no stats line with a join: $(grep '^stats' "$log")"; return 1; }
+    grep -Eq '^stats .* rejects=[1-9][0-9]*/' "$log" || { echo "no stats line with a version reject: $(grep '^stats' "$log")"; return 1; }
+    grep -Eq '^stats up=[0-9]+ sessions=0 members=0 ' "$log" || { echo "no stats line with members=0: $(grep '^stats' "$log")"; return 1; }
+    rc=0; timeout 2 out/relay --stats-every 0 "$port" >/dev/null 2>&1 || rc=$?
+    [[ $rc == 2 ]] || { echo "--stats-every 0: rc=$rc, want 2"; return 1; }
+}
+
 case_duel() {
     # B circles A (--orbit-peer 2: A is the second to join) and sends it three DUELs (T175): A prints each once, in order, with B as the sender
     local a=$TMP/du-a b=$TMP/du-b pa pb idb
@@ -409,7 +427,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel relay-mod-version ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel relay-mod-version stats ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
