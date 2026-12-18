@@ -155,7 +155,7 @@ function W3CGoldEvent(from : int, op : int, id : int, amount : int, key : int) :
 	var i : int;
 	var now : float;
 
-	if (id < 1 || amount < 1 || amount > W3CGoldMax())
+	if (key == 0 || id < 1 || amount < 1 || amount > W3CGoldMax())
 		return;
 	if (op == 2)
 	{
@@ -257,14 +257,16 @@ function W3CGoldTick(now : float) : void
 		}
 		else
 		{
-			k = W3C_SendEvent(from, 7, 2, id, amount);
-			if (k != 0 && k != w3cGoldInKey[i])
+			k = W3C_SendEventOn(from, w3cGoldInKey[i], 7, 2, id, amount);  // only on the gift's own stream
+			if (k == 0)
 			{
-				// GOT went out on a new stream: a stray at the giver, no gold
-				LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped changed");
-				W3CGoldInRemove(i);
+				if (W3CGoldKeyChanged(from, w3cGoldInKey[i]))
+				{
+					LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped changed");
+					W3CGoldInRemove(i);
+				}
 			}
-			else if (k != 0)
+			else
 			{
 				thePlayer.AddMoney(amount);
 				thePlayer.DisplayItemRewardNotification('Crowns', amount);

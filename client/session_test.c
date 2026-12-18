@@ -985,6 +985,7 @@ int main(void)
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 3 && out.kind == W3C_EVENT_MOBHIT);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 4 && out.kind == W3C_EVENT_QUEST && out.arg[2] == 2);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 5 && out.kind == W3C_EVENT_DUEL && out.arg[2] == 255);
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 6 && out.kind == W3C_EVENT_GOLD && out.arg[2] == 100);
 
         /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
          * read and nothing is lost */

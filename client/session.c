@@ -241,7 +241,7 @@ int session_event_next(struct w3c_session *s, struct w3c_rel_item *out)
         return 0;
     while (w3c_rel_next(&s->rel, out)) {
         const struct w3c_peer *peer = &s->peers[out->from];
-        if (out->own == s->own_echo && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
+        if (out->from != s->own_id && out->own == s->own_echo && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
             return 1;
         s->event_drops++; /* released under a membership that is gone */
     }

@@ -322,8 +322,8 @@ peer's instance, and a key change drops what was in flight. The giver takes the 
 refunds it when that stream key changes or the receiver has not been a member of the session (seen and not left; the
 relay's LEAVE ends it) for 30 s, never on STATE silence alone (STATEs stop in a menu), so a lost GIVE returns the gold
 and never destroys it. The receiver keeps one entry per sender and drops it only when the giver's stream key changes. The stream key is captured
-with the event when it is popped (`W3C_EventField(4)`); the receiver checks it when GOT is queued (the key
-`W3C_SendEvent` returns must equal the GIVE's, else no gold) and the giver when GOT is accepted. The relay's LEAVE is one
+with the event when it is popped (`W3C_EventField(4)`); GOT is queued only on the gift's own stream
+(`W3C_SendEventOn`: the key is compared with the GIVE's atomically with the queue, else not queued and no gold) and the giver when GOT is accepted. The relay's LEAVE is one
 unacknowledged packet: if it is lost, the receiver stays a member in our view, the 30 s refund does not come and the
 giver's saves stay locked until it leaves the session; no gold is lost or duplicated (a member list in the relay's PONG
 would close this, not done).

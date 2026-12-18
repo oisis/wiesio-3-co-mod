@@ -692,15 +692,29 @@ void net_set_look(int slot, const char *name)
     ReleaseSRWLockExclusive(&lock);
 }
 
-int net_send_event(int to, int kind, int a, int b, int c)
+/* expect_key 0 = any stream; else the event is queued only if the stream with `to` still has that key, checked under the
+ * same lock as the queue (the network thread cannot bind a new stream in between). */
+static int send_event_locked(int to, int expect_key, int kind, int a, int b, int c)
 {
     if (kind < 0 || kind > 0xff)
         return 0;
     const uint32_t arg[3] = {(uint32_t)a, (uint32_t)b, (uint32_t)c};
     AcquireSRWLockExclusive(&lock);
-    int key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+    int key = 0;
+    if (expect_key == 0 || (int)session_event_key(&session, to) == expect_key)
+        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
     return key;
+}
+
+int net_send_event(int to, int kind, int a, int b, int c)
+{
+    return send_event_locked(to, 0, kind, a, b, c);
+}
+
+int net_send_event_on(int to, int key, int kind, int a, int b, int c)
+{
+    return key == 0 ? 0 : send_event_locked(to, key, kind, a, b, c);
 }
 
 int net_event_key(int id)

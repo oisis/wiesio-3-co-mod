@@ -80,6 +80,8 @@ float net_mob_f(int slot, int i, int field);
  * its kind, or 0 for none; net_event_field(field) reads the captured one: 0 sender id, 1..3 the arguments as int32,
  * 4 the key of the stream the event came on (taken when it was popped), else 0. Script thread only. */
 int net_send_event(int to, int kind, int a, int b, int c);
+/* Like net_send_event, but queued only while the stream with `to` still has `key` (checked atomically with the queue). */
+int net_send_event_on(int to, int key, int kind, int a, int b, int c);
 int net_event_key(int id);
 /* 1 while player id is a member of our session as we know it (session_peer_member), however old its last STATE. */
 int net_peer_member(int id);

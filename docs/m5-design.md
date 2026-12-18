@@ -61,9 +61,10 @@ Giver:
    and releases the lock. A GOT that matches nothing is logged and ignored.
 
 Receiver: stores the stream key the GIVE came on (captured with the event when it is popped, `W3C_EventField(4)`, so the
-net thread cannot change it in between). It queues GOT every frame until the plugin accepts it; `W3C_SendEvent` returns
-the key of the stream GOT went out on: 0 retries next frame, a key other than the stored one drops the entry (`dropped
-changed`, no gold: the GOT is a stray at the giver), the stored key calls `AddMoney` and shows a notice. Applying only
+net thread cannot change it in between). It queues GOT every frame until the plugin accepts it; GOT is queued with
+`W3C_SendEventOn(from, key, ...)`, only on the gift's own stream: the plugin compares the stream key with the stored one
+atomically with the queue. It returns the key when queued (`AddMoney`, a notice) and 0 when not: if the stream key
+changed the entry is dropped (`dropped changed`, no gold), else the next frame retries. Applying only
 after GOT is queued means a receiver never keeps gold it cannot confirm.
 
 Refund and drop.
