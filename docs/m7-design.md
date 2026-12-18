@@ -12,7 +12,7 @@ Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds o
   is done, so nothing of the duel reaches either save.
 - Melee, four signs, Aard, Igni, Yrden and Axii (not Quen, section 8), and six bombs (section 9): the player's light and
   heavy attacks, with a sword or with fists (our action kind 1, `scripts/w3c_action.ws`), sign casts (action kind 2,
-  section 8) and thrown bombs (action kind 3, section 9). Crossbows come later (section 5).
+  section 8), thrown bombs (action kind 3, section 9) and crossbow bolts (action kind 3, section 10).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
   section 4).
 
@@ -156,12 +156,12 @@ One new EVENT kind DUEL (reliable, three ints):
    Known effect, to fix when the load case is handled: loading a save during a duel (or a real death that ends in a
    load) lets the cleanup write the duel's start health into the loaded player.
 
-## 5. Signs and bombs in, bolts later
+## 5. Signs, bombs and bolts
 
-Aard, Igni, Yrden and Axii are in (section 8), and so are bombs (section 9). A sign's effect on the victim is only the part we can show without the
-game's damage: a stagger, a fire effect or a 2 s slowdown (section 8). Bolts have buffs (burning, knockdown) whose effects on the
-victim are game-made: the host would have to rebuild each from a kind code, as M4 did for monsters in T110 and T121
-with cooldowns per effect. They come after signs and bombs are played on two machines, on the same two packing fields.
+Aard, Igni, Yrden and Axii are in (section 8), and so are bombs (section 9) and crossbow bolts (section 10). A sign's or
+bomb's effect on the victim is only the part we can show without the game's damage: a stagger, a fire effect or a 2 s
+slowdown (section 8). A bolt has none: a special bolt's buffs (burning, knockdown) are game-made and would have to be
+rebuilt from a kind code, as M4 did for monsters in T110 and T121; one point without an effect is enough for now.
 
 ## 6. Spike (Sprint 62, `duel_probe`, 5 runs) and the trigger
 
@@ -329,4 +329,40 @@ gap with signs). The noted actions are a ring of 8 per attacker. The effect and 
 - The thrower's own bomb hurts the thrower as in vanilla; not verified (D11).
 - Real input throws (aim, hold, the throw delay), cluster bombs and the other bomb types are D11
   (`docs/release-testing.md`). The ranges are measured for Grapeshot and Dancing Star only (4.3e).
-- Bolts (section 5).
+- Bolts: section 10.
+
+## 10. Crossbow bolts
+
+Facts: `docs/re/witcherscript-api.md` section 4.3f. Code: `scripts/w3c_duel.ws`, `scripts/w3c_action.ws`.
+
+**Attacker.** A shot is an action of kind 3, as a bomb throw: the wrap of `RangedWeapon.OnWeaponShootStart` notes it
+(`W3CActionNote(3)`, one action per shot). In a duel it also sets the pending bolt: the counter of that action plus 1, the
+time and where we stood. The claim is made by the hit, not by the shot: the game wraps
+`W3BoltProjectile.ProcessDamageAction`, the one call that sees a bolt reach an actor (a miss calls nothing), and before
+the vanilla call it claims when:
+- the bolt's caster is the player and a bolt is pending, at most 4 s old;
+- the victim is the opponent's puppet.
+
+The claim sends op 6 with the counter and sign 11 and clears the pending. So one shot claims at most once: the other
+calls of the same shot (a Split Bolt's two or three bolts, an Explosive Bolt's blast on several actors) find nothing
+pending. A bolt that hits something else (a monster) keeps the pending, so another bolt of the same shot can still claim.
+The pending lapses 4 s after the shot, on the next shot, and wherever the sign pending is forgotten
+(`W3CDuelSignForget`). Every bolt counts the same: the default Bodkin Bolt and the special ones (Broadhead, Split,
+Explosive, ...), one point per shot.
+
+**Host.** As for a bomb (section 9): the claim matches the attacker's action of kind 3 within 4 s (a bolt flies 25 m in
+well under a second). Reach from the attacker's STATE (a host that shoots: from where it stood at the shot): the throw
+range of 25 m (`MAX_THROW_RANGE`) and 2 m for both moving, 27 m in 3D, no height cap and no facing check. One point, no
+effect (HIT effect 0). The pace of section 8 applies: 0.5 s per attacker and 1 s between two sign, bomb or bolt hits.
+
+**Protocol 27.** The sign 11 (`W3C_DUEL_SIGN_BOLT`) is new: a protocol 26 game refuses it in `w3c_duel_valid`, so the
+version goes up. Nothing else changes on the wire.
+
+**Not covered.**
+- The host cannot tell a bomb's action from a bolt's (both kind 3): a claim of either sign matches either action. One
+  point per action either way.
+- Under water the throw range is 5 m (`UNDERWATER_THROW_RANGE`); the host keeps 27 m (a duel in water ends anyway,
+  section 4).
+- Special bolts are not tested in the game (their levels 10 to 20 are above the fixture's player): by reading they call
+  the same method. Real aiming with the camera, special bolts and explosive self-damage are D11
+  (`docs/release-testing.md`).
