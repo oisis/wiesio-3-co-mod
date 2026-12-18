@@ -430,12 +430,30 @@ case_duel() {
         { echo "A did not get the three DUELs from B: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 
+case_gold() {
+    # B sends GIVE and GOT to A under 30 % EVENT loss on both sides: A prints each GOLD once, in order (protocol 23)
+    local a=$TMP/go-a b=$TMP/go-b pa pb idb rc=0 bad
+    for bad in "1 3 1 5" "1 1 1 0" "1 1 0 5" "1 1 2147483648 5" "1 1 1 1000001"; do  # op, amount, id, id past INT32_MAX, amount past the maximum
+        # shellcheck disable=SC2086  # the five words are separate arguments
+        fc --session 903 --orbit 3 --gold-at $bad >/dev/null 2>&1 || rc=$?
+        [[ $rc == 2 ]] || { echo "--gold-at $bad: rc=$rc, want the usage error 2"; return 1; }
+        rc=0
+    done
+    fc --session 903 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --gold-at 1 1 1 500 --gold-at 1 2 1 500 --gold-at 2 1 2147483647 1000000 --gold-at 2 2 77 1 >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 903 --seconds 10 --event-loss 30 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    idb=$(player_of "$b")
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 7 1 1 500;EVENT $idb 7 2 1 500;EVENT $idb 7 1 2147483647 1000000;EVENT $idb 7 2 77 1;" ]] ||
+        { echo "A did not get the four GOLDs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
+}
+
 run_case() {
     local msg
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel relay-mod-version stats ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 
