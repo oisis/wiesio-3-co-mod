@@ -32,11 +32,30 @@ MC_INC=(-I third_party/monocypher)
 "$ZIG" cc -std=c99 -O2 "${WIN[@]}" -c third_party/monocypher/monocypher.c -o out/obj/monocypher-win.o
 "$ZIG" cc -std=c99 -O2 "${LINUX[@]}" -c third_party/monocypher/monocypher.c -o out/obj/monocypher-linux.o
 
+# Opus (third_party/opus, the unmodified subset of third_party/opus/VERSION) the same way: its own flags, no -Werror,
+# one archive per target, the compiles in parallel. The plugin, the fakeclient and the tests link it; the relay never does.
+OPUS_INC=(-I third_party/opus/include)
+opus_lib() { # target flags..., then the archive
+    local out=${*: -1} flags=("${@:1:$#-1}") pids=() f
+    local dir=${out%.a}
+    mkdir -p "$dir"
+    for f in third_party/opus/celt/*.c third_party/opus/silk/*.c third_party/opus/silk/float/*.c third_party/opus/src/*.c; do
+        "$ZIG" cc -std=gnu99 -O2 "${flags[@]}" -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF '-DPACKAGE_VERSION="1.6.1"' \
+            -I third_party/opus/include -I third_party/opus/celt -I third_party/opus/silk -I third_party/opus/silk/float \
+            -c "$f" -o "$dir/$(echo "${f#third_party/opus/}" | tr / _).o" & pids+=($!)
+    done
+    for f in "${pids[@]}"; do wait "$f"; done
+    "$ZIG" ar rcs "$out" "$dir"/*.o
+}
+opus_lib "${WIN[@]}" out/obj/opus-win.a
+opus_lib "${LINUX[@]}" out/obj/opus-linux.a
+
 client=(); for f in client/*.c; do [[ $f == *_test.c ]] || client+=("$f"); done
 server=(); for f in server/*.c; do [[ $f == *_test.c ]] || server+=("$f"); done
 
 if ((${#client[@]})); then
-    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${MC_INC[@]}" "${client[@]}" out/obj/monocypher-win.o -lws2_32 -lbcrypt
+    "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${MC_INC[@]}" "${OPUS_INC[@]}" "${client[@]}" out/obj/monocypher-win.o \
+        out/obj/opus-win.a -lws2_32 -lbcrypt -lwinmm
     echo "built out/witcher3-coop.asi"
 fi
 if ((${#server[@]})); then
@@ -47,12 +66,13 @@ if ((${#server[@]})); then
     echo "built out/relay"
 fi
 if [[ -f tools/fakeclient.c ]]; then
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" -o out/fakeclient tools/fakeclient.c out/obj/monocypher-linux.o
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" "${OPUS_INC[@]}" -o out/fakeclient tools/fakeclient.c out/obj/monocypher-linux.o \
+        out/obj/opus-linux.a
     echo "built out/fakeclient"
 fi
 for t in shared/*_test.c server/*_test.c client/*_test.c; do
     name=$(basename "$t" .c)
-    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" -o "out/test/$name" "$t" out/obj/monocypher-linux.o
+    "$ZIG" cc "${CFLAGS[@]}" "${LINUX[@]}" "${MC_INC[@]}" "${OPUS_INC[@]}" -o "out/test/$name" "$t" out/obj/monocypher-linux.o out/obj/opus-linux.a
     echo "built out/test/$name"
 done
 

@@ -126,7 +126,7 @@ server/Dockerfile         builds the relay image from out/
 tools/third_party.txt     pinned versions and checksums of the third-party files
 tools/launch/             launch scripts for Windows and Linux
 vendor/README.txt         where to put WitcherNativeBridge
-docs/testers.md, docs/howto.md, docs/release-testing.md, README.md, LICENSE and the Monocypher licence
+docs/testers.md, docs/howto.md, docs/release-testing.md, README.md, LICENSE, the Monocypher licence and the Opus licence (`third_party/opus/COPYING`)
 ```
 
 Two files are not in the zip because we may not ship them. The installer downloads the Ultimate ASI Loader itself.
@@ -153,6 +153,8 @@ rules, commands) and [docs/testing.md](docs/testing.md).
 - [Ultimate ASI Loader](https://github.com/ThirteenAG/Ultimate-ASI-Loader) by ThirteenAG.
 - [Monocypher](https://github.com/LoupVaillant/Monocypher) (CC0-1.0 or BSD-2-Clause) by Loup Vaillant and contributors,
   vendored unmodified in `third_party/monocypher` for the encryption.
+- [Opus](https://opus-codec.org) 1.6.1 (BSD-3-Clause) by Xiph.Org and contributors, a subset vendored unmodified in
+  `third_party/opus` for voice chat.
 
 The Witcher 3 is a trademark of CD PROJEKT S.A. This project is not affiliated with or endorsed by CD PROJEKT RED.
 
