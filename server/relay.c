@@ -350,14 +350,17 @@ static int session_size(uint64_t session)
     return n;
 }
 
-/* The open worlds of sessions that are not full, at most W3C_WORLDS_MAX, one per session (its first opener in table order).
+/* The open worlds of sessions that are not full, at most W3C_WORLDS_MAX, one per session (its first opener from a start slot that moves
+ * with each LIST).
  * O(members) per candidate, OPEN_CANDIDATES at most. */
 static void collect_worlds(struct w3c_packet *w, int64_t now)
 {
+    static int start; /* each LIST starts at the next slot: with more than a page of open worlds, all get shown */
     uint64_t seen[OPEN_CANDIDATES];
     int checked = 0;
-    for (int i = 0; i < MAX_MEMBERS && w->worlds.count < W3C_WORLDS_MAX && checked < OPEN_CANDIDATES; i++) {
-        const struct member *m = &members[i];
+    start = (start + 1) % MAX_MEMBERS;
+    for (int k = 0; k < MAX_MEMBERS && w->worlds.count < W3C_WORLDS_MAX && checked < OPEN_CANDIDATES; k++) {
+        const struct member *m = &members[(start + k) % MAX_MEMBERS];
         if (!m->used || m->open_code == 0 || now >= m->open_until)
             continue;
         int again = 0;

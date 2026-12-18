@@ -131,19 +131,10 @@ var w3cMenuJoinedAt : float;
 @addField(CR4Player)
 var w3cMenuBrowsing : bool;
 
-// OpenWorld was set to false once this launch: a toggle saved by an earlier session never opens this one.
-@addField(CR4Game)
-var w3cMenuOpenReset : bool;
-
-@addMethod(CR4Game)
-function W3CMenuOpenReset() : bool
-{
-	var was : bool;
-
-	was = w3cMenuOpenReset;
-	w3cMenuOpenReset = true;
-	return was;
-}
+// OpenWorld was set to false once since this player was made (each launch and each loaded save): a toggle saved earlier
+// never opens this session, and the plugin's latch never outlives what the page shows.
+@addField(CR4Player)
+var w3cMenuOpenInit : bool;
 
 // The 16-bit tag of a world (the first quarter of its code) as 4 hex digits, as New session shows it.
 function W3CMenuTag(tag : int) : string
@@ -222,6 +213,7 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 	{
 		w.SetVarValue('W3Coop', 'OpenWorld', "false");
 		theGame.SaveUserSettings();
+		W3C_SetOpen(0);
 		LogChannel('W3C', "W3C open world refused");
 		theGame.GetGuiManager().ShowNotification("Co-op: only the host can open the world");
 	}
@@ -300,8 +292,13 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	if (online == "" && !theGame.W3CMenuSynced() && W3CMenuCode() != W3CMenuPluginCode() && W3CMenuFill())
 		theGame.SaveUserSettings();
 	code = W3CMenuCode();
-	if (!theGame.W3CMenuOpenReset() || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
+	// a pending New session or Join world changes the session too: close before W3CMenuOpenTick could open the old one
+	if (!w3cMenuOpenInit || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode)
+		|| w.GetVarValue('W3Coop', 'NewSession') == "true" || w.GetVarValue('W3Coop', 'JoinWorld') == "true")
+	{
+		w3cMenuOpenInit = true;
 		W3CMenuOpenOff(w);
+	}
 	W3CMenuOpenTick(w);
 	W3CMenuBrowseTick();
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")

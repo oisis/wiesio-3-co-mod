@@ -453,7 +453,7 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
 - **Open world** on the Co-op options page lists your session on the relay, so others can join it without the code. Only
   the host can open it (otherwise you see "only the host can open the world" and the toggle goes off). It turns itself off
   when the session changes, when you load a save and at every start of the game.
-- To find one, turn on **Browse** and close the menu: up to 4 open worlds show as messages ("World 1: ABCD, Velen, 2
+- To find one, turn on **Browse worlds** and close the menu: up to 4 open worlds show as messages ("World 1: ABCD, Velen, 2
   players"). Pick the number under **World**, turn on **Join world** and close the menu.
 - An open world is public. Its code goes to the relay and to everyone who lists it, and they can read and join the session
   until you start a **New session**, also after you close it to the list. Anyone who joins is a full player and there is

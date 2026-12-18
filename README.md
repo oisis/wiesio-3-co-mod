@@ -23,7 +23,7 @@ What works in the code today:
 - Time of day and weather follow one player, the world authority.
 - Duels (0.11.0): turn on **Duel** on the Co-op options page to challenge the nearest player. Melee only; ten hits
   knock the loser out.
-- Open worlds (M9, in development): a host can turn on **Open world**, and others find it with **Browse** and join it
+- Open worlds (M9, in development): a host can turn on **Open world**, and others find it with **Browse worlds** and join it
   with **Join world**, without typing a code. An open world is public: its code goes to the relay and to everyone who
   lists it, and anyone who joins is a full player, with no way to kick them; only **New session** closes it for good.
   Open a world only to people you would give the code to, and join only worlds you were told about (a fake entry can
