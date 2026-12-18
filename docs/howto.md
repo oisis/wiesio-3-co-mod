@@ -463,8 +463,9 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
   itself off again). That challenges the nearest player, who sees "Player n challenges you to a duel" and accepts by
   turning on **Duel** too; turned on during a duel it forfeits, and with your own challenge waiting it cancels it. Ten
   hits on one player end the duel: the loser is knocked out, gets up with the health it had at the start, and nobody
-  can save until then. Aard and Igni count as hits too: Aard staggers the other player, Igni shows fire on them
-  without burning their health, and each counts as one hit (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
+  can save until then. Aard, Igni, Yrden and Axii count as hits too: Aard and Axii stagger the other player, Igni
+  shows fire on them without burning their health, Yrden slows them for 2 s when they stand in its circle, and each counts
+  as one hit. Quen does not protect you in a duel (release scenario D11 in [release-testing.md](release-testing.md), not passed yet).
 
 ### Monsters (in development)
 

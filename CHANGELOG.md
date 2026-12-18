@@ -9,6 +9,8 @@ What changed for players in each release. Every player and the relay need the sa
   once-a-second check lists the session's players. Before, a lost notice kept a gift to that player waiting
   (and the giver unable to save) until the giver left the session. The protocol changes (24):
   every player and the relay need the next version.
+- Duels: Yrden and Axii count as hits too. Yrden slows the other player for 2 s when they stand in its circle, Axii
+  staggers them. Quen does not protect in a duel. The protocol changes again (25).
 
 ## 0.14.0
 

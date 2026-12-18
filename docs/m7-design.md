@@ -204,9 +204,9 @@ with cooldowns per effect. They come after signs are played on two machines, on 
     in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.
 
-## 8. Signs (Aard and Igni)
+## 8. Signs (Aard, Igni, Yrden, Axii; not Quen)
 
-Facts: `docs/re/witcherscript-api.md` sections 4.3b and 4.3c.
+Facts: `docs/re/witcherscript-api.md` sections 4.3b, 4.3c and 4.3d.
 
 **Attacker.** The attacker's game claims a sign hit as it claims a swing (section 2), from
 `W3PlayerWitcher.OnSignCastPerformed`, for Aard or Igni, during a duel, and only for a cast our action hook
@@ -221,6 +221,8 @@ sign << 8, `enum w3c_duel_sign { NONE = 0 (sword), AARD = 1, IGNI = 2 }`.
 | Igni channel | 5 m | 22.5 degrees (+-11.25) | one claim, at the channel start only |
 | Aard | 6 m | +-30 degrees | UNKNOWN: no scripted Aard cast (4.3c), D11 checks it |
 | Aard sphere | 4 m | none | UNKNOWN, as above |
+| Yrden | the trap's range (vanilla `range` of `S_Magic_3`, 2.70 m measured), at most 5 m, round the caster | none | 4.3d; normal cast only |
+| Axii | 5 m (the live entity's `distance`) | +-30 degrees | 4.3d; normal cast only |
 
 The values are conservative: they miss rather than hit.
 
@@ -229,10 +231,12 @@ within 1 s for a sword and 2 s for a sign (press to perform measured 0.46 s). It
 sign's reach plus 2 m, no facing check, because the STATE heading is from before the cast turns the caster
 (`playerWitcher.ws:7230`). The existing limit of 0.5 s per attacker applies, plus 1 s between two sign hits. A sign hit
 is one point, like a sword hit. The host sends op 7 with arg 3 = points left (bits 0..7) | effect << 8, the effect
-from `enum w3c_effect`: Aard 5 (stagger), Igni 2 (burning), sword 0. The tenth point sends op 4 only, as before.
+from `enum w3c_effect`: Aard 5 (stagger), Igni 2 (burning), Yrden 6 (slowdown, protocol 25), Axii 5, sword 0. The host
+checks Yrden and Axii against 5 m + 2 m: it cannot know the attacker's skills. The tenth point sends op 4 only, as before.
 
 **Victim.** It applies the effect only from op 7 of the authority for its own duel (section 3):
 - stagger: `AddEffectDefault(EET_Stagger)`, VERIFIED to cost no health;
+- slowdown: `EET_SlowdownFrost` for 2 s (animation speed only, no health, 4.3d), removed at the duel's end;
 - burning: the fire effect only, `PlayEffect('critical_burning')` and its own `StopEffect` after 2 s. No `EET_Burning`
   buff: its damage over time takes real health;
 - 3 s cooldown per effect group;
@@ -242,6 +246,11 @@ Rule 6 holds: no client decides a hit against itself, and the host does not deci
 are its claims, checked by the host as for melee).
 
 **Decisions.**
+- Quen counts for nothing: a shield would be the victim's game deciding that a hit against it is absorbed (rule 6), and
+  the STATE tells the host only that a sign was cast, not which (section 2: Quen does not apply).
+- Yrden and Axii count only as normal casts: the alternate Yrden places its trap after the channel, and the alternate
+  Axii ends with it, both later than the host's 2 s window.
+- Axii staggers rather than confuses: `W3ConfuseEffect` blocks attacks, dodges and signs, which would give free points.
 - Aard staggers, it does not knock down: a knockdown of 2-3 s would give 3-4 free sword points.
 - Igni is fire effect only: the burning damage takes real health and could end a duel by `down`.
 - No new op: the same packing and one code path for sword and sign.
