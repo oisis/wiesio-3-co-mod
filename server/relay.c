@@ -19,7 +19,7 @@
 #include "cookie.h"
 #include "protocol.h"
 
-#define MAX_MEMBERS 256
+#define MAX_MEMBERS 1024
 #define TIMEOUT_MS 10000
 /* STATE, LOOK and MOBS per member: a client sends 20 STATE, 5 LOOK and 20 MOBS = 45 a second; more is dropped, not forwarded. Credit is in
  * thousandths of a packet: RATE_PER_S packets a second refill it, up to BURST packets. EVENTs have a bucket of their own (a
@@ -54,6 +54,7 @@ struct member {
 };
 
 static struct member members[MAX_MEMBERS];
+static int max_members = MAX_MEMBERS; /* members in the whole table; --max-members */
 static int max_per_ip = 8; /* members from one source address; --max-per-ip (behind docker-proxy all share one) */
 /* Log lines at most max a second; the rest are counted in one "<label> <n>" line: a flood cannot fill the log, and
  * ordinary traffic (tests too) keeps every line. Rejects answer anyone, even a spoofed source, so they have their own
@@ -168,17 +169,18 @@ static uint32_t next_gen_now(void)
     return (uint32_t)next_gen++;
 }
 
-/* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */
+/* Lowest free player id in the session; NULL when the session, the table (--max-members) or the sender's address quota is full. */
 static struct member *add_member(const struct sockaddr_in *from, uint64_t session, uint64_t token, int64_t now)
 {
     int taken[W3C_MAX_PLAYERS + 1] = {0};
-    int same_ip = 0;
+    int same_ip = 0, used = 0;
     struct member *slot = NULL;
     for (int i = 0; i < MAX_MEMBERS; i++) {
         if (!members[i].used) {
             slot = slot ? slot : &members[i];
             continue;
         }
+        used++;
         if (members[i].session == session)
             taken[members[i].player] = 1;
         same_ip += members[i].addr.sin_addr.s_addr == from->sin_addr.s_addr;
@@ -186,7 +188,7 @@ static struct member *add_member(const struct sockaddr_in *from, uint64_t sessio
     int id = 1;
     while (id <= W3C_MAX_PLAYERS && taken[id])
         id++;
-    if (!slot || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
+    if (!slot || used >= max_members || id > W3C_MAX_PLAYERS || same_ip >= max_per_ip)
         return NULL;
     *slot = (struct member){.used = 1, .session = session, .player = (uint8_t)id, .addr = *from, .last_seen = now,
                             .gen = next_gen_now(), .token = token,
@@ -396,7 +398,7 @@ static void print_stats(int64_t now, int64_t start)
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [--max-per-ip N] [--stats-every S] [port 1-65535]\n");
+    fprintf(stderr, "usage: relay [--mod-version X.Y.Z] [--max-per-ip N] [--max-members N] [--stats-every S] [port 1-65535]\n");
     return 2;
 }
 
@@ -420,6 +422,12 @@ int main(int argc, char **argv)
             if (*v == '\0' || *end != '\0' || n < 1 || n > MAX_MEMBERS)
                 return usage();
             max_per_ip = (int)n;
+        } else if (strcmp(argv[i], "--max-members") == 0) {
+            char *end;
+            long n = strtol(v, &end, 10);
+            if (*v == '\0' || *end != '\0' || n < 1 || n > MAX_MEMBERS)
+                return usage();
+            max_members = (int)n;
         } else if (strcmp(argv[i], "--stats-every") == 0) {
             char *end;
             long n = strtol(v, &end, 10);

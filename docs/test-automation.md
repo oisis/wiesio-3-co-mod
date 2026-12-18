@@ -205,6 +205,7 @@ that needs it; scenarios are written when that feature starts, not earlier.
 | `duel` | B circles A (`--orbit 3 --orbit-peer 2`) and sends three DUELs (`--duel-at`, T175): a challenge, a hit claim with counter 255, an end with reason 14 | A prints exactly those three EVENT lines from B, in order |
 | `garbage` | random bytes, truncated headers, wrong magic | relay ignores them and stays up |
 | `ip-limit` | a native relay with `--max-per-ip 2`; 2 clients join from loopback, 4 more try other sessions; then one with the default quota; then invalid `--max-per-ip` values | the 4 get `JOIN_REJECT` "full"; the relay log has one `reject full` line and, while running, `reject suppressed 3` (rejects have their own budget of one line a second; join, leave, timeout and limit lines share one of 50 a second, counted in `suppressed <n>`); the default relay admits 8 and rejects the 9th; invalid values exit 2 |
+| `table-full` | a native relay with `--max-members 3 --max-per-ip 256`; two clients stay, a third joins and leaves, a fourth joins, a fifth tries; then invalid `--max-members` values | the fifth gets `JOIN_REJECT` "full" (the table holds 3 members); the fourth was admitted into the slot the leaver freed; invalid values (0, -1, 1025, x, empty) exit 2 |
 
 ### Level 3–4 (in game)
 
