@@ -663,6 +663,19 @@ Paths are relative to `content/content0/scripts`.
 | Script pitfall seen while writing the spike: `theGame.W3CTestWorldScenario()` (a global function called as a method), a name literal for a `string` parameter (`'x'` for `srcName`), and a long `LogChannel` with `FloatToStringPrec(theGame.GetEngineTimeAsSeconds(), 2)` inside the wrap each disabled the mod (no message in `scriptslog.txt`). The shortened wrap compiled | VERIFIED (compile), exact cause of the last one UNKNOWN |
 | Writing a `CR4Player` field from a `CR4Game` method as `thePlayer.w3cField = 0;` disabled the mod (T187 review, 2026-12-18); a `CR4Player` method that sets it, called as `thePlayer.W3CMethod()`, compiles. Reading `theGame` fields from `CR4Player` code works | VERIFIED (compile) |
 
+### 4.3d Yrden and Axii cast by the player in a duel (T204 spike `sign_probe_yrden` / `sign_probe_axii`, 2026-12-18, one run each, white-orchard fixture)
+
+`ESignType` is `ST_Aard 0, ST_Yrden 1, ST_Igni 2, ST_Quen 3, ST_Axii 4, ST_None 5` (`game/player/playerTypes.ws:817`).
+
+| Fact | Status |
+|---|---|
+| A scripted Yrden (the first cast of a run, as 4.3c) at a hostile duel puppet 2 m ahead reaches `OnSignCastPerformed(ST_Yrden, false)` 0.66 s after the press (`yrdenEntity.ws:266`, after the trap is placed) | VERIFIED |
+| A scripted Axii at the puppet 4 m ahead reaches `OnSignCastPerformed(ST_Axii, false)` 0.99 s after the press (`axiiEntity.ws:386`, `OnEnded`); the live `W3AxiiEntity` has `distance` 5 and, at 1.06 s, one target (the puppet) | VERIFIED |
+| Yrden's trap range, `CalculateAttributeValue(GetSkillAttributeValue(S_Magic_3, 'range', false, true))` (`yrdenEntity.ws:146`), is 2.70 m for the fixture's player; it grows with skills (`S_Magic_s42`, `:151`) | VERIFIED (fixture value) |
+| The duel puppet stays hostile (`GetAttitudeBetween` 2) 1 s and 4 s after a Yrden or an Axii and keeps following its STATE | VERIFIED |
+| `AddEffectCustom` of `EET_SlowdownFrost`, duration 2.0, on the player returns `EI_Pass` (3); `HasBuff` true at 0.5 s and false at 3 s; vitality unchanged (3500). It only scales the animation speed (`slowdownFrost.ws:20`); the multiplier is not readable from scripts (`actor.ws:1275` is private) | VERIFIED |
+| Real casts from the input (and the Axii target choice by the vanilla cone, `axiiEntity.ws:184`) | UNKNOWN, D11 |
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when
