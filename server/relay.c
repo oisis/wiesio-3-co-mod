@@ -125,6 +125,7 @@ static void broadcast(const struct member *from, const struct w3c_packet *p)
 /* gen[id - 1] = the generation of the session's member with player id; 0 = none. */
 static void member_gens(uint64_t session, uint32_t gen[W3C_MAX_PLAYERS])
 {
+    memset(gen, 0, sizeof(uint32_t) * W3C_MAX_PLAYERS);
     for (int i = 0; i < MAX_MEMBERS; i++)
         if (members[i].used && members[i].session == session)
             gen[members[i].player - 1] = members[i].gen;
@@ -162,8 +163,9 @@ static uint32_t next_gen_now(void)
     uint64_t ms = (uint64_t)wall.tv_sec * 1000 + (uint64_t)wall.tv_nsec / 1000000;
     if (next_gen < ms)
         next_gen = ms;
-    uint32_t gen = (uint32_t)next_gen++;
-    return gen ? gen : 1; /* 0 = no member in a PONG */
+    if ((uint32_t)next_gen == 0) /* 0 = no member in a PONG */
+        next_gen++;
+    return (uint32_t)next_gen++;
 }
 
 /* Lowest free player id in the session; NULL when the session, the table or the sender's address quota is full. */

@@ -120,7 +120,7 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
 /* 1 if id is a remote peer that is a member of our session as we know it: seen (a STATE) and not left (a LEAVE, which
  * the relay sends on a member's leave and on its timeout, or a fresh PONG that lists no or another generation for it
- * while it was last heard before that PING), however old its last STATE (STATEs stop in a game menu).
+ * while it was last heard strictly before that PING was sent), however old its last STATE (STATEs stop in a game menu).
  * session_start clears it (our own leave, or a re-join after losing the relay): a peer is a member again with its next
  * STATE. 0 for an invalid id, ourselves, or when we are not joined. */
 int session_peer_member(const struct w3c_session *s, int id);
@@ -180,7 +180,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms);
  * its presence and look. A STATE of a newer membership
  * generation replaces the peer; of the same generation it needs a newer seq (equal is a duplicate); of an older one, or
  * of a generation seen leaving, it is dropped. A PONG answering a PING of ours ends the membership of every present peer whose id it lists with another generation
- * (0 = none) if the peer was last heard before that PING was sent (as a LEAVE, without the left mark). A LEAVE applies to the current generation or a newer one; it keeps the
+ * (0 = none) if the peer was last heard strictly before that PING was sent (as a LEAVE, with the left mark). A LEAVE applies to the current generation or a newer one; it keeps the
  * peer's instance and counters (a LEAVE is not authenticated): the next occupant's instance retires it.
  * Returns the player id of a STATE, LOOK, MOBS or EVENT that failed its MAC when that is to be logged (once per player,
  * at most once a second), else 0. */

@@ -96,7 +96,7 @@
 #define W3C_JOIN_COOKIE_SIZE 8
 #define W3C_DAY_SECONDS 86400u
 #define W3C_LEAVE_SIZE 12
-#define W3C_PONG_SIZE 28 /* u32 member generation per player id, u64 token */
+#define W3C_PONG_SIZE (4 * W3C_MAX_PLAYERS + W3C_TOKEN_SIZE) /* u32 member generation per player id, u64 token */
 #define W3C_LOOK_NAME 48 /* item name bytes in a LOOK */
 #define W3C_INSTANCE_SIZE 16 /* random per membership; with the u64 counter it is the 24-byte nonce */
 #define W3C_NONCE_SIZE 24

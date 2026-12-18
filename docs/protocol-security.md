@@ -325,7 +325,7 @@ and never destroys it. The receiver keeps one entry per sender and drops it only
 with the event when it is popped (`W3C_EventField(4)`); GOT is queued only on the gift's own stream
 (`W3C_SendEventOn`: the key is compared with the GIVE's atomically with the queue, else not queued and no gold) and the giver when GOT is accepted. The relay's LEAVE is one
 unacknowledged packet; if it is lost, the PONG's membership generations end the receiver's membership in our view within about 1-2 s after the relay drops
-it (its generation is not listed, and it was last heard before the PING that PONG answers), and the 30 s rule counts from then.
+it (its generation is not listed, and it was last heard strictly before the PING that PONG answers; it gets the same left mark as on a LEAVE), and the 30 s rule counts from then.
 The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the giver (about
 one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a refund instead
 of a loss; a long outage that ends in a re-join, and an on-path attacker that forges LEAVEs, can do the same

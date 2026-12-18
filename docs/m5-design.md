@@ -77,7 +77,7 @@ Refund and drop.
   members, so the 30 s rule refunds after our own leave as well ("leave the session to take it back" is true).
 - The relay's LEAVE is one unacknowledged packet. If it is lost, the membership generations in the relay's PONG
   (every second, protocol 24, one per player id, 0 = none) end the peer: a present peer whose generation the PONG lists
-  as another one or 0, and that was last heard before the PING the PONG answers was sent, is treated as left, so the
+  as another one or 0, and that was last heard strictly before the PING the PONG answers was sent, is treated as left (with the same left mark as on a LEAVE), so the
   30 s rule counts from then (within about 1-2 s after the relay drops the member). A peer in a menu keeps its generation
   in the PONG, so its quiet STATEs never end it; a peer heard after the PING is kept (the PONG may predate its join).
 - The receiver drops its entry only when the giver's stream key changed. There is no time-based drop: while the key is

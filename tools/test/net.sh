@@ -283,20 +283,25 @@ case_leave() {
 }
 
 case_leave-lost() {
-    # B never sees A's LEAVE (--drop-leave), but the relay's PONG drops A's generation once A is gone
-    local a=$TMP/ll-a b=$TMP/ll-b pb ida
-    fc --session 0x0702000000000702 --record --drop-leave --seconds 7 >"$b" & pb=$!
+    # B never sees A's LEAVE (--drop-leave), but the relay's PONG drops A's generation once A is gone; C then takes
+    # A's freed id and the PONG lists C's newer generation there
+    local a=$TMP/ll-a b=$TMP/ll-b c=$TMP/ll-c pb ida ga gc
+    fc --session 0x0702000000000702 --record --drop-leave --seconds 9 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 0x0702000000000702 --seconds 2 >"$a" || { kill "$pb" 2>/dev/null; echo "A failed"; return 1; }
+    sleep 1.5  # a PONG with A's id free
+    fc --session 0x0702000000000702 --seconds 2 >"$c" || { kill "$pb" 2>/dev/null; echo "C failed"; return 1; }
     wait "$pb" || { echo "B failed"; return 1; }
     ida=$(player_of "$a")
+    [[ $(player_of "$c") == "$ida" ]] || { echo "C did not get A's freed id $ida"; return 1; }
     ! grep -q '^LEAVE' "$b" || { echo "B got a LEAVE"; return 1; }
-    # the PONG lists A's bit while A is in, and lacks it in a later PONG
-    local mask seen=0 gone=0
-    while read -r mask; do
-        if ((mask >> ida & 1)); then seen=1; elif ((seen)); then gone=1; fi
-    done < <(awk '/^PONG/ {print $4}' "$b")
-    ((seen && gone)) || { echo "no PONG mask with A's bit followed by one without it"; return 1; }
+    ga=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {print $10; exit}' "$b")
+    gc=$(awk -v id="$ida" '$1 == "STATE" && $2 == id {g = $10} END {print g}' "$b")
+    [[ -n $ga && -n $gc && $ga != "$gc" ]] || { echo "STATE generations of A '$ga' and C '$gc'"; return 1; }
+    # the PONGs list A's generation for its id while A is in, then 0, then C's
+    local pong_gens
+    pong_gens=$(awk -v col=$((5 + ida)) '/^PONG/ {print $col}' "$b" | uniq | paste -sd' ')
+    [[ $pong_gens == *"0 $gc"* && $pong_gens == *"$ga 0"* ]] || { echo "PONG generations for id $ida: $pong_gens, want $ga, 0, $gc"; return 1; }
 }
 
 case_full-party() {

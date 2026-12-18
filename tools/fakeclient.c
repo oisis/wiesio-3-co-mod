@@ -218,7 +218,10 @@ static void print_packet(const struct w3c_packet *p)
         unsigned mask = 0;
         for (int i = 0; i < W3C_MAX_PLAYERS; i++)
             mask |= (p->member_gen[i] != 0) << (i + 1);
-        printf("PONG %u members 0x%x\n", p->seq, mask);
+        printf("PONG %u members 0x%x gens", p->seq, mask);
+        for (int i = 0; i < W3C_MAX_PLAYERS; i++)
+            printf(" %u", (unsigned)p->member_gen[i]);
+        printf("\n");
     }
 }
 
