@@ -13,7 +13,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive'
-		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear';
+		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
+		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world';
 }
 
 @addField(CR4Game)
@@ -1549,6 +1550,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'fast_travel')
 	{
 		if (!theGame.W3CTestFastTravel())
+			return;
+	}
+	else if (scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world')
+	{
+		if (!theGame.W3CTestFind(scenario))
 			return;
 	}
 	w3cTestDone = true;
@@ -5467,4 +5473,175 @@ function W3CTestGoldReceive() : bool
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS gold_receive");
 	return true;
+}
+
+// ---- M10 find each other (T244, T246, T247, T248) ----
+// Phases in w3cTravelPhase / w3cTravelSince (CR4Game: travel_world replaces the player). The options page drives the
+// panel and the travel (W3CMenuTimer runs for these scenarios), as a player would.
+
+@addField(CR4Game)
+var w3cFindTestId : int;
+
+@addField(CR4Game)
+var w3cFindTestMark : float;
+
+// Called by the world map for each partner pin it adds (w3c_find.ws).
+@addMethod(CR4Game)
+function W3CTestMapPin(id : int, pos : Vector) : void
+{
+	if (W3C_TestScenario() != 'map_pins' || w3cTravelPhase != 3)
+		return;
+	if (id != w3cFindTestId)
+	{
+		LogChannel('W3C', "W3C-TEST FAIL map_pins: pin for player " + IntToString(id) + ", the peer is " + IntToString(w3cFindTestId));
+		return;
+	}
+	LogChannel('W3C', "W3C-TEST PASS map_pins: pin for player " + IntToString(id) + " at " + FloatToStringPrec(VecDistance2D(pos,
+		thePlayer.GetWorldPosition()), 1) + " m from us");
+	w3cTravelPhase = 4;
+}
+
+@addMethod(CR4Game)
+function W3CTestFindPeerPos(id : int) : Vector
+{
+	if (W3C_PeerSeq(id) == 0)
+		return Vector(0, 0, -10000, 1);
+	return Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+}
+
+@addMethod(CR4Game)
+function W3CTestFind(scenario : name) : bool
+{
+	var w : CInGameConfigWrapper;
+	var id : int;
+	var waited, d : float;
+	var text : string;
+
+	w = GetInGameConfigWrapper();
+	id = thePlayer.W3CTestAnyPuppet();
+	waited = GetEngineTimeAsSeconds() - w3cTravelSince;
+	if (w3cTravelPhase == 0)
+	{
+		if (w.GetGroupIdx("W3Coop") < 0)
+			return thePlayer.W3CTestGhostFail("the options page is not installed");
+		W3CTestTravelPhase(1, "waiting for peer");
+	}
+	else if (w3cTravelPhase == 1 && id != 0)
+	{
+		w3cFindTestId = id;
+		w3cTravelPlayerId = W3C_PlayerId();
+		W3CTestTravelPhase(2, "puppet up " + IntToString(id));
+	}
+	else if (w3cTravelPhase == 1 && waited > 120.0)
+		return thePlayer.W3CTestGhostFail("no puppet within 120 s");
+	else if (scenario == 'map_pins')
+	{
+		if (w3cTravelPhase == 2 && waited >= 5.0)
+		{
+			W3CTestTravelPhase(3, "map open");
+			RequestMenuWithBackground('MapMenu', 'CommonMenu');  // W3CTestMapPin passes while the map is open
+		}
+		else if (w3cTravelPhase == 3 && waited > 30.0)
+			return thePlayer.W3CTestGhostFail("no partner pin within 30 s of opening the map");
+	}
+	else if (scenario == 'party_panel')
+	{
+		if (w3cTravelPhase == 2)
+		{
+			w.SetVarValue('W3Coop', 'PartyPanel', "true");
+			W3CTestTravelPhase(3, "panel on");
+		}
+		else if (w3cTravelPhase == 3 && w3cFindPanelAt > 0)
+		{
+			text = W3CFindPanelText();
+			LogChannel('W3C', "W3C-TEST-INFO panel " + text);
+			if (StrFindFirst(text, "Player " + IntToString(w3cFindTestId) + "  80%  ") < 0 || StrFindFirst(text, " m  ") < 0
+				|| StrFindFirst(text, "relay ") < 0)
+				return thePlayer.W3CTestGhostFail("panel text without the peer's health and distance");
+			w3cFindTestMark = w3cFindPanelAt;
+			W3CTestTravelPhase(4, "panel shown");
+		}
+		else if (w3cTravelPhase == 3 && waited > 20.0)
+			return thePlayer.W3CTestGhostFail("no panel within 20 s");
+		else if (w3cTravelPhase == 4 && w3cFindPanelAt > w3cFindTestMark)  // the next refresh
+		{
+			GetGuiManager().ShowNotification("Co-op: test notice");
+			w3cFindTestMark = GetEngineTimeAsSeconds();
+			W3CTestTravelPhase(5, "other notice, refresh " + FloatToStringPrec(w3cFindPanelAt - w3cFindTestMark, 1) + " s before it");
+		}
+		else if (w3cTravelPhase == 5 && w3cFindPanelAt > w3cFindTestMark)
+		{
+			d = w3cFindPanelAt - w3cFindTestMark;
+			if (d < W3CFindPanelPause() - 0.01)
+				return thePlayer.W3CTestGhostFail("the panel came back " + FloatToStringPrec(d, 1) + " s after another notice");
+			w.SetVarValue('W3Coop', 'PartyPanel', "false");
+			W3CTestTravelPhase(6, "panel back " + FloatToStringPrec(d, 1) + " s after the other notice, panel off");
+		}
+		else if (w3cTravelPhase == 6 && waited >= 2.0)
+		{
+			if (w3cFindPanelAt != 0)
+				return thePlayer.W3CTestGhostFail("the panel is still on");
+			LogChannel('W3C', "W3C-TEST PASS party_panel");
+			return true;
+		}
+		else if (w3cTravelPhase >= 4 && waited > 30.0)
+			return thePlayer.W3CTestGhostFail("stuck in phase " + IntToString(w3cTravelPhase));
+	}
+	else if (scenario == 'travel_peer')
+	{
+		if (w3cTravelPhase == 2 && waited >= 3.0)
+		{
+			w3cTravelFrom = thePlayer.GetWorldPosition();
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(W3C_PlayerId() - 1));  // ourselves: refused
+			w.SetVarValue('W3Coop', 'Travel', "true");
+			W3CTestTravelPhase(3, "travel to ourselves");
+		}
+		else if (w3cTravelPhase == 3 && waited >= 3.0)
+		{
+			if (w3cFindTravel != 0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) > 1.0)
+				return thePlayer.W3CTestGhostFail("travel to ourselves was not refused");
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId - 1));
+			w.SetVarValue('W3Coop', 'Travel', "true");
+			W3CTestTravelPhase(4, "travel to player " + IntToString(w3cFindTestId) + " at "
+				+ FloatToStringPrec(VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)), 1) + " m");
+		}
+		else if (w3cTravelPhase == 4 && waited >= 2.0 && w3cFindTravelResult != 0)
+		{
+			d = VecDistance(thePlayer.GetWorldPosition(), W3CTestFindPeerPos(w3cFindTestId));
+			if (d > 4.0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) < 10.0)
+				return thePlayer.W3CTestGhostFail("after the travel " + FloatToStringPrec(d, 1) + " m from the peer, moved "
+					+ FloatToStringPrec(VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom), 1) + " m");
+			LogChannel('W3C', "W3C-TEST PASS travel_peer: " + FloatToStringPrec(d, 1) + " m from the peer");
+			return true;
+		}
+		else if (w3cTravelPhase == 4 && waited > 20.0)
+			return thePlayer.W3CTestGhostFail("travel not finished within 20 s");
+	}
+	else if (scenario == 'travel_world')
+	{
+		if (w3cTravelPhase == 2 && W3C_PeerSeq(w3cFindTestId) != 0 && (int)W3C_Peer(w3cFindTestId, 5) == 4)
+		{
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId - 1));
+			w.SetVarValue('W3Coop', 'Travel', "true");
+			W3CTestTravelPhase(3, "travel to player " + IntToString(w3cFindTestId) + " in area 4");
+		}
+		else if (w3cTravelPhase == 2 && waited > 120.0)
+			return thePlayer.W3CTestGhostFail("the peer never went to area 4");
+		else if (w3cTravelPhase == 3 && w3cFindTravelResult == -1)
+			return thePlayer.W3CTestGhostFail("travel undone after " + FloatToStringPrec(waited, 1) + " s");
+		else if (w3cTravelPhase == 3 && w3cFindTravelResult == 1 && W3CAreaCode(GetCommonMapManager().GetCurrentArea()) == 4)
+			W3CTestTravelPhase(4, "in area 4 after " + FloatToStringPrec(waited, 1) + " s");
+		else if (w3cTravelPhase == 3 && waited > 300.0)
+			return thePlayer.W3CTestGhostFail("no travel within 300 s");
+		else if (w3cTravelPhase == 4 && waited >= 5.0)
+		{
+			d = VecDistance(thePlayer.GetWorldPosition(), W3CTestFindPeerPos(w3cFindTestId));
+			if (d > 8.0 || W3C_Status() != 2 || W3C_PlayerId() != w3cTravelPlayerId)
+				return thePlayer.W3CTestGhostFail(FloatToStringPrec(d, 1) + " m from the peer, status " + IntToString(W3C_Status())
+					+ ", player id " + IntToString(W3C_PlayerId()) + " (was " + IntToString(w3cTravelPlayerId) + ")");
+			LogChannel('W3C', "W3C-TEST PASS travel_world: " + FloatToStringPrec(d, 1) + " m from the peer in area 4");
+			return true;
+		}
+	}
+	return false;
 }

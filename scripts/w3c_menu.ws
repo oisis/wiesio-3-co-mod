@@ -442,6 +442,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	W3CMenuOpenTick(w);
 	W3CMenuBrowseTick();
 	W3CMenuVoiceTick(w);
+	theGame.W3CFindPanelTick(w);
+	theGame.W3CFindTravelTick();
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");
@@ -468,6 +470,13 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		w.SetVarValue('W3Coop', 'GiveGold', "false");
 		theGame.SaveUserSettings();
 		theGame.W3CGoldGive(W3CGoldAmount(StringToInt(w.GetVarValue('W3Coop', 'GoldAmount'), 0)));
+		return;
+	}
+	if (w.GetVarValue('W3Coop', 'Travel') == "true")  // one-shot like Duel: to the player picked under Travel to
+	{
+		w.SetVarValue('W3Coop', 'Travel', "false");
+		theGame.SaveUserSettings();
+		theGame.W3CFindTravelStart(Max(StringToInt(w.GetVarValue('W3Coop', 'TravelTo'), 0), 0) + 1);  // unset reads -1: player 1
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Browse') == "true")  // one-shot: the answer comes to W3CMenuBrowseTick
