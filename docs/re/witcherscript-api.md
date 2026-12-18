@@ -138,6 +138,46 @@ STATE area codes (wire values, append only) are the `switch` in `scripts/w3c_net
 
 Co-op: wrap both fast-travel functions to broadcast the destination and to gate global travel on the host.
 
+### 1.6a Finding each other: map pins, HUD text, travel (M10 spike S2, 2026-12-18, scenario `m10_probe` on the local branch `spike/m10`, 2 runs: 1 compile error, 1 stopped at the world map; white-orchard fixture, screenshots in `test-results/20261218_235405-m10_probe/shots/`)
+
+Map pins:
+- **VERIFIED (screenshots):** `EnableDynamicMappin(tag, true, type, false, true)` on a puppet draws these types on the
+  minimap, each following the puppet: `'QuestAvailable'` yellow "!", `'HorseRacingNPC'` small blue dot, `'Enemy'` red
+  dot, `'Horse'` horse head, `'QuestReturn'` "?", `'MonsterNest'` monster head, `'Prostitute'` heart, `'Blacksmith'` anvil,
+  `'NoticeBoard'` sheet, `'Herbalist'` herb. `'NPC'` and `'Player'` draw nothing. No vanilla type means "companion";
+  `'HorseRacingNPC'` (a neutral blue dot, used by vanilla only for horse-race opponents) reads closest to a person.
+- **VERIFIED (screenshot, log):** the world map draws a pin a script adds itself: `@wrapMethod(CR4MapMenu) function
+  UpdateEntityPins(out flashArray : CScriptedFlashArray)`, after `wrappedMethod(flashArray)`, pushes a
+  `red.game.witcher3.data.StaticMapPinData` object built like vanilla `UpdatePlayerPin` (`mapMenu.ws:808`) with the
+  puppet's `posX`/`posY`, `areaId = NameToFlashUInt(m_shownArea)`, `type`/`filteredType` = `"NoticeBoard"`. The map
+  shows the noticeboard icon at the puppet's position and counts it in the legend (noticeboards 1/2). The wrap with an
+  `out` parameter compiles and runs; `UpdateEntityPins` runs twice per opening. UNKNOWN: whether the `label`
+  ("Player 2") shows on hover, and the icon of `"HorseRacingNPC"` on the world map (not in `AddPinTypeData`, so its
+  label would be `map_location_horseracingnpc`).
+- **Not seen (screenshot):** the puppet's own dynamic pin (`'QuestAvailable'` at the time) on the world map. Use the
+  wrap above for the world map.
+- The map opened from a script (`RequestMenuWithBackground('MapMenu', 'CommonMenu')`) shows the map tutorial on the
+  fixture; one Escape (uinput) closed the tutorial and switched to the global view, but did not close the map. Scripts
+  stay paused while the map is open.
+
+HUD text (screenshots):
+- **VERIFIED:** `GetGuiManager().ShowNotification("a<br>b<br>c", 20000.0)` shows three lines in the bottom-left box,
+  still on screen after 8 s. One notice at a time.
+- **VERIFIED:** `CR4ScriptedHud.OnSubtitleAdded(id, "Co-op", text, false)` with three ids shows only the last one,
+  centred above the bottom ("Co-op: Player 3 ..."), still there after 8 s. One subtitle line at a time; UNKNOWN whether
+  `<br>` in one subtitle gives several lines, and how a dialog's subtitles interact.
+- UNKNOWN: a one-liner (`CR4HudModuleOneliners.OnCreateOneliner(puppet, text, id)`) over the puppet: the module was
+  found, the puppet was off screen in the screenshots.
+
+Travel (not reached: the run stopped at the world map). Facts from the scripts (VERIFIED in the scripts, UNKNOWN in
+the game for M10): same area `TeleportWithRotation` behind `FadeOutAsync(0)` / `FadeInAsync` like
+`OnTeleportPlayerToPlayableArea` (`r4Player.ws:15913`); a free spot `GetWorld().NavigationFindSafeSpot(pos, r, search,
+out spot)`; gate candidates `IsActionAllowed(EIAB_FastTravel)` (and `EIAB_FastTravelGlobal` for another world),
+`IsInCombat`, `IsThreatened`, `IsUsingVehicle`, `IsSwimming`, `theGame.IsDialogOrCutscenePlaying()` (vanilla
+`CanMeditate`, `playerWitcher.ws:10106`). Another world: `ScheduleWorldChangeToPosition(worldPath, pos, rot)`; the
+T62 facts above (no save without `RequestAutoSave`, membership kept) were measured with `...ToMapPin`.
+UNKNOWN: landing height and safety of `...ToPosition`, and teleport next to a peer in the game.
+
 ### 1.7 Runtime findings (VERIFIED in game 2026-12-13, spikes T7/T8, build 5.0.17)
 
 Each annotation was compiled in its own mod; a compile error makes 5.02 write `Enabled=false` for that mod only
@@ -1163,8 +1203,8 @@ Paths under `content0/scripts/`. VERIFIED from the scripts unless marked.
     `GetCommonMapManager().EnableDynamicMappin(tag, true, 'QuestAvailable', false, true)` right after `CreateEntity`
     shows a "!" pin on the minimap that follows the entity; `useAgents = true` (the vanilla call for actors,
     `EDM_QuestAvailable`) shows nothing for our puppet. `enable = false` removes it (scenario `area_change`). Only
-    pin types the HUD already knows have an icon (`hudModuleMinimap2.ws`, `mapMenu.ws`); none means "player". The
-    world map is not checked.
+    pin types the HUD already knows have an icon (`hudModuleMinimap2.ws`, `mapMenu.ws`); none means "player". Icons
+    per type and the world map: §1.6a (M10 spike S2).
 16. ~~Can players collide with each other's puppets?~~ Yes (VERIFIED in game 2026-12-15, spike T61, two runs; the
     orbiter circled 0.5 m around the standing player, samples every 0.25 s):
     - Collisions as before (`EnableCharacterCollisions(false)`): the walking puppet passes 0.16-0.34 m from the
