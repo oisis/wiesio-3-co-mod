@@ -94,7 +94,8 @@ Accepted windows (documented, not fixed):
   token, while the GIVE was unprocessed or the GOT unsent: the stream key stays, membership was gone for 30 s, the giver
   refunds and the receiver still applies.
 - (c) Loading an older save, or a save-load while a give is pending (the giver gets the save's gold back): gold given
-  stays with the receiver.
+  stays with the receiver. The pending give lives on in the game (CR4Game survives a load), so a later refund lands on
+  top of the loaded purse.
 - (d) A modded receiver that never answers keeps the giver waiting and its saves locked until the giver leaves the
   session.
 - (e) An on-path attacker that blocks the giver's incoming traffic and forges LEAVEs can cause a duplicate, like
