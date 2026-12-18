@@ -35,8 +35,8 @@ function W3CFindMapPin(out flashArray : CScriptedFlashArray, id : int) : void
 	o.SetMemberFlashNumber("posY", pos.Y);
 	o.SetMemberFlashString("description", "Co-op partner");
 	o.SetMemberFlashString("label", "Player " + IntToString(id));
-	o.SetMemberFlashString("type", "HorseRacingNPC");
-	o.SetMemberFlashString("filteredType", "HorseRacingNPC");
+	o.SetMemberFlashString("type", "QuestReturn");  // HorseRacingNPC, Player, MonsterNest draw nothing here (§1.6a)
+	o.SetMemberFlashString("filteredType", "QuestReturn");
 	o.SetMemberFlashNumber("radius", 0);
 	o.SetMemberFlashBool("isFastTravel", false);
 	o.SetMemberFlashBool("isQuest", false);

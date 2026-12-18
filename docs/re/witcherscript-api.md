@@ -152,8 +152,10 @@ Map pins:
   puppet's `posX`/`posY`, `areaId = NameToFlashUInt(m_shownArea)`, `type`/`filteredType` = `"NoticeBoard"`. The map
   shows the noticeboard icon at the puppet's position and counts it in the legend (noticeboards 1/2). The wrap with an
   `out` parameter compiles and runs; `UpdateEntityPins` runs twice per opening. UNKNOWN: whether the `label`
-  ("Player 2") shows on hover, and the icon of `"HorseRacingNPC"` on the world map (not in `AddPinTypeData`, so its
-  label would be `map_location_horseracingnpc`).
+  ("Player 2") shows on hover.
+- **VERIFIED (screenshot, 2026-12-19, one map with six probe pins 60 m round the player):** pushed this way, the world
+  map draws `"Horse"` (horse head), `"QuestReturn"` ("?"), `"Herbalist"` and `"NoticeBoard"`; it draws nothing for
+  `"HorseRacingNPC"`, `"Player"` (with `isPlayer` false) and `"MonsterNest"`. Partners use `"QuestReturn"` (T244).
 - **Not seen (screenshot):** the puppet's own dynamic pin (`'QuestAvailable'` at the time) on the world map. Use the
   wrap above for the world map.
 - The map opened from a script (`RequestMenuWithBackground('MapMenu', 'CommonMenu')`) shows the map tutorial on the

@@ -490,8 +490,8 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Finding each other (in development)
 
-- The other players show as a blue dot on the minimap, and on the world map (Player N) when the map shows the area
-  they are in.
+- The other players show as a blue dot on the minimap, and on the world map as a "?" (Player N) when the map shows
+  the area they are in.
 - **Party panel** on the Co-op page (off by default) shows a notice with one line per player, refreshed every 5 s:
   their health, the distance to them (or their area), and how long ago their last update came (more than a second or
   two: a bad connection). The first line has your own round trip to the relay. The panel waits 5 s after any other
