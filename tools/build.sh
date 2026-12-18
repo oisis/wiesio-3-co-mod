@@ -67,9 +67,10 @@ done
 "$ZIG" build-obj -OReleaseSmall -fstrip "${LINUX[@]}" -femit-bin=out/obj/zigstd-linux.o launcher/zigstd.zig
 LAUNCHER=("${CFLAGS[@]}" -I client -I out/obj)
 "$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -s -o out/launcher-cli launcher/cli.c launcher/core.c launcher/sys_posix.c \
+    client/config.c out/obj/zigstd-linux.o
+"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c client/config.c \
     out/obj/zigstd-linux.o
-"$ZIG" cc "${LAUNCHER[@]}" "${LINUX[@]}" -o out/test/launcher_test launcher/core_test.c out/obj/zigstd-linux.o
-WIN_LIBS=(-lwinhttp -lshell32 -lole32 -ladvapi32)
+WIN_LIBS=(client/config.c -lwinhttp -lws2_32 -lshell32 -lole32 -ladvapi32)
 "$ZIG" cc "${LAUNCHER[@]}" "${WIN[@]}" -o out/launcher-cli.exe launcher/cli.c launcher/core.c launcher/sys_win.c \
     out/obj/zigstd-win.obj "${WIN_LIBS[@]}"
 # -s: no PDB and no build path in the exe we ship
@@ -83,7 +84,7 @@ if command -v pkg-config >/dev/null && pkg-config --exists gtk+-3.0; then
     read -ra gtk_flags < <(pkg-config --cflags --libs gtk+-3.0 | sed -E 's/(^| )-I/\1-isystem /g')
     "$ZIG" build-obj -OReleaseSmall -fstrip "${GTK[@]}" -femit-bin=out/obj/zigstd-gtk.o launcher/zigstd.zig
     "$ZIG" cc "${LAUNCHER[@]}" "${GTK[@]}" -s -o out/Witcher3Coop launcher/gtk.c launcher/core.c launcher/sys_posix.c \
-        out/obj/zigstd-gtk.o -L"$(pkg-config --variable=libdir gtk+-3.0)" "${gtk_flags[@]}"
+        client/config.c out/obj/zigstd-gtk.o -L"$(pkg-config --variable=libdir gtk+-3.0)" "${gtk_flags[@]}"
     echo "built out/Witcher3Coop"
 else
     echo "skip out/Witcher3Coop: no GTK 3 development files (pkg-config gtk+-3.0)"

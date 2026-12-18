@@ -150,6 +150,16 @@ msvcp() {  # $1: minor version of a fake msvcp140.dll 14.x
         >"$pfx/drive_c/windows/system32/msvcp140.dll"
 }
 steam_cli find | grep -qxF "game     $sgame" || fail "find through STEAM_ROOT: $(steam_cli find)"
+# no STEAM_ROOT: an old native Steam whose libraries lack the game does not hide the Flatpak Steam that has it
+fh=$tmp/fhome fl=$tmp/fhome/.var/app/com.valvesoftware.Steam/.local/share/Steam
+mkdir -p "$fh/.local/share/Steam/steamapps" "$fl/steamapps/common/The Witcher 3/bin/x64_dx12"
+printf '"libraryfolders"\n{\n}\n' >"$fh/.local/share/Steam/steamapps/libraryfolders.vdf"
+printf '"libraryfolders"\n{\n\t"0"\n\t{\n\t\t"path"\t\t"%s"\n\t}\n}\n' "$fl" >"$fl/steamapps/libraryfolders.vdf"
+touch "$fl/steamapps/appmanifest_292030.acf"
+echo exe >"$fl/steamapps/common/The Witcher 3/bin/x64_dx12/witcher3.exe"
+HOME=$fh STEAM_ROOT='' out/launcher-cli --app "$repo" find >"$tmp/log" 2>&1 || fail "Flatpak Steam not found: $(cat "$tmp/log")"
+grep -qxF "game     $fl/steamapps/common/The Witcher 3" "$tmp/log" || fail "Flatpak Steam game: $(cat "$tmp/log")"
+grep -qx 'store    steam' "$tmp/log" || fail "Flatpak Steam store: $(cat "$tmp/log")"
 if steam_cli install >"$tmp/log" 2>&1; then fail "install without a VC++ runtime in the prefix did not abort"; fi
 grep -q 'protontricks 292030 -q vcrun2022' "$tmp/log" || fail "no protontricks hint: $(cat "$tmp/log")"
 msvcp 38
@@ -179,4 +189,20 @@ grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "install did not 
 steam_cli status | grep -qx 'override set' || fail "status: override after install: $(steam_cli status)"
 steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
 grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "uninstall removed the dinput8 override"
+
+# the update check: the relay of the game's ini answers a JOIN with its own version (out/relay, loopback)
+port=$((41000 + RANDOM % 2000)) rg=$tmp/relaygame
+mkdir -p "$rg/bin/x64_dx12"
+printf 'relay=127.0.0.1\nport=%s\n' "$port" >"$rg/bin/x64_dx12/witcher3-coop.ini"
+relay_cli() { out/launcher-cli --game "$rg" relay | sed -n 1p; }
+out/relay --mod-version 9.8.7 "$port" >/dev/null & rpid=$!
+trap 'kill "$rpid" 2>/dev/null || true; rm -rf "$tmp"' EXIT
+sleep 0.3
+[[ $(relay_cli) == 'relay    9.8.7' ]] || fail "relay version: $(relay_cli)"
+kill "$rpid"; wait "$rpid" 2>/dev/null || true
+out/relay "$port" >/dev/null & rpid=$! # our version: a CHALLENGE, not a reject
+sleep 0.3
+[[ $(relay_cli) == "relay    $(cat VERSION)" ]] || fail "relay of our version: $(relay_cli)"
+kill "$rpid"; wait "$rpid" 2>/dev/null || true
+[[ $(relay_cli) == 'relay    not reachable' ]] || fail "no relay: $(relay_cli)"
 echo "launcher ok"

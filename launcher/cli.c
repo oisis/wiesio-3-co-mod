@@ -40,7 +40,7 @@ static void print(const char *line) { printf("%s\n", line), fflush(stdout); }
 static int usage(void)
 {
     fprintf(stderr, "usage: launcher-cli [--app DIR] [--pins FILE] [--docs DIR] [--game DIR] [--dry-run] "
-                    "find|status|install|uninstall|report|wnb-search DIR|wnb-import ZIP|play\n");
+                    "find|status|install|uninstall|report|wnb-search DIR|wnb-import ZIP|play|relay\n");
     return 2;
 }
 
@@ -77,7 +77,7 @@ int main(int argc, char **argv)
     }
     char known[64];
     snprintf(known, sizeof known, " %s ", cmd ? cmd : "");
-    if (strstr(" find status install uninstall report wnb-search wnb-import play ", known) == NULL) {
+    if (strstr(" find status install uninstall report wnb-search wnb-import play relay ", known) == NULL) {
         return usage();
     }
     sys_init();
@@ -96,6 +96,15 @@ int main(int argc, char **argv)
     if (game[0] == '\0' && !core_find_game(game, sizeof game) && strcmp(cmd, "find") == 0) {
         print("game not found");
         return CORE_BAD_GAME;
+    }
+    if (strcmp(cmd, "relay") == 0) { /* the relay's mod version against ours; no game needed */
+        unsigned long v = core_relay_version(game);
+        if (v == 0) {
+            printf("relay    not reachable\nmod      %s\n", W3C_VERSION);
+        } else {
+            printf("relay    %lu.%lu.%lu\nmod      %s\n", v >> 16 & 255, v >> 8 & 255, v & 255, W3C_VERSION);
+        }
+        return 0;
     }
     if (game[0] == '\0' && strncmp(cmd, "wnb-", 4) != 0) {
         print("game not found: pass --game");

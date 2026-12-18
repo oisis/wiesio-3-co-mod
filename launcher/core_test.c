@@ -179,6 +179,27 @@ static void test_override(void)
     free(got);
 }
 
+static int g_waits;
+static int cancel_soon(void) { return ++g_waits >= 3; } /* the window's Cancel, 150 ms in */
+
+/* a download that never ends (a curl that sleeps) is cancelled through the wait function and ends at once */
+static void test_download_cancel(void)
+{
+    char path[SYS_PATH], dest[SYS_PATH], *old = getenv("PATH") ? strdup(getenv("PATH")) : NULL, *both;
+    put_text("bin/curl", "#!/bin/sh\nexec sleep 30\n");
+    chmod(join(path, g_tmp, "bin/curl"), 0755);
+    assert(asprintf(&both, "%s/bin:%s", g_tmp, old ? old : "/usr/bin:/bin") > 0);
+    setenv("PATH", both, 1);
+    free(both);
+    sys_set_wait(cancel_soon);
+    time_t start = time(NULL);
+    assert(!sys_download("https://example.invalid/x.zip", join(dest, g_tmp, "x.part")) && sys_cancelled());
+    assert(time(NULL) - start < 5 && g_waits >= 3);
+    sys_set_wait(NULL);
+    setenv("PATH", old ? old : "/usr/bin:/bin", 1);
+    free(old);
+}
+
 static void test_read_text(void) /* UTF-16LE with a BOM, as PowerShell and some tools write; UTF-8 with a BOM */
 {
     static const unsigned char u16[] = {0xFF, 0xFE, 'a', 0, 0x05, 0x01, '\n', 0, 0x3D, 0xD8, 0x00, 0xDE};
@@ -215,15 +236,28 @@ static void test_ui_status(void) /* the status lines both windows show */
     int state[S_COUNT];
     char text[S_COUNT][512];
     snprintf(st.installed, sizeof st.installed, "%s", W3C_VERSION);
-    ui_status(T, 1, 1, &st, state, text);
+    ui_status(T, 1, 1, &st, -1, state, text);
+    assert(state[S_RELAY] == NEUTRAL && strcmp(text[S_RELAY], T[T_RELAY_CHECK]) == 0);
     assert(state[S_RUNTIME] == NEUTRAL && strcmp(text[S_RUNTIME], T[T_RT_NONE]) == 0);
     assert(state[S_MOD] == BAD && strstr(text[S_MOD], "Proton does not load it") != NULL);
     st.override = -1; /* Windows */
-    ui_status(T, 1, 0, &st, state, text);
+    ui_status(T, 1, 0, &st, 0, state, text);
     assert(state[S_MOD] == GOOD && strcmp(text[S_GAME], T[T_GAME_OTHER]) == 0);
-    ui_status(T, 0, 0, &st, state, text);
+    assert(state[S_RELAY] == NEUTRAL && strcmp(text[S_RELAY], T[T_RELAY_NONE]) == 0);
+    const long ours = W3C_VERSION_MAJOR << 16 | W3C_VERSION_MINOR << 8 | W3C_VERSION_PATCH;
+    char want[512];
+    ui_status(T, 0, 0, &st, ours, state, text); /* the relay line also without a game */
     assert(state[S_GAME] == BAD && text[S_MOD][0] == '\0');
-    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING);
+    snprintf(want, sizeof want, "Mod %s, relay %s: up to date", W3C_VERSION, W3C_VERSION);
+    assert(state[S_RELAY] == GOOD && strcmp(text[S_RELAY], want) == 0);
+    ui_status(T, 0, 0, &st, ours + (1 << 16), state, text);
+    snprintf(want, sizeof want, "Mod %s, relay %d.%d.%d: download the new version", W3C_VERSION, W3C_VERSION_MAJOR + 1,
+             W3C_VERSION_MINOR, W3C_VERSION_PATCH);
+    assert(state[S_RELAY] == BAD && strcmp(text[S_RELAY], want) == 0);
+    ui_status(T, 0, 0, &st, 1, state, text); /* 0.0.1: older */
+    assert(state[S_RELAY] == NEUTRAL && strstr(text[S_RELAY], "relay 0.0.1: the relay is older") != NULL);
+    assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING &&
+           ui_error(CORE_CANCELLED) == 0); /* a cancel needs no dialog */
 }
 
 int main(void)
@@ -239,6 +273,7 @@ int main(void)
     test_read_text();
     test_texts();
     test_ui_status();
+    test_download_cancel();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

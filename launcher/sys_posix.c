@@ -9,6 +9,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <netdb.h>
+#include <poll.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/utsname.h>
 #include <sys/wait.h>
@@ -17,7 +21,7 @@
 
 #include "sys.h"
 
-static int g_err;
+static _Thread_local int g_err; /* per thread: the relay check runs beside the window's work */
 
 static int ok(int success)
 {
@@ -127,8 +131,38 @@ const char *sys_user_name(void) /* once: the report asks for every line */
     return name;
 }
 
-/* Runs argv[0] from PATH, in dir (NULL: here). wait: until it exits, then 1 for exit code 0; otherwise detached (its
- * own session, never a zombie of ours), 1 once it started. */
+static int (*g_wait)(void);
+static int g_cancelled;
+
+void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
+int sys_cancelled(void) { return g_cancelled; }
+
+int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms)
+{
+    struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_DGRAM}, *res = NULL;
+    char service[8];
+    snprintf(service, sizeof service, "%u", port);
+    if (getaddrinfo(host, service, &hints, &res) != 0) {
+        return -1;
+    }
+    int s = socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0), got = -1; /* not inherited by curl or steam */
+    /* connected: replies from other addresses are dropped, a refused port shows as an error */
+    if (s >= 0 && connect(s, res->ai_addr, res->ai_addrlen) == 0 && send(s, req, len, 0) == (ssize_t)len) {
+        struct pollfd p = {.fd = s, .events = POLLIN};
+        if (poll(&p, 1, timeout_ms) == 1) {
+            got = (int)recv(s, reply, cap, 0);
+        }
+    }
+    if (s >= 0) {
+        close(s);
+    }
+    freeaddrinfo(res);
+    return got;
+}
+
+/* Runs argv[0] from PATH, in dir (NULL: here). wait 1: until it exits, then 1 for exit code 0; 2: the same, calling
+ * sys_set_wait's function meanwhile, which can cancel it (the download); 0: detached (its own session, never a
+ * zombie of ours), 1 once it started. */
 static int spawn(char *const argv[], const char *dir, int wait)
 {
     int fds[2];
@@ -165,14 +199,31 @@ static int spawn(char *const argv[], const char *dir, int wait)
     while (pid > 0 && (failed = read(fds[0], &e, 1)) < 0 && errno == EINTR) {
     }
     close(fds[0]);
-    int status = 0;
-    while (pid > 0 && waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    int status = -1; /* not an exit code 0 */
+    int hooked = wait == 2 && g_wait != NULL, ticks = 0;
+    for (pid_t w = 0; pid > 0 && w != pid;) { /* hooked: the window goes on until the child is gone */
+        w = waitpid(pid, &status, hooked ? WNOHANG : 0);
+        if (w < 0 && errno != EINTR) {
+            break;
+        }
+        if (w == 0) {
+            if (g_wait() && !g_cancelled) {
+                g_cancelled = 1;
+                kill(pid, SIGTERM);
+            }
+            if (g_cancelled && ++ticks == 40) { /* 2 s after the cancel */
+                kill(pid, SIGKILL);
+            }
+            struct timespec tick = {0, 50000000};
+            nanosleep(&tick, NULL);
+        }
     }
     return failed == 0 && (!wait || (WIFEXITED(status) && WEXITSTATUS(status) == 0));
 }
 
 int sys_download(const char *url, const char *dest)
 {
+    g_cancelled = 0;
     FILE *f = sys_fopen(dest, "wb"); /* a denied folder shows here, not as a curl error */
     if (f == NULL) {
         return 0;
@@ -180,7 +231,11 @@ int sys_download(const char *url, const char *dest)
     fclose(f);
     char *argv[] = {"curl", "-fsSL", "--proto", "=https", "--proto-redir", "=https", "--connect-timeout", "30",
                     "--max-time", "180", "-o", (char *)dest, (char *)url, NULL}; /* the window waits for it */
-    return spawn(argv, NULL, 1);
+    int good = spawn(argv, NULL, 2);
+    if (!g_cancelled && g_wait != NULL && g_wait()) { /* a Cancel that came as curl finished */
+        g_cancelled = 1;
+    }
+    return good && !g_cancelled;
 }
 
 /* /proc, or W3C_PROC: the tests' own process list, so a game running on the test machine changes nothing */
@@ -264,18 +319,20 @@ static int serves_prefix(const char *pid, const void *prefix)
 
 int sys_prefix_busy(const char *prefix) { return any_process(serves_prefix, prefix); }
 
-int sys_steam_root(char *out, size_t cap)
+/* STEAM_ROOT alone when set; else each of native and Flatpak Steam that has a library list (core.c takes the one
+ * whose libraries hold the game, so an old native folder does not hide the Flatpak) */
+int sys_steam_root(int i, char *out, size_t cap)
 {
     static const char *const dirs[] = {".local/share/Steam", ".steam/steam", ".var/app/com.valvesoftware.Steam/.local/share/Steam"};
     const char *env = getenv("STEAM_ROOT");
     if (env != NULL && env[0] != '\0') {
-        return snprintf(out, cap, "%s", env) < (int)cap;
+        return i == 0 && snprintf(out, cap, "%s", env) < (int)cap;
     }
-    for (size_t i = 0; i < sizeof dirs / sizeof *dirs; i++) {
+    for (size_t d = 0; d < sizeof dirs / sizeof *dirs; d++) {
         char vdf[SYS_PATH];
-        snprintf(out, cap, "%s/%s", home(), dirs[i]);
-        snprintf(vdf, sizeof vdf, "%s/steamapps/libraryfolders.vdf", out);
-        if (sys_exists(vdf)) {
+        if (snprintf(out, cap, "%s/%s", home(), dirs[d]) < (int)cap &&
+            snprintf(vdf, sizeof vdf, "%s/steamapps/libraryfolders.vdf", out) < (int)sizeof vdf && sys_exists(vdf) &&
+            i-- == 0) {
             return 1;
         }
     }

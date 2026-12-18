@@ -24,14 +24,22 @@ int sys_denied(void);
 typedef void (*sys_entry_fn)(const char *name, int is_dir, void *ctx);
 int sys_list(const char *dir, sys_entry_fn fn, void *ctx);
 
-/* https GET of url into the file dest. Returns 1 on HTTP 200 with the whole body written. */
+/* https GET of url into the file dest, off the calling thread (Windows: a worker thread, Linux: curl), given up
+ * after 180 s. Returns 1 on HTTP 200 with the whole body written. */
 int sys_download(const char *url, const char *dest);
+/* Called about every 50 ms while sys_download waits, so a window keeps handling its events; returning 1 cancels the
+ * download. NULL (the command line) just waits. */
+void sys_set_wait(int (*fn)(void));
+int sys_cancelled(void); /* 1 when the last sys_download was cancelled through that function */
+/* One UDP datagram to host:port (an IPv4 literal or a name, resolved to IPv4) and the first reply from that address
+ * within timeout_ms. Blocking, name lookup included: a window calls it off its thread. The reply's length, or -1. */
+int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms);
 /* The VC++ runtime DLL (msvcp140.dll) the 64-bit game loads. Returns 0 where there is none to check. */
 int sys_runtime_dll(char *out, size_t cap);
 int sys_game_running(void);
 
 /* Steam's folder, a GOG copy of the game (registry), the folder of Epic's manifests. Return 0 when there is none. */
-int sys_steam_root(char *out, size_t cap);
+int sys_steam_root(int i, char *out, size_t cap); /* the i-th place Steam may be (native, Flatpak), from 0 */
 int sys_gog_game(char *out, size_t cap);
 int sys_epic_dir(char *out, size_t cap);
 /* 1 when a and b name the same folder */

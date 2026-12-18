@@ -9,6 +9,12 @@ What changed for players in each release. Every player and the relay need the sa
   `tools/launch/linux.sh report`) lists the recent
   crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
   keeps with each crash stay on your PC.
+- The launcher window no longer freezes while it downloads the ASI loader: Close turns into Cancel and stops the
+  download, and closing the window cancels it too. The download still gives up after 3 minutes.
+- Linux: the launcher finds the game in Flatpak Steam even when an old native Steam folder is also there.
+- The launcher asks the relay which version it runs and says whether your mod matches it. When the relay runs a newer
+  version, the line tells you to download it, and the Download page button opens the releases. No answer reads "relay
+  not reachable" and changes nothing else. `launcher-cli relay` prints the same check.
 
 ## 0.11.1
 

@@ -15,8 +15,9 @@
 
 enum {
     ID_FOLDER_LABEL = 100, ID_FOLDER, ID_BROWSE, ID_LANG_LABEL, ID_LANG,
-    ID_STATUS, /* five lines: game, exe, runtime, bridge, mod */
-    ID_GET_WNB = ID_STATUS + 5, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_LOG, ID_PLAY, ID_REPORT, ID_HELP, ID_CLOSE,
+    ID_STATUS, /* S_COUNT lines: game, exe, runtime, bridge, mod, relay */
+    ID_GET_WNB = ID_STATUS + S_COUNT, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_LOG, ID_PLAY, ID_REPORT, ID_HELP, ID_CLOSE,
+    ID_RELEASES,
 };
 
 static const char *const *T = UI_TEXT[L_EN];
@@ -24,6 +25,8 @@ static int g_lang;
 static HWND g_window, g_folder, g_log;
 static HFONT g_font;
 static int g_dpi = 96, g_busy, g_elevated; /* g_elevated: restarted as administrator */
+static int g_cancel, g_quit;               /* g_cancel: stop the download, g_quit: then close */
+static long g_relay = -1;                  /* core_relay_version, -1 while it runs */
 static int g_state[S_COUNT];
 static struct core_status g_st;
 static int g_game_ok;
@@ -41,6 +44,8 @@ static wchar_t *wide(const char *utf8)
     return w;
 }
 
+static void pump(void);
+
 static void log_line(const char *line)
 {
     for (const char *s = line; s != NULL;) { /* the edit box breaks lines at \r\n only */
@@ -53,6 +58,22 @@ static void log_line(const char *line)
         SendMessageW(g_log, EM_REPLACESEL, FALSE, (LPARAM)L"\r\n");
         s = nl ? nl + 1 : NULL;
     }
+    pump();
+}
+
+static int waiting(void) /* sys_download waits: the window goes on, Close turns into Cancel and stops it */
+{
+    HWND close = GetDlgItem(g_window, ID_CLOSE);
+    if (!g_cancel && !IsWindowEnabled(close)) {
+        SetWindowTextW(close, wide(T[T_CANCEL]));
+        EnableWindow(close, TRUE);
+    }
+    pump();
+    return g_cancel;
+}
+
+static void pump(void)
+{
     MSG msg; /* keep the window painted during long steps; g_busy keeps the buttons from running twice */
     while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
         if (msg.message == WM_QUIT) { /* for the main loop */
@@ -101,7 +122,8 @@ static void refresh(void)
     if (g_game_ok) {
         core_status(game, &g_st);
     }
-    ui_status(T, g_game_ok, g_game_ok && core_is_steam(game, steam, sizeof steam), &g_st, g_state, text);
+    ui_status(T, g_game_ok, g_game_ok && core_is_steam(game, steam, sizeof steam), &g_st, g_relay, g_state,
+              text);
     for (int i = 0; i < S_COUNT; i++) {
         SetWindowTextW(GetDlgItem(g_window, ID_STATUS + i), wide(text[i]));
     }
@@ -120,7 +142,7 @@ static void set_texts(void)
     static const struct { int id, text; } items[] = {
         {ID_FOLDER_LABEL, T_GAME_FOLDER}, {ID_BROWSE, T_BROWSE}, {ID_LANG_LABEL, T_LANGUAGE}, {ID_GET_WNB, T_GET_WNB},
         {ID_GET_VC, T_GET_VC}, {ID_INSTALL, T_INSTALL}, {ID_UNINSTALL, T_UNINSTALL}, {ID_PLAY, T_PLAY},
-        {ID_REPORT, T_REPORT}, {ID_HELP, T_HELP}, {ID_CLOSE, T_CLOSE},
+        {ID_REPORT, T_REPORT}, {ID_HELP, T_HELP}, {ID_CLOSE, T_CLOSE}, {ID_RELEASES, T_RELEASES},
     };
     SetWindowTextW(g_window, wide(T[T_TITLE]));
     for (size_t i = 0; i < sizeof items / sizeof *items; i++) {
@@ -132,6 +154,9 @@ static void set_texts(void)
 /* A result the player can act on, in their language; the details are in the log box already. */
 static void show_result(int r)
 {
+    if (g_quit) { /* the player closed the window: no more questions */
+        return;
+    }
     if (r == CORE_DENIED) { /* a game under Program Files: the same launcher again, elevated, on the same folder */
         if (message(T[T_ERR_DENIED], MB_YESNO | MB_ICONWARNING) == IDYES) {
             wchar_t exe[SYS_PATH], args[SYS_PATH + 32], *dir = wide(game_dir());
@@ -156,11 +181,13 @@ static void show_result(int r)
 static void busy(int on)
 {
     static const int ids[] = {ID_FOLDER, ID_LANG, ID_BROWSE, ID_GET_WNB, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_PLAY,
-                              ID_REPORT, ID_CLOSE};
+                              ID_REPORT, ID_RELEASES, ID_CLOSE};
     g_busy = on;
+    g_cancel = 0;
     for (size_t i = 0; i < sizeof ids / sizeof *ids; i++) {
-        EnableWindow(GetDlgItem(g_window, ids[i]), !on);
+        EnableWindow(GetDlgItem(g_window, ids[i]), !on); /* Close comes back as Cancel while a download runs (waiting) */
     }
+    SetWindowTextW(GetDlgItem(g_window, ID_CLOSE), wide(T[T_CLOSE]));
     if (!on) {
         refresh();
     }
@@ -293,12 +320,17 @@ static void report(void)
 static void command(int id)
 {
     if (g_busy) {
+        if (id == ID_CLOSE) { /* Cancel: taken, once */
+            g_cancel = 1;
+            EnableWindow(GetDlgItem(g_window, ID_CLOSE), FALSE);
+        }
         return;
     }
     switch (id) {
     case ID_BROWSE: browse(); return;
     case ID_HELP: message(T[T_HELP_TEXT], MB_OK | MB_ICONINFORMATION); return;
     case ID_CLOSE: DestroyWindow(g_window); return;
+    case ID_RELEASES: sys_open_url(CORE_RELEASES_URL); return;
     case ID_GET_VC:
         sys_open_url(VC_REDIST_URL);
         message(T[T_VC_HOWTO], MB_OK | MB_ICONINFORMATION);
@@ -316,6 +348,9 @@ static void command(int id)
     if (IsWindow(g_window)) {
         busy(0);
     }
+    if (g_quit && IsWindow(g_window)) { /* closed while busy */
+        DestroyWindow(g_window);
+    }
 }
 
 static HWND child(const wchar_t *cls, DWORD style, int id, int x, int y, int w, int h)
@@ -326,7 +361,7 @@ static HWND child(const wchar_t *cls, DWORD style, int id, int x, int y, int w, 
     return c;
 }
 
-/* 760 x 552 at 96 dpi: folder row, five status lines, action buttons, the log, the bottom row */
+/* 760 x 552 at 96 dpi: folder row, six status lines, action buttons, the log, the bottom row */
 static void create_children(void)
 {
     const int m = 12, w = 736;
@@ -343,15 +378,16 @@ static void create_children(void)
         child(L"STATIC", SS_LEFTNOWORDWRAP | SS_NOPREFIX | SS_ENDELLIPSIS, ID_STATUS + i, m, 76 + i * 22, w, 20);
     }
     const int bw = (w - 3 * 8) / 4;
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_GET_WNB, m, 192, bw, 32);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_GET_VC, m + (bw + 8), 192, bw, 32);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_INSTALL, m + 2 * (bw + 8), 192, bw, 32);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_UNINSTALL, m + 3 * (bw + 8), 192, bw, 32);
-    g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 236, w, 250);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_GET_WNB, m, 214, bw, 32);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_GET_VC, m + (bw + 8), 214, bw, 32);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_INSTALL, m + 2 * (bw + 8), 214, bw, 32);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_UNINSTALL, m + 3 * (bw + 8), 214, bw, 32);
+    g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 258, w, 228);
     SendMessageW(g_log, EM_SETLIMITTEXT, 0, 0); /* past the default 30000 characters */
     child(L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, m, 498, 220, 40);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 150, 30);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 396, 504, 100, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 140, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 384, 504, 90, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_RELEASES, m + 482, 504, 136, 30); /* up to m + 618, Close at 626 */
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE, m + w - 110, 504, 110, 30);
 }
 
@@ -388,6 +424,14 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     case WM_CLOSE:
         if (!g_busy) {
             DestroyWindow(w);
+        } else { /* cancel the download, close once the step has ended */
+            g_cancel = g_quit = 1;
+        }
+        return 0;
+    case WM_APP: /* relay_thread is done */
+        g_relay = (long)wp;
+        if (!g_busy) {
+            refresh();
         }
         return 0;
     case WM_DESTROY:
@@ -397,10 +441,17 @@ static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcW(w, msg, wp, lp);
 }
 
+static DWORD WINAPI relay_thread(void *game)
+{
+    PostMessageW(g_window, WM_APP, (WPARAM)core_relay_version(game), 0);
+    return 0;
+}
+
 int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
 {
     (void)prev, (void)cmd;
     sys_init();
+    sys_set_wait(waiting);
     CoInitializeEx(NULL, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     g_lang = PRIMARYLANGID(GetUserDefaultUILanguage()) == LANG_POLISH ? L_PL : L_EN;
     T = UI_TEXT[g_lang];
@@ -453,6 +504,14 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         set_folder(game);
     }
     set_texts();
+    static char probe_game[SYS_PATH]; /* the relay of this folder's ini, asked once, off the window's thread */
+    snprintf(probe_game, sizeof probe_game, "%s", game_dir());
+    HANDLE probe = CreateThread(NULL, 0, relay_thread, probe_game, 0, NULL);
+    if (probe != NULL) {
+        CloseHandle(probe);
+    } else {
+        g_relay = 0;
+    }
     ShowWindow(g_window, show);
     UpdateWindow(g_window);
     char p[SYS_PATH];

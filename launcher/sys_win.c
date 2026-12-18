@@ -1,4 +1,6 @@
 /* sys.h on Windows. Every path goes to the wide (UTF-16) API, '/' turned into '\'. */
+#include <winsock2.h> /* before windows.h, which would bring the old winsock.h */
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <knownfolders.h>
 #include <shellapi.h>
@@ -17,7 +19,7 @@
 #define WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY 4
 #endif
 
-static DWORD g_err;
+static _Thread_local DWORD g_err; /* per thread: the relay check runs beside the window's work */
 
 static int ok(BOOL success)
 {
@@ -135,42 +137,55 @@ int sys_list(const char *dir, sys_entry_fn fn, void *ctx)
     return 1;
 }
 
-int sys_download(const char *url, const char *dest)
+static int (*g_wait)(void);
+static int g_cancelled;
+
+void sys_set_wait(int (*fn)(void)) { g_wait = fn; }
+int sys_cancelled(void) { return g_cancelled; }
+
+/* One download, shared by the window's thread and the worker. Only the worker touches its WinHTTP handles: a stop
+ * takes effect at its next step, and no step waits longer than the 30 s timeouts. */
+struct download {
+    wchar_t host[256], path[SYS_PATH];
+    INTERNET_PORT port;
+    const char *dest;
+    volatile LONG stop;
+    int good, err;
+};
+
+static int stopped(struct download *d) { return InterlockedCompareExchange(&d->stop, 0, 0) != 0; }
+
+static DWORD WINAPI download_run(void *arg)
 {
-    wchar_t u[SYS_PATH], host[256], path[SYS_PATH];
-    URL_COMPONENTSW c = {0};
-    c.dwStructSize = sizeof c;
-    c.lpszHostName = host;
-    c.dwHostNameLength = 256;
-    c.lpszUrlPath = path;
-    c.dwUrlPathLength = SYS_PATH;
-    g_err = 0; /* a failed download is not a denied write unless writing the file says so */
-    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0 || !WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
-        return 0;
-    }
+    struct download *d = arg;
     HINTERNET s = WinHttpOpen(L"witcher3-coop-launcher", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                               WINHTTP_NO_PROXY_BYPASS, 0);
     if (s == NULL) { /* before Windows 8.1 */
         s = WinHttpOpen(L"witcher3-coop-launcher", WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_NO_PROXY_NAME,
                         WINHTTP_NO_PROXY_BYPASS, 0);
     }
-    HINTERNET con = s ? WinHttpConnect(s, host, c.nPort, 0) : NULL;
+    if (s != NULL) { /* no single step waits forever: name lookup included */
+        WinHttpSetTimeouts(s, 30000, 30000, 30000, 30000);
+    }
+    HINTERNET con = s ? WinHttpConnect(s, d->host, d->port, 0) : NULL;
     /* redirects (GitHub's release assets) are followed, https to http never */
-    HINTERNET r = con ? WinHttpOpenRequest(con, L"GET", path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
+    HINTERNET r = con ? WinHttpOpenRequest(con, L"GET", d->path, NULL, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                            WINHTTP_FLAG_SECURE)
                       : NULL;
     DWORD status = 0, size = sizeof status;
-    int good = r != NULL && WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
-               WinHttpReceiveResponse(r, NULL) &&
+    int good = !stopped(d) && r != NULL &&
+               WinHttpSendRequest(r, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) && !stopped(d) &&
+               WinHttpReceiveResponse(r, NULL) && !stopped(d) &&
                WinHttpQueryHeaders(r, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_HEADER_NAME_BY_INDEX,
                                    &status, &size, WINHTTP_NO_HEADER_INDEX) &&
                status == 200;
-    FILE *f = good ? sys_fopen(dest, "wb") : NULL;
+    FILE *f = good ? sys_fopen(d->dest, "wb") : NULL;
+    d->err = good && f == NULL ? g_err : 0; /* a denied folder */
     good = f != NULL;
     for (;;) {
         char buf[65536];
         DWORD got = 0;
-        if (!good || !WinHttpReadData(r, buf, sizeof buf, &got)) {
+        if (!good || stopped(d) || !WinHttpReadData(r, buf, sizeof buf, &got)) {
             good = 0;
             break;
         }
@@ -191,7 +206,80 @@ int sys_download(const char *url, const char *dest)
     if (s) {
         WinHttpCloseHandle(s);
     }
-    return good;
+    d->good = good;
+    return 0;
+}
+
+int sys_download(const char *url, const char *dest)
+{
+    static struct download d; /* one at a time: the window is busy meanwhile */
+    wchar_t u[SYS_PATH];
+    URL_COMPONENTSW c = {0};
+    memset(&d, 0, sizeof d);
+    c.dwStructSize = sizeof c;
+    c.lpszHostName = d.host;
+    c.dwHostNameLength = 256;
+    c.lpszUrlPath = d.path;
+    c.dwUrlPathLength = SYS_PATH;
+    g_err = 0; /* a failed download is not a denied write unless writing the file says so */
+    g_cancelled = 0;
+    if (MultiByteToWideChar(CP_UTF8, 0, url, -1, u, SYS_PATH) == 0 || !WinHttpCrackUrl(u, 0, 0, &c) || c.nScheme != INTERNET_SCHEME_HTTPS) {
+        return 0;
+    }
+    d.port = c.nPort;
+    d.dest = dest;
+    HANDLE t = CreateThread(NULL, 0, download_run, &d, 0, NULL);
+    ULONGLONG start = GetTickCount64();
+    while (t != NULL && WaitForSingleObject(t, g_wait ? 50 : 1000) == WAIT_TIMEOUT) {
+        int cancel = g_wait != NULL && g_wait(); /* the window goes on until the worker has stopped */
+        int late = GetTickCount64() - start > 180000;
+        if (!stopped(&d) && (late || cancel)) {
+            g_cancelled = !late;
+            InterlockedExchange(&d.stop, 1);
+        }
+    }
+    if (t != NULL) {
+        CloseHandle(t);
+    }
+    if (!stopped(&d) && g_wait != NULL && g_wait()) { /* a Cancel that came as the worker finished */
+        g_cancelled = 1;
+    }
+    g_err = d.err;
+    return t != NULL && d.good && !stopped(&d) && !g_cancelled;
+}
+
+int sys_udp_ask(const char *host, unsigned port, const void *req, size_t len, void *reply, size_t cap, int timeout_ms)
+{
+    WSADATA wsa;
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0) {
+        return -1;
+    }
+    struct addrinfo hints = {0}, *res = NULL;
+    hints.ai_family = AF_INET;
+    hints.ai_socktype = SOCK_DGRAM;
+    char service[8];
+    snprintf(service, sizeof service, "%u", port);
+    int got = -1;
+    if (getaddrinfo(host, service, &hints, &res) == 0) {
+        SOCKET s = socket(AF_INET, SOCK_DGRAM, 0);
+        /* connected: replies from other addresses are dropped, a refused port shows as an error */
+        if (s != INVALID_SOCKET && connect(s, res->ai_addr, (int)res->ai_addrlen) == 0 &&
+            send(s, req, (int)len, 0) == (int)len) {
+            fd_set r;
+            FD_ZERO(&r);
+            FD_SET(s, &r);
+            struct timeval tv = {timeout_ms / 1000, timeout_ms % 1000 * 1000};
+            if (select(0, &r, NULL, NULL, &tv) == 1) {
+                got = recv(s, reply, (int)cap, 0);
+            }
+        }
+        if (s != INVALID_SOCKET) {
+            closesocket(s);
+        }
+        freeaddrinfo(res);
+    }
+    WSACleanup();
+    return got;
 }
 
 int sys_runtime_dll(char *out, size_t cap)
@@ -228,7 +316,10 @@ static int reg_string(HKEY root, const wchar_t *key, const wchar_t *value, char 
            utf8(buf, out, cap);
 }
 
-int sys_steam_root(char *out, size_t cap) { return reg_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", out, cap); }
+int sys_steam_root(int i, char *out, size_t cap)
+{
+    return i == 0 && reg_string(HKEY_CURRENT_USER, L"Software\\Valve\\Steam", L"SteamPath", out, cap);
+}
 
 /* GOG installers (and Galaxy) write one key per game with its folder in 'path' (docs/re/runtime-and-platforms.md 1.4) */
 int sys_gog_game(char *out, size_t cap)

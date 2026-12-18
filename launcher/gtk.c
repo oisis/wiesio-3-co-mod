@@ -11,10 +11,11 @@
 #include "sys.h"
 #include "ui.h"
 
-enum { B_GET_WNB, B_GET_VC, B_INSTALL, B_UNINSTALL, B_PLAY, B_REPORT, B_HELP, B_CLOSE, B_COUNT };
+enum { B_GET_WNB, B_GET_VC, B_INSTALL, B_UNINSTALL, B_PLAY, B_REPORT, B_HELP, B_RELEASES, B_CLOSE, B_COUNT };
 
 static const char *const *T = UI_TEXT[L_EN];
-static int g_lang, g_busy, g_game_ok;
+static long g_relay = -1; /* core_relay_version, -1 while it runs */
+static int g_lang, g_busy, g_game_ok, g_cancel, g_quit; /* g_cancel: stop the download, g_quit: then close */
 static GtkWidget *g_window, *g_folder, *g_browse, *g_lang_box, *g_folder_label, *g_lang_label, *g_logbox;
 static GtkWidget *g_status[S_COUNT], *g_button[B_COUNT];
 static struct core_status g_st;
@@ -39,6 +40,16 @@ static void pump(void)
     while (gtk_events_pending()) {
         gtk_main_iteration();
     }
+}
+
+static int waiting(void) /* sys_download waits: the window goes on, Close turns into Cancel and stops it */
+{
+    if (!g_cancel && !gtk_widget_get_sensitive(g_button[B_CLOSE])) {
+        gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[T_CANCEL]);
+        gtk_widget_set_sensitive(g_button[B_CLOSE], TRUE);
+    }
+    pump();
+    return g_cancel;
 }
 
 static void log_line(const char *line)
@@ -83,7 +94,7 @@ static void refresh(void)
         core_status(game, &g_st);
     }
     int is_steam = g_game_ok && core_is_steam(game, steam, sizeof steam);
-    ui_status(T, g_game_ok, is_steam, &g_st, state, text);
+    ui_status(T, g_game_ok, is_steam, &g_st, g_relay, state, text);
     for (int i = 0; i < S_COUNT; i++) {
         for (char *c = text[i]; *c; c++) {
             *c = *c == '\\' ? '/' : *c;
@@ -107,7 +118,8 @@ static void refresh(void)
 
 static void set_texts(void)
 {
-    static const int text[B_COUNT] = {T_GET_WNB, T_GET_VC, T_INSTALL, T_UNINSTALL, T_PLAY, T_REPORT, T_HELP, T_CLOSE};
+    static const int text[B_COUNT] = {T_GET_WNB, T_GET_VC, T_INSTALL, T_UNINSTALL, T_PLAY, T_REPORT, T_HELP,
+                                      T_RELEASES, T_CLOSE};
     gtk_window_set_title(GTK_WINDOW(g_window), T[T_TITLE]);
     gtk_label_set_text(GTK_LABEL(g_folder_label), tr(T_GAME_FOLDER));
     gtk_label_set_text(GTK_LABEL(g_lang_label), T[T_LANGUAGE]);
@@ -120,6 +132,9 @@ static void set_texts(void)
 
 static void show_result(int r)
 {
+    if (g_quit) { /* the player closed the window: no more questions */
+        return;
+    }
     int text = r == CORE_DENIED ? T_ERR_DENIED_LINUX : ui_error(r);
     if (text != 0) {
         log_line(tr(text));
@@ -131,9 +146,11 @@ static void busy(int on)
 {
     GtkWidget *const others[] = {g_folder, g_browse, g_lang_box};
     g_busy = on;
+    g_cancel = 0;
     for (int i = 0; i < B_COUNT; i++) {
-        gtk_widget_set_sensitive(g_button[i], !on);
+        gtk_widget_set_sensitive(g_button[i], !on); /* Close comes back as Cancel while a download runs (waiting) */
     }
+    gtk_button_set_label(GTK_BUTTON(g_button[B_CLOSE]), T[T_CLOSE]);
     for (size_t i = 0; i < sizeof others / sizeof *others; i++) {
         gtk_widget_set_sensitive(others[i], !on);
     }
@@ -265,11 +282,16 @@ static void clicked(GtkWidget *w, gpointer id)
 {
     (void)w;
     if (g_busy) {
+        if (GPOINTER_TO_INT(id) == B_CLOSE) { /* Cancel: taken, once */
+            g_cancel = 1;
+            gtk_widget_set_sensitive(g_button[B_CLOSE], FALSE);
+        }
         return;
     }
     switch (GPOINTER_TO_INT(id)) {
     case B_HELP: message(T[T_HELP_TEXT_LINUX], GTK_MESSAGE_INFO, GTK_BUTTONS_OK); return;
     case B_CLOSE: gtk_widget_destroy(g_window); return;
+    case B_RELEASES: sys_open_url(CORE_RELEASES_URL); return;
     case B_GET_VC: message(T[T_VC_HOWTO_PROTON], GTK_MESSAGE_INFO, GTK_BUTTONS_OK); refresh(); return;
     }
     busy(1);
@@ -281,6 +303,9 @@ static void clicked(GtkWidget *w, gpointer id)
     case B_REPORT: report(); break;
     }
     busy(0);
+    if (g_quit) { /* closed while busy */
+        gtk_widget_destroy(g_window);
+    }
 }
 
 static void on_browse(GtkWidget *w, gpointer data) { (void)w, (void)data, g_busy ? (void)0 : browse(); }
@@ -316,7 +341,10 @@ static gboolean on_focus(GtkWidget *w, GdkEvent *e, gpointer data) /* back from 
 static gboolean on_delete(GtkWidget *w, GdkEvent *e, gpointer data)
 {
     (void)w, (void)e, (void)data;
-    return g_busy; /* no closing in the middle of an install */
+    if (g_busy) { /* cancel the download, close once the step has ended */
+        g_cancel = g_quit = 1;
+    }
+    return g_busy;
 }
 
 static GtkWidget *button(int id)
@@ -389,14 +417,31 @@ static void create_window(void)
     gtk_style_context_add_class(gtk_widget_get_style_context(g_button[B_PLAY]), "suggested-action");
     gtk_box_pack_start(GTK_BOX(row), button(B_REPORT), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(row), button(B_HELP), FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(row), button(B_RELEASES), FALSE, FALSE, 0);
     gtk_box_pack_end(GTK_BOX(row), button(B_CLOSE), FALSE, FALSE, 0);
     gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
+}
+
+static gboolean on_relay(gpointer v) /* relay_thread is done; on the window's thread */
+{
+    g_relay = (long)(uintptr_t)v;
+    if (!g_busy) {
+        refresh();
+    }
+    return G_SOURCE_REMOVE;
+}
+
+static gpointer relay_thread(gpointer game)
+{
+    g_idle_add(on_relay, (gpointer)(uintptr_t)core_relay_version(game));
+    return NULL;
 }
 
 int main(int argc, char **argv)
 {
     gtk_init(&argc, &argv);
     sys_init();
+    sys_set_wait(waiting);
     const char *lang = getenv("LC_ALL") && getenv("LC_ALL")[0] ? getenv("LC_ALL")
                        : getenv("LC_MESSAGES") && getenv("LC_MESSAGES")[0] ? getenv("LC_MESSAGES")
                                                                              : getenv("LANG");
@@ -418,6 +463,9 @@ int main(int argc, char **argv)
         gtk_entry_set_text(GTK_ENTRY(g_folder), game);
     }
     set_texts();
+    static char probe_game[SYS_PATH]; /* the relay of this folder's ini, asked once, off the window's thread */
+    snprintf(probe_game, sizeof probe_game, "%s", game_dir());
+    g_thread_unref(g_thread_new("relay", relay_thread, probe_game));
     gtk_widget_show_all(g_window);
     snprintf(p, sizeof p, "%s/out/witcher3-coop.asi", app);
     if (!sys_exists(p)) { /* started from inside the zip, or from a folder without the rest of the release */
