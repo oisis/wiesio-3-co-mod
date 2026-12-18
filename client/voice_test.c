@@ -134,8 +134,24 @@ static void fuzz_decoder(unsigned char real[][160], const int *real_len, int rea
     printf("voice_test: fuzz 20000 inputs: %lu decoded, %lu errors, %lu PLC calls, no abort\n", ok, err, plc);
 }
 
+/* Planowanie's Sprint 78 trace: mute P3, slot 3 changes owner, the page drops the mute, voice off, mute P3 again: the
+ * fresh mute applies and nothing reports bit 3 as cleared. */
+static void mutes_test(void)
+{
+    int ignored = 0, bit = 1 << 3;
+    assert(voice_mutes_sync(&ignored, bit) == bit);
+    assert(voice_mutes_changed(&ignored, bit, bit) == 1 && ignored == bit);
+    assert(voice_mutes_sync(&ignored, bit) == 0);     /* the page still sends it: ignored */
+    assert(voice_mutes_changed(&ignored, bit, bit) == 0); /* already ignored */
+    assert(voice_mutes_sync(&ignored, 0) == 0 && ignored == 0); /* the page dropped it (mode 0 loop) */
+    assert(voice_mutes_sync(&ignored, bit) == bit && ignored == 0); /* muted again: applies */
+    assert(voice_mutes_changed(&ignored, 0, bit) == 0 && ignored == 0); /* an unmuted slot change ignores nothing */
+    printf("voice_test: mutes ok\n");
+}
+
 int main(void)
 {
+    mutes_test();
     mix_test();
     agc_test();
     static char enc_mem[65536], dec_mem[32768];
