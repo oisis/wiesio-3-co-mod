@@ -952,21 +952,56 @@ static int remove_install(void)
         free(text);
         return fail(CORE_FAIL, "cannot read %s", manifest);
     }
-    int result = CORE_OK;
-    char **backup = calloc(count + 1, sizeof *backup);
-    for (size_t i = 0; backup != NULL && i < count && result == CORE_OK; i++) {
+    /* a line: path [TAB backup [TAB sha256 of the file we installed]]; no sha256 (dirs, logs, older launchers) means
+     * the file is ours whatever it holds now */
+    int result = CORE_OK, kept = 0;
+    char **backup = calloc(count + 1, sizeof *backup), **sha = calloc(count + 1, sizeof *sha);
+    if (backup == NULL || sha == NULL) {
+        free(backup);
+        free(sha);
+        free(lines);
+        free(text);
+        return fail(CORE_FAIL, "out of memory");
+    }
+    /* everything is checked before anything changes: a refused run leaves the game folder as it was */
+    for (size_t i = 0; i < count && result == CORE_OK; i++) {
         char *tab = strchr(lines[i], '\t');
         if (tab != NULL) {
             *tab = '\0';
-            backup[i] = tab[1] ? tab + 1 : NULL;
+            backup[i] = tab + 1;
+            if ((tab = strchr(backup[i], '\t')) != NULL) {
+                *tab = '\0';
+                sha[i] = tab + 1;
+            }
+            backup[i] = backup[i][0] ? backup[i] : NULL;
         }
-        if (!test_rel(lines[i]) || (backup[i] && !test_rel(backup[i]))) {
-            result = fail(CORE_FAIL, "bad manifest line: %s%s%s", lines[i], backup[i] ? "\t" : "", backup[i] ? backup[i] : "");
+        if (!test_rel(lines[i]) || (backup[i] && !test_rel(backup[i])) ||
+            (sha[i] && (strlen(sha[i]) != 64 || strspn(sha[i], "0123456789abcdefABCDEF") != 64))) {
+            result = fail(CORE_FAIL, "bad manifest line %zu: %s", i + 1, lines[i]);
+        } else if (sha[i] != NULL) { /* from here on sha[i] != NULL means: replaced since install, never touch it */
+            char hex[65];
+            if (!game_exists(lines[i])) {
+                sha[i] = NULL;
+            } else if (!sha256_file(in_game(a, lines[i]), hex)) {
+                result = fs_fail("read", a);
+            } else if (ieq(hex, sha[i])) {
+                sha[i] = NULL;
+            } else { /* another mod (ReShade, another ASI loader) or the player replaced it */
+                info("  %s changed since install (another mod?), kept", lines[i]);
+                if (backup[i] != NULL && game_exists(backup[i])) {
+                    info("  the game's own file stays in %s", backup[i]);
+                    kept = 1;
+                }
+            }
         }
     }
-    for (size_t i = 0; backup != NULL && i < count && result == CORE_OK; i++) {
+    if (result == CORE_OK && kept) {
+        result = fail(CORE_FAIL, "a game file changed since install and its original in *.w3c-backup are both there (see "
+                                 "the log), nothing was changed: move one of them out of the game folder, then try again");
+    }
+    for (size_t i = 0; i < count && result == CORE_OK; i++) {
         const char *rel = lines[i];
-        if (ends_with(rel, "/")) {
+        if (ends_with(rel, "/") || sha[i] != NULL) {
             continue;
         }
         if (backup[i] == NULL) {
@@ -984,7 +1019,7 @@ static int remove_install(void)
             info("  backup %s missing, kept %s", backup[i], rel);
         }
     }
-    for (size_t i = count; backup != NULL && i-- > 0 && result == CORE_OK;) { /* created dirs, deepest first */
+    for (size_t i = count; i-- > 0 && result == CORE_OK;) { /* created dirs, deepest first */
         if (!ends_with(lines[i], "/")) {
             continue;
         }
@@ -993,9 +1028,6 @@ static int remove_install(void)
             info("  kept %s (not empty)", lines[i]);
         }
     }
-    if (backup == NULL) {
-        result = fail(CORE_FAIL, "out of memory");
-    }
     if (result == CORE_OK) {
         say("remove manifest");
         if (!g_dry && !sys_remove(manifest)) {
@@ -1003,6 +1035,7 @@ static int remove_install(void)
         }
     }
     free(backup);
+    free(sha);
     free(lines);
     free(text);
     return result;
@@ -1129,12 +1162,10 @@ static void walk(const char *root, const char *sub, struct names *out)
 static int add_manifest(const char *entry)
 {
     char shown[1100], manifest[SYS_PATH];
-    const char *tab = strchr(entry, '\t');
-    if (tab != NULL) {
-        snprintf(shown, sizeof shown, "%.*s <- %s", (int)(tab - entry), entry, tab + 1);
-    } else {
-        snprintf(shown, sizeof shown, "%s", entry);
-    }
+    int len = (int)strcspn(entry, "\t");
+    const char *b = entry[len] ? entry + len + 1 : "";
+    int blen = (int)strcspn(b, "\t");
+    snprintf(shown, sizeof shown, "%.*s%s%.*s", len, entry, blen ? " <- " : "", blen, b);
     say("write manifest: %s", shown);
     if (g_dry) {
         return CORE_OK;
@@ -1187,7 +1218,7 @@ static int confirm_dir(const char *rel)
 
 static int install_item(const struct item *it)
 {
-    char dest[SYS_PATH], other[SYS_PATH + 16], entry[1100];
+    char dest[SYS_PATH], tmp[SYS_PATH + 16], backup[SYS_PATH + 16], entry[1200], sha[65] = "";
     const char *rel = it->rel;
     in_game(dest, rel);
     char parent[512];
@@ -1201,36 +1232,44 @@ static int install_item(const struct item *it)
     if (r != CORE_OK) {
         return r;
     }
-    if (sys_exists(dest)) {
-        snprintf(entry, sizeof entry, "%s\t%s.w3c-backup", rel, rel);
-        if ((r = add_manifest(entry)) != CORE_OK) { /* manifest first: an interrupted run stays uninstallable */
-            return r;
-        }
-        say("backup %s -> %s.w3c-backup", rel, rel);
-        snprintf(other, sizeof other, "%s.w3c-backup", dest);
-        if (!g_dry && !sys_rename(dest, other)) {
-            return fs_fail("backup", dest);
-        }
-    } else if ((r = add_manifest(rel)) != CORE_OK) {
-        return r;
-    }
     if (it->member != NULL) {
         say("copy %s:%s -> %s", it->src, it->member, rel);
     } else {
         say("copy %s -> %s", it->src, rel);
     }
-    if (g_dry) {
-        return CORE_OK;
+    snprintf(tmp, sizeof tmp, "%s.w3c-tmp", dest); /* write then rename: the game never sees a half-written DLL */
+    if (!g_dry) {
+        r = it->member != NULL      ? zip_extract(it->src, it->member, tmp)
+            : !sys_copy(it->src, tmp) ? fs_fail("copy", tmp)
+                                      : CORE_OK;
+        if (r == CORE_OK && !sha256_file(tmp, sha)) {
+            r = fail(CORE_FAIL, "cannot read %s", tmp);
+        }
     }
-    snprintf(other, sizeof other, "%s.w3c-tmp", dest); /* write then rename: the game never sees a half-written DLL */
-    r = it->member != NULL      ? zip_extract(it->src, it->member, other)
-        : !sys_copy(it->src, other) ? fs_fail("copy", other)
-                                     : CORE_OK;
-    if (r == CORE_OK && !sys_rename(other, dest)) {
-        r = fs_fail("rename", other);
+    /* the manifest line before the backup and the rename: an interrupted run stays uninstallable */
+    int had = sys_exists(dest);
+    if (r == CORE_OK) {
+        int n = snprintf(entry, sizeof entry, "%s", rel);
+        if (had) {
+            n += snprintf(entry + n, sizeof entry - (size_t)n, "\t%s.w3c-backup", rel);
+        }
+        if (sha[0] != '\0') {
+            snprintf(entry + n, sizeof entry - (size_t)n, "%s\t%s", had ? "" : "\t", sha);
+        }
+        r = add_manifest(entry);
     }
-    if (sys_exists(other)) {
-        sys_remove(other);
+    if (r == CORE_OK && had) {
+        say("backup %s -> %s.w3c-backup", rel, rel);
+        snprintf(backup, sizeof backup, "%s.w3c-backup", dest);
+        if (!g_dry && !sys_rename(dest, backup)) {
+            r = fs_fail("backup", dest);
+        }
+    }
+    if (r == CORE_OK && !g_dry && !sys_rename(tmp, dest)) {
+        r = fs_fail("rename", tmp);
+    }
+    if (!g_dry && sys_exists(tmp)) {
+        sys_remove(tmp);
     }
     return r;
 }
@@ -1321,13 +1360,13 @@ int core_install(const char *game, int dry)
         }
         /* ours from a previous install: the uninstall below restores it first */
         char line[1100];
-        snprintf(line, sizeof line, "%s\t%s", g_item[i].rel, q);
+        size_t len = (size_t)snprintf(line, sizeof line, "%s\t%s", g_item[i].rel, q);
         char *copy = malloc(strlen(ours) + 1), *pos = copy, *l;
         int found = 0;
         if (copy != NULL) {
             strcpy(copy, ours);
             while (!found && (l = next_line(&pos)) != NULL) {
-                found = strcmp(l, line) == 0;
+                found = strncmp(l, line, len) == 0 && (l[len] == '\0' || l[len] == '\t');
             }
         }
         free(copy);

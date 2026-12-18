@@ -3,6 +3,13 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Launcher: Uninstall no longer deletes a file that another mod (ReShade, another ASI loader) or you replaced after
+  our install, and Install or Update moves such a file aside as `.w3c-backup` instead of overwriting it. When the
+  game's original of that file is still in `.w3c-backup`, both stop before changing anything and ask you to move one
+  of the two away.
+
 ## 0.17.0
 
 - Every player and the relay need 0.17.0: the relay refuses 0.16.0. The public relay `w3pvp.oisis.pl` runs 0.17.0.
