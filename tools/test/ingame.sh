@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -253,6 +253,15 @@ case $SCENARIO in
     # (again until its blast claimed) and a Dancing Star at its puppet
     duel_bomb_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
         --duel-at 80 3 1 0 --duel-at 140 4 0 5 --seconds 86400) ;;
+    # T228 (Sprint 74): crossbow bolts against us as the host. As duel_bomb_host (action n at 0.25 n s, kind (n / 4) % 3 + 1,
+    # counter n & 255), sign 11 (arg 3 = counter + 2816): challenge at 12 s; 39.1 a bolt claim for action 156 (a sword: refused
+    # no-swing); 44.1 for action 176 (kind 3: accepted, 9 left, no effect), 50.1 for action 200 (8 left); 56 the orbiter forfeits.
+    duel_bolt_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 0 --attack-every 0.25
+        --duel-at 12 1 1 0 --duel-at 39.1 6 1 2972 --duel-at 44.1 6 1 2992 --duel-at 50.1 6 1 3016 --duel-at 56 5 1 0 --seconds 400) ;;
+    # T228: the orbiter is the host (player 1, EARLY): it starts at 80 s and ends the duel at 200 (distance), time for up to 10
+    # shots at its puppet (slow orbit: 0.05) from 4 m until a bolt claims
+    duel_bolt_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.05 --follow --world 43200 1
+        --duel-at 80 3 1 0 --duel-at 200 4 0 5 --seconds 86400) ;;
     # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
     # answers GOT for id 1 (100) at 20 s of its clock, never for id 2 (200), and leaves at 45 s: the 200 come back 30 s of engine time later
     gold_give) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 20 2 1 100 --leave-at 45
@@ -1058,6 +1067,29 @@ check_duel() {
         signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s ", $10 }')
         [[ $signs == "5 " || $signs == "5 6 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected 5 (Grapeshot, once) and maybe 6 (Dancing Star)"; return 1; }
         [[ $(grep -cE 'W3C duel bomb [0-9]+ sign 5 (direct|blast)' "$SLOG") -eq 1 ]] || { echo "not exactly one Grapeshot blast claimed"; return 1; }
+        sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
+        got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
+        [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }
+        ;;
+    duel_bolt_host)
+        grep -qE 'W3C duel host start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "the host did not start the duel 2 vs 1"; return 1; }
+        ev=$(duel_log 'W3C duel claim from 2 refused [a-z-]+, [0-9]+ refused' 7 8)
+        [[ $ev == "no-swing:1;" ]] || { echo "the refused claims are $ev, expected no-swing:1; (the bolt claim for a sword)"; return 1; }
+        ev=$(duel_log 'W3C duel claim from 2 on 1 swing [0-9]+ accepted, [0-9]+ left sign [0-9]+' 9 11 14)
+        [[ $ev == "176:9:11;200:8:11;" ]] || { echo "the accepted bolt hits are $ev, expected 176:9:11;200:8:11;"; return 1; }
+        ! grep -q 'W3C duel effect' "$SLOG" || { echo "a bolt hit had an effect on us"; return 1; }
+        grep -qE 'W3C duel host end 2 vs 1 winner 1 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "the host did not end the duel by player 2's forfeit, won by 1"; return 1; }
+        ! grep -q 'W3C duel knockout' "$SLOG" || { echo "a knock-out in a duel we won"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        ;;
+    duel_bolt_attack)
+        grep -qE 'W3C duel start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "no start 2 vs 1"; return 1; }
+        grep -qE 'W3C duel end 2 vs 1 winner 0 reason distance([[:space:]]|$)' "$SLOG" || { echo "no end without a winner (distance)"; return 1; }
+        ! grep -q 'W3C duel claim send failed' "$SLOG" || { echo "a claim could not be sent"; return 1; }
+        local signs sent got
+        signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s ", $10 }')
+        [[ $signs == "11 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected one of sign 11"; return 1; }
+        [[ $(grep -cE 'W3C duel bolt [0-9]+ hit' "$SLOG") -eq 1 ]] || { echo "not exactly one bolt hit claimed"; return 1; }
         sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]+' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
         got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
         [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }

@@ -83,7 +83,7 @@ function W3CDuelSignGap() : float
 	return 1.0;  // at most one accepted sign hit per attacker in this time (a bomb counts as a sign)
 }
 
-// The kind of action a claim's sign stands for (W3C_ACTION_*): 0 sword = 1, 1..4 a sign = 2, 5..10 a bomb = 3.
+// The kind of action a claim's sign stands for (W3C_ACTION_*): 0 sword = 1, 1..4 a sign = 2, 5..10 a bomb and 11 a bolt = 3.
 function W3CDuelSignKind(sign : int) : int
 {
 	if (sign == 0)
@@ -116,7 +116,7 @@ function W3CDuelBombSign(item : name) : int
 }
 
 // Signs on the wire (CLAIM arg 2 = counter | sign * 256, HIT arg 2 = points left | effect * 256): sign 0 sword, 1 Aard,
-// 2 Igni, 3 Yrden, 4 Axii, 5..10 the bombs (W3CDuelBombSign); the effect is a shared/protocol.h w3c_effect code, 0 none,
+// 2 Igni, 3 Yrden, 4 Axii, 5..10 the bombs (W3CDuelBombSign), 11 a crossbow bolt (no effect); the effect is a shared/protocol.h w3c_effect code, 0 none,
 // 2 burning, 5 stagger, 6 slowdown.
 function W3CDuelSignEffect(sign : int) : int
 {
@@ -135,7 +135,7 @@ function W3CDuelSignEffect(sign : int) : int
 function W3CDuelSignReach(sign : int, alt : bool) : float
 {
 	if (sign >= 5)
-		return 30.0;  // a bomb: the throw's 25 m plus 5 m, the cap of its blast
+		return 30.0;  // a bomb or a bolt: the throw's 25 m plus 5 m, the cap of a bomb's or an Explosive Bolt's blast
 	if (sign == 1 && alt)
 		return 4.0;
 	if (sign == 1)
@@ -965,7 +965,7 @@ function W3CDuelClaim(from : int, victim : int, packed : int) : void
 		W3CDuelRefuse(line + "no-duel");
 		return;
 	}
-	if (sign > 10)
+	if (sign > 11)
 	{
 		W3CDuelRefuse(line + "no-swing");
 		return;
@@ -1023,7 +1023,7 @@ function W3CDuelJudge(from : int, victim : int, j : int, sign : int) : void
 		reach = W3CDuelSignReach(sign, false) + 2.0;  // as a swing's: plus 2 m for both moving; no facing check, the caster turns during the cast
 	swing = w3cDuelSwPos[j];
 	there = W3CDuelPos(victim);
-	if (sign >= 5)  // a bomb flies from a ledge or down a slope: its reach is in 3D, no height cap
+	if (sign >= 5)  // a bomb or a bolt flies from a ledge or down a slope: its reach is in 3D, no height cap
 		far = VecDistance(swing, there) > reach;
 	else
 		far = VecDistance2D(swing, there) > reach || AbsF(swing.Z - there.Z) > W3CDuelHostHeight();
@@ -1714,6 +1714,7 @@ function W3CDuelSignForget() : void
 {
 	w3cSignPending = 0;
 	w3cBombPending = 0;
+	w3cBoltPending = 0;
 }
 
 @addField(CR4Player)
@@ -1804,6 +1805,77 @@ function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range
 	theGame.W3CDuelOwnClaim(opp, cnt, sign);
 }
 
+@addField(CR4Player)
+var w3cBoltPending : int;  // the counter of our last crossbow shot + 1 until a bolt of it hits the puppet (W3CDuelBoltShot), 0 none
+
+@addField(CR4Player)
+var w3cBoltAt : float;  // engine seconds of that shot
+
+@addField(CR4Player)
+var w3cBoltPos : Vector;  // where we stood at that shot: the host judges its own bolt from there
+
+@addMethod(CR4Player)
+function W3CDuelBoltPos() : Vector
+{
+	return w3cBoltPos;
+}
+
+// Our crossbow shot (RangedWeapon.OnWeaponShootStart, w3c_action.ws, after W3CActionNote(3)): in a duel a bolt of it that
+// hits the opponent's puppet claims the action just noted (docs/m7-design.md section 10).
+@addMethod(CR4Player)
+function W3CDuelBoltShot() : void
+{
+	if (theGame.W3CDuelOpponent() == 0)
+		return;
+	w3cBoltPending = w3cActionSeq + 1;
+	w3cBoltAt = theGame.GetEngineTimeAsSeconds();
+	w3cBoltPos = GetWorldPosition();
+}
+
+// A bolt of ours reached victim (the W3BoltProjectile.ProcessDamageAction wrap below; a miss calls nothing): the opponent's
+// puppet claims the pending shot once, sign 11. Another victim keeps it (a Split Bolt's other bolt may still hit the puppet).
+@addMethod(CR4Player)
+function W3CDuelBoltHit(victim : CGameplayEntity) : void
+{
+	var opp : int;
+	var cnt : int;
+	var now : float;
+	var puppet : CNewNPC;
+
+	cnt = w3cBoltPending - 1;
+	if (cnt < 0)
+		return;
+	now = theGame.GetEngineTimeAsSeconds();
+	opp = theGame.W3CDuelOpponent();
+	if (opp == 0 || now - w3cBoltAt > W3CDuelBombWindow() || now < w3cBoltAt)
+	{
+		w3cBoltPending = 0;
+		return;
+	}
+	puppet = W3CDuelPuppet(opp);
+	if (!puppet || (CNewNPC)victim != puppet)
+		return;
+	w3cBoltPending = 0;
+	LogChannel('W3C', "W3C duel bolt " + IntToString(cnt) + " hit: dist " + FloatToStringPrec(VecDistance(w3cBoltPos,
+		puppet.GetWorldPosition()), 2));
+	theGame.W3CDuelOwnClaim(opp, cnt, 11);
+}
+
+// playerBoltProjectile.ws:55, called once per actor a bolt reaches (docs/re 4.3f). Ours in a duel: handed to the player
+// after vanilla's action, which our ProcessAction wrap swallows on a player puppet (w3c_mob.ws), as a sign's cast is.
+@wrapMethod(W3BoltProjectile)
+function ProcessDamageAction(victim : CGameplayEntity, pos : Vector, boneName : name)
+{
+	var ours : bool;
+
+	ours = false;
+	if (thePlayer && caster == thePlayer)
+		ours = true;
+	wrappedMethod(victim, pos, boneName);
+	if (ours)
+		thePlayer.W3CDuelBoltHit(victim);
+}
+
 // petard.ws:571. Our own bomb in a duel: its kind and blast, handed to the player (a parent of cluster bombs blows nothing).
 // Vanilla's water drop (petard.ws:584: isInWater and isInDeepWater are private, stopCollisions is set before the call by
 // StopFlying) cannot be read: a bomb lost in water may still claim.
@@ -1850,7 +1922,9 @@ function W3CDuelOwnClaim(victim : int, cnt : int, sign : int) : void
 	{
 		kind = W3CDuelSignKind(sign);
 		pos = thePlayer.GetWorldPosition();
-		if (kind == 3)
+		if (sign == 11)
+			pos = thePlayer.W3CDuelBoltPos();  // where the bolt left, as a member's shot is noted from its STATE
+		else if (kind == 3)
 			pos = thePlayer.w3cBombPos;  // where the bomb left, as a member's throw is noted from its STATE
 		W3CDuelNoteSwing(W3C_PlayerId(), cnt, pos, W3CDuelArea(W3C_PlayerId()), kind);
 		W3CDuelClaim(W3C_PlayerId(), victim, cnt + sign * 256);

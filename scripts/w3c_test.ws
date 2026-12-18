@@ -12,7 +12,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
-		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
 }
 
 @addField(CR4Game)
@@ -1391,6 +1391,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'duel_bomb_host')
 	{
 		if (!W3CTestDuelSignHost(6, 1, "duel_bomb_host"))
+			return;
+	}
+	else if (scenario == 'duel_bolt_host')
+	{
+		if (!W3CTestDuelSignHost(8, 1, "duel_bolt_host"))
+			return;
+	}
+	else if (scenario == 'duel_bolt_attack')
+	{
+		if (!W3CTestDuelBoltAttack())
 			return;
 	}
 	else if (scenario == 'duel_sign_attack')
@@ -4597,7 +4607,7 @@ function W3CTestDuelSignHost(points : int, refused : int, scenario : string) : b
 			return false;
 		}
 		if (w3cDuelTestStep != points)
-			return W3CTestGhostFail("the duel ended without our having " + IntToString(points) + " points left (four accepted hits)");
+			return W3CTestGhostFail("the duel ended without our having " + IntToString(points) + " points left");
 		w3cMobTestPhase = 4;
 		w3cTestTime = 0.0;
 		return false;
@@ -5003,6 +5013,135 @@ function W3CTestDuelBombAttack() : bool
 	if (msg != "")
 		return W3CTestGhostFail(msg);
 	LogChannel('W3C', "W3C-TEST PASS duel_bomb_attack");
+	return true;
+}
+
+// duel_bolt_attack: the orbiter is the host (player 1, EARLY): 80 s its start, 200 the end (no winner). From the start we
+// shoot its puppet (docs/re 4.3f: a scripted shot hit 1 of 10): placed 4 m from where the puppet will be in 1 s (its
+// velocity, w3cPuppetVel), on the line from there to us and facing it, 0.5 s to settle, equip the crossbow, select it,
+// aim, press, release 0.5 s later, the verdict 3.5 s after the release. Again until a bolt claimed (pending taken; a
+// miss calls nothing, so the pending stays; at most 10 shots). INFO bolt <step> <claimed|missed|none>. One shot is one
+// action. The harness reads the claims and the orbiter's EVENTs.
+@addMethod(CR4Player)
+function W3CTestDuelBoltAttack() : bool
+{
+	var started : int;
+	var step : int;
+	var ids : array<SItemUniqueId>;
+	var puppet : CNewNPC;
+	var pp : Vector;
+	var dir : Vector;
+	var verdict : string;
+	var msg : string;
+
+	if (w3cMobTestPhase < 2)
+	{
+		started = W3CTestDuelGuest();
+		if (started == 2)
+			return true;
+		if (started == 1)
+		{
+			w3cMobTestNext = 2.0;
+			w3cMobTestTries = 0;
+			w3cDuelTestBlocked = 0;
+		}
+		return false;
+	}
+	step = w3cMobTestTries;
+	if (w3cMobTestPhase >= 2 && w3cMobTestPhase <= 5)
+	{
+		if (theGame.W3CDuelOpponent() != 1)
+			return W3CTestGhostFail("the duel ended in step " + IntToString(step));
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+	}
+	if (w3cMobTestPhase == 2)  // placed
+	{
+		puppet = W3CDuelPuppet(1);
+		if (!puppet)
+			return W3CTestGhostFail("the host's puppet is gone");
+		pp = puppet.GetWorldPosition() + w3cPuppetVel[1] * 1.0;  // where it is when the bolt leaves
+		dir = VecNormalize2D(GetWorldPosition() - pp);
+		if (!W3CMobLineClear(pp + dir * 4.0, pp))  // a wall or fence between: wait for the orbiting puppet to come clear
+		{
+			w3cDuelTestBlocked += 1;
+			if (w3cDuelTestBlocked > 20)
+				return W3CTestGhostFail("no clear line to the puppet in 20 s");
+			w3cMobTestNext = w3cTestTime + 1.0;
+			return false;
+		}
+		TeleportWithRotation(pp + dir * 4.0, VecToRotation(Vector(-dir.X, -dir.Y, 0.0, 0.0)));
+		w3cDuelTestBlocked = 0;
+		w3cMobTestNext = w3cTestTime + 0.5;
+		w3cMobTestPhase = 3;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // equip, select, aim, press
+	{
+		ids = GetInventory().GetItemsByName('Crossbow 1');
+		if (ids.Size() == 0)
+		{
+			ids = GetInventory().AddAnItem('Crossbow 1', 1);
+			if (ids.Size() == 0)
+				return W3CTestGhostFail("harness: no Crossbow 1");
+		}
+		GetWitcherPlayer().EquipItem(ids[0]);  // a bolt comes with it (playerWitcher.ws EquipItem)
+		GetWitcherPlayer().SelectQuickslotItem(EES_RangedWeapon);
+		SetIsAimingCrossbow(true);
+		w3cDuelTestAct = w3cActionSeq;
+		SetupCombatAction(EBAT_ItemUse, BS_Pressed);
+		w3cMobTestNext = w3cTestTime + 0.5;
+		w3cMobTestPhase = 4;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // release
+	{
+		SetupCombatAction(EBAT_ItemUse, BS_Released);
+		w3cMobTestNext = w3cTestTime + 3.5;
+		w3cMobTestPhase = 5;
+		return false;
+	}
+	if (w3cMobTestPhase == 5)  // the verdict
+	{
+		SetIsAimingCrossbow(false);
+		if (w3cActionSeq == w3cDuelTestAct)  // never shot
+			verdict = "none";
+		else if (w3cActionSeq != (w3cDuelTestAct + 1) % 256)  // one shot is one action (OnWeaponShootStart, w3c_action.ws)
+			return W3CTestGhostFail("a shot noted " + IntToString((w3cActionSeq - w3cDuelTestAct + 256) % 256) + " actions");
+		else if (w3cBoltPending != 0)  // no hit on the puppet
+			verdict = "missed";
+		else
+			verdict = "claimed";
+		LogChannel('W3C', "W3C-TEST-INFO bolt " + IntToString(step) + " " + verdict);
+		w3cMobTestTries += 1;
+		w3cMobTestNext = w3cTestTime + 0.5;
+		w3cMobTestPhase = 2;
+		if (verdict == "claimed")
+			w3cMobTestPhase = 6;
+		else if (w3cMobTestTries >= 10)
+			return W3CTestGhostFail("no bolt claimed in 10 shots");
+		return false;
+	}
+	if (w3cMobTestPhase == 6)  // the host's end
+	{
+		if (theGame.W3CDuelOpponent() == 1)
+		{
+			if (w3cTestTime > 250.0)
+				return W3CTestGhostFail("the host's end did not come in 250 s");
+			return false;
+		}
+		w3cMobTestPhase = 7;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 1.0)  // the puppet's attitude changes a frame later
+		return false;
+	if (w3cDown || !IsAlive())
+		return W3CTestGhostFail("knocked out by an end without a winner");
+	msg = W3CTestDuelLeft(1);
+	if (msg != "")
+		return W3CTestGhostFail(msg);
+	LogChannel('W3C', "W3C-TEST PASS duel_bolt_attack");
 	return true;
 }
 

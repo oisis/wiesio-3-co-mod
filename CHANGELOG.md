@@ -3,6 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Every player and the relay need the next version: protocol 27.
+- Duels: crossbow bolts count as hits too, one point per shot that reaches the other player, with no effect on them.
+  Any bolt counts; a Split Bolt or an Explosive Bolt that reaches them with several bolts or its blast is still one point.
+
 ## 0.17.1
 
 - Every player and the relay need 0.17.1: the relay refuses 0.17.0. The public relay `w3pvp.oisis.pl` runs 0.17.1.
