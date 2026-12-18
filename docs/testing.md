@@ -49,7 +49,7 @@ Areas and their level 4 scenarios (`smoke` always):
 | giving gold (`scripts/w3c_gold.ws`, EVENT kind GOLD, the options page's Give gold toggle) | `gold_give`, `gold_receive` (T197, T198); the wire under loss: `tools/test.sh --net`, case `gold` (T194) |
 | world, areas, fast travel, join in game (`scripts/w3c_world.ws`) | `world_sync`, `area_change`, `fast_travel`, `join_ingame` |
 | monsters (`scripts/w3c_mob.ws`) | `mob_client`, `mob_host`, `mob_nonhost`, the authority quits mid-fight: `host_leave`, `mob_fast`, `mob_save`, `mob_hit_client`, `mob_hit_host`; a new monster kind: `mob_ghoul` (mob_client with template 2), `mob_host_nest`; nests: `nest_find` (T125 spike), `nest_host`, `nest_client` (T130), a third player: `nest_fanout` (T172); monsters hurt members: `mobhit_host`, `mobhit_chase`, `mobhit_chase_ghoul`, `mobhit_client`, `mobhit_client_ghoul`, `mob_wall` (T134, T134b, T140, T145, `scripts/w3c_mobhit.ws`) |
-| quests and dialogs (`scripts/w3c_quest.ws`, EVENT kind QUEST, STATE scene bit) | `quest_host`, `quest_member`, `dialog_host`, `dialog_member`; join in progress with three players: `snapshot_rejoin`, `snapshot_lead` (T172b) |
+| quests and dialogs (`scripts/w3c_quest.ws`, EVENT kind QUEST, STATE scene bit) | `quest_host`, `quest_member`, `dialog_host`, `dialog_member`; join in progress with three players: `snapshot_rejoin`, `snapshot_lead` (T172b); the lead notice with three players: `lead_handover` (T224) |
 
 Local only (`RELAY_TARGET=ovh` refuses them):
 - `relay_down` and `relay_unresolved`: no relay by design (the plugin is pointed at nothing).

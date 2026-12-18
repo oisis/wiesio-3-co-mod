@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -42,6 +42,9 @@ RESTART=""   # the relay container restarts when the script asks for it
 UPDATE=""    # the relay is replaced by one at our version when the script asks for it
 QUEST_IDS=""  # quest_member: the title ids of the orbiter's QUEST, as the script must show them
 SECOND=()     # a second fakeclient (fakeclient2.log): starts once the script logs W3C-TEST-INFO start second peer
+SECOND_EARLY=""  # the second fakeclient starts right after the early orbiter, before the game joins: it is player 2
+KILL_SECOND=""   # "stop orbiter" kills the second fakeclient instead of the orbiter
+THIRD=()      # a third fakeclient (fakeclient3.log): starts once the script logs W3C-TEST-INFO start third peer
 SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
@@ -148,6 +151,13 @@ case $SCENARIO in
     # is only quiet nothing is sent, once it is gone we lead ("lead from 1 to 0") and player 3 gets our snapshot
     snapshot_lead) FIXTURE=white-orchard RELAY=1 EARLY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --world 43200 1
         --seconds 86400) SECOND=(--orbit 4 --orbit-speed 0.5 --seconds 86400) ;;
+    # T224: we are player 3 under the early orbiter (player 1, the lead, LEAVE at 40 s of its clock) and the early second
+    # fakeclient (player 2): the lead goes 1 to 2; then player 2 is killed and the third fakeclient joins as the free id 1
+    # while it is only quiet: the lead goes 2 to 1 once player 2 is gone (scripts/w3c_test.ws, lead_handover)
+    lead_handover) FIXTURE=white-orchard RELAY=1 EARLY=1 SECOND_EARLY=1 KILL_SECOND=1
+        ORBIT=(--orbit 3 --orbit-speed 0.8 --orbit-peer 3 --world 43200 1 --leave-at 40 --seconds 86400)
+        SECOND=(--orbit 4 --orbit-speed 0.5 --orbit-peer 3 --world 43200 1 --seconds 86400)
+        THIRD=(--orbit 5 --orbit-speed 0.4 --orbit-peer 3 --world 43200 1 --seconds 86400) ;;
     # T130: the orbiter is the authority and blows the nest 70 s into its orbit (ours starts ~35 s later, then the
     # move to the nest)
     nest_client) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
@@ -335,6 +345,7 @@ relay_up=""
 recorder_pid=""
 orbiter_pid=""
 second_pid=""
+third_pid=""
 user_saved=""  # set once the player's dx12user.settings is backed up
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
@@ -400,6 +411,7 @@ cleanup() {
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
     [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
     [[ -z $second_pid ]] || kill "$second_pid" 2>/dev/null || true
+    [[ -z $third_pid ]] || kill "$third_pid" 2>/dev/null || true
     stop_space
     [[ -z $relay_up ]] || relay_log "$RESULTS/relay.log"
     [[ -z $relay_up || ${RELAY_TARGET:-local} == ovh ]] || relay_stop
@@ -492,6 +504,15 @@ if [[ -n $RELAY ]]; then
             sleep 0.1
         done
         grep -q '^ACK 1$' "$RESULTS/fakeclient.log" || finish 2 "ingame: the early orbiter did not join as player 1 (fakeclient.log)"
+        if [[ -n $SECOND_EARLY ]]; then
+            out/fakeclient "${FC_RELAY[@]}" --session "$session" "${SECOND[@]}" >"$RESULTS/fakeclient2.log" 2>&1 &
+            second_pid=$!
+            for _ in $(seq 50); do
+                grep -q '^ACK 2$' "$RESULTS/fakeclient2.log" && break
+                sleep 0.1
+            done
+            grep -q '^ACK 2$' "$RESULTS/fakeclient2.log" || finish 2 "ingame: the early second fakeclient did not join as player 2 (fakeclient2.log)"
+        fi
     fi
 elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
@@ -577,13 +598,26 @@ start_second() {
     echo "ingame: second fakeclient started"
 }
 
-# The orbiter stops at once (SIGKILL: no LEAVE), as a player whose game froze or lost its network.
+# The third fakeclient joins once the script asks (lead_handover: while player 2 is quiet, it takes the free id 1).
+start_third() {
+    [[ ${#THIRD[@]} -gt 0 && -z $third_pid ]] || return 0
+    fresh "$SLOG" && grep -q 'W3C-TEST-INFO start third peer' "$SLOG" || return 0
+    out/fakeclient "${FC_RELAY[@]}" --session "$session" "${THIRD[@]}" >"$RESULTS/fakeclient3.log" 2>&1 &
+    third_pid=$!
+    echo "ingame: third fakeclient started"
+}
+
+# The orbiter (KILL_SECOND: the second fakeclient) stops at once (SIGKILL: no LEAVE), as a player whose game froze or
+# lost its network.
 killed=""
 kill_orbiter() {
-    [[ -n $orbiter_pid && -z $killed ]] || return 0
+    local pid=$orbiter_pid
+    [[ -z $KILL_SECOND ]] || pid=$second_pid
+    [[ -n $pid && -z $killed ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO stop orbiter' "$SLOG" || return 0
     killed=1
-    kill -KILL "$orbiter_pid" 2>/dev/null || true
+    kill -KILL "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true  # reaped here: no "Killed" job line on stderr
     echo "ingame: orbiter killed (no LEAVE)"
 }
 
@@ -617,6 +651,7 @@ while ((SECONDS < deadline)); do
     [[ -n $result ]] && break
     start_orbiter
     start_second
+    start_third
     kill_orbiter
     restart_relay
     update_relay
@@ -687,6 +722,24 @@ check_snapshot() {
     [[ $(grep -c 'W3C lead from 1 to 0' "$SLOG") == 1 ]] || { echo "not exactly one 'W3C lead from 1 to 0'"; return 1; }
     ! awk '$1 == "EVENT" && $3 == 5 { found = 1 } END { exit !found }' "$RESULTS/fakeclient.log" \
         || { echo "player 1 got a QUEST from us"; return 1; }
+}
+
+# lead_handover: we are 3, the orbiter 1, the second 2, the third (joined while 2 was quiet) 1. Exactly two lead notices:
+# 1 to 2 (player 1 quit), 2 to 1 (player 2 killed, the third took its place), each after the "left the session" of the
+# old lead (the script counts the shown notices), none to 0 or 3 and none while player 2 was only quiet.
+check_lead_handover() {
+    local t
+    grep -q '^ACK 1$' "$RESULTS/fakeclient.log" || { echo "the orbiter is not player 1"; return 1; }
+    grep -q '^ACK 2$' "$RESULTS/fakeclient2.log" || { echo "the second fakeclient is not player 2"; return 1; }
+    grep -q '^ACK 1$' "$RESULTS/fakeclient3.log" 2>/dev/null || { echo "the third fakeclient is not player 1 (fakeclient3.log)"; return 1; }
+    [[ $(grep -c 'W3C lead from ' "$SLOG") == 2 ]] || { echo "not exactly two 'W3C lead from' lines"; return 1; }
+    [[ $(grep -c 'W3C lead from 1 to 2' "$SLOG") == 1 ]] || { echo "not exactly one 'W3C lead from 1 to 2'"; return 1; }
+    [[ $(grep -c 'W3C lead from 2 to 1' "$SLOG") == 1 ]] || { echo "not exactly one 'W3C lead from 2 to 1'"; return 1; }
+    ! grep -qE 'W3C lead from [0-9] to [03]' "$SLOG" || { echo "a lead line to 0 or 3"; return 1; }
+    # the order in the log: 1 left, lead 1 to 2, 2 left, lead 2 to 1 (the notice follows the departure of the old lead)
+    t=$(grep -aoE 'W3C peer left session [12]|W3C lead from [0-9] to [0-9]' "$SLOG" | tr -d '\r' | tr '\n' ',')
+    [[ $t == "W3C peer left session 1,W3C lead from 1 to 2,W3C peer left session 2,W3C lead from 2 to 1," ]] \
+        || { echo "departure and lead lines out of order: $t"; return 1; }
 }
 
 # nest_host, nest_client: the NEST for encounter 1 was refused (unknown-nest) and the nest was blown by the one from
@@ -1091,6 +1144,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: ghost_boat_land passed in the script but scriptslog.txt has not exactly one boat refused line"
     fi
     if [[ $SCENARIO == nest_fanout ]] && ! msg=$(check_nest_fanout); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == lead_handover ]] && ! msg=$(check_lead_handover); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == snapshot_* ]] && ! msg=$(check_snapshot); then

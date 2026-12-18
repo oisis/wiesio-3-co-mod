@@ -9,7 +9,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
-		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
+		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
@@ -1316,6 +1316,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead')
 	{
 		if (!W3CTestSnapshot(scenario == 'snapshot_lead'))
+			return;
+	}
+	else if (scenario == 'lead_handover')
+	{
+		if (!W3CTestLeadHandover())
 			return;
 	}
 	else if (scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul')
@@ -3485,6 +3490,103 @@ function W3CTestSnapshot(lead : bool) : bool
 	if (w3cTestTime < 3.0)  // a late duplicate would show in the log the harness reads
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));
+	return true;
+}
+
+// lead_handover (Group 53 backlog): we are player 3; the early orbiter (player 1) leads, the second fakeclient is 2, both
+// started before the game joins. (a) Player 1 quits with a LEAVE: one "lead from 1 to 2" once it is gone, never "to 0".
+// (b) Player 2 is killed (the harness, no LEAVE); while it is only quiet a third fakeclient joins as the free id 1: no
+// lead notice meanwhile, then one "lead from 2 to 1" once player 2 is gone. The harness checks the log lines and notices.
+@addMethod(CR4Player)
+function W3CTestLeadHandover() : bool
+{
+	var notices : int;
+
+	notices = theGame.w3cLeadNotices;
+	if (w3cMobTestPhase == 0)
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("not joined: status " + IntToString(W3C_Status()));
+		if (W3C_Status() != 2 || w3cTestTime < 5.0)
+			return false;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // players 1 and 2 here and player 1 leads; it quits at 40 s of its clock (--leave-at)
+	{
+		if (w3cTestTime > 30.0)
+			return W3CTestGhostFail("players 1 and 2 not both announced, or the lead is " + IntToString(W3CWorldAuthority()));
+		if (!theGame.W3CPeerKnown(1) || !theGame.W3CPeerKnown(2) || W3CWorldAuthority() != 1)
+			return false;
+		if (notices != 0)
+			return W3CTestGhostFail("a lead notice before anyone left");
+		LogChannel('W3C', "W3C-TEST-INFO both peers here at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // (a) player 1 quits: its notice first, then the lead notice, one
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("harness: player 1 did not leave");
+		if (notices > 0 && theGame.W3CPeerKnown(1))
+			return W3CTestGhostFail("the lead notice came before 'Player 1 left the session'");
+		if (notices > 1)
+			return W3CTestGhostFail(IntToString(notices) + " lead notices after player 1 left");
+		if (notices < 1)
+			return false;
+		if (W3CWorldAuthority() != 2)
+			return W3CTestGhostFail("the lead notice but the lead is " + IntToString(W3CWorldAuthority()));
+		LogChannel('W3C', "W3C-TEST-INFO handover to 2");
+		LogChannel('W3C', "W3C-TEST-INFO stop orbiter");  // the harness kills the second fakeclient (player 2)
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // (b) player 2 killed, then quiet while still announced: the third fakeclient joins
+	{
+		if (notices != 1)
+			return W3CTestGhostFail(IntToString(notices) + " lead notices while player 2 was killed or quiet");
+		if (w3cTestTime > 30.0)
+			return W3CTestGhostFail("player 2 not quiet 30 s after it was killed");
+		if (W3C_PeerSeq(2) != 0)
+			return false;
+		if (!theGame.W3CPeerKnown(2))
+			return W3CTestGhostFail("player 2 already gone when the third peer was to start");
+		LogChannel('W3C', "W3C-TEST-INFO player 2 quiet at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		LogChannel('W3C', "W3C-TEST-INFO start third peer");
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // player 2 quiet, then gone (W3CPeerGoneTime): the third peer (player 1) is here by then
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("player 2 still announced 60 s after it was quiet");
+		if (theGame.W3CPeerKnown(2))
+		{
+			if (notices != 1)
+				return W3CTestGhostFail(IntToString(notices) + " lead notices while player 2 was quiet");
+			return false;
+		}
+		if (!theGame.W3CPeerKnown(1))
+			return W3CTestGhostFail("harness: the third peer was not announced before player 2 was gone");
+		LogChannel('W3C', "W3C-TEST-INFO player 2 gone at " + FloatToStringPrec(w3cTestTime, 1) + " s");
+		w3cMobTestPhase = 5;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (notices > 2)
+		return W3CTestGhostFail(IntToString(notices) + " lead notices after player 2 was gone");
+	if (w3cTestTime > 5.0 && notices < 2)
+		return W3CTestGhostFail("no lead notice 5 s after player 2 was gone");
+	if (notices < 2 || w3cTestTime < 5.0)  // a late duplicate would show in the log the harness reads
+		return false;
+	if (W3CWorldAuthority() != 1)
+		return W3CTestGhostFail("the lead is " + IntToString(W3CWorldAuthority()) + ", expected 1");
+	LogChannel('W3C', "W3C-TEST PASS lead_handover");
 	return true;
 }
 
