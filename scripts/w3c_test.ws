@@ -3881,6 +3881,12 @@ var w3cDuelTestAimed : bool;  // duel_attack: placed in front of the puppet, the
 @addField(CR4Player)
 var w3cDuelTestBlocked : int;  // duel_attack: placements skipped, a wall or fence between us and the puppet
 
+@addField(CR4Player)
+var w3cDuelTestSlow : int;  // duel_sign_attack: 0 no slowdown HIT yet, 1 it landed (slowdown seen), 2 it ended after 3 s
+
+@addField(CR4Player)
+var w3cDuelTestSlowAt : float;  // duel_sign_attack: w3cTestTime when the slowdown HIT was seen
+
 // Our health in percent after `step` hits of duel_member's 9, 7, 5, 3 points left: 100, 90, 70, 50, 30.
 function W3CTestDuelPct(step : int) : float
 {
@@ -4422,7 +4428,9 @@ function W3CTestDuelReferee() : bool
 //   44.1 Aard: accepted, 9 left, effect 5 (stagger) on us;   44.6 Igni, 0.5 s later: refused rate
 //   50.1 Igni: accepted, 8 left, effect 2 (fire; stopped by the code after 2 s)
 //   56.1 Igni from 9 m (--orbit-to 9 at 55 s, 2 at 58 s): refused reach
-//   62 the orbiter forfeits: we win, no knock-out, the health back, no lock.
+//   68.1 Yrden: accepted, 7 left, effect 6 (slowdown);   74.1 Axii: accepted, 6 left, effect 5 (stagger)
+//   80 the orbiter forfeits: we win, no knock-out, the health back, no lock.
+// (Sign 5 is not sent: the fakeclient refuses it at start, w3c_duel_valid; shared/protocol_test.c covers the decode.)
 // The harness reads the exact lines (tools/test/ingame.sh check_duel).
 @addMethod(CR4Player)
 function W3CTestDuelSignHost() : bool
@@ -4494,13 +4502,16 @@ function W3CTestDuelSignHost() : bool
 }
 
 // The sign casts of duel_sign_attack: steps 0 the real Igni, then simulated: 1 Aard, 2 Aard alternate (sphere, the puppet
-// behind us), 3 Igni, 4 Igni from 8 m (misses). The distance to the puppet we are placed at.
+// behind us), 3 Igni, 4 Igni from 8 m (misses), 5 Yrden from 2 m (no cone: the puppet beside or behind us), 6 Yrden from
+// 4 m (beyond the trap's range: misses), 7 Axii from 4 m facing, 8 Quen (claims nothing). The distance to the puppet we are placed at.
 function W3CTestDuelSignDist(step : int) : float
 {
-	if (step == 1)
+	if (step == 1 || step == 6 || step == 7)
 		return 4.0;
 	if (step == 4)
 		return 8.0;
+	if (step == 5)
+		return 2.0;
 	return 3.0;
 }
 
@@ -4521,18 +4532,27 @@ function W3CTestDuelCastSign(step : int) : void
 		GetWitcherPlayer().OnSignCastPerformed(ST_Aard, false);
 	else if (step == 2)
 		GetWitcherPlayer().OnSignCastPerformed(ST_Aard, true);
+	else if (step == 5 || step == 6)
+		GetWitcherPlayer().OnSignCastPerformed(ST_Yrden, false);
+	else if (step == 7)
+		GetWitcherPlayer().OnSignCastPerformed(ST_Axii, false);
+	else if (step == 8)
+		GetWitcherPlayer().OnSignCastPerformed(ST_Quen, false);
 	else
 		GetWitcherPlayer().OnSignCastPerformed(ST_Igni, false);
 	if (step == 3)  // the fallback throw's second call of the same cast (docs/re 4.3c): no second claim
 		GetWitcherPlayer().OnSignCastPerformed(ST_Igni, false);
 }
 
-// duel_sign_attack: the orbiter is the host (player 1, EARLY), as in duel_attack: 80 s its start, 120 and 126 a HIT of 9 and
-// 8 points left with the effects 5 and 2 (stagger, fire), 140 the end (no winner, `distance`). From the start we cast, each
-// 0.5 s after a teleport along our own heading to a distance from its puppet: 0 one real Igni at 3 m (it may not reach
-// OnSignCastPerformed; INFO real igni: claimed, missed or none), then simulated 1 Aard at 4 m, 2 Aard alternate at 3 m
-// beside or behind us, 3 Igni at 3 m, 4 Igni at 8 m (missed reach). The harness compares the claims we sent with what
-// the orbiter received, and reads the miss and the two effects in the log.
+// duel_sign_attack: the orbiter is the host (player 1, EARLY), as in duel_attack: 80 s its start, 120, 126 and 160 a HIT of
+// 9, 8 and 7 points left with the effects 5, 2 and 6 (stagger, fire, slowdown), 190 the end (no winner, `distance`). From
+// the start we cast, each 0.5 s after a teleport along our own heading to a distance from its puppet: 0 one real Igni at
+// 3 m (it may not reach OnSignCastPerformed; INFO real igni: claimed, missed or none), then simulated 1 Aard at 4 m,
+// 2 Aard alternate at 3 m beside or behind us, 3 Igni at 3 m, 4 Igni at 8 m (missed reach), 5 Yrden at 2 m beside or
+// behind us (claim sign 3), 6 Yrden at 4 m (beyond the 2.70 m range: no claim), 7 Axii at 4 m (claim sign 4), 8 Quen (no
+// claim). The harness compares the claims we sent with what the orbiter received, and reads the miss and the three
+// effects in the log. W3CTestDuelSlowCheck, from any step, sees the slowdown HIT (the vitality falls to 70 %): the
+// slowdown buff is on at once, off 3 s later (it lasts 2 s), the vitality is the HIT's 70 % in both.
 // duel_sign_attack: the engine seconds since a duel effect of the stagger group (W3CMobEffectGroup 1) landed on us.
 @addMethod(CR4Game)
 function W3CTestDuelStaggerAge() : float
@@ -4543,6 +4563,35 @@ function W3CTestDuelStaggerAge() : float
 		return 1000.0;
 	now = GetEngineTimeAsSeconds();
 	return now - w3cDuelEffectAt[1];
+}
+
+// The HIT with effect 6 is the third of the run (70 % left). Returns a failure text, "" while all is as expected.
+@addMethod(CR4Player)
+function W3CTestDuelSlowCheck() : string
+{
+	var health : float;
+
+	health = GetStat(BCS_Vitality) / GetStatMax(BCS_Vitality);
+	if (w3cDuelTestSlow == 0 && health < 0.75)
+	{
+		if (AbsF(health - 0.7) > 0.03)
+			return "health " + FloatToStringPrec(health * 100.0, 1) + " % after the slowdown HIT, expected 70";
+		if (!HasBuff(EET_SlowdownFrost))
+			return "no slowdown buff right after the HIT with effect 6";
+		LogChannel('W3C', "W3C-TEST-INFO slowdown on, health " + FloatToStringPrec(health * 100.0, 1));
+		w3cDuelTestSlow = 1;
+		w3cDuelTestSlowAt = w3cTestTime;
+	}
+	else if (w3cDuelTestSlow == 1 && w3cTestTime - w3cDuelTestSlowAt >= 3.0)
+	{
+		if (HasBuff(EET_SlowdownFrost))
+			return "the slowdown buff is still on 3 s after the HIT";
+		if (AbsF(health - 0.7) > 0.03)
+			return "health " + FloatToStringPrec(health * 100.0, 1) + " % 3 s after the slowdown HIT, expected 70";
+		LogChannel('W3C', "W3C-TEST-INFO slowdown off, health " + FloatToStringPrec(health * 100.0, 1));
+		w3cDuelTestSlow = 2;
+	}
+	return "";
 }
 
 @addMethod(CR4Player)
@@ -4571,8 +4620,15 @@ function W3CTestDuelSignAttack() : bool
 			w3cDuelTestBlocked = 0;
 			w3cDuelTestAimed = false;
 			w3cDuelTestMissed = 0;
+			w3cDuelTestSlow = 0;
 		}
 		return false;
+	}
+	if (w3cMobTestPhase >= 2 && w3cMobTestPhase <= 5)
+	{
+		msg = W3CTestDuelSlowCheck();
+		if (msg != "")
+			return W3CTestGhostFail(msg);
 	}
 	if (w3cMobTestPhase == 2 || w3cMobTestPhase == 4)  // a step: placed, then cast 0.5 s later
 	{
@@ -4594,7 +4650,7 @@ function W3CTestDuelSignAttack() : bool
 			w3cDuelTestAct = w3cActionSeq;
 			W3CTestDuelCastSign(step);
 			w3cMobTestNext = w3cTestTime + 1.5;
-			if (step >= 1 && step <= 3 && theGame.w3cDuelRefused != w3cDuelTestSeq)  // the orbiting puppet moved out: again
+			if (((step >= 1 && step <= 3) || step == 5 || step == 7) && theGame.w3cDuelRefused != w3cDuelTestSeq)  // the orbiting puppet moved out: again
 			{
 				w3cDuelTestMissed += 1;
 				if (w3cDuelTestMissed > 5)
@@ -4607,7 +4663,7 @@ function W3CTestDuelSignAttack() : bool
 				w3cMobTestPhase = 3;
 				w3cMobTestNext = w3cTestTime + 2.5;
 			}
-			else if (step == 4)
+			else if (step == 8)
 				w3cMobTestPhase = 5;
 			return false;
 		}
@@ -4616,12 +4672,13 @@ function W3CTestDuelSignAttack() : bool
 			return W3CTestGhostFail("the host's puppet is gone");
 		pp = puppet.GetWorldPosition();
 		// The player keeps its heading (a teleport with a new rotation missed by 32-38 degrees of facing). Steps 0, 1 and 3
-		// stand on the heading line in front of the puppet; the Aard sphere (2) stands beside or before it (facing is not
-		// checked), the 8 m miss (4) anywhere around it (reach is checked first). A wall: the next side on the next try.
+		// stand on the heading line in front of the puppet (so do 7 and 8); the Aard sphere (2) and the Yrden (5) stand beside
+		// or before it (facing is not checked), the misses (4, 6) anywhere around it (reach is checked first). A wall: the next
+		// side on the next try.
 		dir = VecFromHeading(GetHeading());
 		side = Vector(0.0 - dir.Y, dir.X, 0.0);
 		turn = w3cDuelTestBlocked % 4;
-		if (step == 2)
+		if (step == 2 || step == 5)
 		{
 			if (turn == 0 || turn == 3)
 				dir = side;
@@ -4630,7 +4687,7 @@ function W3CTestDuelSignAttack() : bool
 			else
 				dir = dir * -1.0;
 		}
-		else if (step == 4)
+		else if (step == 4 || step == 6)
 		{
 			if (turn == 1)
 				dir = dir * -1.0;
@@ -4689,6 +4746,8 @@ function W3CTestDuelSignAttack() : bool
 		return W3CTestGhostFail(msg);
 	if (AbsF(GetStat(BCS_Vitality) - GetStatMax(BCS_Vitality) * 0.6) > GetStatMax(BCS_Vitality) * 0.03)
 		return W3CTestGhostFail("health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the 60 % of the start");
+	if (w3cDuelTestSlow != 2)
+		return W3CTestGhostFail("the slowdown HIT was not seen and ended (state " + IntToString(w3cDuelTestSlow) + ")");
 	if (IsEffectActive('critical_burning'))  // the Igni hit's fire stops after 2 s and with the duel
 		return W3CTestGhostFail("the fire of the Igni hit still shows");
 	LogChannel('W3C', "W3C-TEST PASS duel_sign_attack");

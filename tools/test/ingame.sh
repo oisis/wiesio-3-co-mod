@@ -219,16 +219,18 @@ case $SCENARIO in
     # counter n & 255) challenges at 12 s (the script accepts); claims 0.1 s after the action, arg 3 = counter | sign * 256:
     # 40.1 a sword claim (160) for a sign action (no-swing), 44.1 Aard (176 + 256: accepted, effect 5), 45.05 Igni (180 + 512:
     # rate: 0.95 s of wall time, 0.57 to 0.95 s of engine time, past the 0.5 s hit gap and inside the 1 s sign gap), 50.1 Igni (200 + 512: accepted, effect 2), 56.1 Igni (224 + 512) from 9 m (--orbit-to 9 at 55 s, 2 at 58 s: reach);
-    # 62 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
+    # 68.1 Yrden (16 + 768: accepted, effect 6), 74.1 Axii (40 + 1024: accepted, effect 5; sign 5 is not sent, the fakeclient
+    # refuses it at start); 80 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
     duel_sign_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 2 --attack-every 0.25
         --orbit-to 9 55 --orbit-to 2 58
         --duel-at 12 1 1 0 --duel-at 40.1 6 1 160 --duel-at 44.1 6 1 432 --duel-at 45.05 6 1 692 --duel-at 50.1 6 1 712
-        --duel-at 56.1 6 1 736 --duel-at 62 5 1 0 --seconds 400) ;;
+        --duel-at 56.1 6 1 736 --duel-at 68.1 6 1 784 --duel-at 74.1 6 1 1064 --duel-at 80 5 1 0 --seconds 400) ;;
     # T189: the orbiter is the host (player 1); we challenge it, it starts at 80 s; we cast an Igni (a real one, then simulated
-    # casts: Aard, Aard alternate, Igni, Igni from 8 m); it answers with HITs leaving 9 and 8 points with the effects 5 and 2
-    # (9 + 5 * 256, 8 + 2 * 256) at 120 and 126 s and ends the duel at 140 s (reason distance)
+    # casts: Aard, Aard alternate, Igni, Igni from 8 m, Yrden from 2 m, Yrden from 4 m (no claim), Axii from 4 m, Quen (no
+    # claim)); it answers with HITs leaving 9, 8 and 7 points with the effects 5, 2 and 6 (9 + 5 * 256, 8 + 2 * 256,
+    # 7 + 6 * 256) at 120, 126 and 160 s and ends the duel at 190 s (reason distance)
     duel_sign_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
-        --duel-at 80 3 1 0 --duel-at 120 7 1 1289 --duel-at 126 7 1 520 --duel-at 140 4 0 5 --seconds 86400) ;;
+        --duel-at 80 3 1 0 --duel-at 120 7 1 1289 --duel-at 126 7 1 520 --duel-at 160 7 1 1543 --duel-at 190 4 0 5 --seconds 86400) ;;
     # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
     # answers GOT for id 1 (100) at 20 s of its clock, never for id 2 (200), and leaves at 45 s: the 200 come back 30 s of engine time later
     gold_give) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 20 2 1 100 --leave-at 45
@@ -941,11 +943,11 @@ check_duel() {
         ev=$(duel_log 'W3C duel claim from 2 refused [a-z-]+, [0-9]+ refused' 7 8)
         [[ $ev == "no-swing:1;rate:2;reach:3;" ]] || { echo "the refused claims are $ev, expected no-swing:1;rate:2;reach:3;"; return 1; }
         ev=$(duel_log 'W3C duel claim from 2 on 1 swing [0-9]+ accepted, [0-9]+ left sign [0-9]' 9 11 14)
-        [[ $ev == "176:9:1;200:8:2;" ]] || { echo "the accepted sign hits are $ev, expected 176:9:1; (Aard) 200:8:2; (Igni)"; return 1; }
+        [[ $ev == "176:9:1;200:8:2;16:7:3;40:6:4;" ]] || { echo "the accepted sign hits are $ev, expected 176:9:1; (Aard) 200:8:2; (Igni) 16:7:3; (Yrden) 40:6:4; (Axii)"; return 1; }
         ev=$(duel_log 'W3C duel hit from 2, [0-9]+ left' 6)
-        [[ $ev == "9;8;" ]] || { echo "our health was set by hits $ev, expected 9 and 8 points left"; return 1; }
+        [[ $ev == "9;8;7;6;" ]] || { echo "our health was set by hits $ev, expected 9, 8, 7 and 6 points left"; return 1; }
         ev=$(grep -oE 'W3C duel effect [0-9]+ [a-z]+' "$SLOG" | awk '{ printf "%s:%s;", $4, $5 }')
-        [[ $ev == "5:applied;2:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;"; return 1; }
+        [[ $ev == "5:applied;2:applied;6:applied;5:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;6:applied;5:applied;"; return 1; }
         grep -qE 'W3C duel host end 2 vs 1 winner 1 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "the host did not end the duel by player 2's forfeit, won by 1"; return 1; }
         grep -qE 'W3C duel end 1 vs 2 winner 1 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "our own end is not logged"; return 1; }
         ! grep -q 'W3C duel knockout' "$SLOG" || { echo "a knock-out in a duel we won"; return 1; }
@@ -957,15 +959,17 @@ check_duel() {
         grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
         ! grep -q 'W3C duel claim send failed' "$SLOG" || { echo "a claim could not be sent"; return 1; }
         local signs sent got
-        signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [12]' "$SLOG" | awk '{ printf "%s ", $10 }')
-        # the real Igni may claim or not (W3C-TEST-INFO real igni); the simulated casts: Aard, Aard alternate, Igni
-        [[ $signs == "1 1 2 " || $signs == "2 1 1 2 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected 1 1 2 (after a real Igni 2 1 1 2)"; return 1; }
-        sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [12]' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
+        signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]' "$SLOG" | awk '{ printf "%s ", $10 }')
+        # the real Igni may claim or not (W3C-TEST-INFO real igni); the simulated casts: Aard, Aard alternate, Igni, (Igni from
+        # 8 m: none), Yrden, (Yrden from 4 m: none), Axii, (Quen: none)
+        [[ $signs == "1 1 2 3 4 " || $signs == "2 1 1 2 3 4 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected 1 1 2 3 4 (after a real Igni 2 1 1 2 3 4)"; return 1; }
+        sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [0-9]' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
         got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
         [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }
         grep -qE 'W3C duel sign [0-9]+ missed reach: dist [78]\.' "$SLOG" || { echo "no miss of the Igni from 8 m (missed reach)"; return 1; }
         ev=$(grep -oE 'W3C duel effect [0-9]+ [a-z]+' "$SLOG" | awk '{ printf "%s:%s;", $4, $5 }')
-        [[ $ev == "5:applied;2:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;"; return 1; }
+        [[ $ev == "5:applied;2:applied;6:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;6:applied;"; return 1; }
+        [[ $(grep -oE 'W3C-TEST-INFO slowdown (on|off), health' "$SLOG" | awk '{ printf "%s", $3 }') == "on,off," ]] || { echo "the slowdown of the effect 6 HIT was not logged on and then off"; return 1; }
         grep -q 'W3C-TEST-INFO real igni: ' "$SLOG" || { echo "the script did not say what the real Igni did"; return 1; }
         ;;
     duel_referee)

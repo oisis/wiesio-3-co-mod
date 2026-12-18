@@ -197,10 +197,11 @@ with cooldowns per effect. They come after signs are played on two machines, on 
 - Signs (section 8). Unit: the packing of op 6 and op 7, good and bad (a sign or an effect out of range, bits above,
   the sword's values unchanged). Game, with scripted casts (one real Igni per run, then direct `OnSignCastPerformed`
   calls, `docs/re/witcherscript-api.md` section 4.3c):
-  - `duel_sign_host`: the game is the host and the victim. The fakeclient claims sign hits (Aard, Igni) after its
-    sign actions: accepted ones with op 7 carrying the effect, a claim with no sign action of the same kind
-    (`no-swing`), a second sign hit within 1 s (`rate`), `reach`; the game applies the stagger and the fire effect.
-  - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts; its claims carry the sign
+  - `duel_sign_host`: the game is the host and the victim. The fakeclient claims sign hits (Aard, Igni, Yrden, Axii) after its
+    sign actions: accepted ones with the effect (stagger, fire, slowdown, stagger), a claim with no sign action of the same kind
+    (`no-swing`), a second sign hit within 1 s (`rate`), `reach`; the game applies the stagger, fire and slowdown effects.
+  - `duel_sign_attack`: the game attacks the fakeclient host's puppet with scripted casts (Aard, Igni, Yrden from 2 m, Axii; Yrden from 4 m and Quen claim nothing) and a HIT with
+    the slowdown effect (buff on, off after 3 s); its claims carry the sign
     in bits 8.. and one counter value per cast, the second fallback call for the same cast sends nothing.
 - Owner's final acceptance on two machines: D11, a duel from challenge to knock-out, each side once as the host.
 
