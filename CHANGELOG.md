@@ -3,8 +3,9 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.17.1
 
+- Every player and the relay need 0.17.1: the relay refuses 0.17.0. The public relay `w3pvp.oisis.pl` runs 0.17.1.
 - Relay: room for 1024 players (was 256), and `--max-members N` to set a smaller table. Filling it now takes 128
   addresses, not 32. The public relay keeps its own cap of 256 (all players reach it through one proxy address).
 - Windows: an oversized datagram or an ICMP "unreachable" no longer pauses the plugin's network thread for 10 ms each,
