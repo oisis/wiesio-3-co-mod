@@ -12,7 +12,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
-		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
 }
 
 @addField(CR4Game)
@@ -1380,12 +1380,22 @@ timer function W3CTestTick(dt : float, id : int) : void
 	}
 	else if (scenario == 'duel_sign_host')
 	{
-		if (!W3CTestDuelSignHost())
+		if (!W3CTestDuelSignHost(6, 3))
+			return;
+	}
+	else if (scenario == 'duel_bomb_host')
+	{
+		if (!W3CTestDuelSignHost(6, 1))
 			return;
 	}
 	else if (scenario == 'duel_sign_attack')
 	{
 		if (!W3CTestDuelSignAttack())
+			return;
+	}
+	else if (scenario == 'duel_bomb_attack')
+	{
+		if (!W3CTestDuelBombAttack())
 			return;
 	}
 	else if (scenario == 'gold_give')
@@ -4430,10 +4440,10 @@ function W3CTestDuelReferee() : bool
 //   56.1 Igni from 9 m (--orbit-to 9 at 55 s, 2 at 58 s): refused reach
 //   68.1 Yrden: accepted, 7 left, effect 6 (slowdown);   74.1 Axii: accepted, 6 left, effect 5 (stagger)
 //   80 the orbiter forfeits: we win, no knock-out, the health back, no lock.
-// (No bomb sign (5..10) is sent here; shared/protocol_test.c covers the decode.)
-// The harness reads the exact lines (tools/test/ingame.sh check_duel).
+// duel_bomb_host runs the same function (points 6, one refusal): a kind 3 action every 0.25 s per --attack 0, claims in
+// tools/test/ingame.sh. The harness reads the exact lines (tools/test/ingame.sh check_duel).
 @addMethod(CR4Player)
-function W3CTestDuelSignHost() : bool
+function W3CTestDuelSignHost(points : int, refused : int) : bool
 {
 	var challenger : bool;
 	var left : string;
@@ -4474,16 +4484,16 @@ function W3CTestDuelSignHost() : bool
 	}
 	if (w3cMobTestPhase == 3)  // the duel runs until the forfeit; 6 points left were seen (the fourth sign hit)
 	{
-		if (theGame.W3CDuelPointsOf(1) == 6)
-			w3cDuelTestStep = 6;
+		if (theGame.W3CDuelPointsOf(1) == points)
+			w3cDuelTestStep = points;
 		if (theGame.W3CDuelOpponent() == 2)
 		{
 			if (w3cTestTime > 200.0)
 				return W3CTestGhostFail("the duel is still on 200 s after its start, points left " + IntToString(theGame.W3CDuelPointsOf(1)));
 			return false;
 		}
-		if (w3cDuelTestStep != 6)
-			return W3CTestGhostFail("the duel ended without our having 6 points left (four sign hits)");
+		if (w3cDuelTestStep != points)
+			return W3CTestGhostFail("the duel ended without our having " + IntToString(points) + " points left (four accepted hits)");
 		w3cMobTestPhase = 4;
 		w3cTestTime = 0.0;
 		return false;
@@ -4495,9 +4505,12 @@ function W3CTestDuelSignHost() : bool
 	left = W3CTestDuelLeft(2);
 	if (left != "")
 		return W3CTestGhostFail(left);
-	if (theGame.w3cDuelRefused != 3)
-		return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals, expected 3 (no-swing, rate, reach)");
-	LogChannel('W3C', "W3C-TEST PASS duel_sign_host");
+	if (theGame.w3cDuelRefused != refused)
+		return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals, expected " + IntToString(refused));
+	if (refused == 1)
+		LogChannel('W3C', "W3C-TEST PASS duel_bomb_host");
+	else
+		LogChannel('W3C', "W3C-TEST PASS duel_sign_host");
 	return true;
 }
 
@@ -4751,6 +4764,135 @@ function W3CTestDuelSignAttack() : bool
 	if (IsEffectActive('critical_burning'))  // the Igni hit's fire stops after 2 s and with the duel
 		return W3CTestGhostFail("the fire of the Igni hit still shows");
 	LogChannel('W3C', "W3C-TEST PASS duel_sign_attack");
+	return true;
+}
+
+// duel_bomb_attack: the orbiter is the host (player 1, EARLY): 80 s its start, 140 the end (no winner). From the start we
+// throw, the spike's way (docs/re 4.3e): 6 m from its puppet along our own heading, 0.5 s to settle, equip and select the
+// bomb, press, release 0.7 s later, the verdict 4.5 s after the release. Step 0 a Grapeshot, thrown again until its blast
+// claimed (pending taken; a miss is a refusal; at most 6 throws), step 1 a Dancing Star, once (the puppet orbits: it may
+// miss). INFO bomb <step> <claimed|missed|none>. The harness reads the claims and the orbiter's EVENTs.
+@addMethod(CR4Player)
+function W3CTestDuelBombAttack() : bool
+{
+	var started : int;
+	var step : int;
+	var ids : array<SItemUniqueId>;
+	var puppet : CNewNPC;
+	var pp : Vector;
+	var mp : Vector;
+	var verdict : string;
+	var msg : string;
+
+	if (w3cMobTestPhase < 2)
+	{
+		started = W3CTestDuelGuest();
+		if (started == 2)
+			return true;
+		if (started == 1)
+		{
+			w3cMobTestNext = 2.0;
+			w3cMobTestTries = 0;
+			w3cDuelTestBlocked = 0;
+			w3cDuelTestMissed = 0;
+		}
+		return false;
+	}
+	step = w3cMobTestTries;
+	if (w3cMobTestPhase >= 2 && w3cMobTestPhase <= 5)
+	{
+		if (theGame.W3CDuelOpponent() != 1)
+			return W3CTestGhostFail("the duel ended in step " + IntToString(step));
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+	}
+	if (w3cMobTestPhase == 2)  // placed
+	{
+		puppet = W3CDuelPuppet(1);
+		if (!puppet)
+			return W3CTestGhostFail("the host's puppet is gone");
+		pp = puppet.GetWorldPosition();
+		mp = pp - VecFromHeading(GetHeading()) * 6.0;
+		if (!W3CMobLineClear(mp, pp))  // a wall or fence between: wait for the orbiting puppet to come clear
+		{
+			w3cDuelTestBlocked += 1;
+			if (w3cDuelTestBlocked > 20)
+				return W3CTestGhostFail("no clear line to the puppet in 20 s");
+			w3cMobTestNext = w3cTestTime + 1.0;
+			return false;
+		}
+		TeleportWithRotation(mp, GetWorldRotation());
+		w3cDuelTestBlocked = 0;
+		w3cMobTestNext = w3cTestTime + 0.5;
+		w3cMobTestPhase = 3;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // equip, select, press
+	{
+		ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
+		if (step == 0)
+			ids = GetInventory().AddAnItem('Grapeshot 1', 1);
+		else
+			ids = GetInventory().AddAnItem('Dancing Star 1', 1);
+		GetWitcherPlayer().EquipItem(ids[0], EES_Petard1);
+		GetWitcherPlayer().SelectQuickslotItem(EES_Petard1);
+		w3cDuelTestSeq = theGame.w3cDuelRefused;
+		w3cDuelTestAct = w3cActionSeq;
+		SetupCombatAction(EBAT_ItemUse, BS_Pressed);
+		w3cMobTestNext = w3cTestTime + 0.7;
+		w3cMobTestPhase = 4;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // release
+	{
+		SetupCombatAction(EBAT_ItemUse, BS_Released);
+		w3cMobTestNext = w3cTestTime + 4.5;
+		w3cMobTestPhase = 5;
+		return false;
+	}
+	if (w3cMobTestPhase == 5)  // the verdict
+	{
+		if (w3cActionSeq == w3cDuelTestAct)  // never thrown
+			verdict = "none";
+		else if (theGame.w3cDuelRefused != w3cDuelTestSeq)  // a blast that missed is a refusal
+			verdict = "missed";
+		else
+			verdict = "claimed";  // the pending is not read: the second BombThrowRelease call renews it after the claim
+		LogChannel('W3C', "W3C-TEST-INFO bomb " + IntToString(step) + " " + verdict);
+		w3cMobTestNext = w3cTestTime + 0.5;
+		w3cMobTestPhase = 2;
+		if (step == 0 && verdict != "claimed")
+		{
+			w3cDuelTestMissed += 1;
+			if (w3cDuelTestMissed > 5)
+				return W3CTestGhostFail("the Grapeshot did not claim in 6 throws");
+			return false;
+		}
+		w3cMobTestTries += 1;
+		if (step == 1)
+			w3cMobTestPhase = 6;
+		return false;
+	}
+	if (w3cMobTestPhase == 6)  // the host's end
+	{
+		if (theGame.W3CDuelOpponent() == 1)
+		{
+			if (w3cTestTime > 200.0)
+				return W3CTestGhostFail("the host's end did not come in 200 s");
+			return false;
+		}
+		w3cMobTestPhase = 7;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 1.0)  // the puppet's attitude changes a frame later
+		return false;
+	if (w3cDown || !IsAlive())
+		return W3CTestGhostFail("knocked out by an end without a winner");
+	msg = W3CTestDuelLeft(1);
+	if (msg != "")
+		return W3CTestGhostFail(msg);
+	LogChannel('W3C', "W3C-TEST PASS duel_bomb_attack");
 	return true;
 }
 
