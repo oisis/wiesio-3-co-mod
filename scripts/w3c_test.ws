@@ -4430,7 +4430,7 @@ function W3CTestDuelReferee() : bool
 //   56.1 Igni from 9 m (--orbit-to 9 at 55 s, 2 at 58 s): refused reach
 //   68.1 Yrden: accepted, 7 left, effect 6 (slowdown);   74.1 Axii: accepted, 6 left, effect 5 (stagger)
 //   80 the orbiter forfeits: we win, no knock-out, the health back, no lock.
-// (Sign 5 is not sent: the fakeclient refuses it at start, w3c_duel_valid; shared/protocol_test.c covers the decode.)
+// (No bomb sign (5..10) is sent here; shared/protocol_test.c covers the decode.)
 // The harness reads the exact lines (tools/test/ingame.sh check_duel).
 @addMethod(CR4Player)
 function W3CTestDuelSignHost() : bool

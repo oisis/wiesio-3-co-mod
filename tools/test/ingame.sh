@@ -219,8 +219,8 @@ case $SCENARIO in
     # counter n & 255) challenges at 12 s (the script accepts); claims 0.1 s after the action, arg 3 = counter | sign * 256:
     # 40.1 a sword claim (160) for a sign action (no-swing), 44.1 Aard (176 + 256: accepted, effect 5), 45.05 Igni (180 + 512:
     # rate: 0.95 s of wall time, 0.57 to 0.95 s of engine time, past the 0.5 s hit gap and inside the 1 s sign gap), 50.1 Igni (200 + 512: accepted, effect 2), 56.1 Igni (224 + 512) from 9 m (--orbit-to 9 at 55 s, 2 at 58 s: reach);
-    # 68.1 Yrden (16 + 768: accepted, effect 6), 74.1 Axii (40 + 1024: accepted, effect 5; sign 5 is not sent, the fakeclient
-    # refuses it at start); 80 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
+    # 68.1 Yrden (16 + 768: accepted, effect 6), 74.1 Axii (40 + 1024: accepted, effect 5; no bomb sign is sent here);
+    # 80 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
     duel_sign_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 2 --attack-every 0.25
         --orbit-to 9 55 --orbit-to 2 58
         --duel-at 12 1 1 0 --duel-at 40.1 6 1 160 --duel-at 44.1 6 1 432 --duel-at 45.05 6 1 692 --duel-at 50.1 6 1 712
