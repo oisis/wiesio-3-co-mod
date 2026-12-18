@@ -3,6 +3,13 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Giving gold (in development): turn on **Give gold** on the Co-op options page to give the amount chosen in **Gold
+  amount** (10 to 5000 crowns) to the nearest player within 10 m. Until that player's game confirms it, your game does
+  not save; if the player leaves the session the gold comes back after 30 s. The protocol changes (23): every player and
+  the relay need the next version.
+
 ## 0.13.0
 
 - Every player and the relay need 0.13.0: the relay refuses 0.12.1. The public relay `w3pvp.oisis.pl` runs 0.13.0.
