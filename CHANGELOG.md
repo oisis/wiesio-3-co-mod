@@ -3,12 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.15.0
 
+- Every player and the relay need 0.15.0: the relay refuses 0.14.0. The public relay `w3pvp.oisis.pl` runs 0.15.0.
 - A player who quits is now seen as gone even when the relay's notice of it is lost: the relay's answer to the
   once-a-second check lists the session's players. Before, a lost notice kept a gift to that player waiting
-  (and the giver unable to save) until the giver left the session. The protocol changes (24):
-  every player and the relay need the next version.
+  (and the giver unable to save) until the giver left the session (protocol 24).
 
 ## 0.14.0
 
