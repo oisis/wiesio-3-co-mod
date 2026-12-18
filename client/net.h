@@ -36,7 +36,7 @@ int net_join_world(int i);
 /* Voice (client/voice.c, docs/tickets/m9-voice.md). net_voice_take pops the oldest received VOICE of player id into frame
  * (1, or 0 for none) and always fills peer: alive, the counter that changes whenever the slot's membership changes
  * (session_voice_member_changes) and, when alive, the position and area of its last STATE. net_voice_self: our own last
- * state from the scripts (fresh: written within 500 ms). net_voice_send queues an Opus frame (1..W3C_VOICE_OPUS_MAX bytes)
+ * state from the scripts (age_ms: since it was written, UINT32_MAX when never). net_voice_send queues an Opus frame (1..W3C_VOICE_OPUS_MAX bytes)
  * for the network thread, which seals and sends it as a VOICE: 1 queued, 0 when not joined (nothing is kept). Any thread. */
 struct net_voice_peer {
     int alive;
@@ -44,7 +44,7 @@ struct net_voice_peer {
     float x, y, z;
 };
 struct net_voice_self {
-    int fresh;
+    uint32_t age_ms;
     uint32_t area;
     float x, y, z, yaw;
 };

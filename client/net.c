@@ -813,7 +813,8 @@ int net_voice_take(int id, struct w3c_voice_frame *frame, struct net_voice_peer 
 void net_voice_self(struct net_voice_self *self)
 {
     AcquireSRWLockShared(&lock);
-    self->fresh = local_state.updated_ms != 0 && GetTickCount64() - local_state.updated_ms < STATE_MAX_AGE_MS;
+    uint64_t age = local_state.updated_ms != 0 ? GetTickCount64() - local_state.updated_ms : UINT32_MAX;
+    self->age_ms = age > UINT32_MAX ? UINT32_MAX : (uint32_t)age;
     self->x = local_state.x;
     self->y = local_state.y;
     self->z = local_state.z;

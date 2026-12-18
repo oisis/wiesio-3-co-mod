@@ -479,9 +479,9 @@ Voice is off by default: nothing records and nothing is sent until you turn it o
    area. Their voice is panned left or right by where they stand relative to your camera.
 
 Push-to-talk and open mic record only while the game window has focus and you are in the game, not in a menu or a
-loading screen; the last 200 ms after you release the key (or open a menu) are still sent, so a word is not cut off.
-Turning **Voice** off on the options page takes effect when the menu closes, but nothing is sent while the menu is
-open. Loopback records even without focus, and sends nothing. On Windows, a denied microphone access ("Let desktop apps
+loading screen; the last 200 ms after you release the key are still sent, so a word is not cut off. Opening a menu
+or switching away from the game stops recording at once, and open mic starts again about a second after the menu
+closes, so a **Voice** change made in the menu applies first. Loopback records even without focus, and sends nothing. On Windows, a denied microphone access ("Let desktop apps
 access your microphone" under Privacy settings) leaves you silent; the plugin log then has `voice: mic unavailable`.
 
 Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like

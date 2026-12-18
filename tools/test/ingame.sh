@@ -1203,13 +1203,13 @@ check_voice() {
     local plog="$BIN/witcher3-coop.log" fc="$RESULTS/fakeclient.log" own
     grep -q 'voice: started' "$plog" || { echo "no 'voice: started' ($(grep -m1 'voice: NOT started' "$plog"))"; return 1; }
     own=$(awk '$1 == "ACK" {print $2; exit}' "$fc")
-    awk '/voice: p=[0-9]+ frames=/ {
+    awk '/voice: p=[0-9]+ frames=[0-9]+ played=/ {
             for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
-            if (v["frames"] > 0 && v["dist"] < 5 && v["gain"] >= 0.9) near = 1
-            if (v["frames"] > 0 && v["dist"] > 15 && v["dist"] < 25 && v["gain"] > 0 && v["gain"] < 0.9) mid = 1
+            if (v["frames"] > 0 && v["played"] > 0 && v["dist"] < 5 && v["gain"] >= 0.9) near = 1
+            if (v["frames"] > 0 && v["played"] > 0 && v["dist"] > 15 && v["dist"] < 25 && v["gain"] > 0 && v["gain"] < 0.9) mid = 1
             if (v["frames"] > 0 && v["dist"] > 50 && v["gain"] == 0) far = 1
         }
-        END { if (!near) print "no frames at full gain within 5 m"; if (!mid) print "no frames at 0 < gain < 0.9 near 20 m"
+        END { if (!near) print "no played frames at full gain within 5 m"; if (!mid) print "no played frames at 0 < gain < 0.9 near 20 m"
               if (!far) print "no frames at gain 0 near 60 m"; exit !(near && mid && far) }' "$plog" || return 1
     [[ $(awk -v own="$own" '$1 == "VOICE" && $2 != own' "$fc" | wc -l) -ge 25 ]] ||
         { echo "the orbiter received fewer than 25 VOICE from the game (fakeclient.log; the game window not in front?)"; return 1; }

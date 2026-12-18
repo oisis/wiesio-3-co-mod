@@ -780,6 +780,7 @@ int main(int argc, char **argv)
     long hits_sent = 0;
     int64_t next_hit = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
+    const int64_t voice_start = start; /* start is reset at the first STATE of an orbit centre; the voice schedule must not jump */
     int64_t next_voice = start, next_open = start, open_end = open_until < 0 ? INT64_MAX : start + (int64_t)(open_until * 1000);
     while (now_ms() < end) {
         if (open_area >= 0 && now_ms() >= next_open && now_ms() < open_end) {
@@ -798,7 +799,7 @@ int main(int argc, char **argv)
             v.voice.len = (uint16_t)(voice_flood ? 1 : encode_tone(voice_hz, v.voice.data));
             if (!v.voice.len)
                 return 1;
-            next_voice = start + (int64_t)voices * 1000 / (voice_flood ? voice_flood : 1000 / W3C_VOICE_FRAME_MS);
+            next_voice = voice_start + (int64_t)voices * 1000 / (voice_flood ? voice_flood : 1000 / W3C_VOICE_FRAME_MS);
             send_sealed(&v);
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {

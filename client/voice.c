@@ -24,7 +24,10 @@
 #define MAX_MS 400
 #define PREBUFFER_MS 120
 #define LOOP_MS 10
-#define TAIL_MS 200                              /* the microphone stays on this long after the key is released */
+#define TAIL_MS 200                              /* the microphone stays on this long after the push-to-talk key is released */
+#define PLAY_FRESH_MS 500                        /* our state older than this: playback gain 0 */
+#define CAP_FRESH_MS 250                         /* capture needs a younger state ... */
+#define CAP_STABLE_MS 1200                       /* ... that has been fresh this long (the options menu timer, 1 s, has applied the mode) */
 #define RETRY_MS 2000                            /* between failed microphone opens */
 #define LOG_MS 1000
 #define DEAD_MS 1000                             /* an open microphone returns a buffer every 40 ms: none for this long is a dead device */
@@ -58,7 +61,7 @@ struct speaker {
     uint32_t heard_ms, changes, retry_ms, log_ms;
     float gain, pan;       /* applied to the source voice; pan 2 = the matrix is not set yet */
     float want_gain, want_pan, dist; /* for the log */
-    unsigned frames;       /* received since the last log line */
+    unsigned frames, played; /* decoded frames received, XAudio2 buffers submitted, since the last log line */
 };
 static struct speaker spk[SLOTS];
 static short ring[SLOTS][RING];
@@ -76,7 +79,7 @@ static void speaker_apply(struct speaker *s, float gain, float pan)
     if (s->src == NULL) {
         return;
     }
-    if (fabsf(gain - s->gain) > 0.01f) {
+    if ((gain == 0) != (s->gain == 0) || fabsf(gain - s->gain) > 0.01f) {
         IXAudio2SourceVoice_SetVolume(s->src, gain, XAUDIO2_COMMIT_NOW);
         s->gain = gain;
     }
@@ -125,13 +128,13 @@ static void speaker_flush(struct speaker *s, int slot)
     opus_decoder_ctl(decoder(slot), OPUS_RESET_STATE);
 }
 
-/* Decodes data (NULL, 0: conceal one lost frame) into the speaker's ring. */
-static void speaker_decode(struct speaker *s, int slot, const uint8_t *data, int len)
+/* Decodes data (NULL, 0: conceal one lost frame) into the speaker's ring; returns the samples decoded. */
+static int speaker_decode(struct speaker *s, int slot, const uint8_t *data, int len)
 {
     static short pcm[FRAME];
     int n = opus_decode(decoder(slot), data, len, pcm, FRAME, 0);
     if (n <= 0) {
-        return;
+        return 0;
     }
     voice_agc_run(&s->agc, pcm, (unsigned)n, RATE);
     for (int i = 0; i < n; i++) {
@@ -140,6 +143,7 @@ static void speaker_decode(struct speaker *s, int slot, const uint8_t *data, int
     if (s->wr - s->rd > RATE / 1000 * MAX_MS) {
         s->rd = s->wr - RATE / 1000 * MAX_MS;
     }
+    return n;
 }
 
 static void speaker_play(struct speaker *s, int slot, uint16_t seq, const uint8_t *data, int len, uint32_t now)
@@ -155,11 +159,13 @@ static void speaker_play(struct speaker *s, int slot, uint16_t seq, const uint8_
     for (int i = 0; i < missing && plc == VOICE_PLC_CONCEAL; i++) {
         speaker_decode(s, slot, NULL, 0);
     }
-    speaker_decode(s, slot, data, len);
+    int decoded = speaker_decode(s, slot, data, len);
     s->last_seq = seq;
     s->have_seq = 1;
     s->heard_ms = now;
-    s->frames++;
+    if (decoded > 0) {
+        s->frames++;
+    }
 }
 
 /* Hands the ring to XAudio2 in 20 ms buffers once the prebuffer is there. */
@@ -187,6 +193,7 @@ static void speaker_feed(struct speaker *s, int slot, uint32_t now)
         if (FAILED(IXAudio2SourceVoice_SubmitSourceBuffer(s->src, &xb, NULL))) {
             break;
         }
+        s->played++;
         st.BuffersQueued++;
         have -= n;
     }
@@ -248,16 +255,17 @@ static void receive(uint32_t now)
         sync_member(id, &peer, page);
         float dx = peer.x - self.x, dy = peer.y - self.y, dz = peer.z - self.z;
         s->dist = sqrtf(dx * dx + dy * dy + dz * dz);
-        s->want_gain = voice_gain(s->dist, peer.alive && self.fresh && peer.area == self.area) * volume;
+        s->want_gain = voice_gain(s->dist, peer.alive && self.age_ms < PLAY_FRESH_MS && peer.area == self.area) * volume;
         if (page & ~ignored & (1 << id)) {
             s->want_gain = 0;
         }
         s->want_pan = voice_pan(heading, dx, dy);
         speaker_apply(s, s->want_gain, s->want_pan);
-        if (s->frames != 0 && now - s->log_ms >= LOG_MS) {
-            log_line("voice: p=%d frames=%u gain=%.2f pan=%.2f dist=%.1f", id, s->frames, (double)s->want_gain,
-                     (double)s->want_pan, (double)s->dist);
+        if ((s->frames | s->played) != 0 && now - s->log_ms >= LOG_MS) {
+            log_line("voice: p=%d frames=%u played=%u gain=%.2f pan=%.2f dist=%.1f", id, s->frames, s->played,
+                     (double)s->want_gain, (double)s->want_pan, (double)s->dist);
             s->frames = 0;
+            s->played = 0;
             s->log_ms = now;
         }
     }
@@ -397,31 +405,42 @@ static int game_has_focus(void)
     return pid == GetCurrentProcessId();
 }
 
-/* Loopback records always (a test mode); the others only while the game has the focus, and push-to-talk while the key is down. */
-static int capture_wanted(int mode)
+/* Loopback records always (a test mode); the others only while the game has the focus and our state is young and has
+ * been young for CAP_STABLE_MS. Losing that closes the microphone at once. */
+static int capture_eligible(int mode, uint32_t now)
 {
+    static int was_fresh;
+    static uint32_t fresh_since;
     if (mode == 3) {
         return 1;
     }
     struct net_voice_self self;
     net_voice_self(&self);
-    if (!self.fresh || !game_has_focus()) { /* stale: a menu, the pause or a loading screen, where voice cannot be turned off by game input */
+    if (self.age_ms > CAP_FRESH_MS) { /* a menu, the pause or a loading screen, where voice cannot be turned off by game input */
+        was_fresh = 0;
         return 0;
     }
-    return mode == 2 || (GetAsyncKeyState(cfg_key) & 0x8000) != 0;
+    if (!was_fresh) {
+        was_fresh = 1;
+        fresh_since = now;
+    }
+    return now - fresh_since >= CAP_STABLE_MS && game_has_focus();
 }
 
 static void capture_step(int mode, uint32_t now)
 {
-    if (capture_wanted(mode)) {
-        cap.want_ms = now;
-        if (!cap.open && (!cap.tried || (int32_t)(now - cap.retry_ms) >= 0)) {
-            capture_open(now);
-        }
-    } else {
+    if (!capture_eligible(mode, now)) {
+        cap.tried = 0;
+        capture_close(); /* no tail, pending buffers dropped */
+    } else if (mode == 1 && (GetAsyncKeyState(cfg_key) & 0x8000) == 0) {
         cap.tried = 0;
         if (cap.open && now - cap.want_ms >= TAIL_MS) {
             capture_close();
+        }
+    } else {
+        cap.want_ms = now;
+        if (!cap.open && (!cap.tried || (int32_t)(now - cap.retry_ms) >= 0)) {
+            capture_open(now);
         }
     }
     if (!cap.open) {
@@ -514,11 +533,10 @@ static void drain_peers(void)
 static void mode_changed(int old, int mode)
 {
     cap.last_err = -1;
+    cap.tried = 0;
+    capture_close(); /* what was recorded under the old mode (loopback!) is never sent under the new one */
     if (old == 0) {
         drain_peers(); /* what queued while voice was off is stale */
-    }
-    if (mode == 0) {
-        capture_close();
     }
     if (mode != 3) {
         speaker_flush(&spk[0], 0);
@@ -584,6 +602,7 @@ int voice_set(int mode, int key, int volume, int mute)
         if (h != NULL) {
             CloseHandle(h);
         } else {
+            atomic_flag_clear(&thread_started); /* a later voice_set retries */
             log_line("voice: NOT started (thread %lu)", (unsigned long)GetLastError());
         }
     }
