@@ -74,7 +74,7 @@ echo keep >"$tmp/outside"
 printf '../outside\n' >"$game/witcher3-coop.install"
 if cli uninstall >"$tmp/log" 2>&1; then fail "a manifest line with .. did not abort"; fi
 [[ -f $tmp/outside ]] || fail "uninstall removed a file outside the game dir"
-for bad in '/etc/passwd' 'C:/x' 'a\b' 'a/./b' $'ok\t../x' './'; do
+for bad in '/etc/passwd' 'C:/x' 'a\b' 'a/./b' $'ok\t../x' './' $'ok\t\tnot-a-sha'; do
     printf '%s\n' "$bad" >"$game/witcher3-coop.install"
     if cli uninstall >"$tmp/log" 2>&1; then fail "a manifest line '$bad' did not abort"; fi
 done
@@ -104,6 +104,27 @@ cli uninstall >"$tmp/log" || fail "uninstall failed: $(cat "$tmp/log")"
 [[ -L $dll && $(readlink "$dll") == nowhere.dll ]] || fail "the dangling link was not restored"
 rm "$dll" && mv "$tmp/dinput8.dll" "$dll"
 [[ $(snapshot) == "$before" ]] || fail "the game dir differs after the link cases"
+# files another mod replaced after our install are never deleted or overwritten
+asi=$game/bin/x64_dx12/witcher3-coop.asi
+cli install >/dev/null || fail "install failed"
+echo reshade >"$dll" && echo "player's asi" >"$asi"
+changed=$(snapshot)
+if cli install >"$tmp/log" 2>&1; then fail "install over a changed dinput8.dll did not abort"; fi
+grep -q 'dinput8.dll changed since install' "$tmp/log" || fail "no 'changed since install' line: $(cat "$tmp/log")"
+[[ $(cat "$dll") == reshade && $(cat "$dll.w3c-backup") == "the player's own dinput8" ]] || fail "install overwrote a changed file or its backup"
+[[ $(cat "$asi") == "player's asi" ]] || fail "install removed a changed file of ours"
+if cli uninstall >"$tmp/log" 2>&1; then fail "uninstall over a changed dinput8.dll reported success"; fi
+[[ $(cat "$dll") == reshade && $(cat "$dll.w3c-backup") == "the player's own dinput8" ]] || fail "uninstall touched a changed file"
+rm "$dll" "$asi"  # the player moves the other mod away: the next uninstall finishes
+cli uninstall >"$tmp/log" || fail "uninstall after the changed file was moved failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "the game dir differs after the changed-file cases"
+[[ $changed != "$before" ]] || fail "the changed-file case changed nothing"
+# a manifest without the sha256 column (older launchers): uninstall removes our files as before
+cli install >/dev/null || fail "install failed"
+sed -i 's/\t[0-9a-f]\{64\}$//' "$game/witcher3-coop.install"
+! grep -q '[0-9a-f]\{64\}' "$game/witcher3-coop.install" || fail "sha256 column still in the manifest"
+cli uninstall >"$tmp/log" || fail "uninstall of an old manifest failed: $(cat "$tmp/log")"
+[[ $(snapshot) == "$before" ]] || fail "uninstall of an old manifest did not restore the game dir"
 # the game switched the mod off: install says so
 printf '[modWitcher3Coop]\r\nEnabled=0\r\n' >"$docs/mods.settings"
 cli install >"$tmp/log" || fail "install failed: $(cat "$tmp/log")"

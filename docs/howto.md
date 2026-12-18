@@ -555,7 +555,10 @@ SmartScreen may also warn about the `.cmd` files from a downloaded folder.
 
 Press Uninstall in the launcher (or `out/launcher-cli uninstall`, `--dry-run` first to see what would change). It reads
 `witcher3-coop.install`, removes what the install added, puts the `.w3c-backup` files back and removes the folders it
-created, if they are empty.
+created, if they are empty. The manifest keeps the sha256 of every file the launcher installed: a file that another mod
+(ReShade, another ASI loader) or you replaced since then stays where it is. If the game's original of that file is still
+in `.w3c-backup`, uninstall and the next install stop and say so: move either file out of the game folder, then try
+again.
 
 Not removed: the `dinput8` override in the Proton prefix (to drop it, delete the `"dinput8"="native,builtin"` line under
 `[Software\\Wine\\DllOverrides]` in its `user.reg` with the game closed; `user.reg.w3c-backup` is the whole file from
