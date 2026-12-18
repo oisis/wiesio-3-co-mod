@@ -364,7 +364,8 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 		AddTimer('W3CNetTick', 0.f, true);
 	// the options page (scripts/w3c_menu.ws); tests set their session in the control file, except join_ingame
 	if (theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") >= 0
-		&& (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame'))
+		&& (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame'
+			|| W3C_TestScenario() == 'world_open' || W3C_TestScenario() == 'world_browse'))
 		AddTimer('W3CMenuTimer', 1.0, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);
