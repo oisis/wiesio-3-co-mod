@@ -5,6 +5,13 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
+- Relay: room for 1024 players (was 256), and `--max-members N` to set a smaller table. Filling it now takes 128
+  addresses, not 32. The public relay keeps its own cap of 256 (all players reach it through one proxy address).
+- Windows: an oversized datagram or an ICMP "unreachable" no longer pauses the plugin's network thread for 10 ms each,
+  so a flood of them cannot stall the game's connection.
+- Duels: a duel that starts while you are down (a fall the host had not seen yet) gives you M4's get-up health back at
+  its end, not 0. A player who ignores the host's duel answers can no longer crowd out the starts and ends of other
+  players' duels.
 - Launcher: Uninstall no longer deletes a file that another mod (ReShade, another ASI loader) or you replaced after
   our install, and Install or Update moves such a file aside as `.w3c-backup` instead of overwriting it. When the
   game's original of that file is still in `.w3c-backup`, both stop before changing anything and ask you to move one

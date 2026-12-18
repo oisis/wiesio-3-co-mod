@@ -549,7 +549,7 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 	}
 	if (!w3cDuelOutTo.Contains(to) && W3C_SendEvent(to, 6, op, a, b) != 0)  // behind an earlier entry of the peer: its order
 		return;
-	if (!W3CDuelOutPeerRoom(to, op) || (w3cDuelOutTo.Size() >= 16 && !W3CDuelOutMakeRoom(op)))
+	if (!W3CDuelOutPeerRoom(to, op))  // 4 per peer, 4 peers: the outbox holds 16 at most
 		return;
 	w3cDuelOutTo.PushBack(to);
 	w3cDuelOutOp.PushBack(op);
@@ -566,9 +566,11 @@ function W3CDuelOutErase(i : int) : void
 	w3cDuelOutB.Erase(i);
 }
 
-// A peer holds at most 4 queued op 1 and op 7 entries (5 players: 4 peers x 4 = 16), so one peer cannot fill the outbox.
-// Op 3 and op 4 are always queued: not counted, never evicted by anything here. A new op 7 evicts only an older op 7
-// of the peer, else it is refused (false); a new op 1 evicts an older op 7, else an older op 1, else it is refused.
+// A peer holds at most 4 queued entries of any op (5 players: 4 peers x 4 = 16), so no peer can fill the outbox and
+// take the room of the others' starts and ends. At 4 a new entry evicts one of the peer's own: a new op 7 only an
+// older op 7, else it is refused (false); a new op 1 an older op 7, else an older op 1; a new op 3 or op 4 an older 7,
+// else an older 1, else the peer's oldest 3 or 4. A peer that holds 4 unacked entries is not reading them (a player
+// that acks holds one start and one end of a duel at most), so what it would get no longer matters.
 @addMethod(CR4Game)
 function W3CDuelOutPeerRoom(to : int, op : int) : bool
 {
@@ -576,49 +578,23 @@ function W3CDuelOutPeerRoom(to : int, op : int) : bool
 	var count : int;
 	var evict : int;
 
-	if (op == 3 || op == 4)
-		return true;
 	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-		if (w3cDuelOutTo[i] == to && (w3cDuelOutOp[i] == 1 || w3cDuelOutOp[i] == 7))
+		if (w3cDuelOutTo[i] == to)
 			count += 1;
 	if (count < 4)
 		return true;
-	for (evict = 7; evict >= 1; evict -= 6)  // an older 7, then (only for an op 1) an older 1
+	for (evict = 0; evict < 3; evict += 1)  // an older 7, then an older 1, then an older 3 or 4
 	{
-		if (op == 7 && evict == 1)
+		if ((op == 7 && evict >= 1) || (op == 1 && evict >= 2))
 			return false;
 		for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-			if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == evict)
+			if (w3cDuelOutTo[i] == to && ((evict == 0 && w3cDuelOutOp[i] == 7) || (evict == 1 && w3cDuelOutOp[i] == 1)
+				|| (evict == 2 && (w3cDuelOutOp[i] == 3 || w3cDuelOutOp[i] == 4))))
 			{
 				W3CDuelOutErase(i);
 				return true;
 			}
 	}
-	return false;
-}
-
-// The last guard, the outbox is full (16: a window that stays full): a hit (op 7) is the cheapest loss, the next one
-// corrects the health; else a new op 7 is not queued; else the oldest challenge notice goes (the host's lapse and the
-// member's own lapse end it). A start (3) or an end (4) is never evicted: false when nothing can go.
-@addMethod(CR4Game)
-function W3CDuelOutMakeRoom(op : int) : bool
-{
-	var i : int;
-
-	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
-		if (w3cDuelOutOp[i] == 7)
-		{
-			W3CDuelOutErase(i);
-			return true;
-		}
-	if (op == 7)
-		return false;
-	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
-		if (w3cDuelOutOp[i] != 3 && w3cDuelOutOp[i] != 4)
-		{
-			W3CDuelOutErase(i);
-			return true;
-		}
 	return false;
 }
 
@@ -1233,10 +1209,13 @@ function W3CDuelBegin(opp : int) : void
 	w3cDuelEffectAt[6] = 0.0;
 	thePlayer.W3CDuelSignForget();  // a sign pressed before the duel claims nothing in it
 	W3CDuelPending();
-	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
-	// health stays and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock.
+	// Getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start health stays
+	// and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock. Down outside a
+	// duel (a fall before the host knew): we get up at M4's health, so that is the one to give back at the end.
 	if (!w3cDuelKnocked && !thePlayer.W3CDuelIsDown())
 		w3cDuelStartHealth = thePlayer.GetStat(BCS_Vitality);
+	else if (!w3cDuelKnocked)
+		w3cDuelStartHealth = thePlayer.GetStatMax(BCS_Vitality) * W3CHealthUpPercent() / 100.0;
 	if (!w3cDuelLocked)
 	{
 		CreateNoSaveLock("w3c_duel", w3cDuelLock, true, false);

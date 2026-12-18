@@ -386,10 +386,32 @@ case_ip-limit() {
     out/fakeclient --port "$port" --session 1219 --silent >/dev/null || rc=$?
     kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
     [[ $rc == 3 ]] || { echo "default quota: 9th JOIN rc=$rc, want 3"; return 1; }
-    for v in 0 -1 257 x ''; do
+    for v in 0 -1 1025 x ''; do
         rc=0
         timeout 2 out/relay --max-per-ip "$v" "$port" 2>/dev/null || rc=$?
         [[ $rc == 2 ]] || { echo "--max-per-ip '$v': rc=$rc, want 2"; return 1; }
+    done
+}
+
+case_table-full() {
+    # a native relay with a table of 3 members: two stay, a third leaves and a fourth takes its slot, then a
+    # fifth is rejected as full
+    local port=$((PORT + 6)) pr rc=0 i
+    out/relay --max-members 3 --max-per-ip 1024 "$port" >"$TMP/tf-relay" & pr=$!
+    for _ in $(seq 50); do grep -q '^listening' "$TMP/tf-relay" 2>/dev/null && break; sleep 0.1; done
+    grep -q '^listening' "$TMP/tf-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
+    for i in 1 2; do
+        out/fakeclient --port "$port" --session $((1300 + i)) --silent >"$TMP/tf$i" || { kill "$pr" 2>/dev/null; echo "member $i exit $?"; return 1; }
+    done
+    out/fakeclient --port "$port" --session 1303 --seconds 1 >"$TMP/tf3" || { kill "$pr" 2>/dev/null; echo "member 3 exit $?"; return 1; }  # ends with LEAVE
+    out/fakeclient --port "$port" --session 1304 --silent >"$TMP/tf4" || { kill "$pr" 2>/dev/null; echo "JOIN after a LEAVE exit $?"; return 1; }
+    out/fakeclient --port "$port" --session 1305 --join-seq 7 >"$TMP/tf5" || rc=$?
+    kill "$pr" 2>/dev/null; wait "$pr" 2>/dev/null || true
+    if [[ $rc != 3 ]] || ! grep -q '^REJECT full$' "$TMP/tf5"; then echo "JOIN into a full table: rc=$rc, want 3 and REJECT full"; return 1; fi
+    for v in 0 -1 1025 x ''; do
+        rc=0
+        timeout 2 out/relay --max-members "$v" "$port" 2>/dev/null || rc=$?
+        [[ $rc == 2 ]] || { echo "--max-members '$v': rc=$rc, want 2"; return 1; }
     done
 }
 
@@ -475,7 +497,7 @@ run_case() {
     if msg=$("case_$1" 2>&1); then echo "PASS $1"; else echo "FAIL $1: $msg"; fi >"$TMP/$1.res"
 }
 
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit)
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full)
 for c in "${cases[@]}"; do run_case "$c" & done  # separate sessions, so cases run concurrently
 wait
 

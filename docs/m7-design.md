@@ -97,6 +97,10 @@ One new EVENT kind DUEL (reliable, three ints):
   screen), `pack` (a monster pack attacks), `down` (knocked out outside the duel), `busy` (in a duel, or a challenge
   pending), `far` (more than 10 m at a challenge or accept), `lapsed` (no answer in 30 s), `self` (a challenge to
   oneself or to an absent player); for hit claims `no-duel`, `no-swing`, `reach`, `rate`, `down`.
+- The host's outbox for DUEL events whose reliable window is full holds 16 entries, at most 4 per player (4 peers):
+  a player's fifth entry evicts one of its own (an older hit, then an older challenge notice, then its oldest start or
+  end). A member that withholds its acks and repeats requests the host refuses, or starts and forfeits duels with a
+  second client of its own, only pushes out its own entries; the starts and ends of the others keep their room.
 
 ## 4. The duel's life
 
@@ -118,7 +122,8 @@ One new EVENT kind DUEL (reliable, three ints):
    both players (`cancel`, `lapsed` after 30 s, `left`, or the refusal at the accept), so neither keeps a stale one;
    an accept that arrives after that is refused, and accepting a newer challenge from the same player is the same
    consent to duel that player.
-2. Start: the host sends start to both. Each game remembers its health at this moment, takes a no-save lock
+2. Start: the host sends start to both. Each game remembers its health at this moment (a player who is down outside
+   a duel, a fall the host did not know of yet, remembers M4's get-up health, 30 %, as it gets up at that), takes a no-save lock
    (`theGame.CreateNoSaveLock`, `game/commonGame.ws:197`), sets its health to the full ten points (the maximum), and
    turns the opponent's puppet hostile (`hostile_to_player`) and attackable, as vanilla refuses a swing at a targetable
    puppet that is not (`docs/re/witcherscript-api.md` section 4.3b); it stays invulnerable, as hits are ours. Both get "Duel with Player N: start".

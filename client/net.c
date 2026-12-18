@@ -163,15 +163,19 @@ static void send_event(uint64_t token, uint8_t own_id, int *last)
 
 static void receive_one(void)
 {
-    uint8_t buf[W3C_MAX_PACKET + 1]; /* one spare byte: an oversized datagram fails the length check */
+    uint8_t buf[W3C_MAX_PACKET + 1]; /* one spare byte: a datagram that fills it is too long for w3c_decode */
     int n = recv(sock, (char *)buf, sizeof buf, 0);
     struct w3c_packet p;
-    if (n < 0 && WSAGetLastError() != WSAETIMEDOUT) {
-        Sleep(RECV_TIMEOUT_MS); /* an error that returns at once must not spin a core */
+    if (n < 0) {
+        int err = WSAGetLastError();
+        /* Winsock fails an oversized datagram with WSAEMSGSIZE (no truncated length) and reports an ICMP unreachable
+         * as WSAECONNRESET: each is one dropped datagram, and sleeping on them would let a flood of either stall us */
+        if (err != WSAETIMEDOUT && err != WSAEMSGSIZE && err != WSAECONNRESET)
+            Sleep(RECV_TIMEOUT_MS); /* an error that returns at once must not spin a core */
         return;
     }
-    if (n <= 0 || w3c_decode(buf, (size_t)n, &p) != 0) {
-        return; /* timeout, ICMP reset or malformed: drop silently */
+    if (n == 0 || w3c_decode(buf, (size_t)n, &p) != 0) {
+        return; /* malformed: drop silently */
     }
     AcquireSRWLockExclusive(&lock);
     int failed = session_on_packet(&session, &p, (uint32_t)GetTickCount64());
