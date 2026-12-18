@@ -5,11 +5,17 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
-- Every player and the relay need the next version: protocol 28.
+- Every player and the relay need the next version: protocol 29.
 - Open worlds: a host turns on **Open world**; others turn on **Browse worlds**, see up to 4 open worlds as messages and join one
   with **World** and **Join world**, without typing a code. An open world is public: the relay and everyone who lists it
   learn its code, anyone who joins is a full player, and there is no kick. Only **New session** closes it for good.
   Closed sessions are as before: their code never leaves your game.
+- Proximity voice chat, off by default: set **Voice** on the Co-op options page to Push-to-talk (Voice key: Mouse 4,
+  Mouse 5, Caps Lock, Insert or Pause) or Open mic. Voices are full volume to 5 m, fade to silence at 40 m, are silent
+  in another area and are panned by your camera. Voice volume and a mute per player are on the same page (mutes clear
+  when the session changes). Open mic shows a notice, because everyone in the session hears you. Voice is encrypted
+  end to end; the relay sees who talks and when, and limits each player to 30 voice packets a second. It uses about 53
+  kbps while talking. The Opus codec 1.6.1 (BSD-3) is vendored in `third_party/opus`.
 
 ## 0.18.0
 

@@ -156,7 +156,9 @@ Goal: players find each other in the game and talk while they play. Asked for by
   sends through our relay. Design first: capture, codec, bandwidth through the relay, encryption, Proton.
 
 Status: open worlds built (protocol 28, Sprint 75; `docs/protocol-security.md` section 4a: an open world publishes its
-code, owner decision 2026-12-18), tested on one machine with the fakeclient (`world_open`, `world_browse`); voice chat next.
+code, owner decision 2026-12-18), tested on one machine with the fakeclient (`world_open`, `world_browse`). Voice chat
+built (0.20.0, protocol 29, Sprint 77): checked under Proton with the fakeclient (`voice_hear`, net case `voice`,
+`voice_test`); awaiting the owner's two-machine exit test (release scenario D14).
 Exit: on two machines, player 2 finds player 1's open world in the menu and joins it, and both hear each other, louder
 when close.
 

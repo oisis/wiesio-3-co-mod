@@ -28,6 +28,13 @@ What works in the code today:
   lists it, and anyone who joins is a full player, with no way to kick them; only **New session** closes it for good.
   Open a world only to people you would give the code to, and join only worlds you were told about (a fake entry can
   copy a real one's tag).
+- Proximity voice chat (M9, in development, off by default): on the Co-op options page set **Voice** to Push-to-talk
+  (hold the **Voice key**: Mouse 4 by default, or Mouse 5, Caps Lock, Insert, Pause) or Open mic. Players hear each
+  other at full volume up to 5 m, fading linearly to silence at 40 m, and not at all in another area; the sound is
+  panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute player 1..5** toggle
+  per player are on the same page; mutes are not saved and clear when the session changes. Open mic sends everything
+  your microphone picks up to every member of the session (the game shows a notice), and recording only runs while
+  the game window has focus. Voice is encrypted end to end like the rest; the relay can see who talks and when.
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 

@@ -460,6 +460,30 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
   no kick. Open a world only to people you would give the code to, and join only worlds you were told about: an entry can
   copy another's 4-character tag ([docs/protocol-security.md](protocol-security.md), section 4a).
 
+### Voice chat (in development)
+
+Voice is off by default: nothing records and nothing is sent until you turn it on.
+
+1. Open Options, Co-op page, and set **Voice** to **Push-to-talk** or **Open mic**. **Loopback (test)** plays your own
+   microphone back to you and sends nothing; use it to check that the microphone works.
+2. Push-to-talk: hold the **Voice key** while you speak (Mouse 4 by default; Mouse 5, Caps Lock, Insert and Pause are
+   the other choices, none of them is bound by the game).
+3. Open mic: the game shows "Co-op: microphone is open, everyone in the session hears you". Everyone in the session
+   hears everything your microphone picks up until you set **Voice** back to Off or to Push-to-talk. Use it only
+   with people you want to hear you all the time.
+4. Set **Voice volume** (25, 50, 75 or 100 %) for how loud the other players are. **Mute player 1** to **Mute player
+   5** silences one player. Mutes are not saved: they clear when the session changes and when another player takes the
+   slot.
+5. Other players are at full volume up to 5 m from you, fade out linearly to silence at 40 m, and are silent in another
+   area. Their voice is panned left or right by where they stand relative to your camera.
+
+Recording runs only while the game window has focus. On Windows, a denied microphone access ("Let desktop apps
+access your microphone" under Privacy settings) leaves you silent; the plugin log then has `voice: mic unavailable`.
+
+Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like
+the rest of the session, but the relay can see who talks and when. Talking uses about 53 kbps upload, and each talking
+player about 53 kbps download. Every player and the relay need the same version (protocol 29).
+
 ### Giving gold (in development)
 
 - Choose the amount in **Gold amount** (10, 50, 100, 500, 1000 or 5000 crowns) on the Co-op options page and turn on
