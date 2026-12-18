@@ -397,7 +397,7 @@ case_table-full() {
     # a native relay with a table of 3 members: two stay, a third leaves and a fourth takes its slot, then a
     # fifth is rejected as full
     local port=$((PORT + 6)) pr rc=0 i
-    out/relay --max-members 3 --max-per-ip 256 "$port" >"$TMP/tf-relay" & pr=$!
+    out/relay --max-members 3 --max-per-ip 1024 "$port" >"$TMP/tf-relay" & pr=$!
     for _ in $(seq 50); do grep -q '^listening' "$TMP/tf-relay" 2>/dev/null && break; sleep 0.1; done
     grep -q '^listening' "$TMP/tf-relay" || { kill "$pr" 2>/dev/null; echo "native relay did not start"; return 1; }
     for i in 1 2; do

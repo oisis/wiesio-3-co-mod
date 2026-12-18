@@ -549,7 +549,7 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 	}
 	if (!w3cDuelOutTo.Contains(to) && W3C_SendEvent(to, 6, op, a, b) != 0)  // behind an earlier entry of the peer: its order
 		return;
-	if (!W3CDuelOutPeerRoom(to, op) || (w3cDuelOutTo.Size() >= 16 && !W3CDuelOutMakeRoom(op)))
+	if (!W3CDuelOutPeerRoom(to, op))  // 4 per peer, 4 peers: the outbox holds 16 at most
 		return;
 	w3cDuelOutTo.PushBack(to);
 	w3cDuelOutOp.PushBack(op);
@@ -595,31 +595,6 @@ function W3CDuelOutPeerRoom(to : int, op : int) : bool
 				return true;
 			}
 	}
-	return false;
-}
-
-// The last guard, the outbox is full (16: a window that stays full): a hit (op 7) is the cheapest loss, the next one
-// corrects the health; else a new op 7 is not queued; else the oldest challenge notice goes (the host's lapse and the
-// member's own lapse end it). A start (3) or an end (4) is never evicted here (only by its own peer, W3CDuelOutPeerRoom): false when nothing can go.
-@addMethod(CR4Game)
-function W3CDuelOutMakeRoom(op : int) : bool
-{
-	var i : int;
-
-	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
-		if (w3cDuelOutOp[i] == 7)
-		{
-			W3CDuelOutErase(i);
-			return true;
-		}
-	if (op == 7)
-		return false;
-	for (i = 0; i < w3cDuelOutOp.Size(); i += 1)
-		if (w3cDuelOutOp[i] != 3 && w3cDuelOutOp[i] != 4)
-		{
-			W3CDuelOutErase(i);
-			return true;
-		}
 	return false;
 }
 

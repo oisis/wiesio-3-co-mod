@@ -19,8 +19,9 @@ The OVH k3s cluster (single node, flannel + portmap, ServiceLB disabled, ufw act
   went from 64Mi to 160Mi for this, and the short `udp.timeout` bounds how long a session pins memory. The router and
   service show in the Traefik dashboard under UDP.
 - Source IP: through the proxy every player arrives from the Traefik pod's IP (one source port per player session),
-  so `--max-per-ip` cannot work: `relay.maxPerIp` defaults to 1024 (= `MAX_MEMBERS`, i.e. off). One address can fill
-  all 1024 member slots; a host-level connection limit (iptables connlimit/hashlimit on the node) is a known
+  so `--max-per-ip` cannot work as one: `relay.maxPerIp` defaults to 256, which caps all players together (the relay's
+  table, `MAX_MEMBERS`, is 1024) and keeps Traefik's UDP buffers (2 x 64 KiB per session, above) within its memory
+  limit. One address can fill all 256; a host-level connection limit (iptables connlimit/hashlimit on the node) is a known
   follow-up. A member is keyed by address + port and the JOIN cookie covers address + port, so players stay distinct
   and the per-member rate limits still apply. Real client IPs are not visible in the relay log.
 - Session timeout: Traefik keeps a UDP session (client port -> backend socket) for `udp.timeout` (default 3s) after
