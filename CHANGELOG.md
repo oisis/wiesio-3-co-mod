@@ -3,8 +3,9 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.12.0
 
+- Every player and the relay need 0.12.0: the relay refuses 0.11.1. The public relay `w3pvp.oisis.pl` runs 0.12.0.
 - The problem report (the launcher on Windows, Linux and Steam Deck, `tools\launch\windows.cmd report` and
   `tools/launch/linux.sh report`) lists the recent
   crash reports and the last crash's time, place and version. The crash dumps and the copy of your save that the game
