@@ -76,8 +76,8 @@ One new EVENT kind DUEL (reliable, three ints):
 
 - `w3c_event_valid` bounds: op 1..8; a player id 1..5 (0 for "none" only as op 4's winner); op 4's reason one of the
   codes below; op 6's counter 0..255 in bits 0..7 and the sign (`enum w3c_duel_sign`: 0 sword, 1 Aard, 2 Igni) in bits 8.. with
-  nothing above; op 7's points 1..9 in bits 0..7 and the effect (`enum w3c_effect`, 0 none) in bits 8.. with nothing
-  above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
+  nothing above; op 7's points 1..9 in bits 0..7 and the effect in bits 8.. (0 none, `W3C_EFFECT_BURNING` or `W3C_EFFECT_STAGGER` of `enum w3c_effect`) with
+  nothing above; arg 3 = 0 where the table says 0. The tenth hit sends op 4
   (`knockout`) only, no op 7.
 - A game takes ops 1, 3, 4 and 7 only from the current authority, and op 7 only for its current opponent; anything else
   is logged and dropped, so a member cannot hurt another member by sending op 7 itself. The host takes ops 1, 2, 5, 6

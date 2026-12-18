@@ -660,6 +660,7 @@ Paths are relative to `content/content0/scripts`.
 | `AddEffectDefault(EET_Stagger, NULL, "...")` on the player returns `EI_Pass` (3), `HasBuff(EET_Stagger)` is true 2 s later and vitality is unchanged (3500 before and after) | VERIFIED |
 | `PlayEffect('critical_burning')` on the player: `IsEffectActive` true at once and still true 2 s later although `AddTimer('Runeword1DisableFireFX', 1.0)` ran: that timer stops the FX only through the burning buff's logic, so our code must call `StopEffect('critical_burning')` itself. No `EET_Burning` buff, vitality unchanged | VERIFIED |
 | Script pitfall seen while writing the spike: `theGame.W3CTestWorldScenario()` (a global function called as a method), a name literal for a `string` parameter (`'x'` for `srcName`), and a long `LogChannel` with `FloatToStringPrec(theGame.GetEngineTimeAsSeconds(), 2)` inside the wrap each disabled the mod (no message in `scriptslog.txt`). The shortened wrap compiled | VERIFIED (compile), exact cause of the last one UNKNOWN |
+| Writing a `CR4Player` field from a `CR4Game` method as `thePlayer.w3cField = 0;` disabled the mod (T187 review, 2026-12-18); a `CR4Player` method that sets it, called as `thePlayer.W3CMethod()`, compiles. Reading `theGame` fields from `CR4Player` code works | VERIFIED (compile) |
 
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 

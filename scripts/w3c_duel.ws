@@ -1184,6 +1184,7 @@ function W3CDuelBegin(opp : int) : void
 	w3cDuelOpp = opp;
 	w3cDuelEffectAt[1] = 0.0;
 	w3cDuelEffectAt[2] = 0.0;
+	thePlayer.W3CDuelSignForget();  // a sign pressed before the duel claims nothing in it
 	W3CDuelPending();
 	// Down, or getting up from an earlier duel's knock-out: the health now is not ours to remember. The earlier start
 	// health stays and w3cDuelKnocked too, so that knock-out's getting up still restores it and releases the one lock.
@@ -1620,6 +1621,12 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 		return;
 	}
 	theGame.W3CDuelOwnClaim(opp, cnt, sign);
+}
+
+@addMethod(CR4Player)
+function W3CDuelSignForget() : void
+{
+	w3cSignPending = 0;
 }
 
 @addField(CR4Player)
