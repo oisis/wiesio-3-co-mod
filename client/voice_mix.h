@@ -119,4 +119,22 @@ static inline void voice_agc_run(struct voice_agc *a, int16_t *x, unsigned n, un
     }
 }
 
+/* Mutes (bit 1 << id) and slot changes. `ignored` holds the bits a member change cleared while the page still sends them;
+ * the effective mute is page & ~ignored. voice_mutes_sync runs every loop of the voice thread, whatever the mode, so a
+ * bit the page dropped is forgotten even while voice is off. */
+static inline int voice_mutes_sync(int *ignored, int page)
+{
+    *ignored &= page;
+    return page & ~*ignored;
+}
+
+/* A member change in the slot of bit: 1 if it was muted (the mute stops applying to the newcomer). */
+static inline int voice_mutes_changed(int *ignored, int page, int bit)
+{
+    if (!(page & ~*ignored & bit))
+        return 0;
+    *ignored |= bit;
+    return 1;
+}
+
 #endif

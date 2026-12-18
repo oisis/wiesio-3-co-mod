@@ -220,8 +220,7 @@ static void sync_member(int id, const struct net_voice_peer *peer, int page)
     s->changes = peer->changes;
     speaker_flush(s, id);
     int bit = 1 << id;
-    if (page & ~ignored & bit) {
-        ignored |= bit;
+    if (voice_mutes_changed(&ignored, page, bit)) {
         cleared = ignored;
         log_line("voice: p=%d changed, mute cleared", id);
     }
@@ -242,8 +241,6 @@ static void receive(uint32_t now)
     net_voice_self(&self);
     float heading = listener_forward_heading(&self);
     int page = cfg_mute;
-    ignored &= page;
-    cleared = ignored;
     float volume = (float)cfg_volume / 100.0f;
     for (int id = 1; id <= W3C_MAX_PLAYERS; id++) {
         struct speaker *s = &spk[id];
@@ -577,6 +574,8 @@ static DWORD WINAPI voice_thread(LPVOID arg)
             mode_changed(mode, now_mode);
             mode = now_mode;
         }
+        voice_mutes_sync(&ignored, cfg_mute); /* also while off: a bit the page dropped must not outlive it */
+        cleared = ignored;
         if (mode == 0) {
             continue;
         }
