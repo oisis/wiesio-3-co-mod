@@ -12,6 +12,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "opus.h"
 #include "reliable.h"
 #include "seal.h"
 
@@ -238,6 +239,8 @@ static void print_packet(const struct w3c_packet *p)
                (unsigned)w3c_get_u32(p->sealed), (unsigned)p->state.echo[own_id - 1]); /* its instance, its echo of ours */
     else if (p->type == W3C_LEAVE)
         printf("LEAVE %u %u\n", p->player, p->gen);
+    else if (p->type == W3C_VOICE)
+        printf("VOICE %u %u %u\n", p->player, p->voice.seq, p->voice.len);
     else if (p->type == W3C_LOOK)
         printf("LOOK %u %u %u %s\n", p->player, p->look.slot, p->gen, p->look.name);
     else if (p->type == W3C_MOBS) {
@@ -257,6 +260,31 @@ static void print_packet(const struct w3c_packet *p)
             printf(" %u", (unsigned)p->member_gen[i]);
         printf("\n");
     }
+}
+
+#define VOICE_RATE 48000
+#define VOICE_SAMPLES (VOICE_RATE / 1000 * W3C_VOICE_FRAME_MS) /* one 40 ms frame */
+
+/* --voice HZ: one frame of a sine of that frequency, Opus-encoded as the plugin does (VOIP, 24 kbps, wideband, complexity 5);
+ * the sine's phase and the encoder's state carry over from frame to frame. Returns the length of the packet. */
+static int encode_tone(double hz, uint8_t *out)
+{
+    static char mem[65536]; /* opus_encoder_get_size(1) fits, as in voice_test */
+    static OpusEncoder *enc;
+    static long sample;
+    short pcm[VOICE_SAMPLES];
+    if (!enc) {
+        enc = (OpusEncoder *)mem;
+        if (opus_encoder_init(enc, VOICE_RATE, 1, OPUS_APPLICATION_VOIP) != OPUS_OK ||
+            opus_encoder_ctl(enc, OPUS_SET_BITRATE(24000)) != OPUS_OK ||
+            opus_encoder_ctl(enc, OPUS_SET_MAX_BANDWIDTH(OPUS_BANDWIDTH_WIDEBAND)) != OPUS_OK ||
+            opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(5)) != OPUS_OK)
+            return 0;
+    }
+    for (int i = 0; i < VOICE_SAMPLES; i++, sample++)
+        pcm[i] = (short)(8000.0 * sin(2 * PI * hz * (double)sample / VOICE_RATE));
+    int n = opus_encode(enc, pcm, VOICE_SAMPLES, out, W3C_VOICE_OPUS_MAX);
+    return n > 0 ? n : 0;
 }
 
 #define MOBS_INTERVAL_MS 50 /* as the plugin: one MOBS, the next pack each time */
@@ -292,7 +320,7 @@ static void send_pack(int k, long encounter, const int *n, double dead_at, doubl
 
 static int usage(void)
 {
-    fprintf(stderr, "usage: fakeclient [--host A.B.C.D] [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--duel-at S OP ARG2 ARG3]... [--gold-at S OP ID AMOUNT]... [--orbit-peer ID] [--follow] [--bad-cookie] [--bad-token] [--open AREA [--open-until S]] [--list | --list-flood N | --join-open] [--drop-leave] [--record]\n\n--open AREA: once joined, an OPEN (session code in the clear, AREA 0..255) every second, until S seconds with --open-until S.\n--list: LIST (no session), prints WORLDS <n> and WORLD <code tag> <area> <players> per entry, exits 0 on an answer, 4 on none. --list-flood N: N LISTs at once, prints ANSWERS <n>. --join-open: LIST, then joins the first world listed.\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--orbit-peer ID (needs --orbit): the orbit centre is the first STATE of player ID, not of whoever comes first (several fakeclients in one session).\n--duel-at S OP ARG2 ARG3 (up to 32 with --gold-at together, rising S; needs --orbit): at S seconds of its orbit, a reliable DUEL (kind 6) to the orbited peer with those fields (enum w3c_duel_op and the bounds of w3c_duel_valid, shared/protocol.h).\n--gold-at S OP ID AMOUNT: the same for a GOLD (kind 7; enum w3c_gold_op, id 1..INT32_MAX, amount 1..W3C_GOLD_MAX).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
+    fprintf(stderr, "usage: fakeclient [--host A.B.C.D] [--port N] [--local-port N] [--session N] [--dump FILE] [--join-seq N] [--protocol N] [--version X.Y.Z] [--seconds N] [--leave-at S] [--silent] [--orbit R] [--orbit-to R S]... [--orbit-speed V] [--orbit-speed-alt V S] [--area-away FROM_S TO_S AREA] [--look SLOT NAME]... [--look-at S SLOT NAME] [--mounted | --swimming | --sailing] [--health PCT] [--attack KIND [--attack-every S]] [--world SECONDS CODE] [--rate N] [--flag-toggle S] [--flags-at S FLAGS]... [--time-scale F] [--mobs ENC N]... [--mobs-until S] [--mob-dead-at S | --mob-dead-after N] [--mob-state BITS FROM_S TO_S] [--mob-radius R] [--mob-turn W] [--mob-kind CODE] [--event-send N KIND TO] [--event-loss PCT] [--hit DMG [--effect CODE]] [--nest ENC AT_S] [--mobhit DMG AT_S] [--quest QUEST OBJ STATUS AT_S] [--duel-at S OP ARG2 ARG3]... [--gold-at S OP ID AMOUNT]... [--orbit-peer ID] [--follow] [--bad-cookie] [--bad-token] [--open AREA [--open-until S]] [--list | --list-flood N | --join-open] [--drop-leave] [--voice HZ | --voice-flood N] [--record]\n\n--voice HZ: from the ACK on, a VOICE every 40 ms (25 a second) with an Opus-encoded tone of HZ (20..20000), seq +1 per frame. --voice-flood N: N VOICEs a second of dummy data (the relay's limit-voice). --record prints each VOICE as: VOICE <from> <seq> <len>\n--open AREA: once joined, an OPEN (session code in the clear, AREA 0..255) every second, until S seconds with --open-until S.\n--list: LIST (no session), prints WORLDS <n> and WORLD <code tag> <area> <players> per entry, exits 0 on an answer, 4 on none. --list-flood N: N LISTs at once, prints ANSWERS <n>. --join-open: LIST, then joins the first world listed.\n--mobs ENC N (up to 4): a pack of N (1..8) wolves, template 1 (--mob-kind CODE: that template, 2 = ghoul), hp 255, ids unique across packs, on circles of R (default 4) + i m round its own position at W rad/s (default 0.2);\none MOBS every 50 ms, the packs in turn. --mobs-until S stops them after S seconds, --mob-dead-at S gives record 0 of the first pack hp 0 from S seconds on, --mob-dead-after N once N HITs for it (id 1) came in. --mob-state BITS FROM_S TO_S gives record 1 of the first pack (id 2) the state BITS (W3C_MOB_*) from FROM_S to TO_S seconds.\n--record prints each MOBS as: MOBS <from> <encounter as signed int> <slot> <count> <id>:<template>:<hp>:<x>:<y>:<z>:<state> ...\n--event-send N KIND TO (KIND 1 = HIT): once it has heard TO, sends N reliable HITs (mob (i-1) %% 65535 + 1, encounter i, damage i %% 1000) and ends with EVENTS-ACKED N when all are acknowledged.\n--hit DMG: once it has recorded a MOBS pack, every 500 ms a reliable HIT to its sender for the first record with hp > 0 (its mob id, the pack's encounter, DMG); the first two are refused ones (encounter 1, then mob id 65535); with --effect the valid ones go EFFECT, EFFECT, HIT in turn, an EFFECT (kind 2) with CODE (1..5, enum w3c_effect); the second, 500 ms after the first, falls in the host's cooldown.\n--nest ENC AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable NEST (kind 3) to the orbited peer for encounter 1 (no such nest: refused), then one for ENC (signed int).\n--mobhit DMG AT_S (needs --orbit and --mobs): from AT_S seconds of its orbit on, a reliable MOBHIT (kind 4) to the orbited peer for mob 65535 (no such mob: refused), then one for mob 1 of the first pack with DMG.\n--quest QUEST OBJ STATUS AT_S (needs --orbit): from AT_S seconds of its orbit on, a reliable QUEST (kind 5) to the orbited peer for title id 2147483647 (no such title: refused), then one with the quest's title string id (1..), the objective's (0: none), the status (1 active, 2 success, 3 failed).\n--orbit-peer ID (needs --orbit): the orbit centre is the first STATE of player ID, not of whoever comes first (several fakeclients in one session).\n--duel-at S OP ARG2 ARG3 (up to 32 with --gold-at together, rising S; needs --orbit): at S seconds of its orbit, a reliable DUEL (kind 6) to the orbited peer with those fields (enum w3c_duel_op and the bounds of w3c_duel_valid, shared/protocol.h).\n--gold-at S OP ID AMOUNT: the same for a GOLD (kind 7; enum w3c_gold_op, id 1..INT32_MAX, amount 1..W3C_GOLD_MAX).\n--leave-at S: LEAVE at S seconds of its clock (from its first STATE) and stop, as a player who quits.\n--health PCT (0..100): its STATEs carry that health (flags bits 8..15, shared/protocol.h).\n--attack KIND (1..3, W3C_ACTION_*; 0 = 1, 2, 3 in turn; under 1 s apart, a kind a second): one action every 2 s (flags bits 16..27); --attack-every S: every S s (0.05..60).\n--event-loss PCT drops that share of its own EVENT packets, data and acks. EVENTs received in order are printed as: EVENT <from> <kind> <a0> <a1> <a2>\n");
     return 2;
 }
 
@@ -316,6 +344,8 @@ int main(int argc, char **argv)
     double open_until = -1;     /* --open-until S: no OPEN from S seconds after the ACK on; -1 = for ever */
     int list = 0, join_open = 0; /* --list, --join-open */
     long flood = 0;             /* --list-flood N */
+    double voice_hz = 0;        /* --voice HZ: a VOICE every 40 ms with an Opus-encoded tone of that frequency */
+    long voice_flood = 0;       /* --voice-flood N: N VOICEs a second of dummy data (the relay's limit) */
     int bad_token = 0;          /* --bad-token: every packet after the ACK carries a wrong token */
     double orbit_radius = 0, orbit_speed = 0; /* m/s, default 1.6 (walking) */
     double orbit_to[4];
@@ -357,6 +387,16 @@ int main(int argc, char **argv)
         int has_arg = i + 1 < argc;
         if (!strcmp(argv[i], "--silent")) {
             silent = 1;
+        } else if (!strcmp(argv[i], "--voice") && has_arg) {
+            char *end;
+            voice_hz = strtod(argv[++i], &end);
+            if (*argv[i] == '\0' || *end != '\0' || !(voice_hz >= 20 && voice_hz <= 20000))
+                return usage();
+        } else if (!strcmp(argv[i], "--voice-flood") && has_arg) {
+            char *end;
+            voice_flood = strtol(argv[++i], &end, 10);
+            if (*argv[i] == '\0' || *end != '\0' || voice_flood < 1 || voice_flood > 1000)
+                return usage();
         } else if (!strcmp(argv[i], "--record")) {
             record = 1;
         } else if (!strcmp(argv[i], "--follow")) {
@@ -674,6 +714,8 @@ int main(int argc, char **argv)
     if (((toggle > 0 || flags_ats) && flags) || (toggle > 0 && flags_ats) || (record && (silent || orbit_radius)) || (mob_packs && (silent || record)) || ((event_n || event_loss || hit_dmg) && (silent || record)) || (!mob_packs && (mobs_until >= 0 || mob_dead_at >= 0 || mob_dead_after || mob_state_bits)) || (mob_state_bits && mob_n[0] < 2) || (hit_effect && !hit_dmg) || (mob_dead_at >= 0 && mob_dead_after) || (orbit_speed && !orbit_radius) || (away_area && !orbit_radius)
         || (attack_every > 0 && attack < 0) || (orbit_tos && !orbit_radius) || (alt_period && (!orbit_radius || orbit_tos)) || (nest_enc && (!orbit_radius || silent)) || (mobhit_dmg && (!orbit_radius || !mob_packs)) || (quest_arg[0] && (!orbit_radius || silent)) || (scheds && (!orbit_radius || silent)) || (orbit_peer && !orbit_radius) || (leave_at >= 0 && (silent || record)))
         return usage();
+    if ((voice_hz > 0 && voice_flood) || ((voice_hz > 0 || voice_flood) && (silent || record)))
+        return usage();
     if (list + join_open + (flood > 0) > 1 || ((list || flood) && (open_area >= 0 || silent || record)) || (open_until >= 0 && open_area < 0) || (open_area >= 0 && silent))
         return usage();
     if (local_port && host_given && host.s_addr != htonl(INADDR_LOOPBACK))
@@ -725,7 +767,7 @@ int main(int argc, char **argv)
     printf("INSTANCE %08x\n", (unsigned)w3c_get_u32(tx.instance)); /* tests: a peer binds a new instance of ours by this echo */
     uint64_t sent_token = bad_token ? token ^ 1 : token;
 
-    uint32_t sent = 0;
+    uint32_t sent = 0, voices = 0;
     struct w3c_packet centre;
     int have_centre = 0;
     float own_x = 0, own_y = 0, own_z = 0; /* the position of our last STATE: the mobs orbit it */
@@ -738,7 +780,7 @@ int main(int argc, char **argv)
     long hits_sent = 0;
     int64_t next_hit = 0;
     int64_t end = now_ms() + seconds * 1000, next_tick = now_ms(), next_ping = now_ms(), start = now_ms();
-    int64_t next_open = start, open_end = open_until < 0 ? INT64_MAX : start + (int64_t)(open_until * 1000);
+    int64_t next_voice = start, next_open = start, open_end = open_until < 0 ? INT64_MAX : start + (int64_t)(open_until * 1000);
     while (now_ms() < end) {
         if (open_area >= 0 && now_ms() >= next_open && now_ms() < open_end) {
             struct w3c_packet open = {.type = W3C_OPEN, .token = sent_token, .open = {.code = code, .area = (uint8_t)open_area}};
@@ -749,6 +791,15 @@ int main(int argc, char **argv)
             struct w3c_packet ping = {.type = W3C_PING, .token = sent_token};
             send_packet(&ping);
             next_ping += 1000;
+        }
+        if ((voice_hz > 0 || voice_flood) && now_ms() >= next_voice) { /* seq +1 per frame, from the ACK on */
+            struct w3c_packet v = {.type = W3C_VOICE, .token = sent_token};
+            v.voice.seq = (uint16_t)++voices;
+            v.voice.len = (uint16_t)(voice_flood ? 1 : encode_tone(voice_hz, v.voice.data));
+            if (!v.voice.len)
+                return 1;
+            next_voice = start + (int64_t)voices * 1000 / (voice_flood ? voice_flood : 1000 / W3C_VOICE_FRAME_MS);
+            send_sealed(&v);
         }
         if (!silent && !record && (!orbit_radius || have_centre) && now_ms() >= next_tick) {
             double t = (double)sent / rate * time_scale;
@@ -922,6 +973,8 @@ int main(int argc, char **argv)
             wake = next_ping < end ? next_ping : end;
         if (open_area >= 0 && next_open < open_end && next_open < wake)
             wake = next_open;
+        if ((voice_hz > 0 || voice_flood) && next_voice < wake)
+            wake = next_voice;
         if (!silent && !record && next_event < wake)
             wake = next_event;
         if (receive(&r, wake - now_ms())) {
