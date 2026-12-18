@@ -57,9 +57,13 @@ Giver:
 2. Queues GIVE. `W3C_SendEvent` returns the stream key; 0 means not queued, and then nothing is taken.
 3. In the same frame it calls `RemoveMoney`, takes a no-save lock and records the pending give: peer, id, amount, key,
    last time the peer was seen.
-4. It ends the give on the matching GOT and releases the lock. A GOT that matches nothing is logged and ignored.
+4. It ends the give on the matching GOT (same peer, id, amount and the stream key the GOT came on, `W3C_EventField(4)`)
+   and releases the lock. A GOT that matches nothing is logged and ignored.
 
-Receiver: queues GOT every frame until the plugin accepts it, then calls `AddMoney` and shows a notice. Applying only
+Receiver: stores the stream key the GIVE came on (captured with the event when it is popped, `W3C_EventField(4)`, so the
+net thread cannot change it in between). It queues GOT every frame until the plugin accepts it; `W3C_SendEvent` returns
+the key of the stream GOT went out on: 0 retries next frame, a key other than the stored one drops the entry (`dropped
+changed`, no gold: the GOT is a stray at the giver), the stored key calls `AddMoney` and shows a notice. Applying only
 after GOT is queued means a receiver never keeps gold it cannot confirm.
 
 Refund and drop.
@@ -70,6 +74,9 @@ Refund and drop.
   a refund then would duplicate the gold. Membership ends only with a LEAVE, which is the relay's word that the member
   is gone (it sends one on an explicit leave and when the member times out, 10 s). Our own leave clears our view of the
   members, so the 30 s rule refunds after our own leave as well ("leave the session to take it back" is true).
+- The relay's LEAVE is one unacknowledged packet. If it is lost, the receiver stays a member in our view and the 30 s
+  refund does not come: the giver's saves stay locked until the giver leaves the session (the notice says so). No gold
+  is lost or duplicated. A member list in the relay's PONG would close this (not done).
 - The receiver drops its entry only when the giver's stream key changed. There is no time-based drop: while the key is
   the same it retries GOT every frame, and it queues once the giver is alive again. A timeout there left the giver
   waiting for gold the receiver had dropped.

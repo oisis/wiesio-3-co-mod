@@ -908,6 +908,7 @@ int main(void)
         uint32_t peer_prefix = w3c_get_u32(s.peers[3].chan.instance);
         feed(&s, ep, 1);
         assert(session_event_next(&s, &item) && item.from == 3 && item.ev.seq == 1 && item.ev.arg[2] == 7);
+        assert((item.own ^ item.peer) == session_event_key(&s, 3)); /* the key net_next_event captures (W3C_EventField 4) */
         assert(!session_event_next(&s, &item));
         assert(feed_dropped(&s, sealed, 1) == 0 && !session_event_next(&s, &item)); /* a replay is not delivered twice */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && last == 3); /* the ACK for it */
@@ -971,7 +972,10 @@ int main(void)
         assert(session_event_send(&s, 3, W3C_EVENT_QUEST, quest, 1) != 0);
         const uint32_t duel[3] = {W3C_DUEL_CLAIM, 3, 255};
         assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel, 1) != 0);
-        for (int i = 5; i < W3C_REL_WINDOW; i++)
+        const uint32_t gold[3] = {1, 1, 100}, gold_big[3] = {1, 1, W3C_GOLD_MAX + 1};
+        assert(session_event_send(&s, 3, W3C_EVENT_GOLD, gold_big, 1) == 0);
+        assert(session_event_send(&s, 3, W3C_EVENT_GOLD, gold, 1) != 0);
+        for (int i = 6; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) != 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
@@ -1054,6 +1058,7 @@ int main(void)
             s.status = W3C_JOINING;
             assert(session_event_key(&s, 3) == 0);
             s.status = W3C_JOINED;
+            assert(session_event_key(&s, 0) == 0 && session_event_key(&s, W3C_MAX_PLAYERS + 1) == 0 && session_event_key(&s, s.own_id) == 0);
         }
         feed(&s, gen_pkt(W3C_STATE, 3, 40, 7), 4 + W3C_PONG_TIMEOUT_MS);
         assert(session_peer_alive(&s, 3, 4 + W3C_PONG_TIMEOUT_MS));

@@ -723,11 +723,14 @@ int net_peer_member(int id)
 
 /* Script thread only: the event net_next_event popped, so its fields stay together. */
 static struct w3c_rel_item event_snapshot;
+static int event_key;
 
 int net_next_event(void)
 {
     AcquireSRWLockExclusive(&lock);
     int got = session_event_next(&session, &event_snapshot);
+    /* session_event_next drops an event whose stream changed, so the key now is the key the event came on */
+    event_key = got ? (int)session_event_key(&session, event_snapshot.from) : 0;
     ReleaseSRWLockExclusive(&lock);
     if (!got)
         memset(&event_snapshot, 0, sizeof event_snapshot);
@@ -744,6 +747,8 @@ int net_event_field(int field)
     case 2:
     case 3:
         return (int)it->ev.arg[field - 1];
+    case 4:
+        return event_key;
     default:
         return 0;
     }

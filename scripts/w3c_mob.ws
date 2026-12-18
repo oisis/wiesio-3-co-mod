@@ -13,7 +13,8 @@ import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
 // Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage), kind 2 = EFFECT (mob id, encounter hash,
 // effect code, T110), kind 3 = NEST (the nest's encounter hash, 0, 0; T129). W3C_NextEvent captures the next one,
-// W3C_EventField reads it right after: 0 sender id, 1..3 the arguments.
+// W3C_EventField reads it right after: 0 sender id, 1..3 the arguments, 4 the key of the stream the
+// event came on (for GOLD, read before the next W3C_NextEvent).
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
 import function W3C_EventKey(id : int) : int;
 import function W3C_PeerMember(id : int) : int;
@@ -1236,7 +1237,7 @@ function W3CMobEvents(hosting : bool, area : int) : void
 		else if (kind == 6)
 			theGame.W3CDuelEvent(from, id, enc, value);  // DUEL: op and two arguments (w3c_duel.ws)
 		else if (kind == 7)
-			theGame.W3CGoldEvent(from, id, enc, value);  // GOLD: op, transfer id, amount (w3c_gold.ws)
+			theGame.W3CGoldEvent(from, id, enc, value, W3C_EventField(4));  // GOLD: op, transfer id, amount (w3c_gold.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();

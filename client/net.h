@@ -78,7 +78,7 @@ float net_mob_f(int slot, int i, int field);
  * net_event_key(id) is the current key of the stream with player id, 0 when there is none; it changes when the stream restarts.
  * Delivery is once and in order while both memberships last. net_next_event pops the next received event and captures it:
  * its kind, or 0 for none; net_event_field(field) reads the captured one: 0 sender id, 1..3 the arguments as int32,
- * else 0. Script thread only. */
+ * 4 the key of the stream the event came on (taken when it was popped), else 0. Script thread only. */
 int net_send_event(int to, int kind, int a, int b, int c);
 int net_event_key(int id);
 /* 1 while player id is a member of our session as we know it (session_peer_member), however old its last STATE. */

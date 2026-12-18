@@ -104,6 +104,7 @@ function W3CGoldGive(amount : int) : void
 {
 	var target : int;
 	var key : int;
+	var next : int;
 
 	if (W3C_Status() != 2 || W3C_PlayerId() == 0)
 	{
@@ -128,13 +129,14 @@ function W3CGoldGive(amount : int) : void
 		W3CDuelNotice("Gold: not enough crowns");
 		return;
 	}
-	w3cGoldNextId += 1;
-	key = W3C_SendEvent(target, 7, 1, w3cGoldNextId, amount);
+	next = w3cGoldNextId + 1;
+	key = W3C_SendEvent(target, 7, 1, next, amount);
 	if (key == 0)
 	{
 		W3CDuelNotice("Gold: not now, try again");
 		return;
 	}
+	w3cGoldNextId = next;  // a failed queue burns no id
 	thePlayer.RemoveMoney(amount);
 	CreateNoSaveLock("w3c_gold", w3cGoldLock, true, false);
 	w3cGoldTo = target;
@@ -146,9 +148,9 @@ function W3CGoldGive(amount : int) : void
 		+ IntToString(amount) + " sent");
 }
 
-// The GOLD event (w3c_mob.ws W3CMobEvents).
+// The GOLD event (w3c_mob.ws W3CMobEvents); key = the stream key the event came on (W3C_EventField 4).
 @addMethod(CR4Game)
-function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
+function W3CGoldEvent(from : int, op : int, id : int, amount : int, key : int) : void
 {
 	var i : int;
 	var now : float;
@@ -157,7 +159,7 @@ function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
 		return;
 	if (op == 2)
 	{
-		if (w3cGoldTo != 0 && from == w3cGoldTo && id == w3cGoldId && amount == w3cGoldSum)
+		if (w3cGoldTo != 0 && from == w3cGoldTo && id == w3cGoldId && amount == w3cGoldSum && key == w3cGoldKey)
 		{
 			LogChannel('W3C', "W3C gold give " + IntToString(id) + " to " + IntToString(from) + " got");
 			W3CDuelNotice("Player " + IntToString(from) + " received " + IntToString(amount) + " crowns");
@@ -171,7 +173,7 @@ function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
 		i = W3CGoldInIndex(from);
 		if (i >= 0)
 		{
-			if (w3cGoldInKey[i] == W3C_EventKey(from))
+			if (w3cGoldInKey[i] == key)
 			{
 				now = GetEngineTimeAsSeconds();
 				if (w3cGoldIgnoredAt.Size() != 6)
@@ -189,7 +191,7 @@ function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
 		w3cGoldInFrom.PushBack(from);
 		w3cGoldInId.PushBack(id);
 		w3cGoldInAmount.PushBack(amount);
-		w3cGoldInKey.PushBack(W3C_EventKey(from));
+		w3cGoldInKey.PushBack(key);
 	}
 }
 
@@ -218,6 +220,7 @@ function W3CGoldTick(now : float) : void
 	var from : int;
 	var id : int;
 	var amount : int;
+	var k : int;
 
 	if (w3cGoldTo != 0)
 	{
@@ -252,14 +255,24 @@ function W3CGoldTick(now : float) : void
 			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped overflow");
 			W3CGoldInRemove(i);
 		}
-		else if (W3C_SendEvent(from, 7, 2, id, amount) != 0)
+		else
 		{
-			thePlayer.AddMoney(amount);
-			thePlayer.DisplayItemRewardNotification('Crowns', amount);
-			W3CDuelNotice("Player " + IntToString(from) + " gave you " + IntToString(amount) + " crowns");
-			LogChannel('W3C', "W3C gold got " + IntToString(id) + " from " + IntToString(from) + " amount "
-				+ IntToString(amount));
-			W3CGoldInRemove(i);
+			k = W3C_SendEvent(from, 7, 2, id, amount);
+			if (k != 0 && k != w3cGoldInKey[i])
+			{
+				// GOT went out on a new stream: a stray at the giver, no gold
+				LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped changed");
+				W3CGoldInRemove(i);
+			}
+			else if (k != 0)
+			{
+				thePlayer.AddMoney(amount);
+				thePlayer.DisplayItemRewardNotification('Crowns', amount);
+				W3CDuelNotice("Player " + IntToString(from) + " gave you " + IntToString(amount) + " crowns");
+				LogChannel('W3C', "W3C gold got " + IntToString(id) + " from " + IntToString(from) + " amount "
+					+ IntToString(amount));
+				W3CGoldInRemove(i);
+			}
 		}
 	}
 }

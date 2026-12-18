@@ -192,7 +192,8 @@ static struct w3c_rel_peer *event_peer(struct w3c_session *s, int id)
  * reset and the events in flight are gone. It is a hash of the pair: two pairs can share it, a 1 in 2^32 chance. */
 uint32_t session_event_key(const struct w3c_session *s, int id)
 {
-    if (s->status != W3C_JOINED || s->own_echo == 0 || !s->peers[id].chan.bound)
+    if (id < 1 || id > W3C_MAX_PLAYERS || id == s->own_id || s->status != W3C_JOINED || s->own_echo == 0 ||
+        !s->peers[id].chan.bound)
         return 0;
     uint32_t peer = w3c_get_u32(s->peers[id].chan.instance);
     uint32_t key = s->own_echo ^ peer;

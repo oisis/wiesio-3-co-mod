@@ -321,7 +321,12 @@ one GIVE is applied once. A new pair never replays an old one: the stream is key
 peer's instance, and a key change drops what was in flight. The giver takes the gold only after the GIVE is queued and
 refunds it when that stream key changes or the receiver has not been a member of the session (seen and not left; the
 relay's LEAVE ends it) for 30 s, never on STATE silence alone (STATEs stop in a menu), so a lost GIVE returns the gold
-and never destroys it. The receiver keeps one entry per sender and drops it only when the giver's stream key changes.
+and never destroys it. The receiver keeps one entry per sender and drops it only when the giver's stream key changes. The stream key is captured
+with the event when it is popped (`W3C_EventField(4)`); the receiver checks it when GOT is queued (the key
+`W3C_SendEvent` returns must equal the GIVE's, else no gold) and the giver when GOT is accepted. The relay's LEAVE is one
+unacknowledged packet: if it is lost, the receiver stays a member in our view, the 30 s refund does not come and the
+giver's saves stay locked until it leaves the session; no gold is lost or duplicated (a member list in the relay's PONG
+would close this, not done).
 The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the giver (about
 one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a refund instead
 of a loss; a long outage that ends in a re-join, and an on-path attacker that forges LEAVEs, can do the same

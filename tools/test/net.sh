@@ -433,7 +433,7 @@ case_duel() {
 case_gold() {
     # B sends GIVE and GOT to A under 30 % EVENT loss on both sides: A prints each GOLD once, in order (protocol 23)
     local a=$TMP/go-a b=$TMP/go-b pa pb idb rc=0 bad
-    for bad in "1 3 1 5" "1 1 1 0" "1 1 0 5" "1 1 2147483648 5" "1 1 1 1000001"; do  # op, amount, id, id past INT32_MAX, amount past the maximum
+    for bad in "1 3 1 5" "1 1 1 0" "1 1 0 5" "1 1 2147483648 5" "1 1 1 5001" "1 1 1 1000001"; do  # op, amount, id, id past INT32_MAX, amount past the maximum (W3C_GOLD_MAX + 1)
         # shellcheck disable=SC2086  # the five words are separate arguments
         fc --session 903 --orbit 3 --gold-at $bad >/dev/null 2>&1 || rc=$?
         [[ $rc == 2 ]] || { echo "--gold-at $bad: rc=$rc, want the usage error 2"; return 1; }
