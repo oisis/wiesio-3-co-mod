@@ -669,6 +669,50 @@ int main(void)
         assert(session_peer_mobs(&s, 3, 2, 8, &seen) == 0);
     }
 
+    /* VOICE: never binds an instance, older counters dropped, a ring of W3C_VOICE_RING frames (the oldest goes), cleared on a member change */
+    {
+        joined(&s);
+        struct w3c_voice_frame f;
+        struct w3c_packet v = gen_pkt(W3C_VOICE, 3, 1, 7);
+        v.voice.seq = 100;
+        v.voice.len = 3;
+        memcpy(v.voice.data, "abc", 3);
+        struct w3c_packet sealed = v;
+        seal_as(&sealed, &keys, 1);
+        assert(feed_dropped(&s, sealed, 1) == 0); /* no STATE yet, so no bound instance: a VOICE never binds */
+        assert(!s.peers[3].chan.bound && session_voice_take(&s, 3, &f) == 0);
+        feed(&s, gen_pkt(W3C_STATE, 3, 1, 7), 1); /* binds (it echoes us) */
+        assert(session_voice_take(&s, 3, &f) == 0);
+        uint32_t changes = session_voice_member_changes(&s, 3);
+        v.seq = 5;
+        feed(&s, v, 2);
+        feed(&s, v, 2); /* the same counter again: dropped */
+        v.seq = 4; /* reordered: dropped */
+        v.voice.seq = 99;
+        feed(&s, v, 2);
+        assert(session_voice_take(&s, 3, &f) == 1 && f.seq == 100 && f.len == 3 && memcmp(f.data, "abc", 3) == 0);
+        assert(session_voice_take(&s, 3, &f) == 0 && session_voice_take(&s, 2, &f) == 0 && session_voice_take(&s, 0, &f) == 0);
+        for (int i = 0; i < W3C_VOICE_RING + 3; i++) { /* 3 more than fit: the 3 oldest go */
+            v.seq = 10 + (uint32_t)i;
+            v.voice.seq = (uint16_t)(200 + i);
+            feed(&s, v, 3);
+        }
+        for (int i = 3; i < W3C_VOICE_RING + 3; i++)
+            assert(session_voice_take(&s, 3, &f) == 1 && f.seq == 200 + i);
+        assert(session_voice_take(&s, 3, &f) == 0);
+        v.seq = 30;
+        feed(&s, v, 4);
+        assert(session_voice_member_changes(&s, 3) == changes);
+        feed(&s, gen_pkt(W3C_STATE, 3, 2, 8), 5); /* a new membership in the slot: its ring starts empty */
+        assert(session_voice_take(&s, 3, &f) == 0 && session_voice_member_changes(&s, 3) != changes);
+        changes = session_voice_member_changes(&s, 3);
+        v.gen = 8;
+        v.seq = 31;
+        feed(&s, v, 6);
+        feed(&s, gen_pkt(W3C_LEAVE, 3, 9, 8), 7); /* a LEAVE ends it too */
+        assert(session_voice_take(&s, 3, &f) == 0 && session_voice_member_changes(&s, 3) != changes);
+    }
+
     /* a slot not refreshed for W3C_MOBS_MAX_AGE_MS is gone while the STATEs keep coming */
     {
         joined(&s);

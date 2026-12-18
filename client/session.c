@@ -41,6 +41,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
             s->peers[id].left_gen = kept[id].left_gen;
             s->peers[id].left_ms = kept[id].left_ms;
             s->peers[id].look_changes = kept[id].look_changes; /* look versions stay new, as across a LEAVE */
+            s->peers[id].member_changes = kept[id].member_changes + 1; /* the slot may have another player after the re-join */
         }
     }
 }
@@ -92,9 +93,11 @@ static int answers_join(const struct w3c_session *s, uint32_t seq)
 static void clear_peer(struct w3c_peer *peer)
 {
     uint32_t look_changes = peer->look_changes;
+    uint32_t member_changes = peer->member_changes + 1;
     struct w3c_chan chan = peer->chan; /* a LEAVE is not authenticated: it must not lock the instance out, and it
                                         * may be a late one of the previous occupant; the next instance retires it */
     memset(peer, 0, sizeof *peer);
+    peer->member_changes = member_changes;
     peer->look_changes = look_changes; /* the next occupant's look must not repeat a version the scripts applied */
     peer->chan = chan;
 }
@@ -137,6 +140,8 @@ static void clear_extras(struct w3c_peer *peer)
     memset(peer->mobs, 0, sizeof peer->mobs);
     memset(peer->mobs_seq, 0, sizeof peer->mobs_seq);
     memset(peer->mobs_heard_ms, 0, sizeof peer->mobs_heard_ms);
+    peer->voice_head = peer->voice_count = 0;
+    peer->member_changes++;
 }
 
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
@@ -192,6 +197,38 @@ int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t no
         return 0;
     *out = s->peers[id].mobs[slot];
     return (int)s->peers[id].mobs_seq[slot]; /* wraps above INT_MAX; scripts only compare for change */
+}
+
+/* A VOICE counts only for the membership whose STATEs we accepted, as a MOBS; a full ring drops its oldest frame. */
+static void on_voice(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
+{
+    struct w3c_peer *peer = &s->peers[p->player];
+    if (!session_peer_alive(s, p->player, now_ms) || p->gen != peer->gen)
+        return;
+    if (peer->voice_count == W3C_VOICE_RING) {
+        peer->voice_head = (peer->voice_head + 1) % W3C_VOICE_RING;
+        peer->voice_count--;
+    }
+    struct w3c_voice_frame *f = &peer->voice[(peer->voice_head + peer->voice_count++) % W3C_VOICE_RING];
+    f->seq = p->voice.seq;
+    f->len = p->voice.len;
+    memcpy(f->data, p->voice.data, sizeof f->data);
+}
+
+int session_voice_take(struct w3c_session *s, int id, struct w3c_voice_frame *out)
+{
+    if (id < 1 || id > W3C_MAX_PLAYERS || s->peers[id].voice_count == 0)
+        return 0;
+    struct w3c_peer *peer = &s->peers[id];
+    *out = peer->voice[peer->voice_head];
+    peer->voice_head = (peer->voice_head + 1) % W3C_VOICE_RING;
+    peer->voice_count--;
+    return 1;
+}
+
+uint32_t session_voice_member_changes(const struct w3c_session *s, int id)
+{
+    return id >= 1 && id <= W3C_MAX_PLAYERS ? s->peers[id].member_changes : 0;
 }
 
 /* The EVENT stream with peer id, keyed to (our echo, its bound instance prefix): NULL while either is unknown. A changed
@@ -346,7 +383,7 @@ int session_take_echo_report(struct w3c_session *s)
     return player;
 }
 
-/* 1 if the STATE, LOOK, MOBS or EVENT p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
+/* 1 if the STATE, LOOK, MOBS, EVENT or VOICE p is authentic, fresh and valid: then its body is in p, its instance and counter are recorded
  * and p->seq is the counter's low half. Cheap checks first, state changes only after a good MAC and a valid body;
  * *auth_failed is set for a bad MAC. A new instance (a STATE only) binds only with our echo. */
 static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t now_ms, int *auth_failed)
@@ -354,7 +391,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
     struct w3c_chan *chan = &s->peers[p->player].chan;
     const uint8_t *instance = p->sealed;
     uint64_t counter = w3c_get_u64(p->sealed + W3C_INSTANCE_SIZE);
-    int type = p->type == W3C_LOOK ? 1 : p->type == W3C_MOBS ? 2 : p->type == W3C_EVENT ? 3 : 0; /* the index into chan->counter */
+    int type = p->type == W3C_LOOK ? 1 : p->type == W3C_MOBS ? 2 : p->type == W3C_EVENT ? 3 : p->type == W3C_VOICE ? 4 : 0; /* the index into chan->counter */
     int mine = chan->bound && memcmp(chan->instance, instance, W3C_INSTANCE_SIZE) == 0;
     if (is_retired(s, instance))
         return 0;
@@ -363,7 +400,7 @@ static int accept_sealed(struct w3c_session *s, struct w3c_packet *p, uint32_t n
             memcmp(s->peers[id].chan.instance, instance, W3C_INSTANCE_SIZE) == 0)
             return 0;
     if (type && !mine)
-        return 0; /* a LOOK, MOBS or EVENT never binds: only a STATE that echoes us does */
+        return 0; /* a LOOK, MOBS, EVENT or VOICE never binds: only a STATE that echoes us does */
     if (counter <= (mine ? chan->counter[type] : 0))
         return 0;
     if (!mine && chan->bound && now_ms - chan->heard_ms <= W3C_PEER_TIMEOUT_MS && (int32_t)(p->gen - chan->gen) <= 0)
@@ -467,6 +504,8 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
             on_look(s, p);
         else if (p->type == W3C_EVENT)
             on_event(s, p, now_ms);
+        else if (p->type == W3C_VOICE)
+            on_voice(s, p, now_ms);
         else
             on_mobs(s, p, now_ms);
     } else if (p->type == W3C_LEAVE) {

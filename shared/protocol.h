@@ -35,8 +35,8 @@
  *   WORLDS (relay to the LIST's source; header seq and session echo the LIST's): u8 count (0..W3C_WORLDS_MAX), 3 zero
  *     bytes, then W3C_WORLDS_MAX entries of 12 bytes: u64 code (not 0), u8 area, u8 players (1..W3C_MAX_PLAYERS - 1), u16
  *     zero; the entries from count on are all zero. W3C_WORLDS_SIZE bytes.
- *   STATE, LOOK, MOBS, EVENT: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
- *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *   STATE, LOOK, MOBS, EVENT, VOICE: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
+ *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes, VOICE 216 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
  *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
  *       (W3C_STATE_*; bits 8..15 health, W3C_STATE_HEALTH_SHIFT; bits 16..27 the last action, W3C_STATE_ACTION_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
@@ -69,13 +69,16 @@
  *       1..W3C_GOLD_MAX). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
- *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
+ *     VOICE body, 164 bytes, protocol 29: u16 frame seq (per sender, +1 per W3C_VOICE_FRAME_MS), u16 Opus length (1..W3C_VOICE_OPUS_MAX),
+ *       W3C_VOICE_OPUS_MAX bytes of Opus data, zero after the length (fixed size: no length leak). The relay forwards it to
+ *       every member; proximity is a playback gain only. Like LOOK it never binds an instance.
+ *     w3c_decode checks only the length of STATE, LOOK, MOBS, EVENT and VOICE; w3c_body_get validates a body after decryption.
  * Member token: the relay draws a random one per membership and sends it in JOIN_ACK; the member puts it into every
- * PING, STATE, LOOK, MOBS, EVENT and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
- * enough). Every STATE, LOOK, MOBS, EVENT, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
+ * PING, STATE, LOOK, MOBS, EVENT, VOICE and LEAVE, and the relay ignores those with another token (a spoofed source address alone is not
+ * enough). Every STATE, LOOK, MOBS, EVENT, VOICE, LEAVE and PONG the relay sends carries the recipient's token, and the client drops those with
  * another one (a spoofed relay source alone is not enough either). A sender's token is never forwarded.
  * Membership generation: the relay gives every membership (a JOIN that adds an address to a session) a new value,
- * increasing (wrap-safe compare), and stamps the sender's into every STATE, LOOK, MOBS, EVENT and LEAVE it forwards; clients send 0. A
+ * increasing (wrap-safe compare), and stamps the sender's into every STATE, LOOK, MOBS, EVENT, VOICE and LEAVE it forwards; clients send 0. A
  * client drops a STATE of a generation it has seen leave, and a LEAVE of an older generation than the current one.
  */
 #ifndef W3C_PROTOCOL_H
@@ -93,7 +96,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 28
+#define W3C_PROTOCOL_VERSION 29
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -128,17 +131,24 @@ _Static_assert(W3C_WORLDS_SIZE <= W3C_LIST_SIZE, "WORLDS must not be larger than
 #define W3C_MOBS_BODY (8 + W3C_MOB_MAX * W3C_MOB_RECORD)
 #define W3C_EVENT_BODY 28
 #define W3C_EVENT_INTERVAL_MS 20 /* the pace of a member's EVENT packets */
+#define W3C_VOICE_FRAME_MS 40    /* one Opus frame */
+#define W3C_VOICE_OPUS_MAX 160   /* Opus bytes in a VOICE */
+#define W3C_VOICE_BODY (2 + 2 + W3C_VOICE_OPUS_MAX) /* u16 frame seq, u16 opus length, opus data zero padded */
 #define W3C_SIZE_MAX2(a, b) ((a) > (b) ? (a) : (b))
-#define W3C_BODY_MAX \
-    W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_BODY, W3C_LOOK_BODY), W3C_SIZE_MAX2(W3C_MOBS_BODY, W3C_EVENT_BODY))
+#define W3C_BODY_MAX                                                                                           \
+    W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_BODY, W3C_LOOK_BODY), W3C_SIZE_MAX2(W3C_MOBS_BODY, W3C_EVENT_BODY)), \
+                  W3C_VOICE_BODY)
 #define W3C_SEALED_MAX (W3C_NONCE_SIZE + W3C_BODY_MAX + W3C_MAC_SIZE)
 #define W3C_TRAILER_SIZE (4 + W3C_TOKEN_SIZE) /* generation and token behind the sealed part */
 #define W3C_STATE_SIZE (W3C_NONCE_SIZE + W3C_STATE_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_LOOK_SIZE (W3C_NONCE_SIZE + W3C_LOOK_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_MOBS_SIZE (W3C_NONCE_SIZE + W3C_MOBS_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_EVENT_SIZE (W3C_NONCE_SIZE + W3C_EVENT_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
+#define W3C_VOICE_SIZE (W3C_NONCE_SIZE + W3C_VOICE_BODY + W3C_MAC_SIZE + W3C_TRAILER_SIZE)
 #define W3C_MAX_PACKET \
     (W3C_HEADER_SIZE + W3C_SIZE_MAX2(W3C_SIZE_MAX2(W3C_STATE_SIZE, W3C_LOOK_SIZE), W3C_SIZE_MAX2(W3C_MOBS_SIZE, W3C_EVENT_SIZE)))
+_Static_assert(W3C_HEADER_SIZE + W3C_VOICE_SIZE == 236, "VOICE packet is 236 bytes");
+_Static_assert(W3C_HEADER_SIZE + W3C_VOICE_SIZE <= W3C_MAX_PACKET, "W3C_MAX_PACKET covers VOICE");
 
 #define W3C_STATE_MOUNTED 1u  /* STATE flags: rides a horse */
 #define W3C_STATE_SWIMMING 2u /* swims (the puppet floats at swimming depth); not with MOUNTED */
@@ -173,7 +183,8 @@ enum w3c_type {
     W3C_EVENT,
     W3C_OPEN,  /* 13, protocol 28 */
     W3C_LIST,  /* 14 */
-    W3C_WORLDS /* 15 */
+    W3C_WORLDS, /* 15 */
+    W3C_VOICE   /* 16, protocol 29 */
 };
 /* LOOK slots: what a puppet wears (docs/re/witcherscript-api.md, "Puppet appearance"). Append only. */
 enum w3c_look_slot {
@@ -338,18 +349,18 @@ static inline int w3c_event_valid(const struct w3c_event *e)
 /* Types with a sealed part (nonce, ciphertext, mac) and a trailer. */
 static inline int w3c_is_sealed(uint8_t t)
 {
-    return t == W3C_STATE || t == W3C_LOOK || t == W3C_MOBS || t == W3C_EVENT;
+    return t == W3C_STATE || t == W3C_LOOK || t == W3C_MOBS || t == W3C_EVENT || t == W3C_VOICE;
 }
 
 struct w3c_packet {
     uint16_t protocol; /* decode: the sender's protocol version; encode: 0 = W3C_PROTOCOL_VERSION */
     uint8_t type, player;
     uint32_t mod_version, session, seq; /* session: routing id, low half */
-    uint32_t gen;   /* STATE, LOOK, MOBS, EVENT, LEAVE */
+    uint32_t gen;   /* STATE, LOOK, MOBS, EVENT, VOICE, LEAVE */
     uint32_t member_gen[W3C_MAX_PLAYERS]; /* PONG: generation of the member with player id i + 1; 0 = none */
-    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, LEAVE, OPEN */
+    uint64_t token; /* JOIN_ACK, PING, PONG, STATE, LOOK, MOBS, EVENT, VOICE, LEAVE, OPEN */
     uint32_t cookie, session_hi; /* JOIN_COOKIE */
-    uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS, EVENT: nonce || ciphertext || mac, as on the wire */
+    uint8_t sealed[W3C_SEALED_MAX]; /* STATE, LOOK, MOBS, EVENT, VOICE: nonce || ciphertext || mac, as on the wire */
     union {
         uint8_t reason;
         struct {
@@ -363,6 +374,10 @@ struct w3c_packet {
         } look;
         struct w3c_mobs mobs; /* MOBS: the body, filled by w3c_body_get; records from count on are zero */
         struct w3c_event event; /* EVENT: the body, filled by w3c_body_get */
+        struct {
+            uint16_t seq, len;
+            uint8_t data[W3C_VOICE_OPUS_MAX]; /* from len on: zero */
+        } voice; /* VOICE: the body, filled by w3c_body_get */
         struct {
             uint64_t code;
             uint8_t area;
@@ -453,6 +468,8 @@ static inline int w3c_payload_size(uint8_t type)
         return W3C_MOBS_SIZE;
     case W3C_EVENT:
         return W3C_EVENT_SIZE;
+    case W3C_VOICE:
+        return W3C_VOICE_SIZE;
     case W3C_OPEN:
         return W3C_OPEN_SIZE;
     case W3C_LIST:
@@ -464,7 +481,7 @@ static inline int w3c_payload_size(uint8_t type)
     }
 }
 
-/* Sealed bytes of a STATE, LOOK, MOBS or EVENT: nonce, ciphertext, mac. */
+/* Sealed bytes of a STATE, LOOK, MOBS, EVENT or VOICE: nonce, ciphertext, mac. */
 static inline size_t w3c_sealed_size(uint8_t type)
 {
     return (size_t)w3c_payload_size(type) - W3C_TRAILER_SIZE;
@@ -511,6 +528,11 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
         w3c_put_u32(b + 12, p->event.ack);
         for (int i = 0; i < 3; i++)
             w3c_put_u32(b + 16 + 4 * i, p->event.arg[i]);
+    } else if (p->type == W3C_VOICE) {
+        memset(b, 0, W3C_VOICE_BODY);
+        w3c_put_u16(b, p->voice.seq);
+        w3c_put_u16(b + 2, p->voice.len);
+        memcpy(b + 4, p->voice.data, p->voice.len <= W3C_VOICE_OPUS_MAX ? p->voice.len : W3C_VOICE_OPUS_MAX);
     } else {
         memset(b, 0, W3C_LOOK_BODY);
         b[0] = p->look.slot;
@@ -519,7 +541,7 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
     }
 }
 
-/* Reads and validates a decrypted body into p->state, p->look, p->mobs or p->event (p is unchanged on error): 0 or W3C_ERR_VALUE. */
+/* Reads and validates a decrypted body into p->state, p->look, p->mobs, p->event or p->voice (p is unchanged on error): 0 or W3C_ERR_VALUE. */
 static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
 {
     if (p->type == W3C_STATE) {
@@ -583,6 +605,18 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
         if (e.to < 1 || e.to > W3C_MAX_PLAYERS || w3c_get_u16(b + 2) != 0 || e.echo == 0 || !w3c_event_valid(&e))
             return W3C_ERR_VALUE;
         p->event = e;
+        return 0;
+    }
+    if (p->type == W3C_VOICE) {
+        uint16_t len = w3c_get_u16(b + 2);
+        if (len < 1 || len > W3C_VOICE_OPUS_MAX)
+            return W3C_ERR_VALUE;
+        for (size_t i = len; i < W3C_VOICE_OPUS_MAX; i++)
+            if (b[4 + i] != 0)
+                return W3C_ERR_VALUE;
+        p->voice.seq = w3c_get_u16(b);
+        p->voice.len = len;
+        memcpy(p->voice.data, b + 4, W3C_VOICE_OPUS_MAX);
         return 0;
     }
     if (b[0] >= W3C_LOOK_SLOTS || b[1 + W3C_LOOK_NAME] || b[2 + W3C_LOOK_NAME] || b[3 + W3C_LOOK_NAME])

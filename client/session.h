@@ -35,7 +35,7 @@ enum w3c_status { W3C_OFF, W3C_JOINING, W3C_JOINED, W3C_REJECTED_VERSION, W3C_RE
 struct w3c_chan {
     int bound;
     uint8_t instance[W3C_INSTANCE_SIZE];
-    uint64_t counter[4]; /* [0] STATE, [1] LOOK, [2] MOBS, [3] EVENT */
+    uint64_t counter[5]; /* [0] STATE, [1] LOOK, [2] MOBS, [3] EVENT, [4] VOICE */
     uint32_t gen;        /* membership generation of the packet that bound it */
     uint32_t heard_ms;   /* when a packet of it was last accepted */
 };
@@ -45,6 +45,14 @@ struct w3c_chan {
 struct w3c_candidate {
     uint32_t prefix;
     uint32_t since_ms;
+};
+
+/* Received VOICE frames kept per peer (320 ms); when full the oldest goes. */
+#define W3C_VOICE_RING 8
+
+struct w3c_voice_frame {
+    uint16_t seq, len; /* len 1..W3C_VOICE_OPUS_MAX */
+    uint8_t data[W3C_VOICE_OPUS_MAX];
 };
 
 /* Instances of members that left, remembered per session: their packets are dropped. */
@@ -65,6 +73,9 @@ struct w3c_peer {
     struct w3c_mobs mobs[W3C_MOB_SLOTS]; /* the latest MOBS per slot of this membership */
     uint32_t mobs_heard_ms[W3C_MOB_SLOTS]; /* when it arrived */
     uint32_t mobs_seq[W3C_MOB_SLOTS];    /* its counter (low 32 bits, 0 -> 1); 0 = none arrived */
+    struct w3c_voice_frame voice[W3C_VOICE_RING]; /* a ring: the oldest frame is at voice_head */
+    unsigned voice_head, voice_count;
+    uint32_t member_changes; /* counts every end or replacement of this slot's membership, across LEAVEs and re-joins */
 };
 
 struct w3c_session {
@@ -147,6 +158,13 @@ int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct
 int session_event_next(struct w3c_session *s, struct w3c_rel_item *out);
 int session_take_event_drops(struct w3c_session *s);
 
+/* VOICEs of an alive peer (like MOBS, only for the membership whose STATEs we accepted) wait in a ring of W3C_VOICE_RING
+ * frames. session_voice_take pops the oldest frame of peer id into out: 1, or 0 if none or no such peer.
+ * session_voice_member_changes is a counter that changes whenever the slot's membership ends or is replaced (the ring is
+ * then dropped too): the voice code compares it to know that a per-slot setting (a mute) belongs to another player. */
+int session_voice_take(struct w3c_session *s, int id, struct w3c_voice_frame *out);
+uint32_t session_voice_member_changes(const struct w3c_session *s, int id);
+
 /* Status JOINING for the session of keys (kept by pointer) at now_ms; clears everything else. */
 void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t now_ms);
 
@@ -168,11 +186,11 @@ void session_cookie_sent(struct w3c_session *s, uint32_t seq);
 void session_tick(struct w3c_session *s, uint32_t now_ms);
 
 /* Feeds one decoded packet; now_ms is a monotonic clock (wrap-safe). Packets of another session, with a
- * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, MOBS, EVENT, LEAVE, PONG) without our token are
+ * player id outside 1..W3C_MAX_PLAYERS, not applicable to the status, or (STATE, LOOK, MOBS, EVENT, VOICE, LEAVE, PONG) without our token are
  * ignored. CHALLENGE, JOIN_ACK and JOIN_REJECT apply while JOINING, UNREACHABLE or REJECTED_*; a PONG for our id keeps a JOINED session alive.
- * A STATE, LOOK, MOBS or EVENT is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
+ * A STATE, LOOK, MOBS, EVENT or VOICE is dropped unless it is authentic and fresh (docs/protocol-security.md, section 4): its instance not
  * retired and not bound to another player, its counter higher than the last of its type, its MAC good, and a new
- * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation, and a LOOK or MOBS of an
+ * instance in a slot whose instance was heard within W3C_PEER_TIMEOUT_MS needs a newer generation, and a LOOK, MOBS or VOICE of an
  * instance that is not the slot's bound one is dropped (an EVENT also unless it is for us, with our echo, of the peer's current
  * membership); only then does any state change, except that an authenticated
  * STATE records its instance as the slot's candidate (the echo of our next STATEs). A STATE of an instance that is not
