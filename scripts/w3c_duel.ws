@@ -1636,15 +1636,16 @@ function W3CDuelOwnSign(signType : ESignType, alt : bool) : void
 	reach = W3CDuelSignReach(sign, alt);
 	if (sign == 3)  // the trap lies at the caster: its range, capped as the host's
 		reach = MinF(W3CDuelYrdenRange(), reach);
-	axii = (W3AxiiEntity)GetWitcherPlayer().GetSignEntity(ST_Axii);  // playerWitcher.ws:2246
+	if (sign == 4)
+		axii = (W3AxiiEntity)GetWitcherPlayer().GetSignEntity(ST_Axii);  // playerWitcher.ws:2246
 	if (dist > reach || dz > W3CDuelHostHeight())
 		why = "reach";
 	else if (angle > W3CDuelSignHalfCone(sign, alt))
 		why = "facing";
 	else if (!W3CMobLineClear(mine, theirs))
 		why = "line";
-	else if (sign == 4 && axii && !axii.W3CAxiiHas(puppet))  // vanilla's Axii affects only the targets it picked; with no live
-		why = "target";  // entity (duel_sign_attack simulates the hook without a cast) there is nothing to check
+	else if (sign == 4 && axii && !axii.W3CAxiiHas(puppet))  // vanilla's Axii affects only the targets it picked. A real cast
+		why = "target";  // has its entity at the hook (docs/re 4.3d); only duel_sign_attack's simulated hook has none
 	if (why != "")
 	{
 		theGame.W3CDuelRefuse("W3C duel sign " + IntToString(cnt) + " missed " + why + ": dist "
@@ -1673,7 +1674,8 @@ function W3CDuelYrdenRange() : float
 	if (GetWitcherPlayer().IsSetBonusActive(EISB_Gryphon_2))  // playerWitcher.ws:10958
 	{
 		theGame.GetDefinitionsManager().GetAbilityAttributeValue('GryphonSetBonusYrdenEffect', 'trigger_scale', min, max);  // definitionsManager.ws:214
-		range *= min.valueAdditive;
+		if (min.valueAdditive > 0.0)  // a missing definition must not shrink the trap to nothing
+			range *= min.valueAdditive;
 	}
 	return range;
 }

@@ -10,7 +10,7 @@ Status: decided (T173, Sprint 62), after the spike in section 6 and two rounds o
 - Losing a duel is a knock-out (the M4 `Unconscious` state): the loser gets up again. No death, no loot, no XP, no
   reputation. Health goes back at the end to what it was at the start, and no save is made from the start until that
   is done, so nothing of the duel reaches either save.
-- Melee and two signs, Aard and Igni: the player's light and heavy attacks, with a sword or with fists (our action
+- Melee and four signs, Aard, Igni, Yrden and Axii (not Quen, section 8): the player's light and heavy attacks, with a sword or with fists (our action
   kind 1, `scripts/w3c_action.ws`), and sign casts (action kind 2, section 8). Bombs and crossbows come later
   (section 5).
 - Not in M7: invasions, matchmaking, team fights, duels on horseback, on a boat or in water (they end the duel,
@@ -153,8 +153,8 @@ One new EVENT kind DUEL (reliable, three ints):
 
 ## 5. Signs in, bombs and bolts later
 
-Aard and Igni are in (section 8). A sign's effect on the victim is only the part we can show without the game's
-damage: a stagger, or a fire effect (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
+Aard, Igni, Yrden and Axii are in (section 8). A sign's effect on the victim is only the part we can show without the
+game's damage: a stagger, a fire effect or a 2 s slowdown (section 8). Bombs and bolts have buffs (burning, knockdown) whose effects on the
 victim are game-made: the host would have to rebuild each from a kind code, as M4 did for monsters in T110 and T121
 with cooldowns per effect. They come after signs are played on two machines, on the same two packing fields.
 
@@ -223,7 +223,7 @@ targets of the live `W3AxiiEntity` (vanilla affects only those, `axiiEntity.ws:1
 | Igni channel | 5 m | 22.5 degrees (+-11.25) | one claim, at the channel start only |
 | Aard | 6 m | +-30 degrees | UNKNOWN: no scripted Aard cast (4.3c), D11 checks it |
 | Aard sphere | 4 m | none | UNKNOWN, as above |
-| Yrden | the trap's range (vanilla `range` of `S_Magic_3`, 2.70 m measured), at most 5 m, round the caster | none | 4.3d; normal cast only |
+| Yrden | the trap's range (vanilla `range` of `S_Magic_3`, 2.70 m measured, times the `S_Magic_s42` and Gryphon set modifiers), at most 5 m, round the caster | none | 4.3d; normal cast only |
 | Axii | 5 m (the live entity's `distance`) | +-30 degrees | 4.3d; normal cast only |
 
 The values are conservative: they miss rather than hit.
