@@ -55,7 +55,9 @@
  *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
  *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the action counter 0..255 | enum w3c_duel_sign << 8
  *       (the swing or the sign cast); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
- *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni) or W3C_EFFECT_STAGGER (Aard)). A reliable, ordered
+ *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni) or W3C_EFFECT_STAGGER (Aard));
+ *       GOLD: op (enum w3c_gold_op: GIVE giver to receiver, GOT receiver to giver), the transfer id 1..INT32_MAX, the amount
+ *       1..W3C_GOLD_MAX). A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     w3c_decode checks only the length of STATE, LOOK, MOBS and EVENT; w3c_body_get validates a body after decryption.
@@ -82,7 +84,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 22
+#define W3C_PROTOCOL_VERSION 23
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -169,7 +171,11 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7 };
+
+/* GOLD ops (arg 0): the giver sends GIVE, the receiver answers GOT once it has the gold. */
+enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
+#define W3C_GOLD_MAX 1000000 /* the most one transfer carries */
 
 /* DUEL ops (arg 0), docs/m7-design.md section 3. */
 enum w3c_duel_op {
@@ -246,7 +252,8 @@ struct w3c_event {
     uint32_t echo, seq, ack;
     uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect;
                         NEST: the nest's encounter, 0, 0; MOBHIT: as HIT; QUEST: quest title id, objective title id
-                        or 0, status 1..3; DUEL: op, then as the layout above */
+                        or 0, status 1..3; DUEL: op, then as the layout above;
+                        GOLD: op, transfer id, amount */
 };
 
 static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
@@ -287,6 +294,9 @@ static inline int w3c_event_valid(const struct w3c_event *e)
         return e->arg[0] >= 1 && e->arg[0] <= INT32_MAX && e->arg[1] <= INT32_MAX && e->arg[2] >= 1 && e->arg[2] <= 3;
     if (e->kind == W3C_EVENT_DUEL)
         return w3c_duel_valid(e->arg[0], e->arg[1], e->arg[2]);
+    if (e->kind == W3C_EVENT_GOLD)
+        return e->arg[0] >= 1 && e->arg[0] < W3C_GOLD_OP_COUNT && e->arg[1] >= 1 && e->arg[1] <= INT32_MAX &&
+               e->arg[2] >= 1 && e->arg[2] <= W3C_GOLD_MAX;
     return 0;
 }
 

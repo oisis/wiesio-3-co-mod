@@ -163,7 +163,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter; v20: bit 4 in a scene), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14..v20; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12..v20) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg; v19: kind 5 QUEST), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 80 (v12..v23) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg; v19: kind 5 QUEST; v23: kind 7 GOLD), mac 16; then u32 generation, u64 token |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
 Protocol 11 added MOBS (Sprint 33): one MOBS per 50 ms per member, the packs it owns in turn, which made W3C_MAX_PACKET
@@ -313,6 +313,19 @@ never writes it into its journal, its facts or its save (`docs/m6-design.md`, `d
 nothing else reads it. Known limits: a modified authority can show any of the game's localized strings in a member's
 notices, as often as EVENTs go (one every 20 ms); a QUEST the reliable window has no room for is dropped (a notice is
 lost, nothing else).
+
+**GOLD (EVENT kind 7, protocol 23).** A player gives gold to another: GIVE (transfer id, amount) goes from the giver to
+the receiver, GOT (same id, amount) comes back once the receiver has the gold. `w3c_event_valid` takes only op 1..2, an
+id 1..INT32_MAX and an amount 1..1000000. The EVENT channel is exactly-once and ordered within a membership pair, so
+one GIVE is applied once. A new pair never replays an old one: the stream is keyed by the giver's own echo and the
+peer's instance, and a key change drops what was in flight. The giver takes the gold only after the GIVE is queued and
+refunds it when that stream key changes or the receiver is gone for 30 s, so a lost GIVE returns the gold and never
+destroys it. The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the
+giver (about one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a
+refund instead of a loss. Two players who agree can do the same with a save, and nothing here prevents it. The amount
+and the id are the sender's word: a modified client can send any amount up to the limit that the giver never had, but
+only to a player who wants it, and the game's own gold of the giver is not touched by the receiver's side. The relay
+reads nothing of it: it forwards a sealed EVENT it cannot open.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

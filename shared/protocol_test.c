@@ -401,7 +401,7 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = W3C_EVENT_DUEL + 1);      /* unknown kind */
+    EVENT_BAD(body[1] = W3C_EVENT_GOLD + 1);      /* unknown kind */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
     EVENT_BAD(w3c_put_u32(body + 20, 0));       /* encounter 0 */
@@ -479,6 +479,25 @@ int main(void)
         }
         for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
             p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_DUEL, .echo = 1, .seq = 1, .arg = {bad[i].op, bad[i].a, bad[i].b}};
+            ev.event.to = 9;
+            EVENT_BAD((void)0);
+        }
+    }
+    {
+        static const uint32_t good[][3] = {
+            {W3C_GOLD_GIVE, 1, 1}, {W3C_GOLD_GOT, INT32_MAX, W3C_GOLD_MAX}, {W3C_GOLD_GIVE, 77, 500},
+        };
+        static const uint32_t bad[][3] = {
+            {0, 1, 1}, {W3C_GOLD_OP_COUNT, 1, 1},                              /* op */
+            {W3C_GOLD_GIVE, 0, 1}, {W3C_GOLD_GOT, 0x80000000u, 1},             /* id 0, id past INT32_MAX */
+            {W3C_GOLD_GIVE, 1, 0}, {W3C_GOLD_GOT, 1, W3C_GOLD_MAX + 1},        /* amount */
+        };
+        for (size_t i = 0; i < sizeof good / sizeof good[0]; i++) {
+            p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_GOLD, .echo = 1, .seq = 1, .arg = {good[i][0], good[i][1], good[i][2]}};
+            body_roundtrip(&p);
+        }
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+            p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_GOLD, .echo = 1, .seq = 1, .arg = {bad[i][0], bad[i][1], bad[i][2]}};
             ev.event.to = 9;
             EVENT_BAD((void)0);
         }
