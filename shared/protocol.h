@@ -56,7 +56,7 @@
  *       success, failed); DUEL, M7 (docs/m7-design.md section 3): op (enum w3c_duel_op), then per op: CHALLENGE, ACCEPT,
  *       START, FORFEIT, CANCEL the other player 1..W3C_MAX_PLAYERS, 0; END the winner 0..W3C_MAX_PLAYERS (0: none), the
  *       reason (enum w3c_duel_reason); CLAIM the victim 1..W3C_MAX_PLAYERS, the action counter 0..255 | enum w3c_duel_sign << 8
- *       (the swing, the sign cast or the bomb); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
+ *       (the swing, the sign cast, the bomb or the bolt); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
  *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni), W3C_EFFECT_STAGGER (Aard, Axii) or W3C_EFFECT_SLOWDOWN (Yrden));
  *       GOLD: op (enum w3c_gold_op: GIVE giver to receiver, GOT receiver to giver), the transfer id 1..INT32_MAX, the amount
  *       1..W3C_GOLD_MAX). A reliable, ordered
@@ -86,7 +86,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 26
+#define W3C_PROTOCOL_VERSION 27
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -225,6 +225,7 @@ enum w3c_duel_sign {
     W3C_DUEL_SIGN_SAMUM,
     W3C_DUEL_SIGN_NORTHERN_WIND,
     W3C_DUEL_SIGN_DRAGONS_DREAM,
+    W3C_DUEL_SIGN_BOLT, /* 11: a crossbow bolt (protocol 27) */
     W3C_DUEL_SIGN_COUNT
 };
 #define W3C_DUEL_SIGN_SHIFT 8 /* CLAIM: counter | sign << 8; HIT: points | effect << 8 */

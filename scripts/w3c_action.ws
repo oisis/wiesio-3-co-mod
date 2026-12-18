@@ -62,7 +62,10 @@ function OnWeaponShootStart()
 {
 	wrappedMethod();
 	if (isPlayer && ownerPlayer == thePlayer)
+	{
 		thePlayer.W3CActionNote(3);
+		thePlayer.W3CDuelBoltShot();  // a bolt of it that hits the duel puppet claims it (w3c_duel.ws)
+	}
 }
 
 // Our last action for STATE, in the flags' bits 16..27.

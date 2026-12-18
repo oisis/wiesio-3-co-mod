@@ -468,7 +468,8 @@ int main(void)
             {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_YRDEN << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_AXII << W3C_DUEL_SIGN_SHIFT},
             {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_GRAPESHOT << W3C_DUEL_SIGN_SHIFT},
-            {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_DRAGONS_DREAM << W3C_DUEL_SIGN_SHIFT}, /* the last one */
+            {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_DRAGONS_DREAM << W3C_DUEL_SIGN_SHIFT},
+            {W3C_DUEL_CLAIM, 2, 9 | W3C_DUEL_SIGN_BOLT << W3C_DUEL_SIGN_SHIFT}, /* the last one */
             {W3C_DUEL_HIT, 3, 2 | W3C_EFFECT_SLOWDOWN << W3C_DUEL_SIGN_SHIFT},
         };
         static const struct {
