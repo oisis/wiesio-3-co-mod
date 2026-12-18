@@ -3,11 +3,11 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.16.0
 
+- Every player and the relay need 0.16.0: the relay refuses 0.15.0. The public relay `w3pvp.oisis.pl` runs 0.16.0.
 - Duels: Yrden and Axii count as hits too. Yrden slows the other player for 2 s when you cast it with them inside its
-  circle, Axii staggers them. Quen does not protect in a duel. The protocol changes (25): every player and the relay
-  need the next version.
+  circle, Axii staggers them. Quen does not protect in a duel (protocol 25).
 
 ## 0.15.0
 
