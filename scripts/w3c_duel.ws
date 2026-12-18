@@ -1743,7 +1743,7 @@ var w3cBombPending : int;  // the counter of our last bomb throw + 1 until a bla
 var w3cBombAt : float;  // engine seconds of that throw
 
 // The release of our bomb (BombThrowRelease, w3c_action.ws, after W3CActionNote(3)): in a duel its blast may claim the
-// action just noted. It runs twice per throw (docs/re 4.3e): the later one only renews the same pending.
+// action just noted. It runs once per throw, on the change of throwStage to TS_End (docs/re 4.3e).
 @addMethod(CR4Player)
 function W3CDuelBombThrown() : void
 {
@@ -1831,7 +1831,7 @@ function W3CDuelBombReport(explosionPosition : Vector, collidedTarget : CGamepla
 
 	if (GetOwner() != thePlayer || thePlayer.w3cBombPending == 0)
 		return;
-	if (!isCluster && !ignoreBombSkills && GetWitcherPlayer().CanUseSkill(S_Alchemy_s11) && !HasTag('Snowball'))
+	if (!isCluster && !ignoreBombSkills && (W3PlayerWitcher)GetOwner() && GetWitcherPlayer().CanUseSkill(S_Alchemy_s11) && !HasTag('Snowball'))
 		return;  // vanilla's condition (petard.ws:609): it splits into clusters and blows nothing itself
 	sign = W3CDuelBombSign(itemName);
 	if (sign == 0)
