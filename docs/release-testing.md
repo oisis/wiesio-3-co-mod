@@ -108,6 +108,10 @@ failure here becomes a fix in the next sprint.
   refusal), also with the two games in different languages.
 - D11 on two machines, each side once as the host: a duel from challenge to knock-out (`docs/m7-design.md`).
   Not covered by the duel scenarios, checked by hand in D11:
+  - signs: Aard (tap and hold) and Igni (tap and hold) at the other player from 2 to 5 m: each counts one point, Aard
+    staggers the other, Igni shows fire for about 2 s without taking health; an Aard tap from 7 m or with the other
+    behind you takes nothing (record the farthest Aard and the widest angle that still hit: the Aard values are guesses,
+    `docs/m7-design.md` section 8);
   - open the Options Co-op page during a duel for under 10 s and turn on Duel to forfeit: the duel ends by forfeit and no new
     challenge follows when the menu closes (a visit over 10 s ends it as `quiet`, no winner);
   - open Options for over 10 s during a duel: it ends (`quiet`, no winner); close the menu and turn Duel on at once: no new
