@@ -12,7 +12,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
-		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack';
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'gold_give' || scenario == 'gold_receive';
 }
 
 @addField(CR4Game)
@@ -1386,6 +1386,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'duel_sign_attack')
 	{
 		if (!W3CTestDuelSignAttack())
+			return;
+	}
+	else if (scenario == 'gold_give')
+	{
+		if (!W3CTestGoldGive())
+			return;
+	}
+	else if (scenario == 'gold_receive')
+	{
+		if (!W3CTestGoldReceive())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -4682,5 +4692,147 @@ function W3CTestDuelSignAttack() : bool
 	if (IsEffectActive('critical_burning'))  // the Igni hit's fire stops after 2 s and with the duel
 		return W3CTestGhostFail("the fire of the Igni hit still shows");
 	LogChannel('W3C', "W3C-TEST PASS duel_sign_attack");
+	return true;
+}
+
+// A known purse for the gold scenarios (CPlayer GetMoney, AddMoney, RemoveMoney: game/player/player.ws:2141-2154).
+@addMethod(CR4Player)
+function W3CTestGoldPurse(crowns : int) : void
+{
+	if (GetMoney() > 0)
+		RemoveMoney(GetMoney());
+	AddMoney(crowns);
+}
+
+// gold_give (T197): we are player 1, the orbiter (player 2, 2 m away, --event-loss 30) is within the 10 m. Its clock
+// (--gold-at, --leave-at: wall seconds from its first STATE, which is a second or so before its puppet is up here):
+//   20 GOT for id 1 (100)    45 LEAVE
+// Ours: once its puppet is up the purse is 1000 and we give 100 (id 1: 900 left, the lock held). GOT at 20 s ends it
+// (900 still). We give 200 (id 2: 700), a third give while it is pending is refused (nothing taken, no new id). The
+// orbiter never answers and leaves at 45 s: 30 s after its LEAVE (a full 30 s of engine time, so at least 30 s after the
+// give) the 200 come back (900, "refunded gone"). The harness reads the gold lines and what the orbiter received.
+@addMethod(CR4Player)
+function W3CTestGoldGive() : bool
+{
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the first to join, and the orbiter's puppet is up
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2))
+			return false;
+		W3CTestGoldPurse(1000);
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // give 100 (again each tick until the plugin queues it)
+	{
+		theGame.W3CGoldGive(100);
+		if (theGame.w3cGoldTo == 0)
+		{
+			if (w3cTestTime > 30.0)
+				return W3CTestGhostFail("no give of 100 to player 2 in 30 s, money " + IntToString(GetMoney()));
+			return false;
+		}
+		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 1 || theGame.w3cGoldSum != 100 || GetMoney() != 900)
+			return W3CTestGhostFail("the give: to " + IntToString(theGame.w3cGoldTo) + " id " + IntToString(theGame.w3cGoldId)
+				+ " sum " + IntToString(theGame.w3cGoldSum) + " money " + IntToString(GetMoney()) + ", expected 2 1 100 900");
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the orbiter's GOT ends it
+	{
+		if (theGame.w3cGoldTo != 0)
+		{
+			if (w3cTestTime > 90.0)
+				return W3CTestGhostFail("no GOT in 90 s, money " + IntToString(GetMoney()));
+			return false;
+		}
+		if (GetMoney() != 900)
+			return W3CTestGhostFail("money " + IntToString(GetMoney()) + " after the GOT, expected 900");
+		theGame.W3CGoldGive(200);
+		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 2 || theGame.w3cGoldSum != 200 || GetMoney() != 700)
+			return W3CTestGhostFail("the second give: to " + IntToString(theGame.w3cGoldTo) + " id " + IntToString(theGame.w3cGoldId)
+				+ " sum " + IntToString(theGame.w3cGoldSum) + " money " + IntToString(GetMoney()) + ", expected 2 2 200 700");
+		theGame.W3CGoldGive(50);  // refused: one pending give
+		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 2 || theGame.w3cGoldSum != 200 || theGame.w3cGoldNextId != 2
+			|| GetMoney() != 700)
+			return W3CTestGhostFail("the third give was not refused: id " + IntToString(theGame.w3cGoldId) + " next "
+				+ IntToString(theGame.w3cGoldNextId) + " money " + IntToString(GetMoney()) + ", expected 2 2 700");
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	// the orbiter leaves at 45 s of its clock; the refund is 30 s of engine time after the LEAVE
+	if (theGame.w3cGoldTo != 0)
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("no refund in 200 s, money " + IntToString(GetMoney()));
+		if (GetMoney() != 700)
+			return W3CTestGhostFail("money " + IntToString(GetMoney()) + " while the give is pending, expected 700");
+		return false;
+	}
+	if (w3cTestTime < 30.0)
+		return W3CTestGhostFail("the give ended after " + FloatToStringPrec(w3cTestTime, 1) + " s, before the 30 s of absence");
+	if (GetMoney() != 900)
+		return W3CTestGhostFail("money " + IntToString(GetMoney()) + " after the refund, expected 900");
+	LogChannel('W3C', "W3C-TEST PASS gold_give");
+	return true;
+}
+
+// gold_receive (T198): we are player 1, the orbiter (player 2, --event-loss 30) sends (its clock): 15 GIVE id 7 (250),
+// 20 a GOT for id 99 (10, stray: we gave nothing), 30 GIVE id 8 (50). Once its puppet is up (about 2 s) the purse is
+// 1000; the 250 and the 50 each arrive once, the purse is 1300 and stays so for 10 more seconds. The harness reads the
+// gold lines (each gift taken once, the stray ignored) and the GOTs the orbiter received (one for 7, one for 8).
+@addMethod(CR4Player)
+function W3CTestGoldReceive() : bool
+{
+	var money : int;
+
+	money = GetMoney();
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the first to join, and the orbiter's puppet is up
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2))
+			return false;
+		W3CTestGoldPurse(1000);
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (money != 1000 && money != 1250 && money != 1300)
+		return W3CTestGhostFail("money " + IntToString(money) + ", expected 1000, 1250 or 1300");
+	if (w3cMobTestPhase == 2)  // both gifts
+	{
+		if (money == 1300)
+		{
+			w3cMobTestPhase = 3;
+			w3cTestTime = 0.0;
+		}
+		else if (w3cTestTime > 150.0)
+			return W3CTestGhostFail("money " + IntToString(money) + " 150 s after the purse, expected 1300");
+		return false;
+	}
+	if (money != 1300)
+		return W3CTestGhostFail("money " + IntToString(money) + " after both gifts, expected 1300");
+	if (w3cTestTime < 10.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS gold_receive");
 	return true;
 }
