@@ -3,8 +3,9 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.12.1
 
+- Every player and the relay need 0.12.1: the relay refuses 0.12.0. The public relay `w3pvp.oisis.pl` runs 0.12.1.
 - Relay operators: the relay prints a `stats` line to its log every 60 seconds (`--stats-every S` changes it): members,
   sessions, packets, joins, leaves, timeouts, rejects and rate-limit drops. See `deploy/README.md`, "Monitoring".
 
