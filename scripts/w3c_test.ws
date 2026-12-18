@@ -3529,8 +3529,10 @@ function W3CTestLeadHandover() : bool
 	}
 	if (w3cMobTestPhase == 2)  // (a) player 1 quits: its notice first, then the lead notice, one
 	{
-		if (w3cTestTime > 120.0)
+		if (w3cTestTime > 120.0 && theGame.W3CPeerKnown(1))
 			return W3CTestGhostFail("harness: player 1 did not leave");
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("player 1 left, " + IntToString(notices) + " lead notices, lead " + IntToString(W3CWorldAuthority()));
 		if (notices > 0 && theGame.W3CPeerKnown(1))
 			return W3CTestGhostFail("the lead notice came before 'Player 1 left the session'");
 		if (notices > 1)

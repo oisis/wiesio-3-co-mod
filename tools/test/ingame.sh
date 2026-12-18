@@ -151,11 +151,11 @@ case $SCENARIO in
     # is only quiet nothing is sent, once it is gone we lead ("lead from 1 to 0") and player 3 gets our snapshot
     snapshot_lead) FIXTURE=white-orchard RELAY=1 EARLY=1 SNAP_IDS="546202 546203" ORBIT=(--orbit 3 --orbit-speed 0.8 --world 43200 1
         --seconds 86400) SECOND=(--orbit 4 --orbit-speed 0.5 --seconds 86400) ;;
-    # T224: we are player 3 under the early orbiter (player 1, the lead, LEAVE at 40 s of its clock) and the early second
+    # T224: we are player 3 under the early orbiter (player 1, the lead, LEAVE at 70 s of its clock) and the early second
     # fakeclient (player 2): the lead goes 1 to 2; then player 2 is killed and the third fakeclient joins as the free id 1
     # while it is only quiet: the lead goes 2 to 1 once player 2 is gone (scripts/w3c_test.ws, lead_handover)
     lead_handover) FIXTURE=white-orchard RELAY=1 EARLY=1 SECOND_EARLY=1 KILL_SECOND=1
-        ORBIT=(--orbit 3 --orbit-speed 0.8 --orbit-peer 3 --world 43200 1 --leave-at 40 --seconds 86400)
+        ORBIT=(--orbit 3 --orbit-speed 0.8 --orbit-peer 3 --world 43200 1 --leave-at 70 --seconds 86400)
         SECOND=(--orbit 4 --orbit-speed 0.5 --orbit-peer 3 --world 43200 1 --seconds 86400)
         THIRD=(--orbit 5 --orbit-speed 0.4 --orbit-peer 3 --world 43200 1 --seconds 86400) ;;
     # T130: the orbiter is the authority and blows the nest 70 s into its orbit (ours starts ~35 s later, then the
@@ -409,8 +409,9 @@ cleanup() {
     set +e  # a failed step must not skip the fixture removal
     rm -f "$CONTROL"
     [[ -z $recorder_pid ]] || kill "$recorder_pid" 2>/dev/null || true
-    [[ -z $orbiter_pid ]] || kill "$orbiter_pid" 2>/dev/null || true
-    [[ -z $second_pid ]] || kill "$second_pid" 2>/dev/null || true
+    # a killed (and reaped) fakeclient is skipped: its pid may belong to another process by now
+    [[ -z $orbiter_pid || $orbiter_pid == "$killed" ]] || kill "$orbiter_pid" 2>/dev/null || true
+    [[ -z $second_pid || $second_pid == "$killed" ]] || kill "$second_pid" 2>/dev/null || true
     [[ -z $third_pid ]] || kill "$third_pid" 2>/dev/null || true
     stop_space
     [[ -z $relay_up ]] || relay_log "$RESULTS/relay.log"
@@ -615,7 +616,7 @@ kill_orbiter() {
     [[ -z $KILL_SECOND ]] || pid=$second_pid
     [[ -n $pid && -z $killed ]] || return 0
     fresh "$SLOG" && grep -q 'W3C-TEST-INFO stop orbiter' "$SLOG" || return 0
-    killed=1
+    killed=$pid
     kill -KILL "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true  # reaped here: no "Killed" job line on stderr
     echo "ingame: orbiter killed (no LEAVE)"
