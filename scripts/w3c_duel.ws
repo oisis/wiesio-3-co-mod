@@ -73,29 +73,69 @@ function W3CDuelSignWindow() : float
 	return 2.0;  // a sign's claim matches a sign action noted at most this long before (the cast lands about 0.5 s after the press)
 }
 
+function W3CDuelBombWindow() : float
+{
+	return 4.0;  // a bomb's claim matches a throw noted at most this long before (it explodes within about 1 s of the release); our pending bomb lives as long
+}
+
 function W3CDuelSignGap() : float
 {
-	return 1.0;  // at most one accepted sign hit per attacker in this time
+	return 1.0;  // at most one accepted sign hit per attacker in this time (a bomb counts as a sign)
+}
+
+// The kind of action a claim's sign stands for (W3C_ACTION_*): 0 sword = 1, 1..4 a sign = 2, 5..10 a bomb = 3.
+function W3CDuelSignKind(sign : int) : int
+{
+	if (sign == 0)
+		return 1;
+	if (sign <= 4)
+		return 2;
+	return 3;
+}
+
+// The sign of a bomb by its item's base name (levels 1..3 share it): 5 Grapeshot, 6 Dancing Star, 7 Devil's Puffball, 8 Samum,
+// 9 White Frost (Northern Wind), 10 Dragon's Dream; 0 for the rest (Dimeritium, Silver Dust, ...): no claim.
+function W3CDuelBombSign(item : name) : int
+{
+	var text : string;
+
+	text = NameToString(item);
+	if (StrBeginsWith(text, "Grapeshot"))
+		return 5;
+	if (StrBeginsWith(text, "Dancing Star"))
+		return 6;
+	if (StrBeginsWith(text, "Devils Puffball"))
+		return 7;
+	if (StrBeginsWith(text, "Samum"))
+		return 8;
+	if (StrBeginsWith(text, "White Frost"))
+		return 9;
+	if (StrBeginsWith(text, "Dragons Dream"))
+		return 10;
+	return 0;
 }
 
 // Signs on the wire (CLAIM arg 2 = counter | sign * 256, HIT arg 2 = points left | effect * 256): sign 0 sword, 1 Aard,
-// 2 Igni, 3 Yrden, 4 Axii; the effect is a shared/protocol.h w3c_effect code, 0 none, 2 burning, 5 stagger, 6 slowdown.
+// 2 Igni, 3 Yrden, 4 Axii, 5..10 the bombs (W3CDuelBombSign); the effect is a shared/protocol.h w3c_effect code, 0 none,
+// 2 burning, 5 stagger, 6 slowdown.
 function W3CDuelSignEffect(sign : int) : int
 {
-	if (sign == 1 || sign == 4)
+	if (sign == 1 || sign == 4 || sign == 5 || sign == 8)
 		return 5;
-	if (sign == 2)
+	if (sign == 2 || sign == 6)
 		return 2;
-	if (sign == 3)
+	if (sign == 3 || sign == 9)
 		return 6;
 	return 0;
 }
 
 // How far the sign reaches from the caster (vanilla's aspects, docs/re 4.3c; Aard's are the owner's numbers): the Aard
 // alternate is a sphere. Yrden's is its range cap and Axii's the live W3AxiiEntity distance (docs/re 4.3d); the host cannot
-// know the attacker's Yrden skills, so it takes the cap.
+// know the attacker's Yrden skills, so it takes the cap. A bomb's reach is the host's cap from the thrower's position.
 function W3CDuelSignReach(sign : int, alt : bool) : float
 {
+	if (sign >= 5)
+		return 30.0;  // a bomb: the throw's 25 m plus 5 m, the cap of its blast
 	if (sign == 1 && alt)
 		return 4.0;
 	if (sign == 1)
@@ -106,7 +146,7 @@ function W3CDuelSignReach(sign : int, alt : bool) : float
 // Half the angle (degrees) the target may be off our heading; 180 = no facing check (the Aard sphere).
 function W3CDuelSignHalfCone(sign : int, alt : bool) : float
 {
-	if (sign == 3 || (sign == 1 && alt))  // Yrden's trap lies at the caster: no cone
+	if (sign == 3 || sign >= 5 || (sign == 1 && alt))  // Yrden's trap lies at the caster, a bomb flies where it will: no cone
 		return 180.0;
 	if (sign == 2 && alt)
 		return 11.25;
@@ -256,7 +296,7 @@ var w3cDuelFireStopAt : float;  // when our fire effect from a duel Igni hit sto
 @addField(CR4Game)
 var w3cDuelSwingSeq : array<int>;  // per attacker: the counter last noted, -1 none
 
-// Noted swings, 4 per attacker (index id * 4 + ring slot): counter, arrival, the attacker's position and area then, used.
+// Noted actions, 8 per attacker (index id * 8 + ring slot): counter, arrival, the attacker's position and area then, used.
 @addField(CR4Game)
 var w3cDuelSwNext : array<int>;
 
@@ -276,7 +316,7 @@ var w3cDuelSwArea : array<int>;
 var w3cDuelSwUsed : array<bool>;
 
 @addField(CR4Game)
-var w3cDuelSwKind : array<int>;  // 1 sword, 2 sign
+var w3cDuelSwKind : array<int>;  // 1 sword, 2 sign, 3 bomb or shot
 
 // Held claims, 2 per attacker (index id * 2 + slot): counter, arrival, victim. HoldAt 0 = free.
 @addField(CR4Game)
@@ -309,12 +349,12 @@ function W3CDuelSize() : void
 	w3cDuelEffectAt.Resize(7);  // indexed by W3CMobEffectGroup(code): codes 1..6, so 7 slots
 	w3cDuelSwingSeq.Resize(6);
 	w3cDuelSwNext.Resize(6);
-	w3cDuelSwCnt.Resize(24);
-	w3cDuelSwAt.Resize(24);
-	w3cDuelSwPos.Resize(24);
-	w3cDuelSwArea.Resize(24);
-	w3cDuelSwUsed.Resize(24);
-	w3cDuelSwKind.Resize(24);
+	w3cDuelSwCnt.Resize(48);
+	w3cDuelSwAt.Resize(48);
+	w3cDuelSwPos.Resize(48);
+	w3cDuelSwArea.Resize(48);
+	w3cDuelSwUsed.Resize(48);
+	w3cDuelSwKind.Resize(48);
 	w3cDuelHoldCnt.Resize(12);
 	w3cDuelHoldAt.Resize(12);
 	w3cDuelHoldVictim.Resize(12);
@@ -828,7 +868,7 @@ function W3CDuelClearSwings(id : int) : void
 {
 	var j : int;
 
-	for (j = id * 4; j < id * 4 + 4; j += 1)
+	for (j = id * 8; j < id * 8 + 8; j += 1)
 		w3cDuelSwAt[j] = 0.0;
 	w3cDuelSignAt[id] = 0.0;
 	W3CDuelClearHolds(id);
@@ -865,7 +905,7 @@ function W3CDuelNotePeer(id : int, present : bool) : void
 	cnt = (int)W3C_Peer(id, 11);
 	prev = w3cDuelSwingSeq[id];
 	w3cDuelSwingSeq[id] = cnt;
-	if (prev < 0 || prev == cnt || (kind != 1 && kind != 2) || w3cDuelWith[id] == 0)  // the table is empty unless we host
+	if (prev < 0 || prev == cnt || (kind < 1 || kind > 3) || w3cDuelWith[id] == 0)  // the table is empty unless we host
 		return;
 	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	area = (int)W3C_Peer(id, 5);
@@ -879,8 +919,8 @@ function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int, kind : 
 	var h : int;
 	var k : int;
 
-	j = id * 4 + w3cDuelSwNext[id];
-	w3cDuelSwNext[id] = (w3cDuelSwNext[id] + 1) % 4;
+	j = id * 8 + w3cDuelSwNext[id];
+	w3cDuelSwNext[id] = (w3cDuelSwNext[id] + 1) % 8;
 	w3cDuelSwCnt[j] = cnt;
 	w3cDuelSwAt[j] = GetEngineTimeAsSeconds();
 	w3cDuelSwPos[j] = pos;
@@ -890,7 +930,7 @@ function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int, kind : 
 	for (h = 0; h < 2; h += 1)  // a claim that came before its swing's STATE
 	{
 		k = id * 2 + h;
-		if (w3cDuelHoldAt[k] > 0.0 && w3cDuelHoldCnt[k] == cnt && (w3cDuelHoldSign[k] > 0) == (kind == 2) && w3cDuelSwAt[j] - w3cDuelHoldAt[k] <= W3CDuelClaimHold())  // an older one expires
+		if (w3cDuelHoldAt[k] > 0.0 && w3cDuelHoldCnt[k] == cnt && W3CDuelSignKind(w3cDuelHoldSign[k]) == kind && w3cDuelSwAt[j] - w3cDuelHoldAt[k] <= W3CDuelClaimHold())  // an older one expires
 		{
 			w3cDuelHoldAt[k] = 0.0;
 			W3CDuelJudge(id, w3cDuelHoldVictim[k], j, w3cDuelHoldSign[k]);
@@ -899,7 +939,7 @@ function W3CDuelNoteSwing(id : int, cnt : int, pos : Vector, area : int, kind : 
 	}
 }
 
-// The noted action of attacker id with counter cnt and the claim's kind (sign 0 sword = kind 1, else a sign = kind 2) that
+// The noted action of attacker id with counter cnt and the claim's kind (W3CDuelSignKind of its sign) that
 // nothing has used yet: its index, -1 none, -2 only a used one.
 @addMethod(CR4Game)
 function W3CDuelFindSwing(id : int, cnt : int, sign : int, now : float) : int
@@ -909,14 +949,13 @@ function W3CDuelFindSwing(id : int, cnt : int, sign : int, now : float) : int
 	var window : float;
 	var kind : int;
 
+	kind = W3CDuelSignKind(sign);
 	window = W3CDuelSwingWindow();
-	kind = 1;
-	if (sign > 0)
-	{
+	if (kind == 2)
 		window = W3CDuelSignWindow();
-		kind = 2;
-	}
-	for (j = id * 4; j < id * 4 + 4; j += 1)
+	if (kind == 3)
+		window = W3CDuelBombWindow();
+	for (j = id * 8; j < id * 8 + 8; j += 1)
 	{
 		if (w3cDuelSwCnt[j] != cnt || w3cDuelSwKind[j] != kind || w3cDuelSwAt[j] <= 0.0 || now - w3cDuelSwAt[j] > window)
 			continue;
@@ -950,7 +989,7 @@ function W3CDuelClaim(from : int, victim : int, packed : int) : void
 		W3CDuelRefuse(line + "no-duel");
 		return;
 	}
-	if (sign > 4)
+	if (sign > 10)
 	{
 		W3CDuelRefuse(line + "no-swing");
 		return;
@@ -1691,10 +1730,118 @@ function W3CAxiiHas(npc : CActor) : bool
 function W3CDuelSignForget() : void
 {
 	w3cSignPending = 0;
+	w3cBombPending = 0;
 }
 
 @addField(CR4Player)
 var w3cSignPending : int;  // the counter of our last sign press + 1 until its cast claims it (W3CActionNote), 0 none
+
+@addField(CR4Player)
+var w3cBombPending : int;  // the counter of our last bomb throw + 1 until a blast claims it (W3CDuelBombThrown), 0 none
+
+@addField(CR4Player)
+var w3cBombAt : float;  // engine seconds of that throw
+
+// The release of our bomb (BombThrowRelease, w3c_action.ws, after W3CActionNote(3)): in a duel its blast may claim the
+// action just noted. It runs twice per throw (docs/re 4.3e): the later one only renews the same pending.
+@addMethod(CR4Player)
+function W3CDuelBombThrown() : void
+{
+	var now : float;
+
+	if (theGame.W3CDuelOpponent() == 0)
+		return;
+	now = theGame.GetEngineTimeAsSeconds();
+	w3cBombPending = w3cActionSeq + 1;
+	w3cBombAt = now;
+}
+
+// A bomb of ours blew at pos (the W3Petard.ProcessEffect wrap below) with the sign of its kind and the blast's range: does it
+// reach the opponent's puppet? Hit directly, or inside the range, within the height and in line of sight. A miss keeps the
+// pending, a cluster bomb's child may still hit; it lapses after W3CDuelBombWindow().
+@addMethod(CR4Player)
+function W3CDuelBombBlast(sign : int, pos : Vector, hit : CGameplayEntity, range : float) : void
+{
+	var opp : int;
+	var cnt : int;
+	var now : float;
+	var puppet : CNewNPC;
+	var struck : CNewNPC;
+	var theirs : Vector;
+	var dist : float;
+	var dz : float;
+	var how : string;
+	var why : string;
+
+	cnt = w3cBombPending - 1;
+	now = theGame.GetEngineTimeAsSeconds();
+	opp = theGame.W3CDuelOpponent();
+	if (opp == 0 || cnt < 0 || now - w3cBombAt > W3CDuelBombWindow())
+	{
+		w3cBombPending = 0;
+		return;
+	}
+	puppet = W3CDuelPuppet(opp);
+	if (!puppet)
+	{
+		theGame.W3CDuelRefuse("W3C duel bomb " + IntToString(cnt) + " missed no-puppet");
+		return;
+	}
+	theirs = puppet.GetWorldPosition();
+	dist = VecDistance2D(pos, theirs);
+	dz = AbsF(pos.Z - theirs.Z);
+	struck = (CNewNPC)hit;
+	how = "direct";
+	why = "";
+	if (struck != puppet)
+	{
+		how = "blast";
+		if (dist > range || dz > W3CDuelHostHeight())
+			why = "reach";
+		else if (!W3CMobLineClear(pos, theirs))
+			why = "line";
+	}
+	if (why != "")
+	{
+		theGame.W3CDuelRefuse("W3C duel bomb " + IntToString(cnt) + " missed " + why + ": dist "
+			+ FloatToStringPrec(dist, 2) + ", dz " + FloatToStringPrec(dz, 2) + ", range " + FloatToStringPrec(range, 1));
+		return;
+	}
+	w3cBombPending = 0;
+	LogChannel('W3C', "W3C duel bomb " + IntToString(cnt) + " sign " + IntToString(sign) + " " + how + ": dist "
+		+ FloatToStringPrec(dist, 2));
+	theGame.W3CDuelOwnClaim(opp, cnt, sign);
+}
+
+// petard.ws:571. Our own bomb in a duel: its kind and blast, handed to the player (a parent of cluster bombs blows nothing).
+// The deep-water drop (isInDeepWater, private) is not read: a bomb lost in deep water may still claim.
+@wrapMethod(W3Petard)
+function ProcessEffect(optional explosionPosition : Vector, optional collidedTarget : CGameplayEntity)
+{
+	W3CDuelBombReport(explosionPosition, collidedTarget);
+	wrappedMethod(explosionPosition, collidedTarget);
+}
+
+@addMethod(W3Petard)
+function W3CDuelBombReport(explosionPosition : Vector, collidedTarget : CGameplayEntity) : void
+{
+	var sign : int;
+	var pos : Vector;
+	var range : float;
+
+	if (GetOwner() != thePlayer || thePlayer.w3cBombPending == 0)
+		return;
+	if (!isCluster && !ignoreBombSkills && GetWitcherPlayer().CanUseSkill(S_Alchemy_s11) && !HasTag('Snowball'))
+		return;  // vanilla's condition (petard.ws:609): it splits into clusters and blows nothing itself
+	sign = W3CDuelBombSign(itemName);
+	if (sign == 0)
+		return;
+	pos = explosionPosition;
+	if (pos == Vector(0, 0, 0))  // as petard.ws:616
+		pos = GetWorldPosition();
+	range = MinF(MaxF(GetImpactRange(), GetAoERange()), 5.0);
+	thePlayer.W3CDuelBombBlast(sign, pos, collidedTarget, range);
+}
 
 // The claim of our swing: to the host, or (we are the host) noted and judged here.
 @addMethod(CR4Game)
@@ -1708,9 +1855,7 @@ function W3CDuelOwnClaim(victim : int, cnt : int, sign : int) : void
 	auth = W3CWorldAuthority();
 	if (auth == 0)
 	{
-		kind = 1;
-		if (sign > 0)
-			kind = 2;
+		kind = W3CDuelSignKind(sign);
 		W3CDuelNoteSwing(W3C_PlayerId(), cnt, thePlayer.GetWorldPosition(), W3CDuelArea(W3C_PlayerId()), kind);
 		W3CDuelClaim(W3C_PlayerId(), victim, cnt + sign * 256);
 		return;

@@ -46,7 +46,10 @@ function BombThrowRelease()
 {
 	wrappedMethod();
 	if (GetBehaviorVariable('throwStage') == (float)(int)TS_End)
+	{
 		W3CActionNote(3);
+		W3CDuelBombThrown();  // its blast claims it (w3c_duel.ws)
+	}
 }
 
 // The crossbow's shot (the aim state calls it once the button is up, rangedWeapon.ws:1435).
