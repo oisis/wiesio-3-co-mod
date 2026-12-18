@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, gold_give, gold_receive. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -229,6 +229,13 @@ case $SCENARIO in
     # (9 + 5 * 256, 8 + 2 * 256) at 120 and 126 s and ends the duel at 140 s (reason distance)
     duel_sign_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
         --duel-at 80 3 1 0 --duel-at 120 7 1 1289 --duel-at 126 7 1 520 --duel-at 140 4 0 5 --seconds 86400) ;;
+    # T197 giving gold, we give (scripts/w3c_test.ws has the timeline). The orbiter (player 2, 2 m away, 30 % of its EVENTs lost)
+    # answers GOT for id 1 (100) at 20 s of its clock, never for id 2 (200), and leaves at 45 s: the 200 come back 30 s of engine time later
+    gold_give) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 20 2 1 100 --leave-at 45
+        --seconds 86400) ;;
+    # T198 giving gold, we receive: GIVE id 7 (250) at 15 s, a stray GOT id 99 at 20 s, GIVE id 8 (50) at 30 s; 30 % of its EVENTs lost
+    gold_receive) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 15 1 7 250
+        --gold-at 20 2 99 10 --gold-at 30 1 8 50 --seconds 86400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -846,13 +853,27 @@ check_mob_hit_host() {
 
 # duel_*: the host's table and the knock-out in scriptslog.txt, what each fakeclient received (EVENT <from> <kind> <op> <a1> <a2>
 # lines, kind 6 = DUEL) in fakeclient.log and fakeclient2.log. Each line below: the exact sequence, so an extra or a missing one fails.
-duel_events() {  # <log> <from>: the DUEL events from player <from> as op:a1:a2;
-    awk -v from="$2" '$1 == "EVENT" && $2 == from && $3 == 6 { printf "%s:%s:%s;", $4, $5, $6 }' "$1"
+duel_events() {  # <log> <from> [kind, default 6 = DUEL]: the events of that kind from player <from> as op:a1:a2;
+    awk -v from="$2" -v kind="${3:-6}" '$1 == "EVENT" && $2 == from && $3 == kind { printf "%s:%s:%s;", $4, $5, $6 }' "$1"
 }
 duel_log() {  # <ERE> <field>...: the matches of ERE in scriptslog.txt (commas dropped), the given fields of each, as a:b;
     local re=$1
     shift
     grep -oE "$re" "$SLOG" | awk -v fields="$*" 'BEGIN { n = split(fields, f, " ") } { gsub(/,/, ""); for (i = 1; i <= n; i++) printf "%s%s", $(f[i]), i < n ? ":" : ";" }'
+}
+# gold_*: the exact sequence of the gold lines in scriptslog.txt and of the GOLD events (kind 7) the orbiter received.
+check_gold() {
+    local lines events
+    lines=$(grep -oE 'W3C gold .*' "$SLOG" | tr -d '\r' | sed 's/[[:space:]]*$//' | tr '\n' ';')
+    events=$(duel_events "$RESULTS/fakeclient.log" 1 7)
+    case $SCENARIO in
+    gold_give)
+        [[ $lines == 'W3C gold give 1 to 2 amount 100 sent;W3C gold give 1 to 2 got;W3C gold give 2 to 2 amount 200 sent;W3C gold give 2 to 2 refunded gone;' ]] || { echo "the gold lines are not give 1 sent, got, give 2 sent, refunded gone: $lines"; return 1; }
+        [[ $events == '1:1:100;1:2:200;' ]] || { echo "the orbiter did not get exactly GIVE 1 (100) and GIVE 2 (200) once each (1:1:100;1:2:200;), got $events"; return 1; } ;;
+    gold_receive)
+        [[ $lines == 'W3C gold got 7 from 2 amount 250;W3C gold stray got 99 from 2;W3C gold got 8 from 2 amount 50;' ]] || { echo "the gold lines are not got 7, stray got 99, got 8: $lines"; return 1; }
+        [[ $events == '2:7:250;2:8:50;' ]] || { echo "the orbiter did not get exactly GOT 7 (250) and GOT 8 (50) once each (2:7:250;2:8:50;), got $events"; return 1; } ;;
+    esac
 }
 check_duel() {
     local ev
@@ -1051,6 +1072,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == duel_* ]] && ! msg=$(check_duel); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == gold_* ]] && ! msg=$(check_gold); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then

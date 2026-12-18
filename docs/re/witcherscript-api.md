@@ -64,7 +64,8 @@ General rules seen in code (VERIFIED):
 | `event OnGameLoadInitFinished()` | `r4Game.ws:129` | script | Load request processed; `GetLoadGameProgress()` (`commonGame.ws:104`) gives `ELoadGameResult`. |
 | `event OnGameLoadInitFinishedSuccess()` | `r4Game.ws:203` | script | Load succeeded. |
 | `event OnSaveStarted(type)` / `OnSaveCompleted(type, ok)` | `r4Game.ws:902/908` | script | Save hooks. The host can piggyback a world-state snapshot here. |
-| Scripted `SaveGame` in a test session (T101) | `commonGame.ws:119, 197` | native | **VERIFIED, the game ends (4/4 runs)**: `SaveGame(SGT_Manual, -1)` from the test timer during a co-op test session. Under our `CreateNoSaveLock` it fired `OnSaveStarted`, never `OnSaveCompleted`, wrote no file in 10 s, and a second `SaveGame` after `ReleaseNoSaveLockByName` ended the game (2/2). With the lock released before a single call the game ended without even logging `OnSaveStarted` (2/2, also without our save wraps). Cause UNKNOWN (Proton, `-debugscripts`, a call from a timer). Consequences: our production scripts never call `SaveGame` nor hold a no-save lock (grep, 2026-12-16); tests raise `OnSaveStarted`/`OnSaveCompleted` themselves (`mob_save`). Whether the engine writes the world after `OnSaveStarted` returns: UNKNOWN. |
+| Scripted `SaveGame` in a test session (T101) | `commonGame.ws:119, 197` | native | **VERIFIED, the game ends (4/4 runs)**: `SaveGame(SGT_Manual, -1)` from the test timer during a co-op test session. Under our `CreateNoSaveLock` it fired `OnSaveStarted`, never `OnSaveCompleted`, wrote no file in 10 s, and a second `SaveGame` after `ReleaseNoSaveLockByName` ended the game (2/2). With the lock released before a single call the game ended without even logging `OnSaveStarted` (2/2, also without our save wraps). Cause UNKNOWN (Proton, `-debugscripts`, a call from a timer). Consequences: our production scripts never call `SaveGame`; the only production no-save locks are the duel's (`w3c_duel.ws:1195`) and the gold giver's (`w3c_gold.ws`, `w3c_gold`), both released on their end (grep, 2026-12-18); tests raise `OnSaveStarted`/`OnSaveCompleted` themselves (`mob_save`). Whether the engine writes the world after `OnSaveStarted` returns: UNKNOWN. |
+| STATEs and membership while the scripts do not run (menus, loading screens) | `client/net.c:18, 99` (`STATE_MAX_AGE_MS` 500: an older script state is not sent), `client/net.c:622-638` and `client/session.c` `session_peer_alive` (`W3C_PEER_TIMEOUT_MS` 10 s), `client/session.c` LEAVE handling (clears `present`), `server/relay.c:140, 349` (LEAVE on an explicit leave and on `TIMEOUT_MS` 10 s) | plugin / relay | **VERIFIED from the code (2026-12-18)**: a peer whose scripts stop updating sends no STATEs, but its plugin keeps PINGing the relay; others see `W3C_PeerSeq` 0 after 10 s. Its membership ends only on a LEAVE (the relay's explicit leave or its timeout), which `W3C_PeerMember` reports (1 = seen and not left, whatever the STATE age; 0 after our own leave or a re-join until its next STATE). Use `W3C_PeerMember`, not `W3C_PeerSeq`, for "is the player still in the session" (the gold transfer). |
 | `public function OnTick()` | `r4Game.ws:754` | script, called natively (no script caller found) | **Per-frame candidate** (INFERRED per-frame; runs `envMgr.Update()` and `FirePostponedPreAttackEvents()`). |
 | `event OnSpawnPlayerHorse()` | `r4Game.ws:1665` | script | Roach summon. |
 | `function SetIsDialogOrCutscenePlaying(b)` | `r4Game.ws:1248` | script | Called on scene start/end (§7). |
@@ -1042,6 +1043,23 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
   (`temp.ws:6820`).
 - **Time scale** effects (`CR4Game.SetTimescaleSources` `r4Game.ws:393`) slow the local sim (witcher senses,
   radial menu). This breaks the shared clock unless disabled in co-op.
+
+
+### 8.2 Gold API for giving gold (T191 read, Group 67, 2026-12-18)
+
+Paths under `content0/scripts/`. VERIFIED from the scripts unless marked.
+
+| Fact | Where | Status |
+|---|---|---|
+| `CInventoryComponent.GetMoney() : int` returns `GetItemQuantityByName('Crowns')` | `game/components/inventoryComponent.ws:149-152` | VERIFIED |
+| `AddMoney(amount)` does nothing for `amount <= 0`; otherwise `AddAnItem('Crowns', amount)` with the GUI informed (`dontInformGui` is not set), plus telemetry for the player | `inventoryComponent.ws:167-178`; `AddAnItem` `:937-981` | VERIFIED |
+| `RemoveMoney(amount)` returns void and ignores the bool of `RemoveItemByName`; does nothing for `amount <= 0` | `inventoryComponent.ws:180-191` | VERIFIED |
+| `RemoveItemByName(name, qty)` returns false (removes nothing) when the total is below `qty` or `qty == 0` | `inventoryComponent.ws:1022-1050` | VERIFIED. Check `GetMoney` first: `RemoveMoney` never reports a failure. |
+| `CPlayer.GetMoney/AddMoney/RemoveMoney` forward to `inv` | `game/player/player.ws:2141-2154` | VERIFIED |
+| Quest rewards show coins with `thePlayer.DisplayItemRewardNotification('Crowns', n)` after `inv.AddMoney` | `game/r4Game.ws:1125, 1132`; `game/player/r4Player.ws:11480-11485`; `game/gui/hud/hud.ws:1330` (`OnItemRecivedDuringScene`) | VERIFIED |
+| The save menus honour no-save locks: `theGame.AreSavesLocked()` | `game/gui/main_menu/ingameMenu.ws:832, 3520`; `game/gui/main_menu/ingamemenu/igmStructureCreator.ws:178` | VERIFIED |
+| U1: what the HUD shows after `AddMoney` alone (a popup, or only the counter) | | UNKNOWN (scenario or owner check) |
+| U2: whether a no-save lock also blocks the quicksave key | | INFERRED (the menus check it; the key path was not read), owner check |
 
 ---
 

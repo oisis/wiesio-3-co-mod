@@ -1734,4 +1734,5 @@ function W3CPuppetTick(area : int) : void
 	theGame.W3CAloneNotice(anyone);
 	theGame.W3CLeadNotice();
 	theGame.W3CDuelTick(now);
+	theGame.W3CGoldTick(now);
 }

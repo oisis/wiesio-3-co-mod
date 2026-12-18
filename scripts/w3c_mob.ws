@@ -13,8 +13,13 @@ import function W3C_SetMobs(slot : int, encounter : int, count : int);
 
 // Reliable events (client/net.h): kind 1 = HIT (mob id, encounter hash, damage), kind 2 = EFFECT (mob id, encounter hash,
 // effect code, T110), kind 3 = NEST (the nest's encounter hash, 0, 0; T129). W3C_NextEvent captures the next one,
-// W3C_EventField reads it right after: 0 sender id, 1..3 the arguments.
+// W3C_EventField reads it right after: 0 sender id, 1..3 the arguments, 4 the key of the stream the
+// event came on (for GOLD, read before the next W3C_NextEvent).
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
+// As W3C_SendEvent, but queued only while the stream with `to` still has `key` (0 = refused).
+import function W3C_SendEventOn(to : int, key : int, kind : int, a : int, b : int, c : int) : int;
+import function W3C_EventKey(id : int) : int;
+import function W3C_PeerMember(id : int) : int;
 import function W3C_NextEvent() : int;
 import function W3C_EventField(field : int) : int;
 
@@ -1206,7 +1211,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 }
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
-// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176).
+// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176), GOLD (7).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1233,6 +1238,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			W3CQuestEvent(from, id, enc, value);  // QUEST: the authority's journal changed (w3c_quest.ws)
 		else if (kind == 6)
 			theGame.W3CDuelEvent(from, id, enc, value);  // DUEL: op and two arguments (w3c_duel.ws)
+		else if (kind == 7)
+			theGame.W3CGoldEvent(from, id, enc, value, W3C_EventField(4));  // GOLD: op, transfer id, amount (w3c_gold.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();

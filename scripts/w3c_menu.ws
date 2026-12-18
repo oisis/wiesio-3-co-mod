@@ -168,6 +168,13 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.W3CDuelToggle();
 		return;
 	}
+	if (w.GetVarValue('W3Coop', 'GiveGold') == "true")  // one-shot like Duel; GoldAmount '-1' (unset) or '' reads as index 0
+	{
+		w.SetVarValue('W3Coop', 'GiveGold', "false");
+		theGame.SaveUserSettings();
+		theGame.W3CGoldGive(W3CGoldAmount(StringToInt(w.GetVarValue('W3Coop', 'GoldAmount'), 0)));
+		return;
+	}
 	code = W3CMenuCode();
 	// turned on without a relay or a full code, or the code cleared or set to all 0 while online (the old session stays)
 	if (online == "true" && (online != w3cMenuOnline || (code == "" && w3cMenuSeenCode != "")) && (W3C_NetReady() == 0 || code == ""))

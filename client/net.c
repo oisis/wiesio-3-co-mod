@@ -692,24 +692,59 @@ void net_set_look(int slot, const char *name)
     ReleaseSRWLockExclusive(&lock);
 }
 
-int net_send_event(int to, int kind, int a, int b, int c)
+/* expect_key 0 = any stream; else the event is queued only if the stream with `to` still has that key, checked under the
+ * same lock as the queue (the network thread cannot bind a new stream in between). */
+static int send_event_locked(int to, int expect_key, int kind, int a, int b, int c)
 {
     if (kind < 0 || kind > 0xff)
         return 0;
     const uint32_t arg[3] = {(uint32_t)a, (uint32_t)b, (uint32_t)c};
     AcquireSRWLockExclusive(&lock);
-    int queued = session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+    int key = 0;
+    if (expect_key == 0 || (int)session_event_key(&session, to) == expect_key)
+        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
-    return queued;
+    return key;
+}
+
+int net_send_event(int to, int kind, int a, int b, int c)
+{
+    return send_event_locked(to, 0, kind, a, b, c);
+}
+
+int net_send_event_on(int to, int key, int kind, int a, int b, int c)
+{
+    return key == 0 ? 0 : send_event_locked(to, key, kind, a, b, c);
+}
+
+int net_event_key(int id)
+{
+    if (id < 1 || id > W3C_MAX_PLAYERS)
+        return 0;
+    AcquireSRWLockShared(&lock);
+    int key = (int)session_event_key(&session, id);
+    ReleaseSRWLockShared(&lock);
+    return key;
+}
+
+int net_peer_member(int id)
+{
+    AcquireSRWLockShared(&lock);
+    int member = session_peer_member(&session, id);
+    ReleaseSRWLockShared(&lock);
+    return member;
 }
 
 /* Script thread only: the event net_next_event popped, so its fields stay together. */
 static struct w3c_rel_item event_snapshot;
+static int event_key;
 
 int net_next_event(void)
 {
     AcquireSRWLockExclusive(&lock);
     int got = session_event_next(&session, &event_snapshot);
+    /* session_event_next drops an event whose stream changed, so the key now is the key the event came on */
+    event_key = got ? (int)session_event_key(&session, event_snapshot.from) : 0;
     ReleaseSRWLockExclusive(&lock);
     if (!got)
         memset(&event_snapshot, 0, sizeof event_snapshot);
@@ -726,6 +761,8 @@ int net_event_field(int field)
     case 2:
     case 3:
         return (int)it->ev.arg[field - 1];
+    case 4:
+        return event_key;
     default:
         return 0;
     }

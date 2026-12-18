@@ -74,11 +74,17 @@ int net_mob_int(int slot, int i, int field);
 float net_mob_f(int slot, int i, int field);
 
 /* Reliable events (T103, shared/reliable.h). net_send_event queues a HIT (kind 1; a = mob id, b = encounter, c = damage in
- * whole points) or an EFFECT (kind 2; c = effect code, enum w3c_effect, T110) for player `to`: 1 queued, 0 not (not joined, bad arguments, no such peer, not heard yet, window full).
+ * whole points) or an EFFECT (kind 2; c = effect code, enum w3c_effect, T110) for player `to`: the stream key (not 0) when queued, 0 not (not joined, bad arguments, no such peer, not heard yet, window full).
+ * net_event_key(id) is the current key of the stream with player id, 0 when there is none; it changes when the stream restarts.
  * Delivery is once and in order while both memberships last. net_next_event pops the next received event and captures it:
  * its kind, or 0 for none; net_event_field(field) reads the captured one: 0 sender id, 1..3 the arguments as int32,
- * else 0. Script thread only. */
+ * 4 the key of the stream the event came on (taken when it was popped), else 0. Script thread only. */
 int net_send_event(int to, int kind, int a, int b, int c);
+/* Like net_send_event, but queued only while the stream with `to` still has `key` (checked atomically with the queue). */
+int net_send_event_on(int to, int key, int kind, int a, int b, int c);
+int net_event_key(int id);
+/* 1 while player id is a member of our session as we know it (session_peer_member), however old its last STATE. */
+int net_peer_member(int id);
 int net_next_event(void);
 int net_event_field(int field);
 

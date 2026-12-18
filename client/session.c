@@ -186,6 +186,20 @@ static struct w3c_rel_peer *event_peer(struct w3c_session *s, int id)
     return r;
 }
 
+/* One value for the stream with peer id: our echo XOR the peer's instance prefix, never 0 while the stream exists, 0
+ * while it does not (not joined, no echo, peer not bound). Each end compares only its own key over time (it is not the
+ * same number on both ends: our echo ^ your prefix differs from your echo ^ our prefix); a change means the stream was
+ * reset and the events in flight are gone. It is a hash of the pair: two pairs can share it, a 1 in 2^32 chance. */
+uint32_t session_event_key(const struct w3c_session *s, int id)
+{
+    if (id < 1 || id > W3C_MAX_PLAYERS || id == s->own_id || s->status != W3C_JOINED || s->own_echo == 0 ||
+        !s->peers[id].chan.bound)
+        return 0;
+    uint32_t peer = w3c_get_u32(s->peers[id].chan.instance);
+    uint32_t key = s->own_echo ^ peer;
+    return peer == 0 ? 0 : key ? key : 1;
+}
+
 /* An EVENT counts only for the membership whose STATEs we accepted, and only if it is for us and carries our echo. */
 static void on_event(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)
 {
@@ -196,13 +210,13 @@ static void on_event(struct w3c_session *s, const struct w3c_packet *p, uint32_t
         w3c_rel_on_event(&s->rel, p->player, &p->event);
 }
 
-int session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms)
+uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms)
 {
     struct w3c_event e = {.kind = kind, .arg = {arg[0], arg[1], arg[2]}};
     if (s->status != W3C_JOINED || kind == W3C_EVENT_ACK || !w3c_event_valid(&e) || !session_peer_alive(s, to, now_ms))
         return 0;
     struct w3c_rel_peer *r = event_peer(s, to);
-    return r && w3c_rel_send(r, kind, arg);
+    return r && w3c_rel_send(r, kind, arg) ? session_event_key(s, to) : 0;
 }
 
 int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct w3c_event *out)
@@ -227,7 +241,7 @@ int session_event_next(struct w3c_session *s, struct w3c_rel_item *out)
         return 0;
     while (w3c_rel_next(&s->rel, out)) {
         const struct w3c_peer *peer = &s->peers[out->from];
-        if (out->own == s->own_echo && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
+        if (out->from != s->own_id && out->own == s->own_echo && peer->chan.bound && w3c_get_u32(peer->chan.instance) == out->peer)
             return 1;
         s->event_drops++; /* released under a membership that is gone */
     }
@@ -254,6 +268,11 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
     if (id < 1 || id > W3C_MAX_PLAYERS || id == s->own_id || !s->peers[id].present)
         return 0;
     return now_ms - s->peers[id].last_heard_ms <= W3C_PEER_TIMEOUT_MS;
+}
+
+int session_peer_member(const struct w3c_session *s, int id)
+{
+    return s->status == W3C_JOINED && id >= 1 && id <= W3C_MAX_PLAYERS && id != s->own_id && s->peers[id].present;
 }
 
 static int is_retired(const struct w3c_session *s, const uint8_t *instance)

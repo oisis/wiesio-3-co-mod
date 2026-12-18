@@ -118,6 +118,12 @@ int session_take_echo_report(struct w3c_session *s);
 /* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
+/* 1 if id is a remote peer that is a member of our session as we know it: seen (a STATE) and not left (a LEAVE, which
+ * the relay sends on a member's leave and on its timeout), however old its last STATE (STATEs stop in a game menu).
+ * session_start clears it (our own leave, or a re-join after losing the relay): a peer is a member again with its next
+ * STATE. 0 for an invalid id, ourselves, or when we are not joined. */
+int session_peer_member(const struct w3c_session *s, int id);
+
 /* Look version of an alive peer once a LOOK of every slot arrived: changes with every new or changed slot, never 0.
  * 0 while incomplete or for no such peer. */
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);
@@ -127,12 +133,15 @@ int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);
 int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t now_ms, struct w3c_mobs *out);
 
 /* EVENTs (shared/reliable.h): a reliable, ordered stream per peer, bound to the pair (our own_echo, the peer's bound
- * instance prefix); a change of either restarts it. session_event_send queues a HIT to an alive peer whose instance is
- * bound: 1, or 0 (not joined, bad kind or args, no such peer, no instance yet, window full). session_event_poll
+ * instance prefix); a change of either restarts it. session_event_send queues an event to an alive peer whose instance is
+ * bound: the stream's key (session_event_key, not 0), or 0 (not joined, bad kind or args, no such peer, no instance yet,
+ * window full). session_event_key is our echo XOR the peer's instance prefix, 0 while there is no stream: it changes when the
+ * stream restarts, so a caller that kept the key of a queued event learns that it was dropped. session_event_poll
  * gives the next packet due to some peer, round robin after *last, with `to` and `echo` filled (seal and send it as an
  * EVENT): the peer id, or 0 if none is due. session_event_next pops a received event in order: 1, or 0. A restarted
  * stream drops its events in flight; session_take_event_drops returns that count and zeroes it. */
-int session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms);
+uint32_t session_event_key(const struct w3c_session *s, int id);
+uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms);
 int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct w3c_event *out);
 int session_event_next(struct w3c_session *s, struct w3c_rel_item *out);
 int session_take_event_drops(struct w3c_session *s);
