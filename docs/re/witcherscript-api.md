@@ -50,7 +50,8 @@ General rules seen in code (VERIFIED):
 | `GetWitcherPlayer()` | script, `game/player/playerWitcher.ws:13001` | `(W3PlayerWitcher)thePlayer`; NULL while playing as Ciri |
 | `theTimer` | `CTimerScriptKeyword` (`engine/timerKeyword.ws:6`) | `timeDelta`, `timeDeltaUnscaled` |
 | `theInput` | `CInputManager` (`game/inputManager.ws:26`) | `RegisterListener(listener, eventName, actionName)` :39 |
-| `theSound`, `theCamera`, `theTelemetry` | native | |
+| `theSound`, `theTelemetry` | native | |
+| `theCamera` | `CCameraDirector` (`engine/cameraDirector.ws:6`), native global | `GetCameraHeading() : float` :25, `GetCameraForward()` :22, `GetCameraRight()` :23, `GetCameraUp()`, `GetCameraPosition()`, `GetCameraDirection()`. VERIFIED in the game (M9 spike S1d, 2026-12-18): with camera heading 44.7, `VecFromHeading(h)` = (-0.703, 0.711, 0), `GetCameraForward()` = (-0.692, 0.700, -0.174) and `GetCameraRight()` = (0.711, 0.703, 0) = (fy, -fx). `VecFromHeading(0)` = (0, 1, 0) and `VecFromHeading(90)` = (-1, 0, 0): heading turns counter-clockwise seen from +Z, and right = (fy, -fx) for forward (fx, fy); a point at +X of a listener facing +Y is on its right (pan > 0). `thePlayer.GetWorldRight()` follows the same rule for the player's heading. Vanilla uses `+GetCameraRight()` for "right of the player" (`btTaskTeleport.ws:501`). |
 
 ### 1.2 CR4Game events and hooks (script-defined unless marked)
 | Member | file:line | Kind | When / co-op use |
