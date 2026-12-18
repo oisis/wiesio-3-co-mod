@@ -186,6 +186,8 @@ function W3CMenuOpenOff(w : CInGameConfigWrapper) : void
 	w3cMenuJoinedAt = 0;
 	W3C_SetOpen(0);
 	W3CMenuMutesOff(w);
+	w3cMenuVoiceSent = 0;  // the next W3CMenuVoiceTick sends the settings and shows the mode notice again
+	w3cMenuVoiceMode = 0;
 }
 
 // The page's Mute player toggle of player id (1..5): a name literal does not take a string.

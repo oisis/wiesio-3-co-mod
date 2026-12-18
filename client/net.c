@@ -432,6 +432,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 struct w3c_packet leave = {.type = W3C_LEAVE, .player = own_id, .token = token};
                 send_packet(&leave);
             }
+            voice_tx_head = voice_tx_count = 0; /* frames recorded in one session are never sealed into another */
             memset(&tx, 0, sizeof tx); /* a new instance even if the relay hands back our token: old recordings echo the old one */
             open_code = 0; /* the session changes: an opened world stays with the old one */
             if (req == REQ_JOIN) {
@@ -522,6 +523,9 @@ static DWORD WINAPI net_thread(LPVOID arg)
         enum w3c_status status = session.status;
         own_id = session.own_id;
         token = session.token;
+        if (status != W3C_JOINED) {
+            voice_tx_head = voice_tx_count = 0; /* a re-join is a new instance: old frames are not sealed into it */
+        }
         ReleaseSRWLockExclusive(&lock);
         if (status == W3C_JOINED && !w3c_sender_member(&tx, token, random_bytes)) {
             log_line("net failed: no random instance, not joined");

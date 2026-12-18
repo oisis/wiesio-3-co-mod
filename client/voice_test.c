@@ -73,6 +73,67 @@ static void agc_test(void)
     }
 }
 
+/* The decode call of client/voice.c on hostile input (a peer sends any bytes): an error or 1..FRAME samples, never an abort
+ * (the opus build has -DENABLE_HARDENING), with a lost-frame call (NULL) mixed in. */
+static unsigned long long rng_state = 0x9e3779b97f4a7c15ULL;
+
+static unsigned rng(void)
+{
+    rng_state = rng_state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (unsigned)(rng_state >> 33);
+}
+
+static void fuzz_decoder(unsigned char real[][160], const int *real_len, int real_count)
+{
+    static char dec_mem[32768];
+    static short pcm[FRAME];
+    OpusDecoder *dec = (OpusDecoder *)dec_mem;
+    assert(opus_decoder_init(dec, RATE, 1) == OPUS_OK);
+    unsigned long ok = 0, err = 0, plc = 0;
+    unsigned char b[160];
+    for (int i = 0; i < 20000; i++) {
+        int len = 0;
+        switch (i % 4) {
+        case 0: /* random bytes, random length */
+            len = 1 + (int)(rng() % 160);
+            for (int k = 0; k < len; k++)
+                b[k] = (unsigned char)rng();
+            break;
+        case 1: /* a real packet with 1-8 flipped bits */
+        {
+            int r = (int)(rng() % (unsigned)real_count);
+            len = real_len[r];
+            memcpy(b, real[r], (size_t)len);
+            for (unsigned flips = 1 + rng() % 8; flips > 0; flips--)
+                b[rng() % (unsigned)len] ^= (unsigned char)(1u << (rng() % 8));
+            break;
+        }
+        case 2: /* every TOC byte, then random payload */
+            len = 1 + (int)(rng() % 160);
+            for (int k = 0; k < len; k++)
+                b[k] = (unsigned char)rng();
+            b[0] = (unsigned char)((i / 4) % 256);
+            break;
+        default: /* a truncated real packet */
+        {
+            int r = (int)(rng() % (unsigned)real_count);
+            memcpy(b, real[r], (size_t)real_len[r]);
+            len = 1 + (int)(rng() % (unsigned)real_len[r]);
+            break;
+        }
+        }
+        int n = opus_decode(dec, b, len, pcm, FRAME, 0);
+        assert(n < 0 || (n >= 1 && n <= FRAME));
+        n < 0 ? err++ : ok++;
+        if (i % 7 == 0) {
+            n = opus_decode(dec, NULL, 0, pcm, FRAME, 0);
+            assert(n < 0 || (n >= 1 && n <= FRAME));
+            plc++;
+        }
+    }
+    printf("voice_test: fuzz 20000 inputs: %lu decoded, %lu errors, %lu PLC calls, no abort\n", ok, err, plc);
+}
+
 int main(void)
 {
     mix_test();
@@ -91,9 +152,13 @@ int main(void)
     assert(strcmp(opus_get_version_string(), "libopus 1.6.1") == 0);
     for (int i = 0; i < RATE; i++)
         in[i] = (short)(8000.0 * sin(2 * 3.14159265358979 * 440.0 * i / RATE));
+    static unsigned char real[RATE / FRAME][160];
+    static int real_len[RATE / FRAME];
     for (int f = 0; f < RATE / FRAME; f++) {
         int n = opus_encode(enc, in + f * FRAME, FRAME, pkt, sizeof pkt);
         assert(n > 0 && n <= 160);
+        memcpy(real[f], pkt, (size_t)n);
+        real_len[f] = n;
         assert(opus_decode(dec, pkt, n, out + f * FRAME, FRAME, 0) == FRAME);
     }
     /* skip the first 200 ms (encoder look-ahead and start-up) */
@@ -110,6 +175,7 @@ int main(void)
     assert(hz > 430 && hz < 450);
     /* a lost frame: concealment returns a frame */
     assert(opus_decode(dec, NULL, 0, out, FRAME, 0) == FRAME);
+    fuzz_decoder(real, real_len, RATE / FRAME);
     printf("voice_test: ok\n");
     return 0;
 }

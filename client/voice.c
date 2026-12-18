@@ -27,6 +27,7 @@
 #define TAIL_MS 200                              /* the microphone stays on this long after the key is released */
 #define RETRY_MS 2000                            /* between failed microphone opens */
 #define LOG_MS 1000
+#define DEAD_MS 1000                             /* an open microphone returns a buffer every 40 ms: none for this long is a dead device */
 #define CAP_BUFFERS 4
 #define SLOTS (W3C_MAX_PLAYERS + 1)              /* slot 0 is the loopback speaker, then one per player id */
 #define OPUS_ENC_MEM 65536
@@ -34,15 +35,15 @@
 
 /* Settings from the script thread, read by the voice thread. */
 static _Atomic int cfg_mode, cfg_key, cfg_volume = 100, cfg_mute;
-/* Mute bits cleared by a member change: the page may still send them (its toggle stays on until the player turns it
- * off), so they stay ignored until a voice_set without them. */
-static _Atomic int mute_ignored;
 static _Atomic float listener_heading;
 static _Atomic uint64_t listener_ms; /* 0 = never set */
 static atomic_flag thread_started = ATOMIC_FLAG_INIT;
 
 /* Everything below belongs to the voice thread. */
 static IXAudio2 *xa;
+/* Mute bits cleared by a member change: the page may still send them (its toggle stays on until the player turns it
+ * off), so they stay ignored until the page drops them. Effective mute = cfg_mute & ~ignored. */
+static int ignored;
 static unsigned out_channels = 2;
 static _Alignas(16) char enc_mem[OPUS_ENC_MEM];
 static _Alignas(16) char dec_mem[SLOTS][OPUS_DEC_MEM];
@@ -52,7 +53,7 @@ struct speaker {
     struct voice_agc agc;
     unsigned wr, rd, next; /* ring counters (samples) and the next pool buffer */
     int playing;
-    int have_seq, seen;
+    int have_seq, seen, failed; /* failed: the last source voice open failed, retry_ms is the wait */
     uint16_t last_seq;
     uint32_t heard_ms, changes, retry_ms, log_ms;
     float gain, pan;       /* applied to the source voice; pan 2 = the matrix is not set yet */
@@ -92,17 +93,19 @@ static int speaker_open(struct speaker *s, uint32_t now)
     if (s->src != NULL) {
         return 1;
     }
-    if ((int32_t)(now - s->retry_ms) < 0) {
+    if (s->failed && (int32_t)(now - s->retry_ms) < 0) {
         return 0;
     }
     WAVEFORMATEX fmt = {WAVE_FORMAT_PCM, 1, RATE, RATE * 2, 2, 16, 0};
     HRESULT hr = IXAudio2_CreateSourceVoice(xa, &s->src, &fmt, 0, 2.0f, NULL, NULL, NULL);
     if (FAILED(hr)) {
         s->src = NULL;
+        s->failed = 1;
         s->retry_ms = now + RETRY_MS;
         log_line("voice: source voice failed (0x%08lx)", (unsigned long)hr);
         return 0;
     }
+    s->failed = 0;
     IXAudio2SourceVoice_Start(s->src, 0, XAUDIO2_COMMIT_NOW);
     s->gain = 1;
     s->pan = 2;
@@ -195,7 +198,7 @@ static void speaker_feed(struct speaker *s, int slot, uint32_t now)
 /* ---- receive ---- */
 
 /* A slot whose membership changed belongs to another player: its buffered audio goes, and so does its mute. */
-static void sync_member(int id, const struct net_voice_peer *peer)
+static void sync_member(int id, const struct net_voice_peer *peer, int page)
 {
     struct speaker *s = &spk[id];
     if (!s->seen) {
@@ -209,8 +212,8 @@ static void sync_member(int id, const struct net_voice_peer *peer)
     s->changes = peer->changes;
     speaker_flush(s, id);
     int bit = 1 << id;
-    if (atomic_fetch_and(&cfg_mute, ~bit) & bit) {
-        atomic_fetch_or(&mute_ignored, bit);
+    if (page & ~ignored & bit) {
+        ignored |= bit;
         log_line("voice: p=%d changed, mute cleared", id);
     }
 }
@@ -229,23 +232,24 @@ static void receive(uint32_t now)
     struct net_voice_self self;
     net_voice_self(&self);
     float heading = listener_forward_heading(&self);
-    int mute = cfg_mute;
+    int page = cfg_mute;
+    ignored &= page;
     float volume = (float)cfg_volume / 100.0f;
     for (int id = 1; id <= W3C_MAX_PLAYERS; id++) {
         struct speaker *s = &spk[id];
         struct net_voice_peer peer;
         struct w3c_voice_frame f;
         while (net_voice_take(id, &f, &peer)) {
-            sync_member(id, &peer);
-            if (!(mute & (1 << id))) {
+            sync_member(id, &peer, page);
+            if (!(page & ~ignored & (1 << id))) {
                 speaker_play(s, id, f.seq, f.data, f.len, now);
             }
         }
-        sync_member(id, &peer);
+        sync_member(id, &peer, page);
         float dx = peer.x - self.x, dy = peer.y - self.y, dz = peer.z - self.z;
         s->dist = sqrtf(dx * dx + dy * dy + dz * dz);
         s->want_gain = voice_gain(s->dist, peer.alive && self.fresh && peer.area == self.area) * volume;
-        if (mute & (1 << id)) {
+        if (page & ~ignored & (1 << id)) {
             s->want_gain = 0;
         }
         s->want_pan = voice_pan(heading, dx, dy);
@@ -271,6 +275,8 @@ static struct {
     uint32_t want_ms;        /* when the key (or the open microphone) last asked for capture */
     uint32_t retry_ms;
     int tried;
+    uint32_t done_ms;        /* when a buffer last came back */
+    long last_err;           /* the last logged open failure, -1 after a success or a mode change */
     unsigned frames;         /* since the last log line */
     int peak;
     int loopback;
@@ -306,10 +312,19 @@ static void capture_close(void)
     capture_log();
 }
 
-static void capture_open(uint32_t now)
+/* The wait before the next open, and one log line per distinct failure (not one every RETRY_MS). */
+static void capture_failed(uint32_t now, MMRESULT r)
 {
     cap.tried = 1; /* until the next press, or a success, a failure waits RETRY_MS */
     cap.retry_ms = now + RETRY_MS;
+    if ((long)r != cap.last_err) {
+        log_line("voice: mic unavailable (%u)", (unsigned)r);
+        cap.last_err = (long)r;
+    }
+}
+
+static void capture_open(uint32_t now)
+{
     if (cap.event == NULL) {
         cap.event = CreateEventA(NULL, FALSE, FALSE, NULL);
     }
@@ -317,7 +332,7 @@ static void capture_open(uint32_t now)
     MMRESULT r = cap.event == NULL ? MMSYSERR_NOMEM
                                    : waveInOpen(&cap.in, WAVE_MAPPER, &fmt, (DWORD_PTR)cap.event, 0, CALLBACK_EVENT);
     if (r != MMSYSERR_NOERROR) {
-        log_line("voice: mic unavailable (%u)", (unsigned)r);
+        capture_failed(now, r);
         return;
     }
     for (int i = 0; i < CAP_BUFFERS && r == MMSYSERR_NOERROR; i++) {
@@ -333,13 +348,15 @@ static void capture_open(uint32_t now)
         r = waveInStart(cap.in);
     }
     if (r != MMSYSERR_NOERROR) {
-        log_line("voice: mic unavailable (%u)", (unsigned)r);
+        capture_failed(now, r);
         cap.open = 1; /* capture_close releases what was prepared */
         capture_close();
         return;
     }
     cap.open = 1;
     cap.tried = 0;
+    cap.last_err = -1;
+    cap.done_ms = now;
     cap.next = 0;
     opus_encoder_ctl((OpusEncoder *)enc_mem, OPUS_RESET_STATE);
 }
@@ -386,7 +403,9 @@ static int capture_wanted(int mode)
     if (mode == 3) {
         return 1;
     }
-    if (!game_has_focus()) {
+    struct net_voice_self self;
+    net_voice_self(&self);
+    if (!self.fresh || !game_has_focus()) { /* stale: a menu, the pause or a loading screen, where voice cannot be turned off by game input */
         return 0;
     }
     return mode == 2 || (GetAsyncKeyState(cfg_key) & 0x8000) != 0;
@@ -414,8 +433,19 @@ static void capture_step(int mode, uint32_t now)
             capture_frame(cap.buf[cap.next], mode, now);
         }
         h->dwFlags &= ~(DWORD)WHDR_DONE;
-        waveInAddBuffer(cap.in, h, sizeof *h);
+        cap.done_ms = now;
+        MMRESULT r = waveInAddBuffer(cap.in, h, sizeof *h);
+        if (r != MMSYSERR_NOERROR) { /* a dead device: close it and wait before the next open */
+            capture_close();
+            capture_failed(now, r);
+            return;
+        }
         cap.next = (cap.next + 1) % CAP_BUFFERS;
+    }
+    if (now - cap.done_ms >= DEAD_MS) { /* no buffer returns any more (a device that went away) */
+        capture_close();
+        capture_failed(now, MMSYSERR_ERROR);
+        return;
     }
     if (cap.frames != 0 && now - cap.log_ms >= LOG_MS) {
         capture_log();
@@ -471,8 +501,22 @@ static int engine_start(char *why, size_t cap_why)
 }
 
 /* Voice off: the microphone is closed, nothing is sent, the source voices stop with their buffers gone. */
+static void drain_peers(void)
+{
+    struct w3c_voice_frame f;
+    struct net_voice_peer peer;
+    for (int id = 1; id <= W3C_MAX_PLAYERS; id++) {
+        while (net_voice_take(id, &f, &peer)) {
+        }
+    }
+}
+
 static void mode_changed(int old, int mode)
 {
+    cap.last_err = -1;
+    if (old == 0) {
+        drain_peers(); /* what queued while voice was off is stale */
+    }
     if (mode == 0) {
         capture_close();
     }
@@ -527,8 +571,6 @@ int voice_set(int mode, int key, int volume, int mute)
     if (mode < 0 || mode > 3 || key < 1 || key > 254 || volume < 25 || volume > 100 || (mute & ~(((1 << W3C_MAX_PLAYERS) - 1) << 1))) {
         return 0;
     }
-    atomic_fetch_and(&mute_ignored, mute);
-    mute &= ~mute_ignored;
     int changed = mode != cfg_mode || key != cfg_key || volume != cfg_volume || mute != cfg_mute;
     cfg_key = key;
     cfg_volume = volume;

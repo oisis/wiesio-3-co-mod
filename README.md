@@ -33,8 +33,9 @@ What works in the code today:
   other at full volume up to 5 m, fading linearly to silence at 40 m, and not at all in another area; the sound is
   panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute player 1..5** toggle
   per player are on the same page; mutes are not saved and clear when the session changes. Open mic sends everything
-  your microphone picks up to every member of the session (the game shows a notice), and recording only runs while
-  the game window has focus. Voice is encrypted end to end like the rest; the relay can see who talks and when.
+  your microphone picks up to every member of the session (the game shows a notice at every session change), and
+  recording only runs while the game window has focus and no menu is open (loopback, a test mode, records without
+  focus and sends nothing). Voice is encrypted end to end like the rest; the relay can see who talks and when.
 - If the relay runs a different mod version, the game says so and the plugin keeps retrying.
 - The plugin checks the game build at startup and stays off on a build it does not know.
 

@@ -472,12 +472,16 @@ Voice is off by default: nothing records and nothing is sent until you turn it o
    hears everything your microphone picks up until you set **Voice** back to Off or to Push-to-talk. Use it only
    with people you want to hear you all the time.
 4. Set **Voice volume** (25, 50, 75 or 100 %) for how loud the other players are. **Mute player 1** to **Mute player
-   5** silences one player. Mutes are not saved: they clear when the session changes and when another player takes the
-   slot.
+   5** silences one player. Mutes are not saved: they clear when the session changes. When another player takes a muted
+   slot, the mute stops applying to the newcomer while the toggle still shows on; turn it off and on to mute the new
+   player.
 5. Other players are at full volume up to 5 m from you, fade out linearly to silence at 40 m, and are silent in another
    area. Their voice is panned left or right by where they stand relative to your camera.
 
-Recording runs only while the game window has focus. On Windows, a denied microphone access ("Let desktop apps
+Push-to-talk and open mic record only while the game window has focus and you are in the game, not in a menu or a
+loading screen; the last 200 ms after you release the key (or open a menu) are still sent, so a word is not cut off.
+Turning **Voice** off on the options page takes effect when the menu closes, but nothing is sent while the menu is
+open. Loopback records even without focus, and sends nothing. On Windows, a denied microphone access ("Let desktop apps
 access your microphone" under Privacy settings) leaves you silent; the plugin log then has `voice: mic unavailable`.
 
 Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like

@@ -4,5 +4,5 @@ sha256:  6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1 (match
 Files taken unmodified from the tarball: COPYING (BSD-3-Clause), include/*.h, the .c files of CELT_SOURCES,
 SILK_SOURCES, SILK_SOURCES_FLOAT, OPUS_SOURCES and OPUS_SOURCES_FLOAT (celt_sources.mk, silk_sources.mk,
 opus_sources.mk; no dnn/, SIMD or RTCD files), and the .h files of celt/, silk/, silk/float/ and src/.
-Built with -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF -DPACKAGE_VERSION="1.6.1" (tools/build.sh).
+Built with -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF -DENABLE_HARDENING -DPACKAGE_VERSION="1.6.1" (tools/build.sh).
 Checked 2026-12-18.

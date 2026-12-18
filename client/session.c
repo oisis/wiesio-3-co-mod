@@ -2,9 +2,14 @@
 
 #include <string.h>
 
+/* member_changes values come from one counter, so a value is never reused across sessions (the voice thread remembers them). */
+static uint32_t epoch;
+
 void session_start(struct w3c_session *s, const struct w3c_keys *keys, uint32_t now_ms)
 {
     memset(s, 0, sizeof *s);
+    for (int id = 1; id <= W3C_MAX_PLAYERS; id++)
+        s->peers[id].member_changes = ++epoch;
     s->status = W3C_JOINING;
     s->keys = keys;
     s->session = (uint32_t)keys->routing;
@@ -41,7 +46,7 @@ void session_tick(struct w3c_session *s, uint32_t now_ms)
             s->peers[id].left_gen = kept[id].left_gen;
             s->peers[id].left_ms = kept[id].left_ms;
             s->peers[id].look_changes = kept[id].look_changes; /* look versions stay new, as across a LEAVE */
-            s->peers[id].member_changes = kept[id].member_changes + 1; /* the slot may have another player after the re-join */
+            s->peers[id].member_changes = ++epoch; /* the slot may have another player after the re-join */
         }
     }
 }
@@ -93,7 +98,7 @@ static int answers_join(const struct w3c_session *s, uint32_t seq)
 static void clear_peer(struct w3c_peer *peer)
 {
     uint32_t look_changes = peer->look_changes;
-    uint32_t member_changes = peer->member_changes + 1;
+    uint32_t member_changes = ++epoch;
     struct w3c_chan chan = peer->chan; /* a LEAVE is not authenticated: it must not lock the instance out, and it
                                         * may be a late one of the previous occupant; the next instance retires it */
     memset(peer, 0, sizeof *peer);
@@ -141,7 +146,7 @@ static void clear_extras(struct w3c_peer *peer)
     memset(peer->mobs_seq, 0, sizeof peer->mobs_seq);
     memset(peer->mobs_heard_ms, 0, sizeof peer->mobs_heard_ms);
     peer->voice_head = peer->voice_count = 0;
-    peer->member_changes++;
+    peer->member_changes = ++epoch;
 }
 
 static void on_state(struct w3c_session *s, const struct w3c_packet *p, uint32_t now_ms)

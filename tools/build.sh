@@ -33,18 +33,26 @@ MC_INC=(-I third_party/monocypher)
 "$ZIG" cc -std=c99 -O2 "${LINUX[@]}" -c third_party/monocypher/monocypher.c -o out/obj/monocypher-linux.o
 
 # Opus (third_party/opus, the unmodified subset of third_party/opus/VERSION) the same way: its own flags, no -Werror,
-# one archive per target, the compiles in parallel. The plugin, the fakeclient and the tests link it; the relay never does.
+# one archive per target, the compiles in parallel (at most nproc). The plugin, the fakeclient and the tests link it; the relay never does.
 OPUS_INC=(-I third_party/opus/include)
 opus_lib() { # target flags..., then the archive
-    local out=${*: -1} flags=("${@:1:$#-1}") pids=() f
+    local out=${*: -1} flags=("${@:1:$#-1}") running=0 f
     local dir=${out%.a}
     mkdir -p "$dir"
     for f in third_party/opus/celt/*.c third_party/opus/silk/*.c third_party/opus/silk/float/*.c third_party/opus/src/*.c; do
-        "$ZIG" cc -std=gnu99 -O2 "${flags[@]}" -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF '-DPACKAGE_VERSION="1.6.1"' \
+        if ((running >= $(nproc))); then
+            wait -n # fails the build when that compile failed (set -e)
+            running=$((running - 1))
+        fi
+        "$ZIG" cc -std=gnu99 -O2 "${flags[@]}" -DOPUS_BUILD -DUSE_ALLOCA -DHAVE_LRINTF -DENABLE_HARDENING '-DPACKAGE_VERSION="1.6.1"' \
             -I third_party/opus/include -I third_party/opus/celt -I third_party/opus/silk -I third_party/opus/silk/float \
-            -c "$f" -o "$dir/$(echo "${f#third_party/opus/}" | tr / _).o" & pids+=($!)
+            -c "$f" -o "$dir/$(echo "${f#third_party/opus/}" | tr / _).o" &
+        running=$((running + 1))
     done
-    for f in "${pids[@]}"; do wait "$f"; done
+    while ((running > 0)); do
+        wait -n
+        running=$((running - 1))
+    done
     "$ZIG" ar rcs "$out" "$dir"/*.o
 }
 opus_lib "${WIN[@]}" out/obj/opus-win.a
