@@ -217,12 +217,12 @@ case $SCENARIO in
         SECOND=(--orbit 2 --orbit-speed 0.3 --orbit-peer 1 --duel-at 36 2 2 0 --duel-at 70 5 2 0 --seconds 400) ;;
     # T188: signs against us as the host and the victim. The orbiter (player 2, a sign action every 0.25 s: action n at 0.25 n s,
     # counter n & 255) challenges at 12 s (the script accepts); claims 0.1 s after the action, arg 3 = counter | sign * 256:
-    # 40.1 a sword claim (160) for a sign action (no-swing), 44.1 Aard (176 + 256: accepted, effect 5), 44.6 Igni (178 + 512:
-    # rate), 50.1 Igni (200 + 512: accepted, effect 2), 56.1 Igni (224 + 512) from 9 m (--orbit-to 9 at 55 s, 2 at 58 s: reach);
+    # 40.1 a sword claim (160) for a sign action (no-swing), 44.1 Aard (176 + 256: accepted, effect 5), 45.05 Igni (180 + 512:
+    # rate: 0.95 s of wall time, 0.57 to 0.95 s of engine time, past the 0.5 s hit gap and inside the 1 s sign gap), 50.1 Igni (200 + 512: accepted, effect 2), 56.1 Igni (224 + 512) from 9 m (--orbit-to 9 at 55 s, 2 at 58 s: reach);
     # 62 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
     duel_sign_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 2 --attack-every 0.25
         --orbit-to 9 55 --orbit-to 2 58
-        --duel-at 12 1 1 0 --duel-at 40.1 6 1 160 --duel-at 44.1 6 1 432 --duel-at 44.6 6 1 690 --duel-at 50.1 6 1 712
+        --duel-at 12 1 1 0 --duel-at 40.1 6 1 160 --duel-at 44.1 6 1 432 --duel-at 45.05 6 1 692 --duel-at 50.1 6 1 712
         --duel-at 56.1 6 1 736 --duel-at 62 5 1 0 --seconds 400) ;;
     # T189: the orbiter is the host (player 1); we challenge it, it starts at 80 s; we cast an Igni (a real one, then simulated
     # casts: Aard, Aard alternate, Igni, Igni from 8 m); it answers with HITs leaving 9 and 8 points with the effects 5 and 2

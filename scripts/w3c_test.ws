@@ -3854,6 +3854,12 @@ var w3cDuelTestDown : bool;  // we were knocked out after the duel's end
 var w3cDuelTestStep : int;  // duel_member: hits applied to us so far (0..4)
 
 @addField(CR4Player)
+var w3cDuelTestMissed : int;  // duel_sign_attack: simulated casts that missed and were cast again
+
+@addField(CR4Player)
+var w3cDuelTestAct : int;  // duel_sign_attack: our action counter before the real Igni
+
+@addField(CR4Player)
 var w3cDuelTestSeq : int;  // duel_attack: our action counter before the last swing; duel_sign_attack: refusals before the last cast
 
 @addField(CR4Player)
@@ -4507,6 +4513,8 @@ function W3CTestDuelCastSign(step : int) : void
 		GetWitcherPlayer().OnSignCastPerformed(ST_Aard, true);
 	else
 		GetWitcherPlayer().OnSignCastPerformed(ST_Igni, false);
+	if (step == 3)  // the fallback throw's second call of the same cast (docs/re 4.3c): no second claim
+		GetWitcherPlayer().OnSignCastPerformed(ST_Igni, false);
 }
 
 // duel_sign_attack: the orbiter is the host (player 1, EARLY), as in duel_attack: 80 s its start, 120 and 126 a HIT of 9 and
@@ -4515,6 +4523,18 @@ function W3CTestDuelCastSign(step : int) : void
 // OnSignCastPerformed; INFO real igni: claimed, missed or none), then simulated 1 Aard at 4 m, 2 Aard alternate at 3 m
 // beside or behind us, 3 Igni at 3 m, 4 Igni at 8 m (missed reach). The harness compares the claims we sent with what
 // the orbiter received, and reads the miss and the two effects in the log.
+// duel_sign_attack: the engine seconds since a duel effect of the stagger group (W3CMobEffectGroup 1) landed on us.
+@addMethod(CR4Game)
+function W3CTestDuelStaggerAge() : float
+{
+	var now : float;
+
+	if (w3cDuelEffectAt[1] <= 0.0)
+		return 1000.0;
+	now = GetEngineTimeAsSeconds();
+	return now - w3cDuelEffectAt[1];
+}
+
 @addMethod(CR4Player)
 function W3CTestDuelSignAttack() : bool
 {
@@ -4540,6 +4560,7 @@ function W3CTestDuelSignAttack() : bool
 			w3cMobTestTries = 0;
 			w3cDuelTestBlocked = 0;
 			w3cDuelTestAimed = false;
+			w3cDuelTestMissed = 0;
 		}
 		return false;
 	}
@@ -4549,14 +4570,28 @@ function W3CTestDuelSignAttack() : bool
 			return W3CTestGhostFail("the duel ended after " + IntToString(w3cMobTestTries) + " casts");
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
+		if (theGame.W3CTestDuelStaggerAge() < 3.0)  // the host's Aard hit staggers us: it moves and turns us, place again
+		{
+			w3cDuelTestAimed = false;
+			w3cMobTestNext = w3cTestTime + 0.5;
+			return false;
+		}
 		step = w3cMobTestTries;
 		if (w3cDuelTestAimed)
 		{
 			w3cDuelTestAimed = false;
 			w3cDuelTestSeq = theGame.w3cDuelRefused;  // for the verdict on the real cast
+			w3cDuelTestAct = w3cActionSeq;
 			W3CTestDuelCastSign(step);
-			w3cMobTestTries += 1;
 			w3cMobTestNext = w3cTestTime + 1.5;
+			if (step >= 1 && step <= 3 && theGame.w3cDuelRefused != w3cDuelTestSeq)  // the orbiting puppet moved out: again
+			{
+				w3cDuelTestMissed += 1;
+				if (w3cDuelTestMissed > 5)
+					return W3CTestGhostFail("step " + IntToString(step) + " missed 6 times");
+				return false;
+			}
+			w3cMobTestTries += 1;
 			if (step == 0)
 			{
 				w3cMobTestPhase = 3;
@@ -4613,7 +4648,7 @@ function W3CTestDuelSignAttack() : bool
 	{
 		if (w3cTestTime < w3cMobTestNext)
 			return false;
-		if (w3cSignPending != 0)
+		if (w3cSignPending != 0 || w3cActionSeq == w3cDuelTestAct)  // not cast, or never pressed
 			verdict = "none";
 		else if (theGame.w3cDuelRefused != w3cDuelTestSeq)
 			verdict = "missed";
@@ -4644,6 +4679,8 @@ function W3CTestDuelSignAttack() : bool
 		return W3CTestGhostFail(msg);
 	if (AbsF(GetStat(BCS_Vitality) - GetStatMax(BCS_Vitality) * 0.6) > GetStatMax(BCS_Vitality) * 0.03)
 		return W3CTestGhostFail("health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the 60 % of the start");
+	if (IsEffectActive('critical_burning'))  // the Igni hit's fire stops after 2 s and with the duel
+		return W3CTestGhostFail("the fire of the Igni hit still shows");
 	LogChannel('W3C', "W3C-TEST PASS duel_sign_attack");
 	return true;
 }
