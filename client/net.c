@@ -21,6 +21,8 @@
 #define RECV_TIMEOUT_MS 10
 #define RESOLVE_RETRY_MS 5000
 #define UNREACHABLE_RESOLVE_MS 30000 /* the relay may have moved: look its name up again this often */
+#define LIST_RESEND_MS 1000   /* a LIST without an answer is sent once more after this */
+#define LIST_GIVE_UP_MS 3000  /* then the browse has no answer */
 
 /* Latest local state from the scripts; updated_ms == 0 means never written. W3C_SetState fills it under lock. */
 struct local_state {
@@ -59,6 +61,19 @@ static int request;
 static uint64_t code;
 static int net_running; /* guarded by lock: the network thread was started (the relay is configured) */
 static uint32_t seq; /* JOIN: join request id; later packets: send counter */
+/* The code the player opened to the list (W3C_SetOpen), guarded by lock. Latched: OPEN goes out only while it equals
+ * session_id, and every session change clears it, so a closed session's code never reaches the wire. */
+static uint64_t open_code;
+/* The last Browse (W3C_ListWorlds), guarded by lock. state: -1 pending, -2 no answer, >= 0 the number of entries. */
+static struct {
+    int state, sends;
+    uint32_t seq; /* of the last LIST sent: the only answer taken */
+    uint64_t started_ms;
+    struct {
+        uint64_t code;
+        uint8_t area, players;
+    } entry[W3C_WORLDS_MAX];
+} worlds = {.state = -2};
 
 static void send_packet(struct w3c_packet *p)
 {
@@ -69,6 +84,21 @@ static void send_packet(struct w3c_packet *p)
     size_t len = w3c_encode(p, buf, sizeof buf);
     if (len > 0) {
         send(sock, (const char *)buf, (int)len, 0); /* connected to the relay in net_thread */
+    }
+}
+
+/* An OPEN with the code of the session the player opened: the one place a code goes on the wire, and only while it is
+ * the current session's (a closed session sends nothing). */
+static void send_open(uint8_t own_id, uint64_t token)
+{
+    struct w3c_packet open = {.type = W3C_OPEN, .player = own_id, .token = token};
+    AcquireSRWLockShared(&lock);
+    open.open.code = open_code;
+    open.open.area = (uint8_t)(local_state.area > 255 ? 255 : local_state.area);
+    int send = open_code != 0 && open_code == session_id;
+    ReleaseSRWLockShared(&lock);
+    if (send) {
+        send_packet(&open);
     }
 }
 
@@ -161,6 +191,43 @@ static void send_event(uint64_t token, uint8_t own_id, int *last)
     }
 }
 
+/* The LIST of a Browse: sent at once, once more after LIST_RESEND_MS. net_worlds gives up. Works in any status. */
+static void send_list_due(uint64_t now)
+{
+    AcquireSRWLockExclusive(&lock);
+    if (worlds.state == -1 &&
+        (worlds.sends == 0 || (worlds.sends == 1 && now - worlds.started_ms >= LIST_RESEND_MS))) {
+        struct w3c_packet list = {.type = W3C_LIST};
+        send_packet(&list);
+        worlds.seq = list.seq;
+        worlds.sends++;
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
+/* The answer to our last LIST, without our own session; the codes are never logged. */
+static void take_worlds(const struct w3c_packet *p)
+{
+    int count = -1;
+    AcquireSRWLockExclusive(&lock);
+    if (worlds.state == -1 && p->seq == worlds.seq) {
+        count = 0;
+        for (int i = 0; i < p->worlds.count; i++) {
+            if (p->worlds.entry[i].code != session_id) {
+                worlds.entry[count].code = p->worlds.entry[i].code;
+                worlds.entry[count].area = p->worlds.entry[i].area;
+                worlds.entry[count].players = p->worlds.entry[i].players;
+                count++;
+            }
+        }
+        worlds.state = count;
+    }
+    ReleaseSRWLockExclusive(&lock);
+    if (count >= 0) {
+        log_line("worlds %d", count);
+    }
+}
+
 static void receive_one(void)
 {
     uint8_t buf[W3C_MAX_PACKET + 1]; /* one spare byte: a datagram that fills it is too long for w3c_decode */
@@ -176,6 +243,10 @@ static void receive_one(void)
     }
     if (n == 0 || w3c_decode(buf, (size_t)n, &p) != 0) {
         return; /* malformed: drop silently */
+    }
+    if (p.type == W3C_WORLDS) { /* before session_on_packet: it drops everything while off or for another session */
+        take_worlds(&p);
+        return;
     }
     AcquireSRWLockExclusive(&lock);
     int failed = session_on_packet(&session, &p, (uint32_t)GetTickCount64());
@@ -330,6 +401,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 send_packet(&leave);
             }
             memset(&tx, 0, sizeof tx); /* a new instance even if the relay hands back our token: old recordings echo the old one */
+            open_code = 0; /* the session changes: an opened world stays with the old one */
             if (req == REQ_JOIN) {
                 session_id = code;
                 w3c_derive_keys(&keys, session_id); /* overwrites the old key */
@@ -377,6 +449,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 AcquireSRWLockExclusive(&lock);
                 session_ping_sent(&session, ping.seq, (uint32_t)GetTickCount64());
                 ReleaseSRWLockExclusive(&lock);
+                send_open(own_id, token);
                 next_ping = now + PING_INTERVAL_MS;
             }
             if (now >= next_state) {
@@ -397,6 +470,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
                 next_look = now + LOOK_INTERVAL_MS;
             }
         }
+        send_list_due(now);
         receive_one();
         uint32_t cookie;
         AcquireSRWLockExclusive(&lock);
@@ -508,6 +582,7 @@ void net_join(uint64_t want)
     if (net_running && !(want == code && request != REQ_LEAVE && session.status != W3C_OFF)) {
         code = want;
         request = REQ_JOIN;
+        open_code = 0;
     }
     ReleaseSRWLockExclusive(&lock);
 }
@@ -535,9 +610,63 @@ int net_new_session(void)
     if (running) {
         code = fresh;
         request = REQ_JOIN;
+        open_code = 0;
     }
     ReleaseSRWLockExclusive(&lock);
     return running;
+}
+
+void net_set_open(int on)
+{
+    AcquireSRWLockExclusive(&lock);
+    open_code = on && request == REQ_NONE && session.status == W3C_JOINED ? session_id : 0;
+    ReleaseSRWLockExclusive(&lock);
+}
+
+void net_list_worlds(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    worlds.state = net_running ? -1 : -2;
+    worlds.sends = 0;
+    worlds.started_ms = GetTickCount64();
+    ReleaseSRWLockExclusive(&lock);
+}
+
+int net_worlds(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    if (worlds.state == -1 && GetTickCount64() - worlds.started_ms >= LIST_GIVE_UP_MS) {
+        worlds.state = -2;
+    }
+    int state = worlds.state;
+    ReleaseSRWLockExclusive(&lock);
+    return state;
+}
+
+int net_world(int i, int field)
+{
+    int v = 0;
+    AcquireSRWLockShared(&lock);
+    if (i >= 0 && i < worlds.state) { /* a negative state is no list */
+        v = field == 0   ? worlds.entry[i].area
+            : field == 1 ? worlds.entry[i].players
+            : field == 2 ? (int)(worlds.entry[i].code >> 48)
+                         : 0;
+    }
+    ReleaseSRWLockShared(&lock);
+    return v;
+}
+
+int net_join_world(int i)
+{
+    uint64_t want = 0;
+    AcquireSRWLockShared(&lock);
+    if (i >= 0 && i < worlds.state && net_running) {
+        want = worlds.entry[i].code;
+    }
+    ReleaseSRWLockShared(&lock);
+    net_join(want); /* 0 is ignored */
+    return want != 0;
 }
 
 int net_ready(void)

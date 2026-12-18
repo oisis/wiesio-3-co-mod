@@ -22,6 +22,16 @@ void net_join(uint64_t code);
 void net_leave(void);
 int net_new_session(void);
 int net_code_quarter(int i);
+/* Open worlds (docs/tickets/m9-open-worlds.md). net_set_open(1) opens the session the player is joined to to the list (0 when not
+ * joined); the net thread sends an OPEN after each PING only while that session is still the current one. net_set_open(0) and any
+ * session change close it. net_list_worlds asks the relay for the open worlds (works while off); net_worlds is -1 pending, -2 no
+ * answer (3 s) or else the number of entries (at most W3C_WORLDS_MAX, our own session left out). net_world(i, field): 0 area,
+ * 1 players, 2 tag (code >> 48), else 0. net_join_world(i) joins entry i like net_join: 1 if a join was requested. */
+void net_set_open(int on);
+void net_list_worlds(void);
+int net_worlds(void);
+int net_world(int i, int field);
+int net_join_world(int i);
 /* 1 while the network thread runs and serves the calls above, else 0. */
 int net_ready(void);
 
