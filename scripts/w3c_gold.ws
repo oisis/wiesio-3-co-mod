@@ -1,9 +1,10 @@
 // M5 giving gold (docs/m5-design.md): the GOLD event (kind 7, shared/protocol.h): op 1 GIVE and op 2 GOT, then the transfer
 // id and the amount. The giver queues GIVE, and only when the plugin queued it takes the gold and holds a no-save lock;
-// the receiver queues GOT until the plugin takes it, then adds the gold. GOT releases the giver. Never resent: if the
-// stream key of the pair changes (W3C_EventKey) or the peer is gone 30 s, the giver gets its gold back and the receiver
-// drops the entry. A peer that is present (even in a menu) never times out. Leaving the session ends presence
-// (W3C_Status != 2), so the 30 s rule applies to our own leave as well.
+// the receiver queues GOT until the plugin takes it, then adds the gold. GOT releases the giver. Never resent. The
+// giver gets its gold back when the stream key of the pair changes (W3C_EventKey) or the receiver has not been a member
+// of our session (W3C_PeerMember: seen and not left, whatever the age of its STATEs, which stop in a menu) for 30 s.
+// The receiver drops an entry only when the giver's stream key changed; one entry per sender. Our own leave ends our
+// view of the membership (W3C_PeerMember 0), so the 30 s rule applies to our own leave as well.
 // Vanilla gold: CPlayer GetMoney / AddMoney / RemoveMoney game/player/player.ws:2141-2154 (the inventory's
 // inventoryComponent.ws:149-191), the reward popup thePlayer.DisplayItemRewardNotification('Crowns', n) as
 // game/r4Game.ws:1125-1132 (game/player/r4Player.ws:11480).
@@ -15,7 +16,7 @@ function W3CGoldLapseTime() : float
 
 function W3CGoldMax() : int
 {
-	return 1000000;  // W3C_GOLD_MAX, shared/protocol.h
+	return 5000;  // W3C_GOLD_MAX, shared/protocol.h
 }
 
 // The options page's GoldAmount index (w3coop.xml) as crowns.
@@ -56,7 +57,7 @@ var w3cGoldLock : int;
 @addField(CR4Game)
 var w3cGoldNextId : int;
 
-// Gifts to us not yet taken (cap 16).
+// Gifts to us not yet taken, one per sender.
 @addField(CR4Game)
 var w3cGoldInFrom : array<int>;
 
@@ -69,28 +70,32 @@ var w3cGoldInAmount : array<int>;
 @addField(CR4Game)
 var w3cGoldInKey : array<int>;
 
+// When we last logged an ignored GIVE of each sender (1..5), to log one line per 5 s.
 @addField(CR4Game)
-var w3cGoldInSeenAt : array<float>;
+var w3cGoldIgnoredAt : array<float>;
 
-// "" = not lapsed, else why: the pair's stream key changed, or the peer was absent W3CGoldLapseTime(). The caller sets
-// lastSeen to now for a present peer first (W3CGoldPresent).
+// The pair's stream key changed (a new membership pair: what was in flight is gone).
 @addMethod(CR4Game)
-function W3CGoldLapsed(peer : int, key : int, lastSeen : float, now : float) : string
+function W3CGoldKeyChanged(peer : int, key : int) : bool
 {
 	var cur : int;
 
 	cur = W3C_EventKey(peer);
-	if (cur != 0 && cur != key)
-		return "changed";
-	if (now - lastSeen > W3CGoldLapseTime())
-		return "absent";
-	return "";
+	return cur != 0 && cur != key;
 }
 
+// The index of the gift of this sender, -1 = none.
 @addMethod(CR4Game)
-function W3CGoldPresent(peer : int) : bool
+function W3CGoldInIndex(from : int) : int
 {
-	return W3C_Status() == 2 && W3CDuelPresent(peer);
+	var i : int;
+
+	for (i = 0; i < w3cGoldInFrom.Size(); i += 1)
+	{
+		if (w3cGoldInFrom[i] == from)
+			return i;
+	}
+	return -1;
 }
 
 // The Give gold toggle (w3c_menu.ws): the nearest player in reach, the amount of the options page.
@@ -108,7 +113,7 @@ function W3CGoldGive(amount : int) : void
 	}
 	if (w3cGoldTo != 0)
 	{
-		W3CDuelNotice("Gold: waiting for player " + IntToString(w3cGoldTo));
+		W3CDuelNotice("Gold: waiting for player " + IntToString(w3cGoldTo) + " (leave the session to take it back)");
 		return;
 	}
 	W3CDuelSize();
@@ -145,7 +150,8 @@ function W3CGoldGive(amount : int) : void
 @addMethod(CR4Game)
 function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
 {
-	var n : int;
+	var i : int;
+	var now : float;
 
 	if (id < 1 || amount < 1 || amount > W3CGoldMax())
 		return;
@@ -162,17 +168,28 @@ function W3CGoldEvent(from : int, op : int, id : int, amount : int) : void
 	}
 	else if (op == 1)
 	{
-		n = w3cGoldInFrom.Size();
-		if (n >= 16)
+		i = W3CGoldInIndex(from);
+		if (i >= 0)
 		{
-			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped full");
-			return;
+			if (w3cGoldInKey[i] == W3C_EventKey(from))
+			{
+				now = GetEngineTimeAsSeconds();
+				if (w3cGoldIgnoredAt.Size() != 6)
+					w3cGoldIgnoredAt.Resize(6);
+				if (now - w3cGoldIgnoredAt[from] > 5.0)
+				{
+					w3cGoldIgnoredAt[from] = now;
+					LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from)
+						+ " ignored, one pending");
+				}
+				return;
+			}
+			W3CGoldInRemove(i);  // the entry is of a dead stream
 		}
 		w3cGoldInFrom.PushBack(from);
 		w3cGoldInId.PushBack(id);
 		w3cGoldInAmount.PushBack(amount);
 		w3cGoldInKey.PushBack(W3C_EventKey(from));
-		w3cGoldInSeenAt.PushBack(GetEngineTimeAsSeconds());
 	}
 }
 
@@ -190,10 +207,9 @@ function W3CGoldInRemove(i : int) : void
 	w3cGoldInId.Erase(i);
 	w3cGoldInAmount.Erase(i);
 	w3cGoldInKey.Erase(i);
-	w3cGoldInSeenAt.Erase(i);
 }
 
-// Every frame (W3CPuppetTick): the giver's lapse, then each incoming gift: take it (GOT queued) or let it lapse.
+// Every frame (W3CPuppetTick): the giver's lapse, then each incoming gift: take it (GOT queued) or drop it.
 @addMethod(CR4Game)
 function W3CGoldTick(now : float) : void
 {
@@ -205,9 +221,13 @@ function W3CGoldTick(now : float) : void
 
 	if (w3cGoldTo != 0)
 	{
-		if (W3CGoldPresent(w3cGoldTo))
+		if (W3C_PeerMember(w3cGoldTo) != 0)
 			w3cGoldSeenAt = now;
-		why = W3CGoldLapsed(w3cGoldTo, w3cGoldKey, w3cGoldSeenAt, now);
+		why = "";
+		if (W3CGoldKeyChanged(w3cGoldTo, w3cGoldKey))
+			why = "changed";
+		else if (now - w3cGoldSeenAt > W3CGoldLapseTime())
+			why = "gone";
 		if (why != "")
 		{
 			thePlayer.AddMoney(w3cGoldSum);  // no reward popup: it is our own gold back
@@ -222,12 +242,14 @@ function W3CGoldTick(now : float) : void
 		from = w3cGoldInFrom[i];
 		id = w3cGoldInId[i];
 		amount = w3cGoldInAmount[i];
-		if (W3CGoldPresent(from))
-			w3cGoldInSeenAt[i] = now;
-		why = W3CGoldLapsed(from, w3cGoldInKey[i], w3cGoldInSeenAt[i], now);
-		if (why != "")
+		if (W3CGoldKeyChanged(from, w3cGoldInKey[i]))
 		{
-			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped " + why);
+			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped changed");
+			W3CGoldInRemove(i);
+		}
+		else if (amount > 2147483647 - thePlayer.GetMoney())
+		{
+			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped overflow");
 			W3CGoldInRemove(i);
 		}
 		else if (W3C_SendEvent(from, 7, 2, id, amount) != 0)

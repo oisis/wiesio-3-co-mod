@@ -175,7 +175,7 @@ enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2
 
 /* GOLD ops (arg 0): the giver sends GIVE, the receiver answers GOT once it has the gold. */
 enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
-#define W3C_GOLD_MAX 1000000 /* the most one transfer carries */
+#define W3C_GOLD_MAX 5000 /* the most one transfer carries */
 
 /* DUEL ops (arg 0), docs/m7-design.md section 3. */
 enum w3c_duel_op {

@@ -204,6 +204,19 @@ int main(void)
     feed(&s, pkt(W3C_STATE, 3, 2), 1001 + W3C_PEER_TIMEOUT_MS);
     assert(session_peer_alive(&s, 3, 1001 + W3C_PEER_TIMEOUT_MS));
 
+    /* membership outlasts STATE silence (a menu) and ends with the LEAVE only; our own id and a bad id are no members */
+    joined(&s);
+    feed(&s, pkt(W3C_STATE, 3, 1), 1000);
+    assert(session_peer_member(&s, 3));
+    assert(!session_peer_alive(&s, 3, 1001 + W3C_PEER_TIMEOUT_MS) && session_peer_member(&s, 3));
+    assert(!session_peer_member(&s, 2) && !session_peer_member(&s, 0) && !session_peer_member(&s, 6));
+    feed(&s, gen_pkt(W3C_LEAVE, 3, 1, 1), 40000);
+    assert(!session_peer_member(&s, 3));
+    feed(&s, gen_pkt(W3C_STATE, 3, 1, 2), 41000);
+    assert(session_peer_member(&s, 3));
+    s.status = W3C_JOINING; /* not joined (after our own leave or a re-join) */
+    assert(!session_peer_member(&s, 3));
+
     /* both timeouts are wrap-safe across the 32-bit millisecond clock */
     joined(&s);
     feed(&s, pkt(W3C_STATE, 3, 1), UINT32_MAX - 100);

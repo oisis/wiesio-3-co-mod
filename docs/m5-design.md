@@ -62,10 +62,23 @@ Giver:
 Receiver: queues GOT every frame until the plugin accepts it, then calls `AddMoney` and shows a notice. Applying only
 after GOT is queued means a receiver never keeps gold it cannot confirm.
 
-Refund and drop. The giver refunds (`AddMoney`, unlock) and the receiver drops its pending GOT when the stream key
-changed (`W3C_EventKey`: a new membership pair) or the peer was absent for 30 s. There is no timeout while the peer is
-present. A receiver in a menu or a dialog may not tick its queue for a long time and holds the GIVE; a timeout would
-refund gold that the receiver then applies.
+Refund and drop.
+- The giver refunds (`AddMoney`, unlock, reason "changed" or "gone") when the stream key changed (`W3C_EventKey`: a new
+  membership pair), or when the receiver has not been a member of our session (`W3C_PeerMember` is 0) for 30 s in a row.
+  Never on STATE silence alone: a player in an inventory, a map or a loading screen sends no STATEs (its scripts do not
+  run) and `W3C_PeerSeq` is 0 after 10 s, but its plugin still pings the relay and it applies the GIVE when it returns;
+  a refund then would duplicate the gold. Membership ends only with a LEAVE, which is the relay's word that the member
+  is gone (it sends one on an explicit leave and when the member times out, 10 s). Our own leave clears our view of the
+  members, so the 30 s rule refunds after our own leave as well ("leave the session to take it back" is true).
+- The receiver drops its entry only when the giver's stream key changed. There is no time-based drop: while the key is
+  the same it retries GOT every frame, and it queues once the giver is alive again. A timeout there left the giver
+  waiting for gold the receiver had dropped.
+- One entry per sender. A GIVE from a sender that has an entry replaces it if the stored key differs from the current
+  one (the old entry is of a dead stream), else it is ignored and logged (`ignored, one pending`, at most one line per
+  5 s per sender). So there is no cap: at most 4 entries, and a member can leave only one unwanted gift of at most 5000
+  crowns pending per receiver.
+- Overflow: an amount above `2147483647 - GetMoney` is dropped (`dropped overflow`) without GOT; the giver keeps
+  waiting. Only a cheat reaches it (the limit is 5000 per gift).
 
 Guarantees:
 - Lost or repeated packets never duplicate or lose gold. The event channel is exactly-once within a membership pair and
@@ -75,14 +88,23 @@ Guarantees:
   unconfirmed". After a crash the giver loads a save from before the give and has the gold back.
 
 Accepted windows (documented, not fixed):
-- A duplicate for about one round trip. The receiver applied, the stream key changed, and GOT had not reached the giver
-  yet. The giver then refunds. A refund was chosen over a loss.
+- (a) The receiver applied and queued GOT, then the stream changed or it left before GOT reached the giver (about one
+  round trip): the giver refunds, the gold exists twice. A refund was chosen over a loss.
+- (b) A network outage of either player longer than the relay timeout plus 30 s that ends in a re-join with the same
+  token, while the GIVE was unprocessed or the GOT unsent: the stream key stays, membership was gone for 30 s, the giver
+  refunds and the receiver still applies.
+- (c) Loading an older save, or a save-load while a give is pending (the giver gets the save's gold back): gold given
+  stays with the receiver.
+- (d) A modded receiver that never answers keeps the giver waiting and its saves locked until the giver leaves the
+  session.
+- (e) An on-path attacker that blocks the giver's incoming traffic and forges LEAVEs can cause a duplicate, like
+  save-scumming.
 - Save-scumming, either side: load an older save to keep gold that was given.
 - A receiver that crashes before its next save loses the gold, like any loot.
 
 Cheats. A modded client can always create gold for itself or for others by editing its own inventory or by sending GIVE.
-Rule 6 (hits) is not involved. A modded receiver that never answers keeps the giver's saves locked until the giver leaves
-the session. This is accepted.
+Rule 6 (hits) is not involved. There is no consent: a member can send gold to anyone near; one pending gift per sender
+and 5000 per gift bound it.
 
 The relay reads and decides nothing: it forwards the EVENT like any other.
 

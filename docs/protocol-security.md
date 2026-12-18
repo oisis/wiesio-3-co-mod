@@ -316,15 +316,20 @@ lost, nothing else).
 
 **GOLD (EVENT kind 7, protocol 23).** A player gives gold to another: GIVE (transfer id, amount) goes from the giver to
 the receiver, GOT (same id, amount) comes back once the receiver has the gold. `w3c_event_valid` takes only op 1..2, an
-id 1..INT32_MAX and an amount 1..1000000. The EVENT channel is exactly-once and ordered within a membership pair, so
+id 1..INT32_MAX and an amount 1..5000. The EVENT channel is exactly-once and ordered within a membership pair, so
 one GIVE is applied once. A new pair never replays an old one: the stream is keyed by the giver's own echo and the
 peer's instance, and a key change drops what was in flight. The giver takes the gold only after the GIVE is queued and
-refunds it when that stream key changes or the receiver is gone for 30 s, so a lost GIVE returns the gold and never
-destroys it. The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the
-giver (about one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a
-refund instead of a loss. Two players who agree can do the same with a save, and nothing here prevents it. The amount
-and the id are the sender's word: a modified client can send any amount up to the limit that the giver never had, but
-only to a player who wants it, and the game's own gold of the giver is not touched by the receiver's side. The relay
+refunds it when that stream key changes or the receiver has not been a member of the session (seen and not left; the
+relay's LEAVE ends it) for 30 s, never on STATE silence alone (STATEs stop in a menu), so a lost GIVE returns the gold
+and never destroys it. The receiver keeps one entry per sender and drops it only when the giver's stream key changes.
+The accepted window: when the receiver applied a GIVE and the stream changed before the GOT reached the giver (about
+one round trip), the giver refunds a gift that was also delivered, so the gold exists twice. That is a refund instead
+of a loss; a long outage that ends in a re-join, and an on-path attacker that forges LEAVEs, can do the same
+(docs/m5-design.md 3a). Two players who agree can do the same with a save, and nothing here prevents it. The amount
+and the id are the sender's word: a modified client can send any amount up to the limit that the giver never had, .
+There is no consent: a member can send unwanted gold to anyone; one pending gift per sender and 5000 per gift bound
+it. The receiver drops an amount that would overflow its gold. The game's own gold of the giver is not touched by the
+receiver's side. The relay
 reads nothing of it: it forwards a sealed EVENT it cannot open.
 
 ## 5. The frozen JOIN frame and the cookie handshake

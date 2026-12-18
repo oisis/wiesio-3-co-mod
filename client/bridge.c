@@ -154,6 +154,13 @@ static void native_event_key(void *ctx, void *frame, void *result)
     return_int(frame, result, net_event_key(read_int_parameter(frame)));
 }
 
+/* W3C_PeerMember(id: int): int, 1 while player id is a member of our session as we know it (not left, whatever the age of its STATE) */
+static void native_peer_member(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, net_peer_member(read_int_parameter(frame)));
+}
+
 /* W3C_NextEvent(): int, the kind of the next received event (0 = none); captures it for W3C_EventField */
 static void native_next_event(void *ctx, void *frame, void *result)
 {
@@ -320,6 +327,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_MobF", native_mob_f},
         {"W3C_SendEvent", native_send_event},
         {"W3C_EventKey", native_event_key},
+        {"W3C_PeerMember", native_peer_member},
         {"W3C_NextEvent", native_next_event},
         {"W3C_EventField", native_event_field},
         {"W3C_Status", native_status},

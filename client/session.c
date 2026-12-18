@@ -269,6 +269,11 @@ int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms)
     return now_ms - s->peers[id].last_heard_ms <= W3C_PEER_TIMEOUT_MS;
 }
 
+int session_peer_member(const struct w3c_session *s, int id)
+{
+    return s->status == W3C_JOINED && id >= 1 && id <= W3C_MAX_PLAYERS && id != s->own_id && s->peers[id].present;
+}
+
 static int is_retired(const struct w3c_session *s, const uint8_t *instance)
 {
     unsigned n = s->retired_count < W3C_RETIRED_INSTANCES ? s->retired_count : W3C_RETIRED_INSTANCES;

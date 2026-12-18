@@ -118,6 +118,12 @@ int session_take_echo_report(struct w3c_session *s);
 /* 1 if id is a remote peer (not us) that is present and was heard from within W3C_PEER_TIMEOUT_MS. */
 int session_peer_alive(const struct w3c_session *s, int id, uint32_t now_ms);
 
+/* 1 if id is a remote peer that is a member of our session as we know it: seen (a STATE) and not left (a LEAVE, which
+ * the relay sends on a member's leave and on its timeout), however old its last STATE (STATEs stop in a game menu).
+ * session_start clears it (our own leave, or a re-join after losing the relay): a peer is a member again with its next
+ * STATE. 0 for an invalid id, ourselves, or when we are not joined. */
+int session_peer_member(const struct w3c_session *s, int id);
+
 /* Look version of an alive peer once a LOOK of every slot arrived: changes with every new or changed slot, never 0.
  * 0 while incomplete or for no such peer. */
 int session_peer_look(const struct w3c_session *s, int id, uint32_t now_ms);

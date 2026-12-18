@@ -81,6 +81,8 @@ float net_mob_f(int slot, int i, int field);
  * else 0. Script thread only. */
 int net_send_event(int to, int kind, int a, int b, int c);
 int net_event_key(int id);
+/* 1 while player id is a member of our session as we know it (session_peer_member), however old its last STATE. */
+int net_peer_member(int id);
 int net_next_event(void);
 int net_event_field(int field);
 

@@ -713,6 +713,14 @@ int net_event_key(int id)
     return key;
 }
 
+int net_peer_member(int id)
+{
+    AcquireSRWLockShared(&lock);
+    int member = session_peer_member(&session, id);
+    ReleaseSRWLockShared(&lock);
+    return member;
+}
+
 /* Script thread only: the event net_next_event popped, so its fields stay together. */
 static struct w3c_rel_item event_snapshot;
 

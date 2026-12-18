@@ -439,12 +439,12 @@ case_gold() {
         [[ $rc == 2 ]] || { echo "--gold-at $bad: rc=$rc, want the usage error 2"; return 1; }
         rc=0
     done
-    fc --session 903 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --gold-at 1 1 1 500 --gold-at 1 2 1 500 --gold-at 2 1 2147483647 1000000 --gold-at 2 2 77 1 >"$b" & pb=$!
+    fc --session 903 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --gold-at 1 1 1 500 --gold-at 1 2 1 500 --gold-at 2 1 2147483647 5000 --gold-at 2 2 77 1 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 903 --seconds 10 --event-loss 30 >"$a" & pa=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     idb=$(player_of "$b")
-    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 7 1 1 500;EVENT $idb 7 2 1 500;EVENT $idb 7 1 2147483647 1000000;EVENT $idb 7 2 77 1;" ]] ||
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 7 1 1 500;EVENT $idb 7 2 1 500;EVENT $idb 7 1 2147483647 5000;EVENT $idb 7 2 77 1;" ]] ||
         { echo "A did not get the four GOLDs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 
