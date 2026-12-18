@@ -162,6 +162,34 @@ built (0.20.0, protocol 29, Sprint 77): checked under Proton with the fakeclient
 Exit: on two machines, player 2 finds player 1's open world in the menu and joins it, and both hear each other, louder
 when close.
 
+### M10: Find each other
+
+Goal: two players find each other in the open world and keep track of each other. Proposed on 2026-12-18 after M9.
+- Partners on the world map. A partner already has a minimap pin that follows the puppet, but it uses the quest icon
+  "!" (`docs/re/witcherscript-api.md` §4, question 15); the world map is not checked. Find a pin that reads as a
+  player, on both maps.
+- Travel to a partner from the Co-op options page: in the same area by teleport, in another area by world change
+  (`ScheduleWorldChangeToPosition`), without the autosave that vanilla fast travel makes.
+- A party panel: name, health, area and latency of each player, so a player knows where the others are and whether
+  they are still connected.
+- Already done, so not part of M10: the minimap pin (T56) and the automatic rejoin after the relay stops answering.
+
+Spike first, in the game: a pin type with a player-like icon on the minimap and the world map; a world change to a
+position next to a partner, and what it does to a member's save; how to show a panel (HUD module or notices).
+Exit: on two machines, player 2 sees player 1 on the world map and travels to them from the menu, in the same area and
+from another area, and both see the other's health and area in the party panel.
+
+### M11: Progress together
+
+Goal: a member gains something in their own save for playing in a session. Proposed on 2026-12-18 after M9.
+- Today a member's save gets no quest facts, journal changes or quest rewards (M6, `docs/m6-design.md`). M11 grants
+  experience, and perhaps rewards, for quests and monsters finished together, without mirroring the host's story.
+- First change that writes to a member's save on purpose: hard rule 7 (backup) applies, and a grant must not come from
+  any client's word. Design first, with a threat model in `docs/protocol-security.md`, and a security gate.
+
+Exit: on two machines, a member who finishes a quest and a monster fight with the host gets the agreed experience in
+their own save, once, and nothing they did not take part in.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
