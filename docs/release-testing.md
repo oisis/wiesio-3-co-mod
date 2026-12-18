@@ -122,6 +122,10 @@ failure here becomes a fix in the next sprint.
     landing within 2 m of them: one point and fire for about 2 s without taking health; a bomb that lands far away
     (over 6 m) takes nothing; one point per throw, not two; Northern Wind and Samum once each if you have them. Throw one
     at your own feet and note whether it hurts you (UNKNOWN, `docs/m7-design.md` section 9);
+  - crossbow bolts: aim with the camera and shoot the other player from 5 m and from 20 m: each bolt that hits counts one
+    point, with no stagger or fire; a bolt that misses takes nothing; one point per shot. If you have them (level 10 to 20),
+    one shot each with a Split Bolt (one point, not two or three) and an Explosive Bolt (one point; note whether its blast
+    at 2 m hurts you, UNKNOWN, `docs/m7-design.md` section 10);
   - open the Options Co-op page during a duel for under 10 s and turn on Duel to forfeit: the duel ends by forfeit and no new
     challenge follows when the menu closes (a visit over 10 s ends it as `quiet`, no winner);
   - open Options for over 10 s during a duel: it ends (`quiet`, no winner); close the menu and turn Duel on at once: no new

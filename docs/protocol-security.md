@@ -345,6 +345,11 @@ by the 3 s cooldown per effect group on the victim and by the ten points a knock
 The check is weaker than for signs, whose reach is at most 8 m, under the same trust model: a member's claims are
 checked for possibility, not proven.
 
+**Crossbow bolts in duels (protocol 27, T227).** A bolt hit is a duel claim with the sign 11; `w3c_event_valid` takes
+signs 0..11. The same limits as bombs: within 27 m of the attacker's STATE (25 m of throw range and 2 m of movement),
+under the same 1 s gap and the action of kind 3 within 4 s, which the host cannot tell from a bomb throw. A bolt has no
+effect on the victim, so only the ten points bound it.
+
 ## 5. The frozen JOIN frame and the cookie handshake
 
 Nothing changes in either. JOIN (type 1, no payload) and JOIN_REJECT (type 3, one reason byte) keep the frozen

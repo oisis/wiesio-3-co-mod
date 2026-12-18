@@ -120,8 +120,9 @@ Goal: players can fight each other fairly (`docs/m7-design.md`).
 - Melee only at first. The attacker's game checks its swing by script (reach, facing, line), and the host (the world
   authority) refuses impossible claims and counts the hits: ten duel points each, whatever the gear. No client decides
   a hit against itself (rule 6): a hit on the host is the attacker's claim, checked by the host. Health goes back at
-  the end, and no save is made during a duel. Signs: Aard and Igni count one point each, checked the same way
-  (Aard staggers, Igni shows fire without damage); bombs and crossbow bolts come later.
+  the end, and no save is made during a duel. Signs: Aard, Igni, Yrden and Axii count one point each, checked the same
+  way (Aard and Axii stagger, Igni shows fire without damage, Yrden slows). Bombs (six kinds) and crossbow bolts count one
+  point each too: the attacker's game sees the blast or the bolt reach the other, the host checks reach and pace.
 - Not in M7: invasions, matchmaking, team fights.
 
 Status: built and tested on one machine with the fakeclient (`duel_host`, `duel_member`, `duel_attack`,
