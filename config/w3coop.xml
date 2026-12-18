@@ -7,6 +7,17 @@
 			<Var id="Online" displayName="Online" displayType="TOGGLE"/>
 			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
 			<Var id="Duel" displayName="Duel" displayType="TOGGLE"/>
+			<Var id="GiveGold" displayName="Give gold" displayType="TOGGLE"/>
+			<Var id="GoldAmount" displayName="Gold amount" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="10"><Entry varId="GoldAmount" value="0"/></Option>
+					<Option id="1" displayName="50"><Entry varId="GoldAmount" value="1"/></Option>
+					<Option id="2" displayName="100"><Entry varId="GoldAmount" value="2"/></Option>
+					<Option id="3" displayName="500"><Entry varId="GoldAmount" value="3"/></Option>
+					<Option id="4" displayName="1000"><Entry varId="GoldAmount" value="4"/></Option>
+					<Option id="5" displayName="5000"><Entry varId="GoldAmount" value="5"/></Option>
+				</OptionsArray>
+			</Var>
 			<Var id="C0" displayName="Code digit 1" displayType="OPTIONS">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C0" value="0"/></Option>
