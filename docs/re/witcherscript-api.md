@@ -1043,6 +1043,23 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
 - **Time scale** effects (`CR4Game.SetTimescaleSources` `r4Game.ws:393`) slow the local sim (witcher senses,
   radial menu). This breaks the shared clock unless disabled in co-op.
 
+
+### 8.2 Gold API for giving gold (T191 read, Group 67, 2026-12-18)
+
+Paths under `content0/scripts/`. VERIFIED from the scripts unless marked.
+
+| Fact | Where | Status |
+|---|---|---|
+| `CInventoryComponent.GetMoney() : int` returns `GetItemQuantityByName('Crowns')` | `game/components/inventoryComponent.ws:149-152` | VERIFIED |
+| `AddMoney(amount)` does nothing for `amount <= 0`; otherwise `AddAnItem('Crowns', amount)` with the GUI informed (`dontInformGui` is not set), plus telemetry for the player | `inventoryComponent.ws:167-178`; `AddAnItem` `:937-981` | VERIFIED |
+| `RemoveMoney(amount)` returns void and ignores the bool of `RemoveItemByName`; does nothing for `amount <= 0` | `inventoryComponent.ws:180-191` | VERIFIED |
+| `RemoveItemByName(name, qty)` returns false (removes nothing) when the total is below `qty` or `qty == 0` | `inventoryComponent.ws:1022-1050` | VERIFIED. Check `GetMoney` first: `RemoveMoney` never reports a failure. |
+| `CPlayer.GetMoney/AddMoney/RemoveMoney` forward to `inv` | `game/player/player.ws:2141-2154` | VERIFIED |
+| Quest rewards show coins with `thePlayer.DisplayItemRewardNotification('Crowns', n)` after `inv.AddMoney` | `game/r4Game.ws:1125, 1132`; `game/player/r4Player.ws:11480-11485`; `game/gui/hud/hud.ws:1330` (`OnItemRecivedDuringScene`) | VERIFIED |
+| The save menus honour no-save locks: `theGame.AreSavesLocked()` | `game/gui/main_menu/ingameMenu.ws:832, 3520`; `game/gui/main_menu/ingamemenu/igmStructureCreator.ws:178` | VERIFIED |
+| U1: what the HUD shows after `AddMoney` alone (a popup, or only the counter) | | UNKNOWN (scenario or owner check) |
+| U2: whether a no-save lock also blocks the quicksave key | | INFERRED (the menus check it; the key path was not read), owner check |
+
 ---
 
 ## Open questions (runtime testing or exe-level RE)

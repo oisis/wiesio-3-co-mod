@@ -39,12 +39,55 @@ Chests, shelves and herbs stay as they are: each player loots their own copy in 
 would need the same container id on every machine (cross-machine hash still UNKNOWN, §1.8 part 2) and the same state in
 every save, and it would empty other players' saves behind their backs. Revisit only if testers report it as a problem.
 
-### 3. Money: per player, plus a "give gold" action later
+### 3. Money: per player, plus giving gold (3a)
 
-Gold is the `'Crowns'` item in each player's inventory (§8.1). Nothing to sync. If players want to share, a later ticket
-adds "give N crowns to player X": the giver removes them, and a packet tells the receiver to add them. The relay forwards
-it like other player-to-player packets. This is low priority and needs a protocol bump, so it is not part of the first M5
-group.
+Gold is the `'Crowns'` item in each player's inventory (§8.1). Nothing to sync. Players who want to share use "give
+gold" (3a). The relay forwards it like other player-to-player packets and reads nothing.
+
+### 3a. Giving gold (Group 67, protocol 23)
+
+What the player does. In the Co-op options the player picks `GoldAmount` (10, 50, 100, 500, 1000 or 5000) and switches
+`GiveGold`. It is a one-shot toggle, like Duel. It gives the amount to the nearest player within 10 m.
+
+The exchange is an EVENT of kind 7 (GOLD) with two ops. GIVE(id, amount) goes from the giver to the receiver. GOT(id,
+amount) goes back.
+
+Giver:
+1. Checks that the amount is at most `GetMoney`.
+2. Queues GIVE. `W3C_SendEvent` returns the stream key; 0 means not queued, and then nothing is taken.
+3. In the same frame it calls `RemoveMoney`, takes a no-save lock and records the pending give: peer, id, amount, key,
+   last time the peer was seen.
+4. It ends the give on the matching GOT and releases the lock. A GOT that matches nothing is logged and ignored.
+
+Receiver: queues GOT every frame until the plugin accepts it, then calls `AddMoney` and shows a notice. Applying only
+after GOT is queued means a receiver never keeps gold it cannot confirm.
+
+Refund and drop. The giver refunds (`AddMoney`, unlock) and the receiver drops its pending GOT when the stream key
+changed (`W3C_EventKey`: a new membership pair) or the peer was absent for 30 s. There is no timeout while the peer is
+present. A receiver in a menu or a dialog may not tick its queue for a long time and holds the GIVE; a timeout would
+refund gold that the receiver then applies.
+
+Guarantees:
+- Lost or repeated packets never duplicate or lose gold. The event channel is exactly-once within a membership pair and
+  never replays into a new one.
+- The script never resends GIVE. A resend is the only way the script could create a duplicate, so there is none.
+- No receiver dedup and no persistence are needed. The giver's no-save lock means a save never holds "taken but
+  unconfirmed". After a crash the giver loads a save from before the give and has the gold back.
+
+Accepted windows (documented, not fixed):
+- A duplicate for about one round trip. The receiver applied, the stream key changed, and GOT had not reached the giver
+  yet. The giver then refunds. A refund was chosen over a loss.
+- Save-scumming, either side: load an older save to keep gold that was given.
+- A receiver that crashes before its next save loses the gold, like any loot.
+
+Cheats. A modded client can always create gold for itself or for others by editing its own inventory or by sending GIVE.
+Rule 6 (hits) is not involved. A modded receiver that never answers keeps the giver's saves locked until the giver leaves
+the session. This is accepted.
+
+The relay reads and decides nothing: it forwards the EVENT like any other.
+
+Facts used: `docs/re/witcherscript-api.md` §8.2. Open: what the HUD shows after `AddMoney` (U1), and whether the
+no-save lock also blocks the quicksave key (U2).
 
 ### 4. Townspeople: do not sync them yet
 
