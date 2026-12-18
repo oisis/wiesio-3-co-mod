@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -215,6 +215,20 @@ case $SCENARIO in
     duel_referee) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 1.5 --orbit-speed 0.3 --orbit-peer 1 --attack 1 --attack-every 1
         --duel-at 30 1 3 0 --duel-at 52.1 6 3 52 --duel-at 54.1 6 3 54 --duel-at 56.1 6 3 56 --seconds 400)
         SECOND=(--orbit 2 --orbit-speed 0.3 --orbit-peer 1 --duel-at 36 2 2 0 --duel-at 70 5 2 0 --seconds 400) ;;
+    # T188: signs against us as the host and the victim. The orbiter (player 2, a sign action every 0.25 s: action n at 0.25 n s,
+    # counter n & 255) challenges at 12 s (the script accepts); claims 0.1 s after the action, arg 3 = counter | sign * 256:
+    # 40.1 a sword claim (160) for a sign action (no-swing), 44.1 Aard (176 + 256: accepted, effect 5), 44.6 Igni (178 + 512:
+    # rate), 50.1 Igni (200 + 512: accepted, effect 2), 56.1 Igni (224 + 512) from 9 m (--orbit-to 9 at 55 s, 2 at 58 s: reach);
+    # 62 the orbiter forfeits. Accepted claims are 6 s of wall time (3.6 of engine time) apart, the sign gap is 1 s.
+    duel_sign_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --attack 2 --attack-every 0.25
+        --orbit-to 9 55 --orbit-to 2 58
+        --duel-at 12 1 1 0 --duel-at 40.1 6 1 160 --duel-at 44.1 6 1 432 --duel-at 44.6 6 1 690 --duel-at 50.1 6 1 712
+        --duel-at 56.1 6 1 736 --duel-at 62 5 1 0 --seconds 400) ;;
+    # T189: the orbiter is the host (player 1); we challenge it, it starts at 80 s; we cast an Igni (a real one, then simulated
+    # casts: Aard, Aard alternate, Igni, Igni from 8 m); it answers with HITs leaving 9 and 8 points with the effects 5 and 2
+    # (9 + 5 * 256, 8 + 2 * 256) at 120 and 126 s and ends the duel at 140 s (reason distance)
+    duel_sign_attack) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 2 --orbit-speed 0.2 --follow --world 43200 1
+        --duel-at 80 3 1 0 --duel-at 120 7 1 1289 --duel-at 126 7 1 520 --duel-at 140 4 0 5 --seconds 86400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -898,6 +912,40 @@ check_duel() {
         for c in $(tr ';' ' ' <<<"$sent"); do
             [[ $swung == *";$c;"* || $swung == "$c;"* ]] || { echo "claim counter $c is none of our swings' counters ($swung)"; return 1; }
         done
+        ;;
+    duel_sign_host)
+        grep -qE 'W3C duel challenge from 2 to 1([[:space:]]|$)' "$SLOG" || { echo "no challenge from 2 to 1"; return 1; }
+        grep -qE 'W3C duel host start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "the host did not start the duel 2 vs 1"; return 1; }
+        # the sign claims: the sword claim on a sign action, the rate one and the reach one are refused (the first three refusals, in order)
+        ev=$(duel_log 'W3C duel claim from 2 refused [a-z-]+, [0-9]+ refused' 7 8)
+        [[ $ev == "no-swing:1;rate:2;reach:3;" ]] || { echo "the refused claims are $ev, expected no-swing:1;rate:2;reach:3;"; return 1; }
+        ev=$(duel_log 'W3C duel claim from 2 on 1 swing [0-9]+ accepted, [0-9]+ left sign [0-9]' 9 11 14)
+        [[ $ev == "176:9:1;200:8:2;" ]] || { echo "the accepted sign hits are $ev, expected 176:9:1; (Aard) 200:8:2; (Igni)"; return 1; }
+        ev=$(duel_log 'W3C duel hit from 2, [0-9]+ left' 6)
+        [[ $ev == "9;8;" ]] || { echo "our health was set by hits $ev, expected 9 and 8 points left"; return 1; }
+        ev=$(grep -oE 'W3C duel effect [0-9]+ [a-z]+' "$SLOG" | awk '{ printf "%s:%s;", $4, $5 }')
+        [[ $ev == "5:applied;2:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;"; return 1; }
+        grep -qE 'W3C duel host end 2 vs 1 winner 1 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "the host did not end the duel by player 2's forfeit, won by 1"; return 1; }
+        grep -qE 'W3C duel end 1 vs 2 winner 1 reason forfeit([[:space:]]|$)' "$SLOG" || { echo "our own end is not logged"; return 1; }
+        ! grep -q 'W3C duel knockout' "$SLOG" || { echo "a knock-out in a duel we won"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        ;;
+    duel_sign_attack)
+        grep -qE 'W3C duel start 2 vs 1([[:space:]]|$)' "$SLOG" || { echo "no start 2 vs 1"; return 1; }
+        grep -qE 'W3C duel end 2 vs 1 winner 0 reason distance([[:space:]]|$)' "$SLOG" || { echo "no end without a winner (distance)"; return 1; }
+        grep -qE 'W3C duel cleanup health [0-9]+ lock released([[:space:]]|$)' "$SLOG" || { echo "no cleanup with the lock released"; return 1; }
+        ! grep -q 'W3C duel claim send failed' "$SLOG" || { echo "a claim could not be sent"; return 1; }
+        local signs sent got
+        signs=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [12]' "$SLOG" | awk '{ printf "%s ", $10 }')
+        # the real Igni may claim or not (W3C-TEST-INFO real igni); the simulated casts: Aard, Aard alternate, Igni
+        [[ $signs == "1 1 2 " || $signs == "2 1 1 2 " ]] || { echo "the claims sent were of the signs ${signs:-none}, expected 1 1 2 (after a real Igni 2 1 1 2)"; return 1; }
+        sent=$(grep -oE 'W3C duel claim sent on 1 swing [0-9]+ sign [12]' "$SLOG" | awk '{ printf "%s;", $8 + 256 * $10 }')
+        got=$(awk '$1 == "EVENT" && $2 == 2 && $3 == 6 && $4 == 6 && $5 == 1 { printf "%s;", $6 }' "$RESULTS/fakeclient.log")
+        [[ $sent == "$got" ]] || { echo "the host got the claims $got, we sent $sent"; return 1; }
+        grep -qE 'W3C duel sign [0-9]+ missed reach: dist [78]\.' "$SLOG" || { echo "no miss of the Igni from 8 m (missed reach)"; return 1; }
+        ev=$(grep -oE 'W3C duel effect [0-9]+ [a-z]+' "$SLOG" | awk '{ printf "%s:%s;", $4, $5 }')
+        [[ $ev == "5:applied;2:applied;" ]] || { echo "the effects on us are $ev, expected 5:applied;2:applied;"; return 1; }
+        grep -q 'W3C-TEST-INFO real igni: ' "$SLOG" || { echo "the script did not say what the real Igni did"; return 1; }
         ;;
     duel_referee)
         grep -q '^ACK 2$' "$RESULTS/fakeclient.log" || { echo "the first fakeclient is not player 2"; return 1; }

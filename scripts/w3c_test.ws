@@ -11,7 +11,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
-		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee';
+		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack';
 }
 
 @addField(CR4Game)
@@ -1375,6 +1376,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'duel_referee')
 	{
 		if (!W3CTestDuelReferee())
+			return;
+	}
+	else if (scenario == 'duel_sign_host')
+	{
+		if (!W3CTestDuelSignHost())
+			return;
+	}
+	else if (scenario == 'duel_sign_attack')
+	{
+		if (!W3CTestDuelSignAttack())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -3843,7 +3854,7 @@ var w3cDuelTestDown : bool;  // we were knocked out after the duel's end
 var w3cDuelTestStep : int;  // duel_member: hits applied to us so far (0..4)
 
 @addField(CR4Player)
-var w3cDuelTestSeq : int;  // duel_attack: our action counter before the last swing
+var w3cDuelTestSeq : int;  // duel_attack: our action counter before the last swing; duel_sign_attack: refusals before the last cast
 
 @addField(CR4Player)
 var w3cDuelTestSwung : int;  // duel_attack: tries that swung (our action counter moved)
@@ -4151,6 +4162,60 @@ function W3CTestDuelMember() : bool
 	return true;
 }
 
+// duel_attack and duel_sign_attack: we are player 2 under the early orbiter (player 1). Phases 0 and 1: challenge it, wait
+// for its start (the health at 60 % before it: the end must give it back). 0 waiting, 1 the duel started (phase 2, w3cTestTime
+// from 0), 2 failed (the FAIL is logged).
+@addMethod(CR4Player)
+function W3CTestDuelGuest() : int
+{
+	if (w3cMobTestPhase == 0)  // joined under player 1 and its puppet is up
+	{
+		if (w3cTestTime > 120.0)
+		{
+			W3CTestGhostFail("not player 2 under authority 1 with its puppet in 120 s: id " + IntToString(W3C_PlayerId())
+				+ ", authority " + IntToString(W3CWorldAuthority()));
+			return 2;
+		}
+		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
+			return 0;
+		if (theGame.W3CDuelOpponent() != 0 || theGame.w3cDuelRefused > 0)
+		{
+			W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead), refusals "
+				+ IntToString(theGame.w3cDuelRefused));
+			return 2;
+		}
+		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
+		theGame.W3CDuelToggle();  // we challenge it: a start is taken only from a player we asked or who asked us
+		if (theGame.W3CDuelTarget() != 1)
+		{
+			W3CTestGhostFail("the toggle did not challenge player 1, target " + IntToString(theGame.W3CDuelTarget()));
+			return 2;
+		}
+		w3cMobTestPhase = 1;
+		w3cTestTime = 0.0;
+		return 0;
+	}
+	if (w3cTestTime > 250.0)
+	{
+		W3CTestGhostFail("no start from the host in 250 s");
+		return 2;
+	}
+	if (theGame.W3CDuelOpponent() == 0 && theGame.W3CDuelTarget() == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO duel challenge again");  // ours lapsed locally
+		theGame.W3CDuelToggle();
+		return 0;
+	}
+	if (theGame.W3CDuelOpponent() != 1)
+	{
+		ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * 0.6);
+		return 0;
+	}
+	w3cMobTestPhase = 2;
+	w3cTestTime = 0.0;
+	return 1;
+}
+
 // duel_attack (T176b): the orbiter is the host (player 1, EARLY). Its clock: 80 start, 140 the end (no winner, `distance`).
 // From the start we try up to ten swings, 2 s apart, at its puppet: teleported 1.4 m from it along our own heading,
 // so that we face it, SetupCombatAction(EBAT_LightAttack, BS_Pressed); at least three must swing
@@ -4160,51 +4225,25 @@ function W3CTestDuelMember() : bool
 @addMethod(CR4Player)
 function W3CTestDuelAttack() : bool
 {
+	var started : int;
 	var puppet : CNewNPC;
 	var pp : Vector;
 	var mp : Vector;
 	var msg : string;
 
-	if (w3cMobTestPhase == 0)  // joined under player 1 and its puppet is up
+	if (w3cMobTestPhase < 2)
 	{
-		if (w3cTestTime > 120.0)
-			return W3CTestGhostFail("not player 2 under authority 1 with its puppet in 120 s: id " + IntToString(W3C_PlayerId())
-				+ ", authority " + IntToString(W3CWorldAuthority()));
-		if (W3C_Status() != 2 || W3C_PlayerId() != 2 || W3CWorldAuthority() != 1 || !W3CPuppetUp(1))
-			return false;
-		if (theGame.W3CDuelOpponent() != 0 || theGame.w3cDuelRefused > 0)
-			return W3CTestGhostFail("harness: the host's start came before our challenge (its clock is ahead), refusals "
-				+ IntToString(theGame.w3cDuelRefused));
-		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(1), this);
-		theGame.W3CDuelToggle();  // we challenge it: a start is taken only from a player we asked or who asked us
-		if (theGame.W3CDuelTarget() != 1)
-			return W3CTestGhostFail("the toggle did not challenge player 1, target " + IntToString(theGame.W3CDuelTarget()));
-		w3cMobTestPhase = 1;
-		w3cTestTime = 0.0;
-		return false;
-	}
-	if (w3cMobTestPhase == 1)  // the host's start
-	{
-		if (w3cTestTime > 250.0)
-			return W3CTestGhostFail("no start from the host in 250 s");
-		if (theGame.W3CDuelOpponent() == 0 && theGame.W3CDuelTarget() == 0)
+		started = W3CTestDuelGuest();
+		if (started == 2)
+			return true;
+		if (started == 1)
 		{
-			LogChannel('W3C', "W3C-TEST-INFO duel challenge again");  // ours lapsed locally
-			theGame.W3CDuelToggle();
-			return false;
+			w3cMobTestNext = 2.0;
+			w3cMobTestTries = 0;
+			w3cDuelTestSwung = 0;
+			w3cDuelTestBlocked = 0;
+			w3cDuelTestAimed = false;
 		}
-		if (theGame.W3CDuelOpponent() != 1)
-		{
-			ForceSetStat(BCS_Vitality, GetStatMax(BCS_Vitality) * 0.6);  // 60 % before the start: the end must give it back
-			return false;
-		}
-		w3cMobTestPhase = 2;
-		w3cTestTime = 0.0;
-		w3cMobTestNext = 2.0;
-		w3cMobTestTries = 0;
-		w3cDuelTestSwung = 0;
-		w3cDuelTestBlocked = 0;
-		w3cDuelTestAimed = false;
 		return false;
 	}
 	if (w3cMobTestPhase == 2)  // up to ten tries 2 s apart, each judged at the next; five that swung are enough
@@ -4357,5 +4396,254 @@ function W3CTestDuelReferee() : bool
 	if (w3cTestTime < 3.0)  // a late duplicate would show in the log the harness reads
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS duel_referee");
+	return true;
+}
+
+// duel_sign_host: we are player 1, the host and the victim; the orbiter (player 2, --attack 2: a sign action every 0.25 s,
+// action n at 0.25 n s with the counter n & 255) challenges us at 12 s, the script accepts, and its claims (0.1 s after the
+// action they name, arg 3 = counter | sign * 256; ~0.6 engine seconds per wall second here) are:
+//   40.1 a sword claim for a sign action (refused no-swing, after the hold)
+//   44.1 Aard: accepted, 9 left, effect 5 (stagger) on us;   44.6 Igni, 0.5 s later: refused rate
+//   50.1 Igni: accepted, 8 left, effect 2 (fire; stopped by the code after 2 s)
+//   56.1 Igni from 9 m (--orbit-to 9 at 55 s, 2 at 58 s): refused reach
+//   62 the orbiter forfeits: we win, no knock-out, the health back, no lock.
+// The harness reads the exact lines (tools/test/ingame.sh check_duel).
+@addMethod(CR4Player)
+function W3CTestDuelSignHost() : bool
+{
+	var challenger : bool;
+	var left : string;
+
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the first to join, and the orbiter's puppet is up
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2))
+			return false;
+		w3cDuelTestAtt = GetAttitudeBetween(W3CDuelPuppet(2), this);
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // its challenge: accepted
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("no challenge from player 2 in 120 s");
+		challenger = theGame.W3CDuelChallenger() == 2;
+		if (!challenger)
+			return false;
+		theGame.W3CDuelToggle();
+		if (theGame.W3CDuelOpponent() != 2 || !theGame.W3CDuelLocked())
+			return W3CTestGhostFail("the accept did not start the duel: opponent " + IntToString(theGame.W3CDuelOpponent())
+				+ ", locked " + W3CTestBool(theGame.W3CDuelLocked()));
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		w3cDuelTestStep = 0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the duel runs until the forfeit; 8 points left were seen (the Igni hit)
+	{
+		if (theGame.W3CDuelPointsOf(1) == 8)
+			w3cDuelTestStep = 8;
+		if (theGame.W3CDuelOpponent() == 2)
+		{
+			if (w3cTestTime > 200.0)
+				return W3CTestGhostFail("the duel is still on 200 s after its start, points left " + IntToString(theGame.W3CDuelPointsOf(1)));
+			return false;
+		}
+		if (w3cDuelTestStep != 8)
+			return W3CTestGhostFail("the duel ended without our having 8 points left (two sign hits)");
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 1.0)  // the puppet's attitude changes a frame later
+		return false;
+	if (w3cDown || !IsAlive())
+		return W3CTestGhostFail("knocked out by a forfeit");
+	left = W3CTestDuelLeft(2);
+	if (left != "")
+		return W3CTestGhostFail(left);
+	if (theGame.w3cDuelRefused != 3)
+		return W3CTestGhostFail(IntToString(theGame.w3cDuelRefused) + " refusals, expected 3 (no-swing, rate, reach)");
+	LogChannel('W3C', "W3C-TEST PASS duel_sign_host");
+	return true;
+}
+
+// The sign casts of duel_sign_attack: steps 0 the real Igni, then simulated: 1 Aard, 2 Aard alternate (sphere, the puppet
+// behind us), 3 Igni, 4 Igni from 8 m (misses). The distance to the puppet we are placed at.
+function W3CTestDuelSignDist(step : int) : float
+{
+	if (step == 1)
+		return 4.0;
+	if (step == 4)
+		return 8.0;
+	return 3.0;
+}
+
+// Step 0 is cast as the input does (docs/re 4.3c: only the first cast of a run reaches OnSignCastPerformed); the others
+// note the sign action as SetCombatAction does and call the hook itself.
+@addMethod(CR4Player)
+function W3CTestDuelCastSign(step : int) : void
+{
+	ForceSetStat(BCS_Stamina, GetStatMax(BCS_Stamina));
+	if (step == 0)
+	{
+		GetWitcherPlayer().SetEquippedSign(ST_Igni);
+		SetupCombatAction(EBAT_CastSign, BS_Pressed);
+		return;
+	}
+	W3CActionNote(2);
+	if (step == 1)
+		GetWitcherPlayer().OnSignCastPerformed(ST_Aard, false);
+	else if (step == 2)
+		GetWitcherPlayer().OnSignCastPerformed(ST_Aard, true);
+	else
+		GetWitcherPlayer().OnSignCastPerformed(ST_Igni, false);
+}
+
+// duel_sign_attack: the orbiter is the host (player 1, EARLY), as in duel_attack: 80 s its start, 120 and 126 a HIT of 9 and
+// 8 points left with the effects 5 and 2 (stagger, fire), 140 the end (no winner, `distance`). From the start we cast, each
+// 0.5 s after a teleport along our own heading to a distance from its puppet: 0 one real Igni at 3 m (it may not reach
+// OnSignCastPerformed; INFO real igni: claimed, missed or none), then simulated 1 Aard at 4 m, 2 Aard alternate at 3 m
+// beside or behind us, 3 Igni at 3 m, 4 Igni at 8 m (missed reach). The harness compares the claims we sent with what
+// the orbiter received, and reads the miss and the two effects in the log.
+@addMethod(CR4Player)
+function W3CTestDuelSignAttack() : bool
+{
+	var started : int;
+	var step : int;
+	var puppet : CNewNPC;
+	var pp : Vector;
+	var mp : Vector;
+	var dir : Vector;
+	var side : Vector;
+	var turn : int;
+	var verdict : string;
+	var msg : string;
+
+	if (w3cMobTestPhase < 2)
+	{
+		started = W3CTestDuelGuest();
+		if (started == 2)
+			return true;
+		if (started == 1)
+		{
+			w3cMobTestNext = 2.0;
+			w3cMobTestTries = 0;
+			w3cDuelTestBlocked = 0;
+			w3cDuelTestAimed = false;
+		}
+		return false;
+	}
+	if (w3cMobTestPhase == 2 || w3cMobTestPhase == 4)  // a step: placed, then cast 0.5 s later
+	{
+		if (theGame.W3CDuelOpponent() != 1)
+			return W3CTestGhostFail("the duel ended after " + IntToString(w3cMobTestTries) + " casts");
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		step = w3cMobTestTries;
+		if (w3cDuelTestAimed)
+		{
+			w3cDuelTestAimed = false;
+			w3cDuelTestSeq = theGame.w3cDuelRefused;  // for the verdict on the real cast
+			W3CTestDuelCastSign(step);
+			w3cMobTestTries += 1;
+			w3cMobTestNext = w3cTestTime + 1.5;
+			if (step == 0)
+			{
+				w3cMobTestPhase = 3;
+				w3cMobTestNext = w3cTestTime + 2.5;
+			}
+			else if (step == 4)
+				w3cMobTestPhase = 5;
+			return false;
+		}
+		puppet = W3CDuelPuppet(1);
+		if (!puppet)
+			return W3CTestGhostFail("the host's puppet is gone");
+		pp = puppet.GetWorldPosition();
+		// The player keeps its heading (a teleport with a new rotation missed by 32-38 degrees of facing). Steps 0, 1 and 3
+		// stand on the heading line in front of the puppet; the Aard sphere (2) stands beside or before it (facing is not
+		// checked), the 8 m miss (4) anywhere around it (reach is checked first). A wall: the next side on the next try.
+		dir = VecFromHeading(GetHeading());
+		side = Vector(0.0 - dir.Y, dir.X, 0.0);
+		turn = w3cDuelTestBlocked % 4;
+		if (step == 2)
+		{
+			if (turn == 0 || turn == 3)
+				dir = side;
+			else if (turn == 1)
+				dir = side * -1.0;
+			else
+				dir = dir * -1.0;
+		}
+		else if (step == 4)
+		{
+			if (turn == 1)
+				dir = dir * -1.0;
+			else if (turn == 2)
+				dir = side;
+			else if (turn == 3)
+				dir = side * -1.0;
+		}
+		mp = pp - dir * W3CTestDuelSignDist(step);
+		if (!W3CMobLineClear(mp, pp))  // a wall or fence between: wait for the orbiting puppet to come clear
+		{
+			w3cDuelTestBlocked += 1;
+			if (w3cDuelTestBlocked > 20)
+				return W3CTestGhostFail("no clear line to the puppet in 20 s");
+			w3cMobTestNext = w3cTestTime + 1.0;
+			return false;
+		}
+		TeleportWithRotation(mp, GetWorldRotation());
+		w3cDuelTestBlocked = 0;
+		w3cDuelTestAimed = true;
+		w3cMobTestNext = w3cTestTime + 0.5;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the real cast: did its hook run (the pending counter is taken) and claim?
+	{
+		if (w3cTestTime < w3cMobTestNext)
+			return false;
+		if (w3cSignPending != 0)
+			verdict = "none";
+		else if (theGame.w3cDuelRefused != w3cDuelTestSeq)
+			verdict = "missed";
+		else
+			verdict = "claimed";
+		LogChannel('W3C', "W3C-TEST-INFO real igni: " + verdict);
+		w3cMobTestPhase = 4;
+		return false;
+	}
+	if (w3cMobTestPhase == 5)  // the host's end
+	{
+		if (theGame.W3CDuelOpponent() == 1)
+		{
+			if (w3cTestTime > 200.0)
+				return W3CTestGhostFail("the host's end did not come in 200 s");
+			return false;
+		}
+		w3cMobTestPhase = 6;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 1.0)  // the puppet's attitude changes a frame later
+		return false;
+	if (w3cDown || !IsAlive())
+		return W3CTestGhostFail("knocked out by an end without a winner");
+	msg = W3CTestDuelLeft(1);
+	if (msg != "")
+		return W3CTestGhostFail(msg);
+	if (AbsF(GetStat(BCS_Vitality) - GetStatMax(BCS_Vitality) * 0.6) > GetStatMax(BCS_Vitality) * 0.03)
+		return W3CTestGhostFail("health " + FloatToStringPrec(GetStat(BCS_Vitality), 1) + " is not the 60 % of the start");
+	LogChannel('W3C', "W3C-TEST PASS duel_sign_attack");
 	return true;
 }
