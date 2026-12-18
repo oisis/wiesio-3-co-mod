@@ -347,6 +347,8 @@ timer function W3CNetTick(dt : float, id : int) : void
 		flags += 16;  // W3C_STATE_SCENE (T168): the others are told we talk
 	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags + W3CHealthFlags() + W3CActionFlags(), W3CTimeOfDay(),
 		W3CWeatherCode(GetWeatherConditionName()));
+	if (theCamera)
+		W3C_Listener(theCamera.GetCameraHeading());
 	W3CLookTick();
 	W3CPuppetTick(area);
 	W3CWorldTick(area);
@@ -365,7 +367,8 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 	// the options page (scripts/w3c_menu.ws); tests set their session in the control file, except join_ingame
 	if (theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") >= 0
 		&& (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame'
-			|| W3C_TestScenario() == 'world_open' || W3C_TestScenario() == 'world_browse'))
+			|| W3C_TestScenario() == 'world_open' || W3C_TestScenario() == 'world_browse'
+			|| W3C_TestScenario() == 'voice_hear'))
 		AddTimer('W3CMenuTimer', 1.0, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);

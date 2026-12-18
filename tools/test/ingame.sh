@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse, voice_hear. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -269,6 +269,9 @@ case $SCENARIO in
     # M9 open worlds (docs/tickets/m9-open-worlds.md): world_open, we are host of a session alone: closed it is not listed, open
     # (OpenWorld on) a --join-open peer finds and joins it, closed again it is gone after 4 s. world_browse, OpenWorld preset on in
     # the user settings; a peer hosts an open world (area 1) in another session, we Browse, pick world 0 and join it
+    # M9 voice: open mic (the page, user settings kept); the orbiter sends a 440 Hz tone from 3, 20 (from 20 s) and 60 m
+    # (from 40 s): the game plays it louder near, silent far (plugin log), and the orbiter records the game's VOICE
+    voice_hear) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-to 20 20 --orbit-to 60 40 --orbit-speed 0.8 --voice 440 --seconds 400) ;;
     world_open) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 LOCAL_ONLY=1 WORLD_PEER=(--join-open --orbit 3 --orbit-speed 0.8 --seconds 400) ;;
     world_browse) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 LOCAL_ONLY=1 PRESET_OPEN=1 OTHER_SESSION=1
         ORBIT=(--open 1 --orbit 3 --orbit-speed 0.8 --seconds 400) ;;
@@ -1194,6 +1197,24 @@ check_world() {
     grep -q '^ACK 1$' "$RESULTS/fakeclient.log" || { echo "the hosting peer is not player 1 (fakeclient.log)"; return 1; }
 }
 
+# voice_hear: the plugin started voice, played the orbiter near (gain >= 0.9 within 5 m), fainter at 20 m (0 < gain < 0.9) and
+# not at 60 m (gain 0), and the orbiter received the game's open-mic VOICE (needs the game window in front).
+check_voice() {
+    local plog="$BIN/witcher3-coop.log" fc="$RESULTS/fakeclient.log" own
+    grep -q 'voice: started' "$plog" || { echo "no 'voice: started' ($(grep -m1 'voice: NOT started' "$plog"))"; return 1; }
+    own=$(awk '$1 == "ACK" {print $2; exit}' "$fc")
+    awk '/voice: p=[0-9]+ frames=/ {
+            for (i = 1; i <= NF; i++) { split($i, kv, "="); v[kv[1]] = kv[2] }
+            if (v["frames"] > 0 && v["dist"] < 5 && v["gain"] >= 0.9) near = 1
+            if (v["frames"] > 0 && v["dist"] > 15 && v["dist"] < 25 && v["gain"] > 0 && v["gain"] < 0.9) mid = 1
+            if (v["frames"] > 0 && v["dist"] > 50 && v["gain"] == 0) far = 1
+        }
+        END { if (!near) print "no frames at full gain within 5 m"; if (!mid) print "no frames at 0 < gain < 0.9 near 20 m"
+              if (!far) print "no frames at gain 0 near 60 m"; exit !(near && mid && far) }' "$plog" || return 1
+    [[ $(awk -v own="$own" '$1 == "VOICE" && $2 != own' "$fc" | wc -l) -ge 25 ]] ||
+        { echo "the orbiter received fewer than 25 VOICE from the game (fakeclient.log; the game window not in front?)"; return 1; }
+}
+
 check_send_state() {
     local points="$RESULTS/points.txt" fc="$RESULTS/fakeclient.log"
     grep -oE 'W3C-TEST-INFO point [0-9]+ [-0-9.]+ [-0-9.]+' "$SLOG" | sort -u -k3,3n | awk '{print $3, $4, $5}' >"$points"
@@ -1298,6 +1319,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
     fi
     if [[ $SCENARIO == mob_hit_host ]] && ! msg=$(check_mob_hit_host); then
         finish 1 "ingame: mob_hit_host passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == voice_hear ]] && ! msg=$(check_voice); then
+        finish 1 "ingame: voice_hear passed in the script but $msg"
     fi
     if [[ $SCENARIO == send_state ]] && ! msg=$(check_send_state); then
         finish 1 "ingame: send_state passed in the script but $msg"

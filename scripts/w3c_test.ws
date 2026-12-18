@@ -13,7 +13,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive'
-		|| scenario == 'world_open' || scenario == 'world_browse';
+		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear';
 }
 
 @addField(CR4Game)
@@ -274,6 +274,51 @@ function W3CTestGhostGone(now : float) : bool
 	if (up < 5.0 || gap > 1.0)
 		return W3CTestGhostFail("up " + FloatToStringPrec(up, 1) + " s, gone " + FloatToStringPrec(gap, 1) + " s after the last state");
 	LogChannel('W3C', "W3C-TEST-INFO puppet gone in time");
+	return false;
+}
+
+@addField(CR4Player)
+var w3cVoicePhase : int;
+
+@addField(CR4Player)
+var w3cVoiceUpTime : float;
+
+// M9 voice: Voice set to Open mic on the page (the harness keeps the user settings); the orbiter sends a 440 Hz tone from
+// 3, then 20, then 60 m. The script waits 65 s with the peer; the harness judges the plugin log and the orbiter's recording.
+@addMethod(CR4Player)
+function W3CTestVoiceHear() : bool
+{
+	var w : CInGameConfigWrapper;
+	var id : int;
+	var now : float;
+
+	w = theGame.GetInGameConfigWrapper();
+	now = theGame.GetEngineTimeAsSeconds();
+	id = W3CTestAnyPuppet();
+	if (w3cVoicePhase == 0)
+	{
+		if (w.GetGroupIdx("W3Coop") < 0)
+			return W3CTestGhostFail("the options page is not installed");
+		w.SetVarValue('W3Coop', 'Voice', "2");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cVoicePhase = 1;
+	}
+	else if (w3cVoicePhase == 1 && id != 0)
+	{
+		w3cVoicePhase = 2;
+		w3cVoiceUpTime = now;
+		LogChannel('W3C', "W3C-TEST-INFO voice peer " + IntToString(id));
+	}
+	else if (w3cVoicePhase == 1 && w3cTestTime > 120.0)
+		return W3CTestGhostFail("no puppet within 120 s");
+	else if (w3cVoicePhase == 2 && now - w3cVoiceUpTime > 65.0)
+	{
+		w.SetVarValue('W3Coop', 'Voice', "0");
+		LogChannel('W3C', "W3C-TEST PASS voice_hear");
+		return true;
+	}
+	if (w3cTestTime > 240.0)
+		return W3CTestGhostFail("no result within 240 s");
 	return false;
 }
 
@@ -1267,6 +1312,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'world_open' || scenario == 'world_browse')
 	{
 		if (!W3CTestOpenWorld(scenario))
+			return;
+	}
+	else if (scenario == 'voice_hear')
+	{
+		if (!W3CTestVoiceHear())
 			return;
 	}
 	else if (scenario == 'world_sync')
