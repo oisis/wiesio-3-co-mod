@@ -97,9 +97,10 @@ One new EVENT kind DUEL (reliable, three ints):
   screen), `pack` (a monster pack attacks), `down` (knocked out outside the duel), `busy` (in a duel, or a challenge
   pending), `far` (more than 10 m at a challenge or accept), `lapsed` (no answer in 30 s), `self` (a challenge to
   oneself or to an absent player); for hit claims `no-duel`, `no-swing`, `reach`, `rate`, `down`.
-- The host queues an op 4 that answers a refused request (challenge, accept, cancel, forfeit) only when none is queued for
-  that player yet: op 3 and op 4 are never evicted from the 16-entry outbox, so a member that withholds its acks and
-  repeats refusable requests holds one entry, and the starts and ends of the others keep their room.
+- The host's outbox for DUEL events whose reliable window is full holds 16 entries, at most 4 per player (4 peers):
+  a player's fifth entry evicts one of its own (an older hit, then an older challenge notice, then its oldest start or
+  end). A member that withholds its acks and repeats requests the host refuses, or starts and forfeits duels with a
+  second client of its own, only pushes out its own entries; the starts and ends of the others keep their room.
 
 ## 4. The duel's life
 

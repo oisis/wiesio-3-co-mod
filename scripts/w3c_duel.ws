@@ -557,20 +557,6 @@ function W3CDuelSendTo(to : int, op : int, a : int, b : int) : void
 	w3cDuelOutB.PushBack(b);
 }
 
-// The host's answer to a request it refuses (an op 4 with no winner). An op 4 already queued for the peer ends whatever it
-// had pending, so a second one adds nothing: a peer that withholds its acks and repeats refusable requests holds one
-// entry, never the room of the starts and ends of the others (op 3 and op 4 are never evicted).
-@addMethod(CR4Game)
-function W3CDuelSendRefusal(to : int, reason : int) : void
-{
-	var i : int;
-
-	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-		if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == 4)
-			return;
-	W3CDuelSendTo(to, 4, 0, reason);
-}
-
 @addMethod(CR4Game)
 function W3CDuelOutErase(i : int) : void
 {
@@ -580,9 +566,11 @@ function W3CDuelOutErase(i : int) : void
 	w3cDuelOutB.Erase(i);
 }
 
-// A peer holds at most 4 queued op 1 and op 7 entries (5 players: 4 peers x 4 = 16), so one peer cannot fill the outbox.
-// Op 3 and op 4 are always queued: not counted, never evicted by anything here. A new op 7 evicts only an older op 7
-// of the peer, else it is refused (false); a new op 1 evicts an older op 7, else an older op 1, else it is refused.
+// A peer holds at most 4 queued entries of any op (5 players: 4 peers x 4 = 16), so no peer can fill the outbox and
+// take the room of the others' starts and ends. At 4 a new entry evicts one of the peer's own: a new op 7 only an
+// older op 7, else it is refused (false); a new op 1 an older op 7, else an older op 1; a new op 3 or op 4 an older 7,
+// else an older 1, else the peer's oldest 3 or 4. A peer that holds 4 unacked entries is not reading them (a player
+// that acks holds one start and one end of a duel at most), so what it would get no longer matters.
 @addMethod(CR4Game)
 function W3CDuelOutPeerRoom(to : int, op : int) : bool
 {
@@ -590,19 +578,18 @@ function W3CDuelOutPeerRoom(to : int, op : int) : bool
 	var count : int;
 	var evict : int;
 
-	if (op == 3 || op == 4)
-		return true;
 	for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-		if (w3cDuelOutTo[i] == to && (w3cDuelOutOp[i] == 1 || w3cDuelOutOp[i] == 7))
+		if (w3cDuelOutTo[i] == to)
 			count += 1;
 	if (count < 4)
 		return true;
-	for (evict = 7; evict >= 1; evict -= 6)  // an older 7, then (only for an op 1) an older 1
+	for (evict = 0; evict < 3; evict += 1)  // an older 7, then an older 1, then an older 3 or 4
 	{
-		if (op == 7 && evict == 1)
+		if ((op == 7 && evict >= 1) || (op == 1 && evict >= 2))
 			return false;
 		for (i = 0; i < w3cDuelOutTo.Size(); i += 1)
-			if (w3cDuelOutTo[i] == to && w3cDuelOutOp[i] == evict)
+			if (w3cDuelOutTo[i] == to && ((evict == 0 && w3cDuelOutOp[i] == 7) || (evict == 1 && w3cDuelOutOp[i] == 1)
+				|| (evict == 2 && (w3cDuelOutOp[i] == 3 || w3cDuelOutOp[i] == 4))))
 			{
 				W3CDuelOutErase(i);
 				return true;
@@ -613,7 +600,7 @@ function W3CDuelOutPeerRoom(to : int, op : int) : bool
 
 // The last guard, the outbox is full (16: a window that stays full): a hit (op 7) is the cheapest loss, the next one
 // corrects the health; else a new op 7 is not queued; else the oldest challenge notice goes (the host's lapse and the
-// member's own lapse end it). A start (3) or an end (4) is never evicted: false when nothing can go.
+// member's own lapse end it). A start (3) or an end (4) is never evicted here (only by its own peer, W3CDuelOutPeerRoom): false when nothing can go.
 @addMethod(CR4Game)
 function W3CDuelOutMakeRoom(op : int) : bool
 {
@@ -742,7 +729,7 @@ function W3CDuelHostChallengeOp(ch : int, tgt : int) : void
 	if (reason != 0)
 	{
 		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(reason));
-		W3CDuelSendRefusal(ch, reason);
+		W3CDuelSendTo(ch, 4, 0, reason);
 		return;
 	}
 	w3cDuelChTo[ch] = tgt;
@@ -763,7 +750,7 @@ function W3CDuelHostAccept(acc : int, ch : int) : void
 	if (ch < 1 || ch > 5 || w3cDuelChTo[ch] != acc)
 	{
 		W3CDuelRefuse(line + " refused " + W3CDuelReasonName(13));
-		W3CDuelSendRefusal(acc, 13);  // the challenge lapsed, was cancelled or never was
+		W3CDuelSendTo(acc, 4, 0, 13);  // the challenge lapsed, was cancelled or never was
 		return;
 	}
 	reason = W3CDuelRefusal(acc, ch, true);
@@ -795,7 +782,7 @@ function W3CDuelHostCancel(ch : int, tgt : int) : void
 	{
 		W3CDuelRefuse("W3C duel cancel from " + IntToString(ch) + " refused " + W3CDuelReasonName(13));
 		if (w3cDuelWith[ch] == 0)
-			W3CDuelSendRefusal(ch, 3);  // not a start on its way: its pending challenge is gone here
+			W3CDuelSendTo(ch, 4, 0, 3);  // not a start on its way: its pending challenge is gone here
 		return;
 	}
 	LogChannel('W3C', "W3C duel cancel from " + IntToString(ch) + " to " + IntToString(tgt));
@@ -809,7 +796,7 @@ function W3CDuelHostForfeit(id : int, opp : int) : void
 	{
 		W3CDuelRefuse("W3C duel forfeit from " + IntToString(id) + " refused no-duel");
 		if (w3cDuelWith[id] == 0)
-			W3CDuelSendRefusal(id, 2);  // its duel is gone here: its own end may have been lost
+			W3CDuelSendTo(id, 4, 0, 2);  // its duel is gone here: its own end may have been lost
 		return;
 	}
 	W3CDuelHostEnd(id, opp, 2);
