@@ -12,7 +12,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
-		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive'
+		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
 		|| scenario == 'xp_host' || scenario == 'xp_member';
@@ -1479,6 +1479,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'gold_receive')
 	{
 		if (!W3CTestGoldReceive())
+			return;
+	}
+	else if (scenario == 'item_give')
+	{
+		if (!W3CTestItemGive())
+			return;
+	}
+	else if (scenario == 'item_receive')
+	{
+		if (!W3CTestItemReceive())
 			return;
 	}
 	else if (scenario == 'xp_host')
@@ -5486,6 +5496,265 @@ function W3CTestGoldReceive() : bool
 	if (w3cTestTime < 10.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS gold_receive");
+	return true;
+}
+
+// ---- M12 trade (T267) ----
+// The drop driven through the inventory menu (item_give): armed by the scenario, done in the menu's OnConfigUI (menus
+// pause the timers, so the scenario cannot act while one is open), which then closes the menu.
+@addField(CR4Game)
+var w3cTestDropId : SItemUniqueId;
+
+@addField(CR4Game)
+var w3cTestDropStep : int;  // 0 off, 1 armed, 2 DropItem returned true, 3 it returned false
+
+@addMethod(CR4Game)
+function W3CTestDropArm(item : SItemUniqueId) : void
+{
+	w3cTestDropId = item;
+	w3cTestDropStep = 1;
+}
+
+@addMethod(CR4Game)
+function W3CTestDropItem() : SItemUniqueId
+{
+	return w3cTestDropId;
+}
+
+@addMethod(CR4Game)
+function W3CTestDropState() : int
+{
+	return w3cTestDropStep;
+}
+
+@addMethod(CR4Game)
+function W3CTestDropDone(given : bool) : void
+{
+	w3cTestDropStep = 3;
+	if (given)
+		w3cTestDropStep = 2;
+}
+
+@wrapMethod(CR4InventoryMenu)
+function OnConfigUI()
+{
+	var given : bool;
+
+	wrappedMethod();
+	if (theGame.W3CTestDropState() == 1)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO inventory open, dropping");
+		given = DropItem(theGame.W3CTestDropItem(), 1);
+		theGame.W3CTestDropDone(given);
+		GetRootMenu().CloseMenu();
+	}
+}
+
+// The item's crafted abilities as "name:count," (w3c_item.ws W3CItemCrafted), for comparing two items.
+function W3CTestCrafted(id : SItemUniqueId) : string
+{
+	var names : array<name>;
+	var counts : array<int>;
+	var i : int;
+	var s : string;
+
+	W3CItemCrafted(thePlayer.inv, id, names, counts);
+	for (i = 0; i < names.Size(); i += 1)
+		s += NameToString(names[i]) + ":" + IntToString(counts[i]) + ",";
+	return s;
+}
+
+// An item named n with these crafted abilities, level (0 = any) and durability (percent + 1 as the wire, 0 = any).
+function W3CTestFindItem(n : name, crafted : string, level : int, dur : int) : bool
+{
+	var ids : array<SItemUniqueId>;
+	var i : int;
+
+	ids = thePlayer.inv.GetItemsByName(n);
+	for (i = 0; i < ids.Size(); i += 1)
+	{
+		if (W3CTestCrafted(ids[i]) == crafted && (level == 0 || thePlayer.inv.GetItemLevel(ids[i]) == level)
+			&& (dur == 0 || W3CItemDurability(thePlayer.inv, ids[i]) == dur))
+			return true;
+	}
+	return false;
+}
+
+@addField(CR4Player)
+var w3cTestItemS : SItemUniqueId;
+
+@addField(CR4Player)
+var w3cTestItemT : SItemUniqueId;
+
+@addField(CR4Player)
+var w3cTestItemSpirit : SItemUniqueId;
+
+@addField(CR4Player)
+var w3cTestItemCrafted : string;
+
+@addField(CR4Player)
+var w3cTestItemLevel : int;
+
+@addField(CR4Player)
+var w3cTestItemCount : int;
+
+// item_give: we are player 1, the orbiter (player 2, 2 m away, --event-loss 30) answers (its clock): 25 GOT id 1, 35 BACK
+// id 2 (3), 50 LEAVE. Ours, once its puppet is up: the equipped steel sword and a potion are refused; with Drop gives on,
+// the inventory menu's own drop gives a new 'Short sword 1' S (id 1, its crafted abilities as PARTs); GOT ends it. Then
+// 3 of 5 'Dwarven spirit' (id 2): BACK gives them back (5 again). Then sword T at 70 % (id 3): the orbiter leaves, 30 s
+// later T comes back rebuilt (same crafted abilities, level, 70 %). The harness reads the item lines and the GIVEs the
+// orbiter received.
+@addMethod(CR4Player)
+function W3CTestItemGive() : bool
+{
+	var g : W3CGift;
+	var ids : array<SItemUniqueId>;
+	var sword : SItemUniqueId;
+	var w : CInGameConfigWrapper;
+
+	g = theGame.W3CItemGift();
+	w = theGame.GetInGameConfigWrapper();
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)  // the first to join, the orbiter's puppet up, our backup done (no gift before it)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2))
+			return false;
+		GetWitcherPlayer().GetItemEquippedOnSlot(EES_SteelSword, sword);
+		if (theGame.W3CItemGive(sword, 1))
+			return W3CTestGhostFail("the equipped steel sword was given");
+		ids = inv.AddAnItem('Swallow 1', 1);
+		if (theGame.W3CItemGive(ids[0], 1))
+			return W3CTestGhostFail("a potion was given");
+		ids = inv.AddAnItem('Short sword 1', 1);
+		w3cTestItemS = ids[0];
+		ids = inv.AddAnItem('Dwarven spirit', 5);
+		w3cTestItemSpirit = ids[0];
+		w3cTestItemCount = inv.GetItemQuantityByName('Dwarven spirit');
+		w.SetVarValue('W3Coop', 'DropGives', "true");
+		theGame.W3CTestDropArm(w3cTestItemS);
+		theGame.RequestMenuWithBackground('InventoryMenu', 'CommonMenu');
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 2)  // the menu's drop gave S (id 1)
+	{
+		if (theGame.W3CTestDropState() == 1)
+		{
+			if (w3cTestTime > 60.0)
+				return W3CTestGhostFail("the inventory menu did not drop in 60 s");
+			return false;
+		}
+		w.SetVarValue('W3Coop', 'DropGives', "false");
+		if (theGame.W3CTestDropState() != 2 || g.to != 2 || g.id != 1 || inv.IsIdValid(w3cTestItemS))
+			return W3CTestGhostFail("the drop: state " + IntToString(theGame.W3CTestDropState()) + " to " + IntToString(g.to)
+				+ " id " + IntToString(g.id) + " sword still here " + W3CTestBool(inv.IsIdValid(w3cTestItemS)) + ", expected 2 2 1 0");
+		w3cMobTestPhase = 3;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 3)  // the orbiter's GOT ends it; then 3 spirits (id 2)
+	{
+		if (g.to != 0)
+		{
+			if (w3cTestTime > 90.0)
+				return W3CTestGhostFail("no GOT for the sword in 90 s");
+			return false;
+		}
+		if (!theGame.W3CItemGive(w3cTestItemSpirit, 3) || g.id != 2
+			|| inv.GetItemQuantityByName('Dwarven spirit') != w3cTestItemCount - 3)
+			return W3CTestGhostFail("the spirits: id " + IntToString(g.id) + " left "
+				+ IntToString(inv.GetItemQuantityByName('Dwarven spirit')) + ", expected 2 and " + IntToString(w3cTestItemCount - 3));
+		w3cMobTestPhase = 4;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cMobTestPhase == 4)  // the orbiter's BACK returns them; then sword T at 70 % (id 3)
+	{
+		if (g.to != 0)
+		{
+			if (w3cTestTime > 90.0)
+				return W3CTestGhostFail("no BACK for the spirits in 90 s");
+			return false;
+		}
+		if (inv.GetItemQuantityByName('Dwarven spirit') != w3cTestItemCount)
+			return W3CTestGhostFail("spirits " + IntToString(inv.GetItemQuantityByName('Dwarven spirit')) + " after the BACK, expected "
+				+ IntToString(w3cTestItemCount));
+		ids = inv.AddAnItem('Short sword 1', 1);
+		w3cTestItemT = ids[0];
+		inv.SetItemDurabilityScript(w3cTestItemT, inv.GetItemMaxDurability(w3cTestItemT) * 0.7);
+		w3cTestItemCrafted = W3CTestCrafted(w3cTestItemT);
+		w3cTestItemLevel = inv.GetItemLevel(w3cTestItemT);
+		if (!theGame.W3CItemGive(w3cTestItemT, 1) || g.id != 3 || inv.IsIdValid(w3cTestItemT))
+			return W3CTestGhostFail("sword T was not given as id 3: id " + IntToString(g.id));
+		w3cMobTestPhase = 5;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	// the orbiter leaves at 50 s of its clock; the refund is 30 s of engine time after the LEAVE
+	if (g.to != 0)
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("no refund of sword T in 200 s");
+		return false;
+	}
+	if (w3cTestTime < 30.0)
+		return W3CTestGhostFail("the give ended after " + FloatToStringPrec(w3cTestTime, 1) + " s, before the 30 s of absence");
+	if (!W3CTestFindItem('Short sword 1', w3cTestItemCrafted, w3cTestItemLevel, 71))
+		return W3CTestGhostFail("no 'Short sword 1' with " + w3cTestItemCrafted + " level " + IntToString(w3cTestItemLevel)
+			+ " at 70 % after the refund");
+	LogChannel('W3C', "W3C-TEST-INFO refunded sword: " + w3cTestItemCrafted + " level " + IntToString(w3cTestItemLevel));
+	LogChannel('W3C', "W3C-TEST PASS item_give");
+	return true;
+}
+
+// item_receive: we are player 1, the orbiter (player 2, --event-loss 30) sends (its clock): 15 two PARTs and GIVE id 7
+// ('Short sword 1', autogen_steel_base 1 and autogen_steel_dmg 5, 50 %), 20 a GOT id 99 (stray), 25 GIVE id 8 of an
+// unknown name (BACK unknown), 30 GIVE id 9 that announces 2 PARTs it never sent (BACK parts), 35 GIVE id 10 of 5
+// 'Dwarven spirit'. We get one new sword, rebuilt to those abilities at 50 %, and 5 spirits, nothing else, for 10 s more.
+// The harness reads the item lines and the GOTs and BACKs the orbiter received.
+@addMethod(CR4Player)
+function W3CTestItemReceive() : bool
+{
+	var swords, spirits : int;
+
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		w3cTestItemLevel = inv.GetItemQuantityByName('Short sword 1');
+		w3cTestItemCount = inv.GetItemQuantityByName('Dwarven spirit');
+		return false;
+	}
+	swords = inv.GetItemQuantityByName('Short sword 1') - w3cTestItemLevel;
+	spirits = inv.GetItemQuantityByName('Dwarven spirit') - w3cTestItemCount;
+	if (swords > 1 || (spirits != 0 && spirits != 5) || inv.GetItemQuantityByName('w3c_no_such_item') != 0)
+		return W3CTestGhostFail("new swords " + IntToString(swords) + " spirits " + IntToString(spirits) + ", expected at most 1 and 0 or 5");
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 200.0)
+			return W3CTestGhostFail("new swords " + IntToString(swords) + " spirits " + IntToString(spirits) + " after 200 s");
+		if (swords != 1 || spirits != 5)
+			return false;
+		if (!W3CTestFindItem('Short sword 1', "autogen_steel_base:1,autogen_steel_dmg:5,", 0, 51)
+			&& !W3CTestFindItem('Short sword 1', "autogen_steel_dmg:5,autogen_steel_base:1,", 0, 51))
+			return W3CTestGhostFail("no 'Short sword 1' with autogen_steel_base 1, autogen_steel_dmg 5 at 50 %");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 10.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS item_receive");
 	return true;
 }
 
