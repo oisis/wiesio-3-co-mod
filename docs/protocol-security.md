@@ -462,7 +462,7 @@ and named as sent (an unknown name gives an invalid id, not an empty list), stri
 sent ones (linear in their count), sets the durability, and answers GOT. An item that joined a stack the player already
 had is never rebuilt; with PARTs it is refused (`merged`). It answers BACK, and keeps nothing, when any of that fails
 (`parts`, `stack`, `singleton`, `unknown` for a DLC it lacks, `merged`, `rebuild`). If GOT cannot be queued it removes
-exactly the quantity it added and retries. So a modified giver changes nothing the receiver already owns.
+exactly the quantity it added and tries again 1 s later; while the giver has no stream (it left) nothing is added. So a modified giver changes nothing the receiver already owns.
 
 The giver sends no attribute values. Per-instance values (damage, armour, enhancement strengths) roll inside each
 ability's range in the receiver's game, at the level the crafted abilities give, never the receiver's level

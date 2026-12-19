@@ -262,6 +262,10 @@ var w3cItemInCounts : array<int>;
 @addField(CR4Game)
 var w3cItemInN : array<int>;
 
+// After a GOT or BACK that could not be queued on a live stream (a full window): no add before this engine time.
+@addField(CR4Game)
+var w3cItemRetryAt : float;
+
 @addMethod(CR4Game)
 function W3CItemGift() : W3CGift
 {
@@ -512,6 +516,8 @@ function W3CItemTick(now : float) : void
 		n = g.inName[i];
 		if (g.DropChanged(i) || g.WaitBackup(i, now))
 			continue;
+		if (W3C_EventKey(from) != g.inKey[i] || now < w3cItemRetryAt)
+			continue;  // the giver left (no stream: held until its slot has a new one) or a full window: nothing added
 		why = "";
 		if (g.inB[i] >= 256)
 			why = "parts";
@@ -530,7 +536,7 @@ function W3CItemTick(now : float) : void
 		{
 			k = W3CItemSend(from, g.inKey[i], 3, id, qty, '');  // BACK, only on the gift's own stream
 			if (k == 0)
-				g.DropChanged(i);
+				w3cItemRetryAt = now + 1.0;
 			else
 			{
 				LogChannel('W3C', "W3C item back " + IntToString(id) + " from " + IntToString(from) + " '" + NameToString(n)
@@ -543,8 +549,8 @@ function W3CItemTick(now : float) : void
 			k = W3CItemSend(from, g.inKey[i], 2, id, qty, '');  // GOT
 			if (k == 0)
 			{
-				W3CItemTakeBack(ids, qty);  // no GOT, no item: again next frame, or dropped with its stream
-				g.DropChanged(i);
+				W3CItemTakeBack(ids, qty);  // no GOT, no item: again in 1 s, or dropped with its stream
+				w3cItemRetryAt = now + 1.0;
 			}
 			else
 			{
