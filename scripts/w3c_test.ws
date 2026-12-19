@@ -5485,6 +5485,10 @@ var w3cFindTestId : int;
 @addField(CR4Game)
 var w3cFindTestMark : float;
 
+// party_panel: seconds after the queued notice before which the panel must not come back
+@addField(CR4Game)
+var w3cFindTestDue : float;
+
 // Called by the world map for each partner pin it adds (w3c_find.ws).
 @addMethod(CR4Game)
 function W3CTestMapPin(id : int, pos : Vector) : void
@@ -5563,19 +5567,22 @@ function W3CTestFind(scenario : name) : bool
 		}
 		else if (w3cTravelPhase == 3 && waited > 20.0)
 			return thePlayer.W3CTestGhostFail("no panel within 20 s");
-		else if (w3cTravelPhase == 4 && w3cFindPanelAt > w3cFindTestMark)  // the next refresh
+		else if (w3cTravelPhase == 4 && w3cFindPanelAt > w3cFindTestMark && GetEngineTimeAsSeconds() - w3cFindPanelAt >= 3.0)
 		{
-			GetGuiManager().ShowNotification("Co-op: test notice");
+			// 3 s into a refresh: a broken wait shows up as the panel's own next refresh, 2 s after the notice
+			GetGuiManager().ShowNotification("Co-op: test notice", 0, true);  // queued: shown after the panel
 			w3cFindTestMark = GetEngineTimeAsSeconds();
-			W3CTestTravelPhase(5, "other notice, refresh " + FloatToStringPrec(w3cFindPanelAt - w3cFindTestMark, 1) + " s before it");
+			w3cFindTestDue = w3cFindPanelAt + W3CFindPanelPeriod() + 1.5 + W3CFindPanelPause() - w3cFindTestMark;
+			W3CTestTravelPhase(5, "queued notice 3 s after a refresh, panel due in " + FloatToStringPrec(w3cFindTestDue, 1) + " s");
 		}
 		else if (w3cTravelPhase == 5 && w3cFindPanelAt > w3cFindTestMark)
 		{
 			d = w3cFindPanelAt - w3cFindTestMark;
-			if (d < W3CFindPanelPause() - 0.01)
-				return thePlayer.W3CTestGhostFail("the panel came back " + FloatToStringPrec(d, 1) + " s after another notice");
+			if (d < w3cFindTestDue - 0.01)
+				return thePlayer.W3CTestGhostFail("the panel came back " + FloatToStringPrec(d, 1) + " s after a queued notice, due "
+					+ FloatToStringPrec(w3cFindTestDue, 1) + " s");
 			w.SetVarValue('W3Coop', 'PartyPanel', "false");
-			W3CTestTravelPhase(6, "panel back " + FloatToStringPrec(d, 1) + " s after the other notice, panel off");
+			W3CTestTravelPhase(6, "panel back " + FloatToStringPrec(d, 1) + " s after the queued notice, panel off");
 		}
 		else if (w3cTravelPhase == 6 && waited >= 2.0)
 		{

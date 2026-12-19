@@ -494,8 +494,8 @@ player about 53 kbps download. Every player and the relay need the same version 
   the area they are in.
 - **Party panel** on the Co-op page (off by default) shows a notice with one line per player, refreshed every 5 s:
   their health, the distance to them (or their area), and how long ago their last update came (more than a second or
-  two: a bad connection). The first line has your own round trip to the relay. The panel waits 5 s after any other
-  notice, so it never covers one.
+  two: a bad connection). The first line has your own round trip to the relay. The panel waits until other notices,
+  queued ones too, have had 5 s each on screen, so it never covers one.
 - Travel to a player: pick them in **Travel to** and turn on **Travel** (it turns itself off again), then leave the
   menu. In the same world you are moved next to them behind a short fade (a loading screen when they are over 100 m
   away); in another world (White Orchard, Velen and

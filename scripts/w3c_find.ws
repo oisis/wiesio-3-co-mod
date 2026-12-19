@@ -15,7 +15,8 @@ function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 		return;
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 	{
-		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), W3CAreaCode(m_shownArea)))
+		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), W3CAreaCode(m_shownArea))
+			&& W3CFindPosOk(W3CFindPeerPos(id)))
 			W3CFindMapPin(flashArray, id);
 	}
 }
@@ -26,7 +27,7 @@ function W3CFindMapPin(out flashArray : CScriptedFlashArray, id : int) : void
 	var o : CScriptedFlashObject;
 	var pos : Vector;
 
-	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+	pos = W3CFindPeerPos(id);
 	o = GetMenuFlashValueStorage().CreateTempFlashObject("red.game.witcher3.data.StaticMapPinData");
 	o.SetMemberFlashUInt("id", NameToFlashUInt(W3CPuppetTag(id)));
 	o.SetMemberFlashUInt("areaId", NameToFlashUInt(m_shownArea));
@@ -48,12 +49,27 @@ function W3CFindMapPin(out flashArray : CScriptedFlashArray, id : int) : void
 	theGame.W3CTestMapPin(id, pos);
 }
 
+function W3CFindPeerPos(id : int) : Vector
+{
+	return Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+}
+
+// A peer's position inside any world (finite but huge floats pass the protocol check). Also false for NaN.
+function W3CFindPosOk(pos : Vector) : bool
+{
+	return AbsF(pos.X) < 20000.0 && AbsF(pos.Y) < 20000.0 && AbsF(pos.Z) < 5000.0;
+}
+
 // ---- party panel ----
 
-// Engine time of the last notice that was not the panel's: the panel waits W3CFindPanelPause() after it, so it never
-// replaces a duel, voice or world notice.
+// Engine time of the last notice that was not the panel's (PartyPanel off hides the panel only if none came after it).
 @addField(CR4Game)
 var w3cFindOtherNoticeAt : float;
+
+// Engine time until which the other notices, queued ones in turn, may still be on screen: the panel waits for it, so
+// it never replaces a duel, voice, quest or world notice. Each counts at least W3CFindPanelPause().
+@addField(CR4Game)
+var w3cFindNoticeBusyUntil : float;
 
 @addField(CR4Game)
 var w3cFindPanelCalling : bool;
@@ -66,15 +82,22 @@ var w3cFindPanelAt : float;
 @wrapMethod(CR4GuiManager)
 function ShowNotification(messageText : string, optional duration : float, optional queue : bool) : void
 {
-	theGame.W3CFindNoticeShown();
+	theGame.W3CFindNoticeShown(duration, queue);
 	wrappedMethod(messageText, duration, queue);
 }
 
 @addMethod(CR4Game)
-function W3CFindNoticeShown() : void
+function W3CFindNoticeShown(duration : float, queue : bool) : void
 {
-	if (!w3cFindPanelCalling)
-		w3cFindOtherNoticeAt = GetEngineTimeAsSeconds();
+	var start : float;
+
+	if (w3cFindPanelCalling)
+		return;
+	w3cFindOtherNoticeAt = GetEngineTimeAsSeconds();
+	start = w3cFindOtherNoticeAt;
+	if (queue)  // shown after the notices before it, the panel's included
+		start = MaxF(start, MaxF(w3cFindNoticeBusyUntil, w3cFindPanelAt + W3CFindPanelPeriod() + 1.5));
+	w3cFindNoticeBusyUntil = MaxF(w3cFindNoticeBusyUntil, start + MaxF(W3CFindPanelPause(), duration / 1000.0));
 }
 
 function W3CFindPanelPeriod() : float
@@ -106,9 +129,9 @@ function W3CFindPanelText() : string
 		hp = (int)W3C_Peer(id, 9);
 		if (hp >= 0)
 			line += "  " + IntToString(hp) + "%";
-		if (area != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), area))
+		pos = W3CFindPeerPos(id);
+		if (area != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), area) && W3CFindPosOk(pos))
 		{
-			pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 			line += "  " + IntToString(RoundF(VecDistance(thePlayer.GetWorldPosition(), pos))) + " m";
 		}
 		else if (W3CAreaDisplayName((int)W3C_Peer(id, 5)) != "")
@@ -141,7 +164,7 @@ function W3CFindPanelTick(w : CInGameConfigWrapper) : void
 		w3cFindPanelAt = 0;
 		return;
 	}
-	if (now - w3cFindOtherNoticeAt < W3CFindPanelPause() || (w3cFindPanelAt > 0 && now - w3cFindPanelAt < W3CFindPanelPeriod()))
+	if (now < w3cFindNoticeBusyUntil || (w3cFindPanelAt > 0 && now - w3cFindPanelAt < W3CFindPanelPeriod()))
 		return;
 	w3cFindPanelCalling = true;
 	GetGuiManager().ShowNotification(W3CFindPanelText(), (W3CFindPanelPeriod() + 1.5) * 1000.0);
@@ -217,7 +240,7 @@ function W3CFindTravelBlocked(sameWorld : bool, code : int, pos : Vector) : stri
 {
 	if (w3cFindTravel != 0)
 		return "already travelling";
-	if (!(AbsF(pos.X) < 20000.0 && AbsF(pos.Y) < 20000.0 && AbsF(pos.Z) < 5000.0))  // also false for NaN
+	if (!W3CFindPosOk(pos))
 		return "no valid position";
 	if (!sameWorld && (W3CFindWorldPath(code) == "" || !GetCommonMapManager().IsWorldAvailable(W3CAreaName(code))))
 		return "their area is not open to travel";
@@ -254,7 +277,7 @@ function W3CFindTravelStart(id : int) : void
 		return;
 	}
 	code = (int)W3C_Peer(id, 5);
-	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
+	pos = W3CFindPeerPos(id);
 	own = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
 	path = W3CFindWorldPath(code);
 	reason = W3CFindTravelBlocked(W3CFindSameWorld(code, own), code, pos);
