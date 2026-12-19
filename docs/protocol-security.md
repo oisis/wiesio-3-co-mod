@@ -37,7 +37,7 @@ its remedy where there is one:
 | Listing impersonation | The relay does not bind the code in an OPEN to the opener's session (it links no crypto), and a tag is 16 bits of the code, which an opener chooses freely. A member can list a code whose tag and area copy a real open world, with its own session's player count; a joiner cannot tell the two entries apart and lands in the impostor's world. A stranger who joined an open world can also send its own code from there, and the session's entry shows whichever opener comes first in the relay's table; and anyone who knows a closed session's code (a former member) can join it and list it. A relay-side check (the routing id derived from the code equals the opener's session) would stop the last two, not a chosen tag; the relay links no crypto, so it is not made. Remedy: join only worlds you were told about; the README warns. Section 4a. |
 | Voice metadata and reach (protocol 29, M9) | The relay and an on-path observer learn who talks, when and for how long (sizes are constant, the content is sealed). Every member receives all voice of the session: distance is only a playback gain on the receiver, not a filter on the sender or the relay. A code holder can inject VOICE under another member's id, as with a STATE (members are not authenticated to each other, existing accepted limit). A stranger who joins an open world (4a) hears every member's voice from then on; open mic shows its notice again at every session change. A mute holds a player id, not a person: a muted member who leaves and joins again (a new membership in the slot) is no longer muted. |
 | Shared quest experience (protocol 30, M11) | The world authority can claim any reward name the member's game knows, at any time, so a modded authority can give members experience for quests they never did with it. Each member's own game takes the amount from its own reward definitions, gives only experience (no gold, items or achievements), at most once per reward name per save, only near the authority after 60 s together in the last 10 minutes, and stops at two levels above the level of its first join in the game run. A member can turn it off (SharedXP). The saves are copied before the first grant. A reward is sent once: a member whose stream is full (32 events unacknowledged) misses it. Section 4c. |
-| Giving items (protocol 31, M12) | What arrives is the giver's word, as with gold: a modified client can give a willing or unwilling partner any item its game knows, with any crafted abilities from the game's own list (up to 16 names, 255 of each) and any durability. Each receiver's own game builds the item from its own definitions and rolls the values inside each ability's range. A gift and its BACK refund can both happen when a stream changes between the receiver's add and the giver's answer (the gold window: a copy, never a loss). Every pass between players, and every refund, rolls the values again inside the same ranges. Section 4d. |
+| Giving items (protocol 31, M12) | What arrives is the giver's word, as with gold: a modified client can give a willing or unwilling partner any item its game knows, with any crafted abilities from the game's own list (up to 16 names, 255 in all) and any durability, one gift after another (there is no rate limit and receiving cannot be turned off, as with gold). Each receiver's own game builds the item from its own definitions and rolls the values inside each ability's range. A gift and its refund (30 s without the receiver, or a changed stream key) can both happen when a stream changes between the receiver's add and the GOT reaching the giver (the gold window: a copy). Every pass between players, and every refund, rolls the values again inside the same ranges. Section 4d. |
 | Opus decoder input (protocol 29, M9) | Only VOICE bodies that passed the MAC reach `opus_decode`, so only code holders can feed it, with at most 160 bytes per frame. libopus is built with `ENABLE_HARDENING` (the upstream default): an internal decoder assert aborts witcher3.exe instead of corrupting memory, so a decoder bug reachable from a malicious member would end every listener's game. Owner decision 2026-12-18, ACCEPTED: an abort over silent corruption. The decode call is fuzzed in `client/voice_test.c` (random, bit-flipped, every TOC byte, truncated packets). |
 
 ## 2. Key source
@@ -452,13 +452,17 @@ ability name and its count 1..255, its index 1..16), GIVE (the item name, durabi
 starting with a space; GOT and BACK carry none. The giver sends its PARTs, then GIVE, on one stream, and takes the item
 only when all of them are queued; it runs the gold handshake (`scripts/w3c_gift.ws`): one pending gift, the no-save lock
 `w3c_item`, a refund on a changed stream key or 30 s without the receiver, and on BACK. A refund rebuilds the item by
-the same path the receiver uses, so it rolls again too.
+the same path the receiver uses, so it rolls again too; a refund whose rebuild does not match keeps the item as it came
+out (`refund incomplete`), so the giver never loses it.
 
 The receiver accepts a GIVE only with exactly the PARTs it announced (since index 1, in order, same id), waits for the
-save backup, adds the item by name (`AddAnItem`), checks the id is valid and named as sent (an unknown name gives an
-invalid id, not an empty list), strips and adds crafted abilities until they are the sent ones, sets the durability, and
-answers GOT. It answers BACK, and keeps nothing, when the name is unknown to its game (a DLC it lacks), a PART is
-missing, or the rebuild does not match. If GOT cannot be queued it removes the item again and retries.
+save backup, checks the PARTs as the giver does (at most 16 names, 255 abilities in all, none with a quantity above 1),
+refuses a singleton (`AddAnItem` would hand back the copy it already has), adds the item by name, checks the id is valid
+and named as sent (an unknown name gives an invalid id, not an empty list), strips and adds crafted abilities to the
+sent ones (linear in their count), sets the durability, and answers GOT. An item that joined a stack the player already
+had is never rebuilt; with PARTs it is refused (`merged`). It answers BACK, and keeps nothing, when any of that fails
+(`parts`, `stack`, `singleton`, `unknown` for a DLC it lacks, `merged`, `rebuild`). If GOT cannot be queued it removes
+exactly the quantity it added and retries. So a modified giver changes nothing the receiver already owns.
 
 The giver sends no attribute values. Per-instance values (damage, armour, enhancement strengths) roll inside each
 ability's range in the receiver's game, at the level the crafted abilities give, never the receiver's level
@@ -466,8 +470,9 @@ ability's range in the receiver's game, at the level the crafted abilities give,
 range each time; that is accepted for co-op. The giver refuses quest and NoDrop items, alchemy items, singletons, Gwent
 cards, hidden items, what is equipped, upgraded, enchanted or dyed (none of that is carried), names the wire cannot
 carry, and rolled items in a stack. A modified client skips those checks on its own side only: it can still only give.
-There is no consent, as with gold; one pending gift per sender bounds it. The relay forwards sealed EVENTs it cannot
-open.
+There is no consent and no rate limit, as with gold: one pending gift per sender means one at a time, and the next
+GIVE comes once the last is answered, so a modified member can fill a partner's inventory (and saves) with what its
+game knows. Remedy: New session. The relay forwards sealed EVENTs it cannot open.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

@@ -292,13 +292,14 @@ case $SCENARIO in
         --gold-at 20 2 99 10 --gold-at 30 1 8 50 --seconds 86400) ;;
     # M12 giving items (scripts/w3c_test.ws has each timeline): item_give, we give (through the inventory menu's drop, then
     # directly) and the orbiter answers GOT id 1 at 25 s, BACK id 2 at 35 s and leaves at 50 s; item_receive, the orbiter gives
-    # (PARTs and GIVE id 7 at 15 s, a stray GOT at 20 s, an unknown name at 25 s, missing PARTs at 30 s, a stack at 35 s)
+    # (PARTs and GIVE id 7 at 15 s, a stray GOT at 20 s, an unknown name at 25 s, missing PARTs at 30 s, a stack at 35 s, a
+    # crafted ability for one more of that stack at 40 s)
     item_give) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --item-at 25 2 1 1 -
         --item-at 35 3 2 3 - --leave-at 50 --seconds 86400) ;;
     item_receive) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --item-at 15 260 7 1 autogen_steel_base
         --item-at 15 1284 7 2 autogen_steel_dmg --item-at 15 144129 7 1 "Short sword 1" --item-at 20 2 99 1 -
         --item-at 25 1 8 1 w3c_no_such_item --item-at 30 131073 9 1 "Short sword 1" --item-at 35 1 10 5 "Dwarven spirit"
-        --seconds 86400) ;;
+        --item-at 40 260 11 1 autogen_steel_base --item-at 40 65537 11 1 "Dwarven spirit" --seconds 86400) ;;
     # M11 shared quest experience (scripts/w3c_test.ws has each timeline): xp_host, our own reward goes to the orbiter by
     # name; xp_member, the orbiter leads and sends rewards (too soon, unknown, granted, again, with SharedXP off)
     xp_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
@@ -1063,8 +1064,8 @@ check_item() {
         [[ $events == '1:1:Short sword 1;2:3:Dwarven spirit;3:1:Short sword 1;' ]] || { echo "the orbiter did not get exactly GIVE 1, 2 and 3 once each, got $events"; return 1; } ;;
     item_receive)
         events=$(duel_events "$RESULTS/fakeclient.log" 1 9)
-        [[ $lines == "W3C item got 7 from 2 'Short sword 1' x1 parts 2;W3C item stray got 99 from 2;W3C item back 8 from 2 'w3c_no_such_item' unknown;W3C item back 9 from 2 'Short sword 1' parts;W3C item got 10 from 2 'Dwarven spirit' x5 parts 0;" ]] || { echo "the item lines are not got 7, stray got 99, back 8 unknown, back 9 parts, got 10: $lines"; return 1; }
-        [[ $events == '2:7:1;3:8:1;3:9:1;2:10:5;' ]] || { echo "the orbiter did not get exactly GOT 7, BACK 8, BACK 9, GOT 10 once each, got $events"; return 1; } ;;
+        [[ $lines == "W3C item got 7 from 2 'Short sword 1' x1 parts 2;W3C item stray got 99 from 2;W3C item back 8 from 2 'w3c_no_such_item' unknown;W3C item back 9 from 2 'Short sword 1' parts;W3C item got 10 from 2 'Dwarven spirit' x5 parts 0;W3C item back 11 from 2 'Dwarven spirit' merged;" ]] || { echo "the item lines are not got 7, stray got 99, back 8 unknown, back 9 parts, got 10, back 11 merged: $lines"; return 1; }
+        [[ $events == '2:7:1;3:8:1;3:9:1;2:10:5;3:11:1;' ]] || { echo "the orbiter did not get exactly GOT 7, BACK 8, BACK 9, GOT 10, BACK 11 once each, got $events"; return 1; } ;;
     esac
 }
 # xp_*: the plugin backed up the saves, then the exact xp lines in scriptslog.txt; xp_host: the orbiter got our REWARD once.

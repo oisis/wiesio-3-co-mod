@@ -5719,7 +5719,8 @@ function W3CTestItemGive() : bool
 // item_receive: we are player 1, the orbiter (player 2, --event-loss 30) sends (its clock): 15 two PARTs and GIVE id 7
 // ('Short sword 1', autogen_steel_base 1 and autogen_steel_dmg 5, 50 %), 20 a GOT id 99 (stray), 25 GIVE id 8 of an
 // unknown name (BACK unknown), 30 GIVE id 9 that announces 2 PARTs it never sent (BACK parts), 35 GIVE id 10 of 5
-// 'Dwarven spirit'. We get one new sword, rebuilt to those abilities at 50 %, and 5 spirits, nothing else, for 10 s more.
+// 'Dwarven spirit', 40 a PART and GIVE id 11 of one more spirit (it joins the stack: BACK merged). We get one new sword,
+// rebuilt to those abilities at 50 %, and 5 spirits, nothing else, for 20 s more.
 // The harness reads the item lines and the GOTs and BACKs the orbiter received.
 @addMethod(CR4Player)
 function W3CTestItemReceive() : bool
@@ -5752,7 +5753,7 @@ function W3CTestItemReceive() : bool
 		w3cTestTime = 0.0;
 		return false;
 	}
-	if (w3cTestTime < 10.0)
+	if (w3cTestTime < 20.0)
 		return false;
 	LogChannel('W3C', "W3C-TEST PASS item_receive");
 	return true;

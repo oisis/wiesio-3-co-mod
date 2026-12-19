@@ -23,6 +23,13 @@ function W3CItemParts() : int
 	return 16;  // W3C_ITEM_PARTS
 }
 
+// At most this many crafted abilities in all: it bounds the receiver's rebuild (an Autogen item's level comes from its
+// autogen_*_dmg count, api section 8.4).
+function W3CItemPartsSum() : int
+{
+	return 255;
+}
+
 // 1..40 of [A-Za-z0-9_ ], not starting with a space: what an ITEM name may be on the wire.
 function W3CItemNameFits(text : string) : bool
 {
@@ -66,26 +73,35 @@ function W3CItemCrafted(inv : CInventoryComponent, id : SItemUniqueId, out names
 	}
 }
 
-// How many of `n` the item's crafted abilities have.
-function W3CItemCraftedCount(inv : CInventoryComponent, id : SItemUniqueId, n : name) : int
+// Whether a crafted-ability multiset can travel with qty of an item, both ends: "" or "parts" (more than W3CItemParts
+// names, a count outside 1..255, a sum over W3CItemPartsSum, a name the wire cannot carry) or "stack" (rolled items one
+// at a time). The sum bounds the receiver's work (one AddItemCraftedAbility each).
+function W3CItemPartsFit(qty : int, names : array<name>, counts : array<int>) : string
 {
-	var names : array<name>;
-	var counts : array<int>;
-	var k : int;
+	var i, sum : int;
 
-	W3CItemCrafted(inv, id, names, counts);
-	k = names.FindFirst(n);
-	if (k < 0)
-		return 0;
-	return counts[k];
+	if (names.Size() > W3CItemParts())
+		return "parts";
+	for (i = 0; i < names.Size(); i += 1)
+	{
+		sum += counts[i];
+		if (counts[i] < 1 || counts[i] > 255 || !W3CItemNameFits(NameToString(names[i])))
+			return "parts";
+	}
+	if (sum > W3CItemPartsSum())
+		return "parts";
+	if (names.Size() > 0 && qty > 1)
+		return "stack";
+	return "";
 }
 
-// Makes the item's crafted abilities exactly names/counts (strip what is over, add what is missing): true when they match.
+// Makes the item's crafted abilities exactly names/counts (strip what is over, add what is missing; each step counted
+// once, so the work is linear in the counts): true when they match.
 function W3CItemRebuild(inv : CInventoryComponent, id : SItemUniqueId, names : array<name>, counts : array<int>) : bool
 {
-	var own : array<name>;
-	var ownCounts : array<int>;
-	var i, k, want, before : int;
+	var own, after : array<name>;
+	var ownCounts, afterCounts : array<int>;
+	var i, j, k, want : int;
 
 	W3CItemCrafted(inv, id, own, ownCounts);
 	for (i = 0; i < own.Size(); i += 1)
@@ -94,30 +110,25 @@ function W3CItemRebuild(inv : CInventoryComponent, id : SItemUniqueId, names : a
 		want = 0;
 		if (k >= 0)
 			want = counts[k];
-		while (W3CItemCraftedCount(inv, id, own[i]) > want)
-		{
-			before = W3CItemCraftedCount(inv, id, own[i]);
+		for (j = want; j < ownCounts[i]; j += 1)
 			inv.RemoveItemCraftedAbility(id, own[i]);
-			if (W3CItemCraftedCount(inv, id, own[i]) == before)
-				break;
-		}
 	}
 	for (i = 0; i < names.Size(); i += 1)
 	{
-		while (W3CItemCraftedCount(inv, id, names[i]) < counts[i])
-		{
-			before = W3CItemCraftedCount(inv, id, names[i]);
+		k = own.FindFirst(names[i]);
+		j = 0;
+		if (k >= 0)
+			j = Min(ownCounts[k], counts[i]);
+		for (; j < counts[i]; j += 1)
 			inv.AddItemCraftedAbility(id, names[i], true);
-			if (W3CItemCraftedCount(inv, id, names[i]) == before)
-				break;
-		}
 	}
-	W3CItemCrafted(inv, id, own, ownCounts);
-	if (own.Size() != names.Size())
+	W3CItemCrafted(inv, id, after, afterCounts);
+	if (after.Size() != names.Size())
 		return false;
 	for (i = 0; i < names.Size(); i += 1)
 	{
-		if (W3CItemCraftedCount(inv, id, names[i]) != counts[i])
+		k = after.FindFirst(names[i]);
+		if (k < 0 || afterCounts[k] != counts[i])
 			return false;
 	}
 	return true;
@@ -132,45 +143,68 @@ function W3CItemDurability(inv : CInventoryComponent, id : SItemUniqueId) : int
 }
 
 // Adds an item to the player and rebuilds it (the receiver's add and the giver's refund, one path): "" when it is in,
-// else why not ("unknown": the game does not know the name; "rebuild": the crafted abilities did not match), and then
-// nothing stays added. ids: what was added.
-function W3CItemAdd(n : name, qty : int, dur : int, names : array<name>, counts : array<int>, out ids : array<SItemUniqueId>) : string
+// else why not: "parts"/"stack" (W3CItemPartsFit), "singleton" (AddAnItem gives the copy the player has), "unknown" (the
+// game does not know the name), "merged" (crafted abilities for an item that joined one the player had), "rebuild" (the
+// crafted abilities did not match). Then nothing stays added, unless keep (the refund of our own item: it stays as it
+// came out). An id the player had before (a stack it joined) is never rebuilt. ids: what was added.
+function W3CItemAdd(n : name, qty : int, dur : int, names : array<name>, counts : array<int>, keep : bool,
+	out ids : array<SItemUniqueId>) : string
 {
 	var inv : CInventoryComponent;
-	var i : int;
+	var had : array<SItemUniqueId>;
+	var i, j : int;
+	var old : bool;
 	var why : string;
 
 	inv = thePlayer.inv;
+	ids.Clear();
+	why = W3CItemPartsFit(qty, names, counts);
+	if (why == "" && theGame.GetDefinitionsManager().IsItemSingletonItem(n))
+		why = "singleton";
+	if (why != "")
+		return why;
+	had = inv.GetItemsIds(n);
 	ids = inv.AddAnItem(n, qty);
 	if (ids.Size() == 0 || !inv.IsIdValid(ids[0]) || inv.GetItemName(ids[0]) != n)
 		why = "unknown";  // AddAnItem of an unknown name gives one id that is not valid (api section 8.4)
 	for (i = 0; why == "" && i < ids.Size(); i += 1)
 	{
-		if (!inv.IsIdValid(ids[i]) || !W3CItemRebuild(inv, ids[i], names, counts))
+		old = false;
+		for (j = 0; j < had.Size(); j += 1)
+			old = old || had[j] == ids[i];
+		if (!inv.IsIdValid(ids[i]))
 			why = "rebuild";
-		else if (dur > 0 && inv.HasItemDurability(ids[i]))
-			inv.SetItemDurabilityScript(ids[i], inv.GetItemMaxDurability(ids[i]) * (float)(dur - 1) / 100.0);
+		else if (old)
+		{
+			if (names.Size() > 0)
+				why = "merged";
+		}
+		else
+		{
+			if (!W3CItemRebuild(inv, ids[i], names, counts))
+				why = "rebuild";
+			if (dur > 0 && inv.HasItemDurability(ids[i]))
+				inv.SetItemDurabilityScript(ids[i], inv.GetItemMaxDurability(ids[i]) * (float)(dur - 1) / 100.0);
+		}
 	}
-	if (why != "")
+	if (why != "" && !keep)
 		W3CItemTakeBack(ids, qty);
 	return why;
 }
 
-// Removes what W3CItemAdd added: a stack by its quantity, separate items one by one.
+// Removes qty of what W3CItemAdd added: from each id at most what it holds, so separate items, one stack, a stack the
+// add joined and several stacks all lose exactly qty.
 function W3CItemTakeBack(ids : array<SItemUniqueId>, qty : int) : void
 {
-	var i : int;
+	var i, q : int;
 
-	if (ids.Size() == 1)
+	for (i = 0; qty > 0 && i < ids.Size(); i += 1)
 	{
-		if (thePlayer.inv.IsIdValid(ids[0]))
-			thePlayer.inv.RemoveItem(ids[0], qty);
-		return;
-	}
-	for (i = 0; i < ids.Size(); i += 1)
-	{
-		if (thePlayer.inv.IsIdValid(ids[i]))
-			thePlayer.inv.RemoveItem(ids[i], 1);
+		if (!thePlayer.inv.IsIdValid(ids[i]))
+			continue;
+		q = Min(thePlayer.inv.GetItemQuantity(ids[i]), qty);
+		thePlayer.inv.RemoveItem(ids[i], q);
+		qty -= q;
 	}
 }
 
@@ -252,7 +286,6 @@ function W3CItemGift() : W3CGift
 function W3CItemRefusal(item : SItemUniqueId, quantity : int, names : array<name>, counts : array<int>) : string
 {
 	var inv : CInventoryComponent;
-	var i : int;
 
 	inv = thePlayer.inv;
 	if (!inv.IsIdValid(item) || quantity < 1 || quantity > W3CItemMax() || quantity > inv.GetItemQuantity(item))
@@ -277,16 +310,7 @@ function W3CItemRefusal(item : SItemUniqueId, quantity : int, names : array<name
 		return "dyed";
 	if (!W3CItemNameFits(NameToString(inv.GetItemName(item))))
 		return "name";
-	if (names.Size() > W3CItemParts())
-		return "parts";
-	for (i = 0; i < names.Size(); i += 1)
-	{
-		if (counts[i] > 255 || !W3CItemNameFits(NameToString(names[i])))
-			return "parts";
-	}
-	if (names.Size() > 0 && quantity > 1)
-		return "stack";
-	return "";
+	return W3CItemPartsFit(quantity, names, counts);
 }
 
 // The text of a refusal for the notice.
@@ -388,11 +412,11 @@ function W3CItemRefund(why : string) : void
 	var failed : string;
 
 	g = W3CItemGift();
-	failed = W3CItemAdd(w3cItemName, w3cItemQty, w3cItemDur, w3cItemPartNames, w3cItemPartCounts, ids);
+	failed = W3CItemAdd(w3cItemName, w3cItemQty, w3cItemDur, w3cItemPartNames, w3cItemPartCounts, true, ids);
 	W3CDuelNotice("Item for player " + IntToString(g.to) + " came back");
 	LogChannel('W3C', "W3C item give " + IntToString(g.id) + " to " + IntToString(g.to) + " refunded " + why);
 	if (failed != "")
-		LogChannel('W3C', "W3C item give " + IntToString(g.id) + " refund failed " + failed);
+		LogChannel('W3C', "W3C item give " + IntToString(g.id) + " refund incomplete " + failed);  // kept as it came out
 	g.End();
 }
 
@@ -500,7 +524,7 @@ function W3CItemTick(now : float) : void
 				names.PushBack(w3cItemInNames[from * 16 + j]);
 				counts.PushBack(w3cItemInCounts[from * 16 + j]);
 			}
-			why = W3CItemAdd(n, qty, g.inB[i] % 256, names, counts, ids);
+			why = W3CItemAdd(n, qty, g.inB[i] % 256, names, counts, false, ids);
 		}
 		if (why != "")
 		{
