@@ -5596,10 +5596,10 @@ function W3CTestFind(scenario : name) : bool
 			w.SetVarValue('W3Coop', 'Travel', "true");
 			W3CTestTravelPhase(3, "travel to ourselves");
 		}
-		else if (w3cTravelPhase == 3 && waited >= 3.0)
-		{
-			if (w3cFindTravel != 0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) > 1.0)
-				return thePlayer.W3CTestGhostFail("travel to ourselves was not refused");
+		else if (w3cTravelPhase == 3 && waited >= 3.0 && (w3cFindTravel != 0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) > 1.0))
+			return thePlayer.W3CTestGhostFail("travel to ourselves was not refused");
+		else if (w3cTravelPhase == 3 && waited >= 3.0 && VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)) > 100.0)
+		{  // the orbiter moved to its far spot (--away-at): a travel with a loading screen
 			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId - 1));
 			w.SetVarValue('W3Coop', 'Travel', "true");
 			W3CTestTravelPhase(4, "travel to player " + IntToString(w3cFindTestId) + " at "
@@ -5614,8 +5614,10 @@ function W3CTestFind(scenario : name) : bool
 			LogChannel('W3C', "W3C-TEST PASS travel_peer: " + FloatToStringPrec(d, 1) + " m from the peer");
 			return true;
 		}
-		else if (w3cTravelPhase == 4 && waited > 20.0)
-			return thePlayer.W3CTestGhostFail("travel not finished within 20 s");
+		else if (w3cTravelPhase == 3 && waited > 60.0)
+			return thePlayer.W3CTestGhostFail("the peer never went over 100 m away");
+		else if (w3cTravelPhase == 4 && waited > 40.0)
+			return thePlayer.W3CTestGhostFail("travel not finished within 40 s");
 	}
 	else if (scenario == 'travel_world')
 	{

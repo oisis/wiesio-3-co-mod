@@ -405,7 +405,8 @@ partner's last authenticated STATE: its position and area code, both untrusted. 
 open-world areas (`W3CFindWorldPath`, `scripts/w3c_find.ws`) whose world path comes from the game's own table, never
 from peer data; the position must be finite and within ±20 km (±5 km in height); and the player lands only on a spot
 the game's navigation finds within 5 m of it; otherwise they are put back where they came from, or after a world change
-stay where the game's own load placed them. A member can lure a player who
+stay where the game's own load placed them. A save loaded meanwhile cancels the travel (the travel remembers the
+player it moves). A member can lure a player who
 chooses to travel to them only to a reachable spot of an open world, which they could walk to anyway.
 
 ## 5. The frozen JOIN frame and the cookie handshake

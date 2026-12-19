@@ -15,7 +15,7 @@ function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 		return;
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 	{
-		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CAreaName((int)W3C_Peer(id, 5)) == m_shownArea)
+		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), W3CAreaCode(m_shownArea)))
 			W3CFindMapPin(flashArray, id);
 	}
 }
@@ -96,7 +96,10 @@ function W3CFindPanelText() : string
 	var pos : Vector;
 
 	area = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
-	text = "Co-op party, relay " + IntToString(W3C_Rtt()) + " ms";
+	if (W3C_Rtt() > 0)
+		text = "Co-op party, relay " + IntToString(W3C_Rtt()) + " ms";
+	else
+		text = "Co-op party";  // no PONG answered yet in this membership
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 	{
 		if (id == W3C_PlayerId() || W3C_PeerSeq(id) == 0)
@@ -173,6 +176,12 @@ function W3CFindWorldPath(code : int) : string
 	}
 }
 
+// 1 if two STATE area codes are one world (Velen and Novigrad are codes 3 and 4, Toussaint 10 and 11).
+function W3CFindSameWorld(a : int, b : int) : bool
+{
+	return a == b || (W3CFindWorldPath(a) != "" && W3CFindWorldPath(a) == W3CFindWorldPath(b));
+}
+
 // Travel state (CR4Game: it outlives the player replaced by a world change). 0 = none, 1 = teleported in our world and
 // waiting to check the spot, 2 = world change scheduled.
 @addField(CR4Game)
@@ -192,6 +201,10 @@ var w3cFindTravelTo : Vector;
 
 @addField(CR4Game)
 var w3cFindTravelFrom : Vector;
+
+// The player the travel's teleport moves (states 1 and 3): a save loaded meanwhile spawns another one and voids the travel.
+@addField(CR4Game)
+var w3cFindTravelPlayer : CR4Player;
 
 // Where the world change put the player: the fallback in the new world (no second load back).
 @addField(CR4Game)
@@ -247,7 +260,7 @@ function W3CFindTravelStart(id : int) : void
 	pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 	own = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
 	path = W3CFindWorldPath(code);
-	reason = W3CFindTravelBlocked(code == own || (path != "" && path == W3CFindWorldPath(own)), code, pos);
+	reason = W3CFindTravelBlocked(W3CFindSameWorld(code, own), code, pos);
 	if (reason != "")
 	{
 		LogChannel('W3C', "W3C travel " + IntToString(id) + " refused: " + reason);
@@ -264,10 +277,13 @@ function W3CFindTravelStart(id : int) : void
 	rot.Pitch = 0;
 	rot.Roll = 0;
 	GetGuiManager().ShowNotification("Co-op: travelling to player " + IntToString(id));
-	if (code == own || (path != "" && path == W3CFindWorldPath(own)))
+	w3cFindTravelPlayer = thePlayer;
+	if (W3CFindSameWorld(code, own))
 	{
 		w3cFindTravel = 1;
 		FadeOutAsync(0.0);
+		if (VecDistance2D(thePlayer.GetWorldPosition(), pos) > 100.0)  // as vanilla local fast travel: a loading screen while the target streams in
+			SetSingleShotLoadingScreen(GetCommonMapManager().GetLocalisationNameFromAreaType(GetCommonMapManager().GetCurrentJournalAreaByPosition(pos)));
 		thePlayer.TeleportWithRotation(pos, rot);
 		LogChannel('W3C', "W3C travel " + IntToString(id) + " teleport");
 	}
@@ -297,7 +313,7 @@ function W3CFindTravelTick() : void
 	var waited : float;
 
 	waited = GetEngineTimeAsSeconds() - w3cFindTravelAt;
-	if (w3cFindTravel == 2 && W3CAreaCode(GetCommonMapManager().GetCurrentArea()) != w3cFindTravelCode)
+	if (w3cFindTravel == 2 && !W3CFindSameWorld(W3CAreaCode(GetCommonMapManager().GetCurrentArea()), w3cFindTravelCode))
 	{
 		if (waited > 300.0)  // the world change never happened
 		{
@@ -313,12 +329,23 @@ function W3CFindTravelTick() : void
 			thePlayer.GetWorldPosition(), w3cFindTravelTo), 1) + " m from the target");
 		w3cFindTravel = 3;
 		w3cFindTravelAt = GetEngineTimeAsSeconds();
+		w3cFindTravelPlayer = thePlayer;
 		w3cFindTravelArrived = thePlayer.GetWorldPosition();
 		FadeOutAsync(0.0);
 		thePlayer.TeleportWithRotation(w3cFindTravelTo, thePlayer.GetWorldRotation());
 		return;
 	}
-	if ((w3cFindTravel == 1 && waited < 1.0) || (w3cFindTravel == 3 && waited < 2.0) || w3cFindTravel == 0)
+	if (w3cFindTravel == 0)
+		return;
+	if (thePlayer != w3cFindTravelPlayer)  // a save was loaded meanwhile: the travel is void
+	{
+		LogChannel('W3C', "W3C travel " + IntToString(w3cFindTravelId) + " dropped: a save was loaded");
+		w3cFindTravel = 0;
+		w3cFindTravelResult = -1;
+		FadeInAsync(1.0);
+		return;
+	}
+	if ((w3cFindTravel == 1 && waited < 1.0) || (w3cFindTravel == 3 && waited < 2.0))
 		return;
 	rot = thePlayer.GetWorldRotation();
 	if (!GetWorld().NavigationFindSafeSpot(w3cFindTravelTo, 0.5, 5.0, spot) && waited < W3CFindTravelRetry(w3cFindTravel))

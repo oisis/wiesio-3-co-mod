@@ -271,11 +271,12 @@ case $SCENARIO in
     # the user settings; a peer hosts an open world (area 1) in another session, we Browse, pick world 0 and join it
     # M9 voice: open mic (the page, user settings kept); the orbiter sends a 440 Hz tone from 3, 20 (from 20 s) and 60 m
     # (from 40 s): the game plays it louder near, silent far (plugin log), and the orbiter records the game's VOICE
-    # M10: a partner pin on the world map; the panel with the orbiter's health; travel to it 25 m away; travel to it in
+    # M10: a partner pin on the world map; the panel with the orbiter's health; travel to it 420 m away (at the ghoul nest, same area); travel to it in
     # Velen (area 4, on the ground under the world's default spawn, which is 186 m up) from White Orchard
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
     party_panel) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --health 80 --seconds 400) ;;
-    travel_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 25 --orbit-speed 0.3 --seconds 400) ;;
+    travel_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 20 900 1
+        --away-at -29.6 417.9 14.2 --seconds 900) ;;
     travel_world) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 30 900 4
         --away-at 53.2 -6.0 11.0 --seconds 900) ;;
     voice_hear) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-to 20 20 --orbit-to 60 40 --orbit-speed 0.8 --voice 440 --seconds 400) ;;

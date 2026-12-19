@@ -185,7 +185,13 @@ Travel (VERIFIED 2026-12-19, T247/T248, scenarios `travel_peer`, `travel_world`)
   Orchard puts the player exactly at `pos` (0.0 m) when `pos` is on the ground; no save is written (user saves
   unchanged) and the plugin keeps the membership (same player id, no `rejoin:`). A `pos` in the air (z 196.85 at
   Velen's default spawn 54.85, -5.46, where the ground is at z 11) is accepted: the player falls to the ground, and
-  `NavigationFindSafeSpot` round the airborne target fails for 15 s.
+  `NavigationFindSafeSpot` round the airborne target fails for 15 s; the travel then teleports back to where the
+  world change put the player (9.8 m off, "left where the world change put us", 2026-12-19).
+- Same world, far: a teleport 436.6 m away in White Orchard with `SetSingleShotLoadingScreen(...)` first (as vanilla
+  `PerformLocalFastTravelTeleport`, `commonMapManager.ws:690`) lands, and the safe spot is found within the retry
+  window: "done at 0.2 m" (2026-12-19, `travel_peer`). Whether the loading screen shows was not captured.
+- UNKNOWN in the game: a save loaded during a travel voids it (the tick compares `thePlayer` with the player the travel
+  started with); not run.
 
 Earlier (spike S2, not reached: the run stopped at the world map). Facts from the scripts (VERIFIED in the scripts, UNKNOWN in
 the game for M10): same area `TeleportWithRotation` behind `FadeOutAsync(0)` / `FadeInAsync` like

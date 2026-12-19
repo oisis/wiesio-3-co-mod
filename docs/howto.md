@@ -497,11 +497,12 @@ player about 53 kbps download. Every player and the relay need the same version 
   two: a bad connection). The first line has your own round trip to the relay. The panel waits 5 s after any other
   notice, so it never covers one.
 - Travel to a player: pick them in **Travel to** and turn on **Travel** (it turns itself off again), then leave the
-  menu. In the same world you are moved next to them behind a short fade; in another world (White Orchard, Velen and
+  menu. In the same world you are moved next to them behind a short fade (a loading screen when they are over 100 m
+  away); in another world (White Orchard, Velen and
   Novigrad, Skellige, Kaer Morhen, Toussaint) the game loads that world. The game does not save for this travel, unlike
   fast travel. It is refused in combat, on a horse or a boat, swimming, in a scene or a duel, and where the game blocks
   fast travel; the notice says why. If there is no safe spot next to them, you are put back where you were (in your own world) or stay
-  where the loading put you (in theirs, "could not get closer").
+  where the loading put you (in theirs, "could not get closer"). Loading a save while travelling cancels the travel.
 
 ### Giving gold (in development)
 
