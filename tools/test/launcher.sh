@@ -241,6 +241,10 @@ grep -qE '^([a-z]{3,6}-){5}[a-z]{3,6}$' "$tmp/log" || fail "--random printed no 
     fail "--random did not change the session line"
 if pw_cli password --random --forget >/dev/null 2>&1; then fail "--random with --forget was accepted"; else rc=$?; fi
 [[ $rc == 2 ]] || fail "--random with --forget: exit code $rc"
+if pw_cli password my-password-here >/dev/null 2>&1 </dev/null; then fail "a password argument was accepted"; else rc=$?; fi
+[[ $rc == 2 ]] || fail "password argument: exit code $rc"
+if pw_cli status --forget >/dev/null 2>&1; then fail "--forget was accepted for status"; else rc=$?; fi
+[[ $rc == 2 ]] || fail "--forget for status: exit code $rc"
 pw_cli password --forget >/dev/null || fail "password --forget failed"
 [[ $(session_lines) == 0 && $(cat "$ini") == $'# mine\nrelay=example.org\nport=40101' ]] || fail "--forget: $(cat "$ini")"
 pw_cli password --forget >/dev/null || fail "a second --forget failed"

@@ -335,7 +335,8 @@ static void set_password(int random_pw)
         r = core_password_random(pw, sizeof pw);
     } else {
         GetWindowTextW(g_pw, w, 512);
-        if (WideCharToMultiByte(CP_UTF8, 0, w, -1, pw, sizeof pw, NULL, NULL) == 0) {
+        if (GetWindowTextLengthW(g_pw) >= 512 /* cut: the rest must not vanish unseen */
+            || WideCharToMultiByte(CP_UTF8, 0, w, -1, pw, sizeof pw, NULL, NULL) == 0) {
             r = CORE_PW_LONG; /* does not fit the buffer */
         }
     }

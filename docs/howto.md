@@ -442,7 +442,9 @@ Typing 16 hex digits into the game is slow. The launcher can make the code from 
 
 The launcher writes only the code made from the password, as `session=` in `witcher3-coop.ini` (game folder,
 `bin/x64_dx12`), and never stores the password. **Forget** removes the line; then the code digits in the game are used
-again. The status above the box says whether a password is set.
+again for new codes. The page may still hold the password's code with **Online** on from this or an earlier launch:
+turn **Online** off (or start a **New session**) in the game if you do not want to join it again. The status above
+the box says whether a password is set.
 
 On the command line (Linux: `out/launcher-cli`; Windows: `out\launcher-cli.exe`):
 

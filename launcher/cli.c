@@ -121,6 +121,10 @@ int main(int argc, char **argv)
     if (strstr(" find status install uninstall report wnb-search wnb-import play relay password ", known) == NULL) {
         return usage();
     }
+    int pw_cmd = strcmp(cmd, "password") == 0;
+    if (((random_pw || forget) && !pw_cmd) || (pw_cmd && arg != NULL)) { /* the flags belong to password; its text */
+        return usage();                                                   /* comes on stdin, never in the history */
+    }
     sys_init();
     char *pins = NULL;
     if (pins_file != NULL) {
