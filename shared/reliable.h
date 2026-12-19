@@ -62,8 +62,8 @@ static inline int w3c_rel_key(struct w3c_rel_peer *r, uint32_t own, uint32_t pee
     return dropped;
 }
 
-/* Queues an event to the peer (kind and arg only; seq is assigned): 1, or 0 if the window is full. */
-static inline int w3c_rel_send(struct w3c_rel_peer *r, uint8_t kind, const uint32_t arg[3])
+/* Queues an event to the peer (kind, arg and name, NULL = none; seq is assigned): 1, or 0 if the window is full. */
+static inline int w3c_rel_send(struct w3c_rel_peer *r, uint8_t kind, const uint32_t arg[3], const char *name)
 {
     if (r->next - r->base >= W3C_REL_WINDOW)
         return 0;
@@ -72,6 +72,8 @@ static inline int w3c_rel_send(struct w3c_rel_peer *r, uint8_t kind, const uint3
     e->kind = kind;
     e->seq = r->next;
     memcpy(e->arg, arg, sizeof e->arg);
+    if (name)
+        strncpy(e->name, name, W3C_EVENT_NAME);
     r->out[r->next % W3C_REL_WINDOW].sent = 0;
     r->next++;
     return 1;

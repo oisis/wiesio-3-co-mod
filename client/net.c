@@ -949,7 +949,7 @@ static int send_event_locked(int to, int expect_key, int kind, int a, int b, int
     AcquireSRWLockExclusive(&lock);
     int key = 0;
     if (expect_key == 0 || (int)session_event_key(&session, to) == expect_key)
-        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, NULL, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
     return key;
 }

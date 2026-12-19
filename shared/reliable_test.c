@@ -22,7 +22,7 @@ static void pair(uint32_t first_seq)
 static void send_hit(uint32_t n) /* the event number is the first arg */
 {
     const uint32_t arg[3] = {n, 1, 2};
-    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg) == 1);
+    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg, NULL) == 1);
 }
 
 static struct w3c_event poll_a(uint32_t now)
@@ -96,7 +96,7 @@ static void soak(uint32_t first_seq)
     pair(first_seq);
     for (int step = 0; step < 200000 && got < TOTAL; step++, now += 20) {
         const uint32_t arg[3] = {sent + 1, 1, 2};
-        if (sent < TOTAL && w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg))
+        if (sent < TOTAL && w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg, NULL))
             sent++;
         struct w3c_event e;
         if (w3c_rel_poll(&ra.peer[1], now, &e))
@@ -144,7 +144,7 @@ int main(void)
     pair(1);
     for (uint32_t i = 1; i <= W3C_REL_WINDOW; i++)
         send_hit(i);
-    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, (uint32_t[3]){W3C_REL_WINDOW + 1, 1, 2}) == 0);
+    assert(w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, (uint32_t[3]){W3C_REL_WINDOW + 1, 1, 2}, NULL) == 0);
     for (uint32_t i = 1; i <= W3C_REL_WINDOW; i++) {
         e = poll_a(0);
         assert(e.seq == i && e.arg[0] == i && e.ack == 1 && e.kind == W3C_EVENT_HIT);
@@ -251,7 +251,7 @@ int main(void)
     for (int step = 0; step < 200; step++, now += 20) {
         arg[0] = sent + 1;
         arg[1] = arg[2] = 1;
-        if (w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg))
+        if (w3c_rel_send(&ra.peer[1], W3C_EVENT_HIT, arg, NULL))
             sent++;
         if (w3c_rel_poll(&ra.peer[1], now, &e))
             w3c_rel_on_event(&rb, 1, &e);

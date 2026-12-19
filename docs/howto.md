@@ -486,7 +486,7 @@ access your microphone" under Privacy settings) leaves you silent; the plugin lo
 
 Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like
 the rest of the session, but the relay can see who talks and when. Talking uses about 53 kbps upload, and each talking
-player about 53 kbps download. Every player and the relay need the same version (protocol 29).
+player about 53 kbps download. Every player and the relay need the same version (protocol 30).
 
 ### Finding each other (in development)
 

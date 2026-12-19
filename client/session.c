@@ -274,13 +274,15 @@ static void on_event(struct w3c_session *s, const struct w3c_packet *p, uint32_t
         w3c_rel_on_event(&s->rel, p->player, &p->event);
 }
 
-uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms)
+uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], const char *name, uint32_t now_ms)
 {
     struct w3c_event e = {.kind = kind, .arg = {arg[0], arg[1], arg[2]}};
+    if (name)
+        strncpy(e.name, name, W3C_EVENT_NAME);
     if (s->status != W3C_JOINED || kind == W3C_EVENT_ACK || !w3c_event_valid(&e) || !session_peer_alive(s, to, now_ms))
         return 0;
     struct w3c_rel_peer *r = event_peer(s, to);
-    return r && w3c_rel_send(r, kind, arg) ? session_event_key(s, to) : 0;
+    return r && w3c_rel_send(r, kind, arg, name) ? session_event_key(s, to) : 0;
 }
 
 int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct w3c_event *out)

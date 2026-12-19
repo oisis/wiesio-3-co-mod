@@ -230,7 +230,7 @@ int main(void)
     p.gen = 0xFEEDF00Du;
     p.token = 0x1122334455667788ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_STATE_SIZE);
-    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 284 && W3C_EVENT_SIZE == 80 && W3C_MAX_PACKET == 304);
+    assert(W3C_STATE_SIZE == 108 && W3C_LOOK_SIZE == 104 && W3C_MOBS_SIZE == 284 && W3C_EVENT_SIZE == 120 && W3C_MAX_PACKET == 304);
     assert(W3C_VOICE_SIZE == 216 && W3C_HEADER_SIZE + W3C_VOICE_SIZE == 236 && W3C_VOICE_BODY == 164);
     assert(w3c_encode(&p, buf, sizeof buf) == W3C_HEADER_SIZE + W3C_STATE_SIZE); /* sealed part, generation, token */
     assert(memcmp(buf + 20, p.sealed, 96) == 0); /* nonce 24, body 56, mac 16 */
@@ -494,14 +494,14 @@ int main(void)
     w3c_body_put(&p, body);
     assert(w3c_body_get(&vo, body) == W3C_ERR_VALUE);
 
-    /* EVENT: a HIT and an ACK round trip (80 bytes sealed, 100 with the header); every bad body is refused */
+    /* EVENT: a HIT and an ACK round trip (120 bytes sealed, 140 with the header); every bad body is refused */
     p = make(W3C_EVENT);
     p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_HIT, .echo = 0xA1B2C3D4u, .seq = 0xFFFFFFFFu, .ack = 5,
                                  .arg = {0xFFFF, 7, INT32_MAX}};
     p.gen = 3;
     p.token = 0x0102030405060708ull;
     roundtrip(p, W3C_HEADER_SIZE + W3C_EVENT_SIZE);
-    assert(W3C_HEADER_SIZE + W3C_EVENT_SIZE == 100 && W3C_EVENT_BODY == 28);
+    assert(W3C_HEADER_SIZE + W3C_EVENT_SIZE == 140 && W3C_EVENT_BODY == 68);
     body_roundtrip(&p);
     w3c_body_put(&p, body);
     assert(body[0] == 2 && body[1] == W3C_EVENT_HIT && body[4] == 0xD4 && body[7] == 0xA1 && body[8] == 0xFF && body[12] == 5);
@@ -518,7 +518,8 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = W3C_EVENT_GOLD + 1);      /* unknown kind */
+    EVENT_BAD(body[1] = W3C_EVENT_REWARD + 1);    /* unknown kind */
+    EVENT_BAD(body[28] = 'x');                  /* a name on a HIT */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
     EVENT_BAD(w3c_put_u32(body + 20, 0));       /* encounter 0 */
@@ -632,6 +633,25 @@ int main(void)
     ev.event.to = 9;
     EVENT_BAD(w3c_put_u32(body + 8, 1));  /* ACK with a seq */
     EVENT_BAD(w3c_put_u32(body + 20, 1)); /* ACK with an arg */
+    /* REWARD: a name of [A-Za-z0-9_], 1..40 chars, then zeros; no arg */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_REWARD, .echo = 1, .seq = 1, .name = "Reward_Q101"};
+    body_roundtrip(&p);
+    roundtrip(p, W3C_HEADER_SIZE + W3C_EVENT_SIZE);
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&ev, body) == 0 && strcmp(ev.event.name, "Reward_Q101") == 0);
+    ev.event.to = 9;
+    EVENT_BAD(body[28] = 0);                    /* empty name */
+    EVENT_BAD(body[30] = '-');
+    EVENT_BAD(body[30] = ' ');
+    EVENT_BAD(body[30] = 0x80);
+    EVENT_BAD(body[28 + 39] = 'x');             /* a byte after the end of the name */
+    EVENT_BAD(w3c_put_u32(body + 16, 1));       /* arg with a REWARD */
+    w3c_body_put(&p, body);
+    memset(body + 28, 'a', W3C_EVENT_NAME);     /* 40 characters fill the field */
+    assert(w3c_body_get(&ev, body) == 0 && strlen(ev.event.name) == W3C_EVENT_NAME);
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_GOLD, .echo = 1, .seq = 1, .arg = {1, 1, 1}, .name = "x"};
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&ev, body) == W3C_ERR_VALUE); /* a name on a GOLD */
 #undef EVENT_BAD
 
     /* encode limits */

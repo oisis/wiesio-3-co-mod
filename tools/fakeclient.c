@@ -913,7 +913,7 @@ int main(int argc, char **argv)
                     arg[0] = (uint32_t)((i - 1) % 0xffff + 1);
                     arg[1] = (uint32_t)i;
                     arg[2] = (uint32_t)(i % 1000);
-                    if (!w3c_rel_send(to, W3C_EVENT_HIT, arg))
+                    if (!w3c_rel_send(to, W3C_EVENT_HIT, arg, NULL))
                         break;
                     events_queued++;
                 }
@@ -928,7 +928,7 @@ int main(int argc, char **argv)
                 uint32_t arg[3] = {hits_sent == 1 ? 0xffff : hit_id, hits_sent == 0 ? 1 : hit_enc,
                                    effect ? (uint32_t)hit_effect : (uint32_t)hit_dmg};
                 /* the first two must be refused: unknown pack, unknown mob */
-                if (w3c_rel_send(to, effect ? W3C_EVENT_EFFECT : W3C_EVENT_HIT, arg)) {
+                if (w3c_rel_send(to, effect ? W3C_EVENT_EFFECT : W3C_EVENT_HIT, arg, NULL)) {
                     hits_sent++;
                     next_hit = now_ms() + 500;
                 }
@@ -940,7 +940,7 @@ int main(int argc, char **argv)
                     return 1;
                 }
                 uint32_t arg[3] = {nests_sent == 0 ? 1 : (uint32_t)(int32_t)nest_enc, 0, 0}; /* the first must be refused */
-                if (w3c_rel_send(to, W3C_EVENT_NEST, arg))
+                if (w3c_rel_send(to, W3C_EVENT_NEST, arg, NULL))
                     nests_sent++;
             }
             if (quest_arg[0] && quest_sent < 2 && have_centre && heard[centre.player - 1] && state_t >= quest_at) {
@@ -951,7 +951,7 @@ int main(int argc, char **argv)
                 }
                 /* the first for a title no game has (refused as unknown-title by a member) */
                 uint32_t arg[3] = {quest_sent == 0 ? INT32_MAX : (uint32_t)quest_arg[0], (uint32_t)quest_arg[1], (uint32_t)quest_arg[2]};
-                if (w3c_rel_send(to, W3C_EVENT_QUEST, arg))
+                if (w3c_rel_send(to, W3C_EVENT_QUEST, arg, NULL))
                     quest_sent++;
             }
             while (scheds_sent < scheds && have_centre && heard[centre.player - 1] && state_t >= sched[scheds_sent].at) {
@@ -960,7 +960,7 @@ int main(int argc, char **argv)
                     fprintf(stderr, "fakeclient: --duel-at/--gold-at: the target's instance changed, events in flight dropped\n");
                     return 1;
                 }
-                if (!w3c_rel_send(to, sched[scheds_sent].kind, sched[scheds_sent].arg))
+                if (!w3c_rel_send(to, sched[scheds_sent].kind, sched[scheds_sent].arg, NULL))
                     break; /* the window is full: again next tick */
                 scheds_sent++;
             }
@@ -972,7 +972,7 @@ int main(int argc, char **argv)
                 }
                 /* the first must be refused: no such mob */
                 uint32_t arg[3] = {mobhits_sent == 0 ? 65535 : 1, (uint32_t)mob_enc[0], (uint32_t)mobhit_dmg};
-                if (w3c_rel_send(to, W3C_EVENT_MOBHIT, arg))
+                if (w3c_rel_send(to, W3C_EVENT_MOBHIT, arg, NULL))
                     mobhits_sent++;
             }
             send_event_due(&event_last, sent_token);

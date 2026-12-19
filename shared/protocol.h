@@ -36,7 +36,7 @@
  *     bytes, then W3C_WORLDS_MAX entries of 12 bytes: u64 code (not 0), u8 area, u8 players (1..W3C_MAX_PLAYERS - 1), u16
  *     zero; the entries from count on are all zero. W3C_WORLDS_SIZE bytes.
  *   STATE, LOOK, MOBS, EVENT, VOICE: the sealed part, then u32 membership generation, u64 member token (plaintext, the relay stamps both).
- *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 80 bytes, VOICE 216 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
+ *     STATE 108 bytes, LOOK 104 bytes, MOBS 284 bytes, EVENT 120 bytes, VOICE 216 bytes. The sealed part is nonce (24: instance 16, counter u64) || ciphertext of the body ||
  *     mac (16), XChaCha20-Poly1305 (shared/seal.h); the relay forwards it byte for byte and checks only the length.
  *     STATE body, 56 bytes: f32 x, y, z, yaw (degrees), speed (m/s, never negative), then u32 area code, u32 flags
  *       (W3C_STATE_*; bits 8..15 health, W3C_STATE_HEALTH_SHIFT; bits 16..27 the last action, W3C_STATE_ACTION_*), u32 time of day (game seconds since midnight + 1, at most W3C_DAY_SECONDS; 0 = unknown), u32
@@ -53,7 +53,7 @@
  *       from index count on are all zero. Any member may
  *       send it (scripts only use the world authority's); a sender has up to W3C_MOB_SLOTS encounters (slots) in turn,
  *       and the latest MOBS of a slot replaces the previous one. Like LOOK it never binds an instance.
- *     EVENT body, 28 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
+ *     EVENT body, 68 bytes: u8 to (player id 1..W3C_MAX_PLAYERS), u8 kind (enum w3c_event_kind), u16 zero, u32 echo (the
  *       receiver's instance prefix as the sender has it bound, not 0), u32 seq (0 for ACK), u32 ack (the next seq expected from
  *       `to`, cumulative), u32 arg[3] (HIT: mob id 1..0xffff, encounter not 0, damage 0..INT32_MAX; EFFECT: mob id
  *       1..0xffff, encounter not 0, effect 1..W3C_EFFECT_STAGGER, enum w3c_effect; NEST: the blown nest's encounter, not
@@ -66,7 +66,9 @@
  *       (the swing, the sign cast, the bomb or the bolt); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
  *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni), W3C_EFFECT_STAGGER (Aard, Axii) or W3C_EFFECT_SLOWDOWN (Yrden));
  *       GOLD: op (enum w3c_gold_op: GIVE giver to receiver, GOT receiver to giver), the transfer id 1..INT32_MAX, the amount
- *       1..W3C_GOLD_MAX). A reliable, ordered
+ *       1..W3C_GOLD_MAX; REWARD, protocol 30: the arg are all 0 and the name field below carries a reward name). Then a
+ *       40 byte name field: REWARD only, 1..W3C_EVENT_NAME characters of [A-Za-z0-9_], then zero bytes; all zero for every
+ *       other kind. A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     VOICE body, 164 bytes, protocol 29: u16 frame seq (per sender, +1 per W3C_VOICE_FRAME_MS), u16 Opus length (1..W3C_VOICE_OPUS_MAX),
@@ -96,7 +98,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 29
+#define W3C_PROTOCOL_VERSION 30
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -129,7 +131,8 @@ _Static_assert(W3C_WORLDS_SIZE <= W3C_LIST_SIZE, "WORLDS must not be larger than
 #define W3C_MOB_STATES 15u
 #define W3C_MOB_RECORD 28
 #define W3C_MOBS_BODY (8 + W3C_MOB_MAX * W3C_MOB_RECORD)
-#define W3C_EVENT_BODY 28
+#define W3C_EVENT_NAME 40 /* name bytes in an EVENT (REWARD) */
+#define W3C_EVENT_BODY (28 + W3C_EVENT_NAME)
 #define W3C_EVENT_INTERVAL_MS 20 /* the pace of a member's EVENT packets */
 #define W3C_VOICE_FRAME_MS 40    /* one Opus frame */
 #define W3C_VOICE_OPUS_MAX 160   /* Opus bytes in a VOICE */
@@ -201,7 +204,7 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7, W3C_EVENT_REWARD = 8 };
 
 /* GOLD ops (arg 0): the giver sends GIVE, the receiver answers GOT once it has the gold. */
 enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
@@ -299,7 +302,8 @@ struct w3c_event {
     uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect;
                         NEST: the nest's encounter, 0, 0; MOBHIT: as HIT; QUEST: quest title id, objective title id
                         or 0, status 1..3; DUEL: op, then as the layout above;
-                        GOLD: op, transfer id, amount */
+                        GOLD: op, transfer id, amount; REWARD: 0, 0, 0 */
+    char name[W3C_EVENT_NAME + 1]; /* NUL-terminated; REWARD: the reward name, else "" */
 };
 
 static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
@@ -326,8 +330,28 @@ static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
     }
 }
 
+/* The name is [A-Za-z0-9_] up to the first NUL (REWARD: 1..W3C_EVENT_NAME of them, every other kind: none), zero bytes after. */
+static inline int w3c_event_name_valid(const struct w3c_event *e)
+{
+    size_t n = 0;
+    while (n < W3C_EVENT_NAME) {
+        char c = e->name[n];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+            break;
+        n++;
+    }
+    for (size_t i = n; i <= W3C_EVENT_NAME; i++)
+        if (e->name[i] != '\0')
+            return 0; /* a bad character, or a byte after the end of the name */
+    return e->kind == W3C_EVENT_REWARD ? n >= 1 : n == 0;
+}
+
 static inline int w3c_event_valid(const struct w3c_event *e)
 {
+    if (!w3c_event_name_valid(e))
+        return 0;
+    if (e->kind == W3C_EVENT_REWARD)
+        return !e->arg[0] && !e->arg[1] && !e->arg[2];
     if (e->kind == W3C_EVENT_ACK)
         return e->seq == 0 && !e->arg[0] && !e->arg[1] && !e->arg[2];
     if (e->kind == W3C_EVENT_HIT || e->kind == W3C_EVENT_MOBHIT)
@@ -528,6 +552,8 @@ static inline void w3c_body_put(const struct w3c_packet *p, uint8_t *b)
         w3c_put_u32(b + 12, p->event.ack);
         for (int i = 0; i < 3; i++)
             w3c_put_u32(b + 16 + 4 * i, p->event.arg[i]);
+        for (size_t i = 0; i < W3C_EVENT_NAME && p->event.name[i] != '\0'; i++)
+            b[28 + i] = (uint8_t)p->event.name[i];
     } else if (p->type == W3C_VOICE) {
         memset(b, 0, W3C_VOICE_BODY);
         w3c_put_u16(b, p->voice.seq);
@@ -602,6 +628,7 @@ static inline int w3c_body_get(struct w3c_packet *p, const uint8_t *b)
     if (p->type == W3C_EVENT) {
         struct w3c_event e = {.to = b[0], .kind = b[1], .echo = w3c_get_u32(b + 4), .seq = w3c_get_u32(b + 8),
                               .ack = w3c_get_u32(b + 12), .arg = {w3c_get_u32(b + 16), w3c_get_u32(b + 20), w3c_get_u32(b + 24)}};
+        memcpy(e.name, b + 28, W3C_EVENT_NAME);
         if (e.to < 1 || e.to > W3C_MAX_PLAYERS || w3c_get_u16(b + 2) != 0 || e.echo == 0 || !w3c_event_valid(&e))
             return W3C_ERR_VALUE;
         p->event = e;
