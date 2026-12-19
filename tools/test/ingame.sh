@@ -272,7 +272,7 @@ case $SCENARIO in
     # M9 voice: open mic (the page, user settings kept); the orbiter sends a 440 Hz tone from 3, 20 (from 20 s) and 60 m
     # (from 40 s): the game plays it louder near, silent far (plugin log), and the orbiter records the game's VOICE
     # M10: a partner pin on the world map; the panel with the orbiter's health; travel to it 420 m away (at the ghoul nest, same area); travel to it in
-    # Velen (area 4, on the ground under the world's default spawn, which is 186 m up) from White Orchard
+    # area 4 (the Novigrad world, on the ground under Velen's default spawn, which is 186 m up) from White Orchard
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
     party_panel) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --health 80 --seconds 400) ;;
     travel_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 20 900 1

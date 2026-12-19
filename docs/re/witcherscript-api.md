@@ -190,6 +190,8 @@ Travel (VERIFIED 2026-12-19, T247/T248, scenarios `travel_peer`, `travel_world`)
 - Same world, far: a teleport 436.6 m away in White Orchard with `SetSingleShotLoadingScreen(...)` first (as vanilla
   `PerformLocalFastTravelTeleport`, `commonMapManager.ws:690`) lands, and the safe spot is found within the retry
   window: "done at 0.2 m" (2026-12-19, `travel_peer`). Whether the loading screen shows was not captured.
+- With `SetImmortalityMode(AIM_Invulnerable, AIC_SyncedAnim)` for the teleport window, the 186 m fall onto the
+  airborne target leaves health at 100% (2026-12-19). Not measured: whether that fall hurts without it.
 - UNKNOWN in the game: a save loaded during a travel voids it (the tick compares `thePlayer` with the player the travel
   started with); not run.
 

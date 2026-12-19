@@ -5630,7 +5630,7 @@ function W3CTestFind(scenario : name) : bool
 		else if (w3cTravelPhase == 2 && waited > 120.0)
 			return thePlayer.W3CTestGhostFail("the peer never went to area 4");
 		else if (w3cTravelPhase == 3 && w3cFindTravelResult == -1)
-			return thePlayer.W3CTestGhostFail("travel undone after " + FloatToStringPrec(waited, 1) + " s");
+			return thePlayer.W3CTestGhostFail("travel ended short of the peer (no safe spot) after " + FloatToStringPrec(waited, 1) + " s");
 		else if (w3cTravelPhase == 3 && w3cFindTravelResult == 1 && W3CAreaCode(GetCommonMapManager().GetCurrentArea()) == 4)
 			W3CTestTravelPhase(4, "in area 4 after " + FloatToStringPrec(waited, 1) + " s");
 		else if (w3cTravelPhase == 3 && waited > 300.0)

@@ -96,10 +96,7 @@ function W3CFindPanelText() : string
 	var pos : Vector;
 
 	area = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
-	if (W3C_Rtt() > 0)
-		text = "Co-op party, relay " + IntToString(W3C_Rtt()) + " ms";
-	else
-		text = "Co-op party";  // no PONG answered yet in this membership
+	text = "Co-op party, relay " + IntToString(W3C_Rtt()) + " ms";  // 0 on loopback; a PONG comes every second
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 	{
 		if (id == W3C_PlayerId() || W3C_PeerSeq(id) == 0)
@@ -109,7 +106,7 @@ function W3CFindPanelText() : string
 		hp = (int)W3C_Peer(id, 9);
 		if (hp >= 0)
 			line += "  " + IntToString(hp) + "%";
-		if ((int)W3C_Peer(id, 5) == area && area != 0)
+		if (area != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), area))
 		{
 			pos = Vector(W3C_Peer(id, 0), W3C_Peer(id, 1), W3C_Peer(id, 2), 1.0);
 			line += "  " + IntToString(RoundF(VecDistance(thePlayer.GetWorldPosition(), pos))) + " m";
@@ -234,8 +231,8 @@ function W3CFindTravelBlocked(sameWorld : bool, code : int, pos : Vector) : stri
 		return "swimming";
 	if (IsDialogOrCutscenePlaying() || IsBlackscreenOrFading())
 		return "in a scene";
-	if (w3cDuelOpp != 0)
-		return "in a duel";
+	if (w3cDuelOpp != 0 || w3cDuelFrom != 0 || w3cDuelTo != 0)
+		return "in a duel or a duel challenge";
 	return "";
 }
 
@@ -281,6 +278,7 @@ function W3CFindTravelStart(id : int) : void
 	if (W3CFindSameWorld(code, own))
 	{
 		w3cFindTravel = 1;
+		thePlayer.SetImmortalityMode(AIM_Invulnerable, AIC_SyncedAnim);  // the raw target may be in the air: no fall damage until the tick ends the travel
 		FadeOutAsync(0.0);
 		if (VecDistance2D(thePlayer.GetWorldPosition(), pos) > 100.0)  // as vanilla local fast travel: a loading screen while the target streams in
 			SetSingleShotLoadingScreen(GetCommonMapManager().GetLocalisationNameFromAreaType(GetCommonMapManager().GetCurrentJournalAreaByPosition(pos)));
@@ -315,6 +313,13 @@ function W3CFindTravelTick() : void
 	waited = GetEngineTimeAsSeconds() - w3cFindTravelAt;
 	if (w3cFindTravel == 2 && !W3CFindSameWorld(W3CAreaCode(GetCommonMapManager().GetCurrentArea()), w3cFindTravelCode))
 	{
+		if (thePlayer != w3cFindTravelPlayer)  // a save was loaded before the world change: the travel is void
+		{
+			LogChannel('W3C', "W3C travel " + IntToString(w3cFindTravelId) + " dropped: a save was loaded");
+			w3cFindTravel = 0;
+			w3cFindTravelResult = -1;
+			return;
+		}
 		if (waited > 300.0)  // the world change never happened
 		{
 			LogChannel('W3C', "W3C travel " + IntToString(w3cFindTravelId) + " gave up: still in the old world");
@@ -330,6 +335,7 @@ function W3CFindTravelTick() : void
 		w3cFindTravel = 3;
 		w3cFindTravelAt = GetEngineTimeAsSeconds();
 		w3cFindTravelPlayer = thePlayer;
+		thePlayer.SetImmortalityMode(AIM_Invulnerable, AIC_SyncedAnim);  // the new world's player
 		w3cFindTravelArrived = thePlayer.GetWorldPosition();
 		FadeOutAsync(0.0);
 		thePlayer.TeleportWithRotation(w3cFindTravelTo, thePlayer.GetWorldRotation());
@@ -373,5 +379,6 @@ function W3CFindTravelTick() : void
 		GetGuiManager().ShowNotification("Co-op: in player " + IntToString(w3cFindTravelId) + "'s world, but could not get closer");
 	}
 	FadeInAsync(1.0);
+	thePlayer.SetImmortalityMode(AIM_None, AIC_SyncedAnim);
 	w3cFindTravel = 0;
 }

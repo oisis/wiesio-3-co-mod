@@ -404,9 +404,11 @@ No new packet. Travel (Co-op page, **Travel to**, **Travel**) starts only on the
 partner's last authenticated STATE: its position and area code, both untrusted. The area code must be on a fixed list of
 open-world areas (`W3CFindWorldPath`, `scripts/w3c_find.ws`) whose world path comes from the game's own table, never
 from peer data; the position must be finite and within ±20 km (±5 km in height); and the player lands only on a spot
-the game's navigation finds within 5 m of it; otherwise they are put back where they came from, or after a world change
+the game's navigation finds within 5 m of it (behind a black screen and invulnerable meanwhile, at most 15 s, ended on every way out of the
+travel: the first teleport goes to the raw position, which may be in the air; a save load spawns a player without it); otherwise they are put back where they came from, or after a world change
 stay where the game's own load placed them. A save loaded meanwhile cancels the travel (the travel remembers the
-player it moves). A member can lure a player who
+player it moves). Travel is refused in combat and while a duel runs or a duel challenge is open (ours or to us), so it is no way out of
+a fight. A member can lure a player who
 chooses to travel to them only to a reachable spot of an open world, which they could walk to anyway.
 
 ## 5. The frozen JOIN frame and the cookie handshake
