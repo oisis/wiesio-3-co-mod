@@ -5363,6 +5363,9 @@ function W3CTestGoldPurse(crowns : int) : void
 @addMethod(CR4Player)
 function W3CTestGoldGive() : bool
 {
+	var g : W3CGift;
+
+	g = theGame.W3CGoldGift();
 	if (w3cMobTestPhase == 0)
 	{
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
@@ -5384,14 +5387,14 @@ function W3CTestGoldGive() : bool
 	if (w3cMobTestPhase == 2)  // give 100 (again each tick until the plugin queues it)
 	{
 		theGame.W3CGoldGive(100);
-		if (theGame.w3cGoldTo == 0)
+		if (g.to == 0)
 		{
 			if (w3cTestTime > 30.0)
 				return W3CTestGhostFail("no give of 100 to player 2 in 30 s, money " + IntToString(GetMoney()));
 			return false;
 		}
-		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 1 || theGame.w3cGoldSum != 100 || GetMoney() != 900)
-			return W3CTestGhostFail("the give: to " + IntToString(theGame.w3cGoldTo) + " id " + IntToString(theGame.w3cGoldId)
+		if (g.to != 2 || g.id != 1 || theGame.w3cGoldSum != 100 || GetMoney() != 900)
+			return W3CTestGhostFail("the give: to " + IntToString(g.to) + " id " + IntToString(g.id)
 				+ " sum " + IntToString(theGame.w3cGoldSum) + " money " + IntToString(GetMoney()) + ", expected 2 1 100 900");
 		w3cMobTestPhase = 3;
 		w3cTestTime = 0.0;
@@ -5399,7 +5402,7 @@ function W3CTestGoldGive() : bool
 	}
 	if (w3cMobTestPhase == 3)  // the orbiter's GOT ends it
 	{
-		if (theGame.w3cGoldTo != 0)
+		if (g.to != 0)
 		{
 			if (w3cTestTime > 90.0)
 				return W3CTestGhostFail("no GOT in 90 s, money " + IntToString(GetMoney()));
@@ -5408,20 +5411,20 @@ function W3CTestGoldGive() : bool
 		if (GetMoney() != 900)
 			return W3CTestGhostFail("money " + IntToString(GetMoney()) + " after the GOT, expected 900");
 		theGame.W3CGoldGive(200);
-		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 2 || theGame.w3cGoldSum != 200 || GetMoney() != 700)
-			return W3CTestGhostFail("the second give: to " + IntToString(theGame.w3cGoldTo) + " id " + IntToString(theGame.w3cGoldId)
+		if (g.to != 2 || g.id != 2 || theGame.w3cGoldSum != 200 || GetMoney() != 700)
+			return W3CTestGhostFail("the second give: to " + IntToString(g.to) + " id " + IntToString(g.id)
 				+ " sum " + IntToString(theGame.w3cGoldSum) + " money " + IntToString(GetMoney()) + ", expected 2 2 200 700");
 		theGame.W3CGoldGive(50);  // refused: one pending give
-		if (theGame.w3cGoldTo != 2 || theGame.w3cGoldId != 2 || theGame.w3cGoldSum != 200 || theGame.w3cGoldNextId != 2
+		if (g.to != 2 || g.id != 2 || theGame.w3cGoldSum != 200 || g.nextId != 2
 			|| GetMoney() != 700)
-			return W3CTestGhostFail("the third give was not refused: id " + IntToString(theGame.w3cGoldId) + " next "
-				+ IntToString(theGame.w3cGoldNextId) + " money " + IntToString(GetMoney()) + ", expected 2 2 700");
+			return W3CTestGhostFail("the third give was not refused: id " + IntToString(g.id) + " next "
+				+ IntToString(g.nextId) + " money " + IntToString(GetMoney()) + ", expected 2 2 700");
 		w3cMobTestPhase = 4;
 		w3cTestTime = 0.0;
 		return false;
 	}
 	// the orbiter leaves at 45 s of its clock; the refund is 30 s of engine time after the LEAVE
-	if (theGame.w3cGoldTo != 0)
+	if (g.to != 0)
 	{
 		if (w3cTestTime > 200.0)
 			return W3CTestGhostFail("no refund in 200 s, money " + IntToString(GetMoney()));
