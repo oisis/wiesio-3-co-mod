@@ -6395,7 +6395,9 @@ function W3CTestNoPause() : void
 {
 	var now : float;
 
-	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+	if (!w3cTestWorldUp)  // OnTick runs on the main menu too, without a player
+		return;
+	if (thePlayer.w3cTestDone)
 		return;
 	now = GetEngineTimeAsSeconds();
 	if (w3cNpPhase == 0)
