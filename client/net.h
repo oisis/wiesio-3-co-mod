@@ -116,12 +116,15 @@ int net_send_event(int to, int kind, int a, int b, int c);
 int net_send_event_on(int to, int key, int kind, int a, int b, int c);
 /* Queues a REWARD event (kind 8) with a name of 1..W3C_EVENT_NAME [A-Za-z0-9_] characters; the key or 0 as net_send_event. */
 int net_send_reward(int to, const char *name);
+/* Queues an ITEM event (kind 9; a, b, c and the name as shared/protocol.h, name "" for GOT and BACK): on any stream when
+ * key is 0, else only while the stream with `to` still has `key`; the key or 0 as net_send_event. */
+int net_send_item(int to, int key, int a, int b, int c, const char *name);
 int net_event_key(int id);
 /* 1 while player id is a member of our session as we know it (session_peer_member), however old its last STATE. */
 int net_peer_member(int id);
 int net_next_event(void);
 int net_event_field(int field);
-/* The captured event's name into name[W3C_EVENT_NAME + 1]: its REWARD name, else "". */
+/* The captured event's name into name[W3C_EVENT_NAME + 1]: its REWARD or ITEM name, else "". */
 void net_event_name(char *name);
 
 #endif

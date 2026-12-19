@@ -20,6 +20,10 @@ import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) :
 import function W3C_SendReward(to : int, a : int, b : int, c : int, d : int, e : int, f : int, g : int, h : int, i : int, j : int) : int;
 // As W3C_SendEvent, but queued only while the stream with `to` still has `key` (0 = refused).
 import function W3C_SendEventOn(to : int, key : int, kind : int, a : int, b : int, c : int) : int;
+// An ITEM event (kind 9, w3c_item.ws): key 0 = any stream (returns the key), else only on that stream; the name packed
+// as W3C_SendReward's, all 0 for none.
+import function W3C_SendItem(to : int, key : int, a : int, b : int, c : int, n0 : int, n1 : int, n2 : int, n3 : int, n4 : int,
+	n5 : int, n6 : int, n7 : int, n8 : int, n9 : int) : int;
 import function W3C_EventKey(id : int) : int;
 import function W3C_PeerMember(id : int) : int;
 import function W3C_NextEvent() : int;

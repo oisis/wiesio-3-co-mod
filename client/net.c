@@ -966,6 +966,11 @@ int net_send_reward(int to, const char *name)
     return send_event_locked(to, 0, W3C_EVENT_REWARD, 0, 0, 0, name);
 }
 
+int net_send_item(int to, int key, int a, int b, int c, const char *name)
+{
+    return send_event_locked(to, key, W3C_EVENT_ITEM, a, b, c, name[0] != '\0' ? name : NULL);
+}
+
 int net_send_event_on(int to, int key, int kind, int a, int b, int c)
 {
     return key == 0 ? 0 : send_event_locked(to, key, kind, a, b, c, NULL);
@@ -1022,7 +1027,7 @@ int net_event_field(int field)
     }
 }
 
-/* name (W3C_EVENT_NAME + 1 bytes): the captured event's reward name, "" when there is none or it is not a REWARD. */
+/* name (W3C_EVENT_NAME + 1 bytes): the captured event's name (REWARD, ITEM GIVE or PART), "" when there is none. */
 void net_event_name(char *name)
 {
     memcpy(name, event_snapshot.ev.name, W3C_EVENT_NAME + 1);

@@ -268,13 +268,28 @@ static void native_send_reward(void *ctx, void *frame, void *result)
     return_int(frame, result, net_send_reward(to, name));
 }
 
+/* W3C_SendItem(to, key, a, b, c, 10 ints): an ITEM event (net_send_item; key 0 = any stream), the name packed as
+ * W3C_SendReward's (all 0 for none) */
+static void native_send_item(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int to = read_int_parameter(frame);
+    int key = read_int_parameter(frame);
+    int a = read_int_parameter(frame);
+    int b = read_int_parameter(frame);
+    int c = read_int_parameter(frame);
+    char name[W3C_EVENT_NAME + 1];
+    read_packed_name(frame, W3C_EVENT_NAME / 4, name);
+    return_int(frame, result, net_send_item(to, key, a, b, c, name));
+}
+
 static void native_peer_look(void *ctx, void *frame, void *result)
 {
     (void)ctx;
     return_int(frame, result, net_peer_look(read_int_parameter(frame)));
 }
 
-/* name: a LOOK item or an EVENT reward name, printable ASCII of at most W3C_LOOK_NAME bytes */
+/* name: a LOOK item or an EVENT (REWARD, ITEM) name, printable ASCII of at most W3C_LOOK_NAME bytes */
 _Static_assert(W3C_EVENT_NAME <= W3C_LOOK_NAME, "return_ascii_name sizes for the longer name");
 static void return_ascii_name(void *frame, void *result, const char *name)
 {
@@ -297,7 +312,7 @@ static void native_peer_item(void *ctx, void *frame, void *result)
     return_ascii_name(frame, result, name);
 }
 
-/* W3C_EventName(): name, the reward name of the event W3C_NextEvent took ("" when none or not REWARD) */
+/* W3C_EventName(): name, the name of the event W3C_NextEvent took (REWARD, ITEM GIVE or PART; "" when none) */
 static void native_event_name(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -448,6 +463,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_SendEvent", native_send_event},
         {"W3C_SendReward", native_send_reward},
         {"W3C_SendEventOn", native_send_event_on},
+        {"W3C_SendItem", native_send_item},
         {"W3C_EventKey", native_event_key},
         {"W3C_PeerMember", native_peer_member},
         {"W3C_NextEvent", native_next_event},
