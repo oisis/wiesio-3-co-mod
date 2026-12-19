@@ -327,6 +327,13 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
   Then `rsync deck@steamdeck:"~/.local/share/Steam/steamapps/compatdata/292030/pfx/drive_c/users/steamuser/Documents/The Witcher 3/scriptslog.txt" .`
   (standard SteamOS/Arch; exact steps U per SteamOS version). sshd keeps running in Game Mode.
 - Deck as the **second co-op client** is the cheapest way to get two real instances (it avoids the same-machine issues in §5).
+- **Launch as a library start does it** (V-local, 2026-12-19, desktop Linux, 0.25.0): after `launcher-cli install` and
+  `launcher-cli password --random`, `steam -applaunch 292030 --launcher-skip` (no `-debugscripts`) loads the plugin
+  (`witcher3-coop 0.25.0 loaded`, `exe ok`, `bridge ok`), takes the session from the ini and joins the public relay
+  (`joined p=1`), and the game reaches the main menu with no script error. Without `-debugscripts` the game writes no
+  `scriptslog.txt`; `bin/x64_dx12/witcher3-coop.log` is written either way. So Game Mode needs no step beyond the
+  Desktop Mode install; without `--launcher-skip` REDlauncher shows first and needs its Play button. Game Mode itself
+  (gamescope, Steam Input) and the GTK window on SteamOS (it links `libgtk-3` and `libjson-glib-1.0`): U until a Deck run.
 
 ---
 
