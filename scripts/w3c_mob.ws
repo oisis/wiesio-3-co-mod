@@ -16,12 +16,15 @@ import function W3C_SetMobs(slot : int, encounter : int, count : int);
 // W3C_EventField reads it right after: 0 sender id, 1..3 the arguments, 4 the key of the stream the
 // event came on (for GOLD, read before the next W3C_NextEvent).
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
+// A REWARD event (kind 8) to `to`: the reward name packed as W3C_SetLook's (4 ASCII codes per int, low byte first).
+import function W3C_SendReward(to : int, a : int, b : int, c : int, d : int, e : int, f : int, g : int, h : int, i : int, j : int) : int;
 // As W3C_SendEvent, but queued only while the stream with `to` still has `key` (0 = refused).
 import function W3C_SendEventOn(to : int, key : int, kind : int, a : int, b : int, c : int) : int;
 import function W3C_EventKey(id : int) : int;
 import function W3C_PeerMember(id : int) : int;
 import function W3C_NextEvent() : int;
 import function W3C_EventField(field : int) : int;
+import function W3C_EventName() : name;
 
 function W3CMobSlots() : int
 {
