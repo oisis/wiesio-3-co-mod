@@ -9,9 +9,9 @@ import function W3C_BackupDone() : int;
 // -3 relay unreachable (the plugin keeps trying; a later ACK joins), -4 the relay name does not resolve (retried every 5 s).
 // W3C_PeerSeq: 0 = no such peer, otherwise changes whenever a new state arrives.
 // W3C_Peer reads the state captured by the last W3C_PeerSeq(id) call (0.0 before any, or for no peer).
-// W3C_Peer field: 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (bit 0 mounted, 1 swimming, 2 sailing), 7 time of
-// day (W3CTimeOfDay), 8 weather code (W3CWeatherName); 0.0 for no peer or bad field. W3C_SetState takes time and weather
-// the same way (0 = unknown).
+// W3C_Peer field: 0 x, 1 y, 2 z, 3 yaw (degrees), 4 speed, 5 area, 6 flags (bit 0 mounted, 1 swimming, 2 sailing,
+// 3 down, 4 scene, 5 steel sword drawn, 6 silver sword drawn), 7 time of day (W3CTimeOfDay), 8 weather code
+// (W3CWeatherName); 0.0 for no peer or bad field. W3C_SetState takes time and weather the same way (0 = unknown).
 import function W3C_SetState(x, y, z, yaw, speed : float, area : int, flags : int, time : int, weather : int);
 import function W3C_Status() : int;
 import function W3C_Rtt() : int;
