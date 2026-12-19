@@ -379,7 +379,8 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 		&& (W3C_TestScenario() == '' || W3C_TestScenario() == 'join_ingame'
 			|| W3C_TestScenario() == 'world_open' || W3C_TestScenario() == 'world_browse'
 			|| W3C_TestScenario() == 'voice_hear' || W3C_TestScenario() == 'party_panel'
-			|| W3C_TestScenario() == 'travel_peer' || W3C_TestScenario() == 'travel_world'))
+			|| W3C_TestScenario() == 'travel_peer' || W3C_TestScenario() == 'travel_world'
+			|| W3C_TestScenario() == 'follow_peer' || W3C_TestScenario() == 'follow_world'))
 		AddTimer('W3CMenuTimer', 1.0, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);

@@ -1226,6 +1226,31 @@ fixed-values check). Item definitions are read from `gameplay\items\*.xml` in `c
 
 ---
 
+### 8.5 Fast travel together and map pings (M13 spike S5, 2026-12-19, scenarios `ft_probe` and `pin_probe` on the local branch `spike/m13`, white-orchard fixture, Polish game)
+
+Runs: `20261219_154602` (compile error), `154644` to `154737` (`compile`, bisecting it), `154804` (no peer: the
+harness started the orbiter only on a `waiting for peer` info line), `155257` and `160849` (stuck on a black loading
+screen, see below), `161936` (stopped), `162635` (`ft_probe` PASS), `163114` (`pin_probe`, screenshots). The user's
+saves were copied in full before the first run; their sha256 were the same after every run.
+
+| Fact | Evidence | Status |
+|---|---|---|
+| `@wrapMethod(CCommonMapManager) function PerformLocalFastTravelTeleport(destinationPinTag : name)` and `function PerformGlobalFastTravelTeleport(destinationArea : name, destinationPinTag : name)` compile and run (`CCommonMapManager` is an `import abstract class`; its script functions take `@wrapMethod`). Each fired once per fast travel | run `162635` | VERIFIED (gate passed) |
+| The arrival, computed in the wrap before `wrappedMethod` with `GetFastTravelPointPosition(worldPath, tag, !thePlayer.IsSailing(), pos, rot)` (`commonMapManager.ws:1072`; local: `theGame.GetWorld().GetDepotPath()`, global: `GetWorldPathFromAreaType(destinationArea)`), is where the player lands: local 384 m to `woesong_bridge`, 0.01 m (earlier run 293 m to `woodcutters_lodge`, 0.07 m); global from Velen (world 4) to White Orchard, 0.01 m | runs `155257`, `162635` | VERIFIED |
+| `GetWorldPathFromAreaType` takes the `areaName` of `GetAreaMapPins()` (`'AN_Prologue_Village'` for White Orchard); `GetEntityMapPins(worldPath)` lists the signposts with `entityType == 'RoadSign'`, `entityName` the pin tag and `fastTravelTeleportWayPointPosition` the landing spot | run `162635` | VERIFIED |
+| A reliable EVENT (`W3C_SendEvent`) queued in the global wrap, before `wrappedMethod` starts the world change, reached the fakeclient between two STATEs still sent from the old world (Velen position) | run `162635`, `fakeclient.log:2709` | VERIFIED |
+| Vanilla's `RequestAutoSave("fast travel", true)` in both Perform* wrote no save while the test session held its no-save lock (`AreSavesLocked`): `gamesaves` unchanged after a local and a global fast travel. Whether `force = true` passes the lock in other states is UNKNOWN; the plan sends nothing that saves | run `162635` | VERIFIED (with the lock) |
+| M10 travel (`W3CFindTravelStart` body) to a given position, same world 293 m with a loading screen: done 0.2 m from the target after 2.4 s; to Velen: arrived 0.0 m, done 0.1 m after 4.2 s | run `162635` | VERIFIED |
+| `W3CFindTravelTick` runs only from `W3CMenuTimer`, which `OnSpawned` (`scripts/w3c_net.ws`) adds for no scenario or a listed one. A scenario outside the list that starts an M10 travel leaves the screen black with the loading text for good (the fade-in never comes) | runs `155257`, `160849` | VERIFIED |
+| `@wrapMethod(CR4MapMenu) function OnUserMapPinSet(posX, posY, type, fromSelectionPanel, insideBounds)` (`mapMenu.ws:1812`, an `event`) compiles and runs; called from the map's `OnConfigUI` wrap with a world position it got `x -55.2 y -35.1 type 0 panel 0 inside 1`, `m_shownArea` and `m_currentArea` `AN_Prologue_Village`, user pins 0 -> 1, and `GetUserMapPinByIndex(0, ...)` gave the same area, x, y and type | run `163114` | VERIFIED (gate passed) |
+| In a `@wrapMethod` of an `event` (`OnConfigUI` of `CR4MapMenu`, wrapped with `function`), a bare `return;` disabled the mod; the same wrap with the code in an `if` block compiled. This is probably the M12 failure of §8.4 (early return), not `theGame.GetGuiManager().GetRootMenu()` | runs `154602` to `155257` (bisected: only that part failed, and only that line changed) | VERIFIED |
+| World map ping pins pushed from the `UpdateEntityPins` wrap (as §1.6a) at the player + (60, 30), + (100, 30), + (140, 30) drew as `"NoticeBoard"`, `"Herbalist"` and `"Horse"` icons in one row 40 m apart, at the expected scale | run `163114`, screenshot | VERIFIED |
+| Whether the user pin set this way draws on the open map is UNKNOWN (a diamond icon in the screenshot is about 20 m from its position). Whether clicking a pushed ping pin changes `GetUserMapPinCount` is UNKNOWN (no click in a script run) | run `163114` | UNKNOWN |
+| Minimap marker: a `LoadResource("lootbag")` entity created with `PM_DontPersist` and a tag 39 m away, `SetHideInGame(true)`, then `EnableDynamicMappin(tag, true, 'NoticeBoard', false, true)`: `CreateEntity` returned an entity, but the minimap showed no new icon (screenshots with and without it are the same). Why (the hidden entity, the template, the minimap's range) is UNKNOWN | run `163114` | VERIFIED (not shown) |
+| `OnUserMapPinSet(x, y, 0, false, true)` twice at two spots leaves one user pin (count 0 -> 1): the second moves the type 0 pin; at the first spot again it moves back. `ToggleUserMapPin` is native (`commonMapManager.ws:142`); vanilla passes it the world's area from `GetAreaFromWorldPath` when the map shows the current world, `m_shownArea` otherwise (`mapMenu.ws:1825`) | `ping_send` run on `feature/party`, 2026-12-19 | VERIFIED (type 0 only) |
+| A local variable named `name` (`var name : string;`, the type's own word) disabled the mod; renamed, the same file compiled | `feature/party` compile runs, 2026-12-19 (only that line changed between them) | VERIFIED |
+| Save and load after a ping (point 7) was not run: a scripted `SaveGame` ends the game (T101). By construction a ping never calls `ToggleUserMapPin` and draws only from the `UpdateEntityPins` wrap | read | INFERRED; owner check D18 |
+
 ## Open questions (runtime testing or exe-level RE)
 
 1. ~~Annotations on events, timer functions, import-class methods, `@addMethod` timer?~~ Answered in §1.7: all work

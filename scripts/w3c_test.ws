@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'xp_host' || scenario == 'xp_member';
+		|| scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -1576,6 +1576,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world')
 	{
 		if (!theGame.W3CTestFind(scenario))
+			return;
+	}
+	else if (W3CIsPartyScenario(scenario))
+	{
+		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
 	w3cTestDone = true;
@@ -6056,6 +6061,260 @@ function W3CTestFind(scenario : name) : bool
 			LogChannel('W3C', "W3C-TEST PASS travel_world: " + FloatToStringPrec(d, 1) + " m from the peer in area 4");
 			return true;
 		}
+	}
+	return false;
+}
+
+// ---- M13 party (T275): pings and following a fast travel ----
+// Phases in w3cTravelPhase / w3cTravelSince (CR4Game: follow_world replaces the player); the options page drives
+// Follow (W3CMenuTimer runs for these scenarios). The world map's OnConfigUI test wrap below does the map steps.
+
+@addField(CR4Game)
+var w3cPartyTestPings : int;  // ping pins the map pushed since the last reset (W3CTestMapPing)
+
+@addField(CR4Game)
+var w3cPartyTestPingPos : Vector;
+
+@addField(CR4Game)
+var w3cPartyTestUserPins : int;
+
+@addField(CR4Game)
+var w3cPartyTestTo : Vector;
+
+function W3CIsPartyScenario(scenario : name) : bool
+{
+	return scenario == 'ping_send' || scenario == 'ping_receive' || scenario == 'follow_peer' || scenario == 'follow_world';
+}
+
+// Called by the world map for each ping pin it adds (w3c_find.ws).
+@addMethod(CR4Game)
+function W3CTestMapPing(id : int, pos : Vector) : void
+{
+	if (!W3CIsPartyScenario(W3C_TestScenario()))
+		return;
+	w3cPartyTestPings += 1;
+	w3cPartyTestPingPos = pos;
+}
+
+@addMethod(CR4Game)
+function W3CTestPartyPhase() : int
+{
+	if (!W3CIsPartyScenario(W3C_TestScenario()))
+		return 0;
+	return w3cTravelPhase;
+}
+
+// ping_send phase 3: our wrap sets two pins, both sent. A second type 0 pin moves the first (witcherscript-api.md
+// §8.5), so one user pin stays (the fixture profile, never saved).
+@addMethod(CR4Game)
+function W3CTestPartyPins(out u : Vector, out v : Vector) : void
+{
+	u = thePlayer.GetWorldPosition() + Vector(60, 30, 0);
+	v = thePlayer.GetWorldPosition() + Vector(-60, -20, 0);
+	w3cPartyTestUserPins = GetCommonMapManager().GetUserMapPinCount();
+	LogChannel('W3C', "W3C-TEST-INFO ping at " + IntToString(RoundF(u.X)) + " " + IntToString(RoundF(u.Y)) + " then "
+		+ IntToString(RoundF(v.X)) + " " + IntToString(RoundF(v.Y)));
+}
+
+// After the map's own OnConfigUI (its entity pins pushed): checks for the phase, then the phase to go on with.
+@addMethod(CR4Game)
+function W3CTestPartyMapDone(phase : int) : void
+{
+	var pins : int;
+
+	pins = GetCommonMapManager().GetUserMapPinCount();
+	if (W3C_TestScenario() == 'ping_send')
+		w3cPartyTestUserPins += 1;  // our own pin, vanilla's: exactly one more
+	if (pins != w3cPartyTestUserPins)
+	{
+		thePlayer.W3CTestGhostFail("the user pins went from " + IntToString(w3cPartyTestUserPins) + " to " + IntToString(pins));
+		return;
+	}
+	if (phase == 3 && W3C_TestScenario() == 'ping_receive'
+		&& (w3cPartyTestPings == 0 || VecDistance2D(w3cPartyTestPingPos, Vector(-55, -35, 0)) > 1.0))
+	{
+		thePlayer.W3CTestGhostFail("the map drew " + IntToString(w3cPartyTestPings) + " ping pins, the last at "
+			+ VecToString(w3cPartyTestPingPos) + ", want the second ping at -55 -35");
+		return;
+	}
+	if (phase == 5 && w3cPartyTestPings != 0)
+	{
+		thePlayer.W3CTestGhostFail("the map drew a ping from another world");
+		return;
+	}
+	W3CTestTravelPhase(phase + 1, "map closed, " + IntToString(w3cPartyTestPings) + " ping pins, user pins " + IntToString(pins));
+}
+
+@wrapMethod(CR4MapMenu)
+function OnConfigUI()
+{
+	var phase : int;
+	var u, v : Vector;
+
+	wrappedMethod();
+	phase = theGame.W3CTestPartyPhase();
+	if (phase == 3 || phase == 5)  // no bare `return` in a wrap of an event (witcherscript-api.md §8.5)
+	{
+		if (W3C_TestScenario() == 'ping_send')
+		{
+			theGame.W3CTestPartyPins(u, v);
+			OnUserMapPinSet(u.X, u.Y, 0, false, true);
+			OnUserMapPinSet(v.X, v.Y, 0, false, true);
+		}
+		theGame.W3CTestPartyMapDone(phase);
+		GetRootMenu().CloseMenu();
+	}
+}
+
+// A RoadSign of the world we are in, by its pin tag: its fast travel waypoint.
+function W3CTestRoadSign(tag : name, out pos : Vector) : bool
+{
+	var pins : array<SEntityMapPinInfo>;
+	var j : int;
+
+	pins = theGame.GetCommonMapManager().GetEntityMapPins(theGame.GetWorld().GetDepotPath());
+	for (j = 0; j < pins.Size(); j += 1)
+	{
+		if (pins[j].entityType == 'RoadSign' && pins[j].entityName == tag)
+		{
+			pos = pins[j].fastTravelTeleportWayPointPosition;
+			return true;
+		}
+	}
+	return false;
+}
+
+@addMethod(CR4Game)
+function W3CTestOpenMap(phase : int, info : string) : void
+{
+	w3cPartyTestPings = 0;
+	w3cPartyTestUserPins = GetCommonMapManager().GetUserMapPinCount();
+	W3CTestTravelPhase(phase, info);
+	RequestMenuWithBackground('MapMenu', 'CommonMenu');
+}
+
+@addMethod(CR4Game)
+function W3CTestParty(scenario : name) : bool
+{
+	var w : CInGameConfigWrapper;
+	var id : int;
+	var waited, d : float;
+	var pos : Vector;
+
+	w = GetInGameConfigWrapper();
+	id = thePlayer.W3CTestAnyPuppet();
+	waited = GetEngineTimeAsSeconds() - w3cTravelSince;
+	W3CPartyArrays();
+	if (w3cTravelPhase == 0)
+	{
+		if (w.GetGroupIdx("W3Coop") < 0)
+			return thePlayer.W3CTestGhostFail("the options page is not installed");
+		W3CTestTravelPhase(1, "waiting for peer");
+	}
+	else if (w3cTravelPhase == 1 && id != 0)
+	{
+		w3cFindTestId = id;
+		w3cTravelPlayerId = W3C_PlayerId();
+		W3CTestTravelPhase(2, "puppet up " + IntToString(id));
+	}
+	else if (w3cTravelPhase == 1 && waited > 120.0)
+		return thePlayer.W3CTestGhostFail("no puppet within 120 s");
+	else if (scenario == 'ping_send')
+	{
+		if (w3cTravelPhase == 2 && waited >= 5.0)
+			W3CTestOpenMap(3, "map open: two pins");
+		else if (w3cTravelPhase == 3 && waited > 30.0)
+			return thePlayer.W3CTestGhostFail("the map did not open within 30 s");
+		else if (w3cTravelPhase == 4 && waited >= 5.0)
+		{
+			LogChannel('W3C', "W3C-TEST PASS ping_send");
+			return true;
+		}
+	}
+	else if (scenario == 'ping_receive')
+	{
+		if (w3cTravelPhase == 2 && w3cPartyPingAt[id] > 0 && VecDistance2D(w3cPartyPingPos[id], Vector(-55, -35, 0)) < 1.0)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO ping " + W3CPartyWhere(w3cPartyPingCode[id], w3cPartyPingPos[id], "in"));
+			W3CTestOpenMap(3, "second ping in, map open");
+		}
+		else if ((w3cTravelPhase == 2 || w3cTravelPhase == 3) && waited > 60.0)
+			return thePlayer.W3CTestGhostFail("no second ping or no map within 60 s, phase " + IntToString(w3cTravelPhase));
+		else if (w3cTravelPhase == 4 && w3cPartyPingCode[id] == 4)
+			W3CTestOpenMap(5, "ping in world 4, map open");
+		else if ((w3cTravelPhase == 4 || w3cTravelPhase == 5) && waited > 60.0)
+			return thePlayer.W3CTestGhostFail("no world 4 ping or no map within 60 s, phase " + IntToString(w3cTravelPhase));
+		else if (w3cTravelPhase == 6 && waited >= 2.0)
+		{
+			LogChannel('W3C', "W3C-TEST PASS ping_receive");
+			return true;
+		}
+	}
+	else if (scenario == 'follow_peer')
+	{
+		if (w3cTravelPhase == 2 && waited >= 5.0)
+		{
+			if (!W3CTestRoadSign('woodcutters_lodge', pos))
+				return thePlayer.W3CTestGhostFail("no woodcutters_lodge signpost");
+			w3cPartyTestTo = pos;
+			W3CTestTravelPhase(3, "fast travel to woodcutters_lodge, " + FloatToStringPrec(VecDistance2D(pos,
+				thePlayer.GetWorldPosition()), 0) + " m");
+			GetCommonMapManager().PerformLocalFastTravelTeleport('woodcutters_lodge');
+		}
+		else if (w3cTravelPhase == 3 && waited >= 10.0)
+		{
+			d = VecDistance(thePlayer.GetWorldPosition(), w3cPartyTestTo);
+			if (d > 5.0)
+				return thePlayer.W3CTestGhostFail("the fast travel landed " + FloatToStringPrec(d, 1) + " m from the signpost");
+			w.SetVarValue('W3Coop', 'Follow', "true");  // before any offer: nobody to follow
+			W3CTestTravelPhase(4, "landed, Follow without an offer");
+		}
+		else if (w3cTravelPhase == 4 && waited >= 3.0 && w3cPartyOfferAt[id] > 0)
+			W3CTestTravelPhase(5, "offer before the orbiter's valid one");
+		else if (w3cTravelPhase == 4 && waited >= 3.0)
+			W3CTestTravelPhase(5, "no offer yet");
+		else if (w3cTravelPhase == 5 && w3cPartyOfferAt[id] > 0 && !thePlayer.IsInCombat() && !thePlayer.IsThreatened())  // wildlife
+		{
+			w3cPartyTestTo = w3cPartyOfferPos[id];
+			w.SetVarValue('W3Coop', 'Follow', "true");
+			W3CTestTravelPhase(6, "offer in, Follow");
+		}
+		else if (w3cTravelPhase == 5 && waited > 90.0)
+			return thePlayer.W3CTestGhostFail("no offer within 90 s");
+		else if (w3cTravelPhase == 6 && w3cFindTravelResult != 0 && w3cFindTravel == 0)
+		{
+			d = VecDistance(thePlayer.GetWorldPosition(), w3cPartyTestTo);
+			if (w3cFindTravelResult != 1 || d > 5.0)
+				return thePlayer.W3CTestGhostFail("the follow ended with " + IntToString(w3cFindTravelResult) + ", "
+					+ FloatToStringPrec(d, 1) + " m from the waypoint");
+			LogChannel('W3C', "W3C-TEST PASS follow_peer: " + FloatToStringPrec(d, 1) + " m from the waypoint");
+			return true;
+		}
+		else if (w3cTravelPhase == 6 && waited > 60.0)
+			return thePlayer.W3CTestGhostFail("the follow did not end within 60 s");
+	}
+	else if (scenario == 'follow_world')
+	{
+		if (w3cTravelPhase == 2 && w3cPartyOfferAt[id] > 0)
+		{
+			w3cPartyTestTo = w3cPartyOfferPos[id];
+			w.SetVarValue('W3Coop', 'Follow', "true");
+			W3CTestTravelPhase(3, "offer to area " + IntToString(w3cPartyOfferCode[id]) + " in, Follow");
+		}
+		else if (w3cTravelPhase == 2 && waited > 90.0)
+			return thePlayer.W3CTestGhostFail("no offer within 90 s");
+		else if (w3cTravelPhase == 3 && w3cFindTravelResult != 0 && w3cFindTravel == 0
+			&& W3CAreaCode(GetCommonMapManager().GetCurrentArea()) == 4)
+		{
+			d = VecDistance(thePlayer.GetWorldPosition(), w3cPartyTestTo);
+			if (w3cFindTravelResult != 1 || d > 5.0 || W3C_Status() != 2 || W3C_PlayerId() != w3cTravelPlayerId)
+				return thePlayer.W3CTestGhostFail("the follow ended with " + IntToString(w3cFindTravelResult) + ", "
+					+ FloatToStringPrec(d, 1) + " m from the waypoint, status " + IntToString(W3C_Status()));
+			LogChannel('W3C', "W3C-TEST PASS follow_world: " + FloatToStringPrec(d, 1) + " m from the waypoint in area 4");
+			return true;
+		}
+		else if (w3cTravelPhase == 3 && waited > 300.0)
+			return thePlayer.W3CTestGhostFail("no follow to area 4 within 300 s");
 	}
 	return false;
 }

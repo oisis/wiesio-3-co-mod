@@ -19,6 +19,8 @@
 				</OptionsArray>
 			</Var>
 			<Var id="Travel" displayName="Travel" displayType="TOGGLE"/>
+			<Var id="Follow" displayName="Follow" displayType="TOGGLE"/>
+			<Var id="ShareMapMarks" displayName="Share map marks" displayType="TOGGLE"/>
 			<Var id="PartyPanel" displayName="Party panel" displayType="TOGGLE"/>
 			<Var id="SharedXP" displayName="Shared XP" displayType="TOGGLE"/>
 			<Var id="OpenWorld" displayName="Open world" displayType="TOGGLE"/>

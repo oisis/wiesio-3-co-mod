@@ -1039,7 +1039,7 @@ int main(void)
         const uint32_t zero_mob_first[3] = {0, 6, 7};
         const uint32_t ack_args[3] = {0, 0, 0}; /* a valid ACK body */
         assert(session_event_send(&s, 3, W3C_EVENT_ACK, ack_args, NULL, 1) == 0); /* an ACK is the channel's own */
-        assert(session_event_send(&s, 3, W3C_EVENT_ITEM + 1, arg, NULL, 1) == 0); /* unknown kind */
+        assert(session_event_send(&s, 3, W3C_EVENT_FASTTRAVEL + 1, arg, NULL, 1) == 0); /* unknown kind */
         const uint32_t duel_bad[3] = {W3C_DUEL_HIT, 2, W3C_DUEL_POINTS};
         assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel_bad, NULL, 1) == 0);
         const uint32_t quest_inactive[3] = {5, 6, 0};
