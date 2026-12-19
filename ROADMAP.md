@@ -230,6 +230,19 @@ Goal: playing together feels like one party on the move. Proposed and accepted o
 Exit: on two machines, player 1 fast travels from a signpost and player 2 follows and arrives next to them; player 2
 marks a place on the map and player 1 sees the mark and walks to it.
 
+### M14: Session password
+
+Goal: players join one session by a password typed in the launcher instead of 16 code digits in the game. Asked for
+by the owner on 2026-12-19 ("retyping a 16-digit code is not a good idea").
+- The launcher window (Windows, Linux, Steam Deck) and launcher-cli take a password, derive the 64-bit session code from
+  it with Argon2 (Monocypher, already in the repo) and write it to the plugin's ini (`session=`), which the plugin
+  joins at every game start. The protocol and the relay do not change; the 16 digits in the game stay as a fallback.
+- A password is only as strong as its length: the launcher refuses short ones and offers a random one of several words
+  to copy. Threat model: `docs/protocol-security.md` section 2.
+
+Exit: on two machines, both players type the same password in the launcher, start the game and are in one session
+without touching the code digits.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
