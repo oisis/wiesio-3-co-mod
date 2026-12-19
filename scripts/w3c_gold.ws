@@ -36,6 +36,10 @@ function W3CGoldAmount(index : int) : int
 }
 
 // Our pending gift as the giver (to 0 = none).
+// Engine time of the last "waits for the backup" line (once per 5 s).
+@addField(CR4Game)
+var w3cGoldWaitLogAt : float;
+
 @addField(CR4Game)
 var w3cGoldTo : int;
 
@@ -254,6 +258,18 @@ function W3CGoldTick(now : float) : void
 		{
 			LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " dropped overflow");
 			W3CGoldInRemove(i);
+		}
+		else if (W3C_BackupDone() != 1)
+		{
+			// hard rule 7: no gold into a save that is not backed up (client/backup.c). Held, not dropped: without its
+			// GOT the giver keeps its no-save lock until we leave; the backup ends seconds after the join (failed: until
+			// we restart the game, and the giver's 30 s lapse returns its gold)
+			if (now - w3cGoldWaitLogAt > W3CMobHitLogGap())
+			{
+				w3cGoldWaitLogAt = now;
+				LogChannel('W3C', "W3C gold give " + IntToString(id) + " from " + IntToString(from) + " waits for the backup "
+					+ IntToString(W3C_BackupDone()));
+			}
 		}
 		else
 		{

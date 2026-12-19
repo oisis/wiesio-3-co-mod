@@ -13,7 +13,8 @@ What changed for players in each release. Every player and the relay need the sa
   level at the session's first join. A quest you did alone or before installing the mod can pay its experience again.
 - At your first join of each game session the mod copies your newest five saves to
   `Documents\The Witcher 3\witcher3-coop-backup\<date_time>`. It never deletes them; remove old copies yourself.
-  Shared experience and monster kill experience wait until the copy is done.
+  Shared experience, monster kill experience, gold from another player and nests another player blew all wait until the
+  copy is done.
 
 ## 0.21.0
 

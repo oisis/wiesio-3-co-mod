@@ -439,6 +439,9 @@ Positions and presence come from what each player says, so a modded authority ca
 these limits. That is a co-op rule, not a protection: whoever plays with a modded authority accepts its world. The
 plugin copies the newest five saves to `Documents\The Witcher 3\witcher3-coop-backup\<stamp>` once per game run, at
 its first join, and grants nothing (quest experience and kill credit) until that copy is done; it never deletes a copy.
+Gold from another player and a nest the authority blew wait for the copy too (a gift is held without its GOT, so the
+giver keeps its gold locked meanwhile; a NEST is refused `backup`). Health changes (MOBHIT, duels) are not gated: they are
+combat state, which the member's own monsters change the same way.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 
