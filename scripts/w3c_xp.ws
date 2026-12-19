@@ -30,7 +30,11 @@ var w3cXpRefused : int;
 var w3cXpRefusedLogAt : float;
 
 @addField(CR4Game)
-var w3cXpNoticeShown : bool;
+var w3cXpNoticeShown : array<string>;  // refusal reasons already shown as a notice this game run
+
+// The authority the presence seconds were counted near: a new one starts from zero.
+@addField(CR4Game)
+var w3cXpAuth : int;
 
 // For the tests (xp_* scenarios): REWARD events handled, the last outcome ("granted" or the refusal), REWARDs sent.
 @addField(CR4Game)
@@ -133,7 +137,9 @@ function W3CXpTick(area : int, pos : Vector) : void
 
 	if (W3C_Status() != 2)
 		return;
-	if (w3cXpBase == 0)
+	// a save of a lower level loaded since: count from it. ponytail: a higher one keeps the old base (fewer grants, the
+	// safe side); a per-save base would need a saved field
+	if (w3cXpBase == 0 || GetWitcherPlayer().GetLevel() < w3cXpBase)
 	{
 		w3cXpBase = GetWitcherPlayer().GetLevel();
 		LogChannel('W3C', "W3C xp base level " + IntToString(w3cXpBase));
@@ -143,13 +149,16 @@ function W3CXpTick(area : int, pos : Vector) : void
 		return;
 	w3cXpNext = now + 1.0;
 	auth = W3CWorldAuthority();
-	if (auth == 0 || !W3CXpNear(auth, area, pos))
-		return;
-	if (w3cXpSeconds.Size() != 10)
+	if (auth != w3cXpAuth || w3cXpSeconds.Size() != 10)
 	{
+		w3cXpAuth = auth;
+		w3cXpSeconds.Clear();
+		w3cXpMinute.Clear();
 		w3cXpSeconds.Resize(10);
 		w3cXpMinute.Resize(10);
 	}
+	if (auth == 0 || !W3CXpNear(auth, area, pos))
+		return;
 	minute = FloorF(now / 60.0);
 	slot = minute % 10;
 	if (w3cXpMinute[slot] != minute)
@@ -241,9 +250,9 @@ function W3CXpEvent(from : int, rewardName : name) : void
 			LogChannel('W3C', "W3C xp refused " + reason + " " + key + " from " + IntToString(from) + ", " + IntToString(w3cXpRefused)
 				+ " refused");
 		}
-		if (!w3cXpNoticeShown && reason != "not-authority" && reason != "off")
+		if (!w3cXpNoticeShown.Contains(reason) && reason != "not-authority" && reason != "off")
 		{
-			w3cXpNoticeShown = true;  // once a game run: the log has the rest
+			w3cXpNoticeShown.PushBack(reason);  // once per reason a game run: the log has the rest
 			GetGuiManager().ShowNotification("Co-op: no shared experience for Player " + IntToString(from) + "'s reward ("
 				+ W3CXpReasonText(reason) + ")", 0, true);
 		}

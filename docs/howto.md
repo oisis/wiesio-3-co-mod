@@ -516,7 +516,7 @@ player about 53 kbps download. Every player and the relay need the same version 
   experience is given. The mod never deletes these copies: each game session with a join adds one, so remove old
   ones yourself.
 - Only quest and contract rewards are shared. Fistfights, gwent, races and freed places are not.
-- A refused reward shows one notice per game session ("Co-op: no shared experience for Player n's reward (...)") with
+- A refused reward shows one notice per reason and game session ("Co-op: no shared experience for Player n's reward (...)") with
   the reason; the script log has every refusal.
 
 ### Giving gold (in development)
