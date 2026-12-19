@@ -77,7 +77,7 @@ Set `ZIG=/path/to/zig` if `zig` is not on your `PATH`. The build replaces `out/`
 |---|---|
 | `out/witcher3-coop.asi` | the plugin (Windows DLL, also used under Proton) |
 | `out/scripts/` | the mod's scripts, version stamped in |
-| `out/config/w3coop.xml` | the Co-op page of the options menu |
+| `out/config/w3coop.xml` | the Co-op options (Gameplay page of the options menu) |
 | `out/relay` | the relay server (static Linux binary) |
 | `out/fakeclient`, `out/test/` | developer tools and unit tests, not needed to play |
 
@@ -192,7 +192,7 @@ Install:
   - `bin/x64_dx12/dinput8.dll` (the ASI loader)
   - `bin/x64_dx12/WitcherNativeBridge.asi`
   - `bin/x64_dx12/witcher3-coop.asi` (our plugin)
-  - `bin/config/r4game/user_config_matrix/pc/w3coop.xml` (the Co-op options page)
+  - `bin/config/r4game/user_config_matrix/pc/w3coop.xml` (the Co-op options)
   - `mods/modWitcher3Coop/content/scripts/` (our scripts)
 - moves any file it would overwrite aside as `<file>.w3c-backup`, for example an existing `dinput8.dll`;
 - records every file, folder and backup in `witcher3-coop.install` in the game folder. Uninstall works from that file
@@ -400,8 +400,8 @@ before **Play**, and the game joins that session at the start.
    four groups of 4 hex digits, then "Co-op: joined as Player 1".
 4. Player 1 sends the 16-digit code to the others over a private channel. Anyone who has the code can join and read
    the session.
-5. Every other player loads a save, opens Options → Co-op, sets **Code digit 1** to **Code digit 16** to the
-   code, and turns **Online** on. After closing the menu they see "Co-op: joined as Player 2" (3, 4, 5).
+5. Every other player loads a save, opens Options → Gameplay, scrolls to the **Co-op:** options at the end, sets
+   **Code digit 1** to **Code digit 16** to the code, and turns **Online** on. After closing the menu they see "Co-op: joined as Player 2" (3, 4, 5).
 6. Meet in the same world area, such as White Orchard. The other player's character appears once you are both there.
    You get "Player n is here" when someone arrives and "Player n left for <place>" when they leave. Time of day and
    weather move to the authority's.
@@ -437,7 +437,7 @@ Typing 16 hex digits into the game is slow. The launcher can make the code from 
 2. Every other player types the same password in the box and presses **Set**. Capital letters and spaces inside the
    password count; spaces at the start and end do not. A password of your own can be any length; a short one is easy
    to guess (below).
-3. Everybody presses **Play**. The game joins the session at the start: the Co-op page shows its code once, and
+3. Everybody presses **Play**. The game joins the session at the start: the Co-op options show its code once, and
    **Online** and **New session** work as before, until the next start: while a password is set, every start joins
    its session again. Press **Forget** to go back to codes from the game.
 
@@ -478,9 +478,9 @@ A code you type by hand, such as `1111111111111111`, can be guessed. A code from
 cannot.
 
 A code can also go into the ini as `session=` (the launcher's session password writes it). The plugin joins it at every
-start, and at the first moment in the game the Co-op page takes its code and turns **Online** on, whatever the page
-had saved; for the rest of that launch the page works as usual. Like any code joined from the page, it may stay on the
-page for later starts. To use codes from the page again, remove the line (**Forget**).
+start, and at the first moment in the game the Co-op options take its code and turn **Online** on, whatever they
+had saved; for the rest of that launch the options work as usual. Like any code joined from the options, it may
+stay there for later starts. To use codes from the options again, remove the line (**Forget**).
 
 Your positions, looks and hits are encrypted with a key derived from the code. Neither the relay operator nor someone
 on the network path can read them or learn the code. They can still see who plays together, when, from which address
@@ -490,7 +490,7 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
 
 ### Open worlds (in development)
 
-- **Open world** on the Co-op options page lists your session on the relay, so others can join it without the code. Only
+- **Open world** in the Co-op options lists your session on the relay, so others can join it without the code. Only
   the host can open it (otherwise you see "only the host can open the world" and the toggle goes off). It turns itself off
   when the session changes, when you load a save or travel to another region, and at every start of the game.
 - To find one, turn on **Browse worlds** and close the menu: up to 4 open worlds show as messages ("World 1: ABCD, Velen, 2
@@ -504,8 +504,9 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
 
 Voice is off by default: nothing records and nothing is sent until you turn it on.
 
-1. Open Options, Co-op page, and set **Voice** to **Push-to-talk** or **Open mic**. **Loopback (test)** plays your own
-   microphone back to you and sends nothing; use it to check that the microphone works.
+1. Open Options, Gameplay, and in the Co-op options at the end set **Voice** to **Push-to-talk** or **Open mic**.
+   **Loopback (test)** plays your own microphone back to you and sends nothing; use it to check that the microphone
+   works.
 2. Push-to-talk: hold the **Voice key** while you speak (Mouse 4 by default; Mouse 5, Caps Lock, Insert and Pause are
    the other choices, none of them is bound by the game).
 3. Open mic: the game shows "Co-op: microphone is open, everyone in the session hears you". Everyone in the session
@@ -532,7 +533,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 - The other players show as a blue dot on the minimap, and on the world map as a "?" (Player N) when the map shows
   the area they are in.
-- **Party panel** on the Co-op page (off by default) shows a notice with one line per player, refreshed every 5 s:
+- **Party panel** in the Co-op options (off by default) shows a notice with one line per player, refreshed every 5 s:
   their health, the distance to them (or their area), and how long ago their last update came (more than a second or
   two: a bad connection). The first line has your own round trip to the relay. The panel waits until other notices,
   queued ones too, have had 5 s each on screen, so it never covers one.
@@ -547,7 +548,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 ### Fast travel together and map marks (in development)
 
 - When a player fast travels from a signpost, everyone else in the same world sees "Co-op: player N fast travelled ..."
-  with the distance and direction, or the region. Turn on **Follow** on the Co-op page within 60 s (it turns itself
+  with the distance and direction, or the region. Turn on **Follow** in the Co-op options within 60 s (it turns itself
   off again) and leave the menu: you travel to the same signpost the way **Travel** does, with the same refusals and no
   save. Follow takes the newest offer and uses it up once the travel starts (refused, say on a horse, you can try again); an offer you do not follow simply runs out. Their own fast travel still saves
   their game as usual.
@@ -560,7 +561,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Shared experience (in development)
 
-- **Shared XP** on the Co-op page is on by default. When the player who leads the world (the lowest player number in
+- **Shared XP** in the Co-op options is on by default. When the player who leads the world (the lowest player number in
   it) gets a quest reward, every other player near them gets that reward's experience as their own game defines it:
   within 50 m, after at least a minute near them in the last ten minutes. Only experience: no gold, items or
   achievements. A reward co-op already gave you gives no experience again, and one you got yourself while in a session
@@ -578,7 +579,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Giving gold (in development)
 
-- Choose the amount in **Gold amount** (10, 50, 100, 500, 1000 or 5000 crowns) on the Co-op options page and turn on
+- Choose the amount in **Gold amount** (10, 50, 100, 500, 1000 or 5000 crowns) in the Co-op options and turn on
   **Give gold** (it turns itself off again). The nearest player within 10 m gets it: they see the coins and "Player n
   gave you n crowns", you see "Player n received n crowns". Your game does not save until then. One gift at a time.
 - If that player leaves the session first, the gold comes back to you 30 s later ("Gold for player n came back"). If that
@@ -587,7 +588,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Giving items (in development)
 
-- Turn on **Drop gives** on the Co-op options page (off by default). While it is on, dropping an item in your inventory
+- Turn on **Drop gives** in the Co-op options (off by default). While it is on, dropping an item in your inventory
   gives it to the nearest player within 10 m instead: they see it arrive and "Player n gave you ...", you see "Player n
   received ...". Turn it off to drop items on the ground again. Your game does not save until the gift arrives. One
   gift at a time; a stack goes whole or as the amount you pick.
@@ -602,7 +603,7 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Duels (in development)
 
-- To duel, stand within 10 m of another player in the same area and turn on **Duel** on the Co-op options page (it turns
+- To duel, stand within 10 m of another player in the same area and turn on **Duel** in the Co-op options (it turns
   itself off again). That challenges the nearest player, who sees "Player n challenges you to a duel" and accepts by
   turning on **Duel** too; turned on during a duel it forfeits, and with your own challenge waiting it cancels it. Ten
   hits on one player end the duel: the loser is knocked out, gets up with the health it had at the start, and nobody
@@ -705,7 +706,7 @@ install stop before changing anything and say so: move either file out of the ga
 
 Not removed: the `dinput8` override in the Proton prefix (to drop it, delete the `"dinput8"="native,builtin"` line under
 `[Software\\Wine\\DllOverrides]` in its `user.reg` with the game closed; `user.reg.w3c-backup` is the whole file from
-before the install, so restoring it also undoes later changes), your `witcher3-coop.ini`, the Co-op page values in `dx12user.settings`, the `mods.settings`
+before the install, so restoring it also undoes later changes), your `witcher3-coop.ini`, the Co-op option values in `dx12user.settings`, the `mods.settings`
 entry and the game's compiled script cache (`content/content0/x64.final.redscripts`, which the game rebuilds). Delete
 the ini by hand if you no longer need it. Saves made with the mod should load without it; release scenario A4 in
 [release-testing.md](release-testing.md) checks that.

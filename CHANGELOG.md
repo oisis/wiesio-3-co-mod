@@ -3,6 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
+  starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
+  most visibly on the Steam Deck. Saved values are kept.
+
 ## 0.25.1
 
 - Every player and the relay need 0.25.1: the relay refuses 0.25.0. The public relay `w3pvp.oisis.pl` runs 0.25.1.

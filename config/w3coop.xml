@@ -1,15 +1,17 @@
 ﻿<?xml version="1.0" encoding="UTF-8"?>
-<!-- witcher3-coop options page (T60): scripts/w3c_menu.ws reads and writes these values. Installed into
-     bin/config/r4game/user_config_matrix/pc/ (docs/re/witcherscript-api.md, section 9). -->
+<!-- witcher3-coop options (T60): scripts/w3c_menu.ws reads and writes these values. Installed into
+     bin/config/r4game/user_config_matrix/pc/ (docs/re/witcherscript-api.md, section 9). We ship no .w3strings, so the
+     group joins the Gameplay page (displayName "gameplay", a key the game has) and every label and value is shown as
+     written here (tags nonLocalizedName, nonLocalized); the scripts use only the group id W3Coop and the var ids. -->
 <UserConfig>
-	<Group id="W3Coop" displayName="Co-op">
+	<Group id="W3Coop" displayName="gameplay">
 		<VisibleVars>
-			<Var id="Online" displayName="Online" displayType="TOGGLE"/>
-			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
-			<Var id="Duel" displayName="Duel" displayType="TOGGLE"/>
-			<Var id="GiveGold" displayName="Give gold" displayType="TOGGLE"/>
-			<Var id="DropGives" displayName="Drop gives" displayType="TOGGLE"/>
-			<Var id="TravelTo" displayName="Travel to" displayType="OPTIONS">
+			<Var id="Online" displayName="Co-op: Online" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="NewSession" displayName="Co-op: New session" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="Duel" displayName="Co-op: Duel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="GiveGold" displayName="Co-op: Give gold" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="DropGives" displayName="Co-op: Drop gives" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="TravelTo" displayName="Co-op: Travel to" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="Player 1"><Entry varId="TravelTo" value="0"/></Option>
 					<Option id="1" displayName="Player 2"><Entry varId="TravelTo" value="1"/></Option>
@@ -18,14 +20,14 @@
 					<Option id="4" displayName="Player 5"><Entry varId="TravelTo" value="4"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="Travel" displayName="Travel" displayType="TOGGLE"/>
-			<Var id="Follow" displayName="Follow" displayType="TOGGLE"/>
-			<Var id="ShareMapMarks" displayName="Share map marks" displayType="TOGGLE"/>
-			<Var id="PartyPanel" displayName="Party panel" displayType="TOGGLE"/>
-			<Var id="SharedXP" displayName="Shared XP" displayType="TOGGLE"/>
-			<Var id="OpenWorld" displayName="Open world" displayType="TOGGLE"/>
-			<Var id="Browse" displayName="Browse worlds" displayType="TOGGLE"/>
-			<Var id="World" displayName="World" displayType="OPTIONS">
+			<Var id="Travel" displayName="Co-op: Travel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="Follow" displayName="Co-op: Follow" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="ShareMapMarks" displayName="Co-op: Share map marks" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="PartyPanel" displayName="Co-op: Party panel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="SharedXP" displayName="Co-op: Shared XP" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="OpenWorld" displayName="Co-op: Open world" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="Browse" displayName="Co-op: Browse worlds" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="World" displayName="Co-op: World" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="1"><Entry varId="World" value="0"/></Option>
 					<Option id="1" displayName="2"><Entry varId="World" value="1"/></Option>
@@ -33,8 +35,8 @@
 					<Option id="3" displayName="4"><Entry varId="World" value="3"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="JoinWorld" displayName="Join world" displayType="TOGGLE"/>
-			<Var id="GoldAmount" displayName="Gold amount" displayType="OPTIONS">
+			<Var id="JoinWorld" displayName="Co-op: Join world" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="GoldAmount" displayName="Co-op: Gold amount" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="10"><Entry varId="GoldAmount" value="0"/></Option>
 					<Option id="1" displayName="50"><Entry varId="GoldAmount" value="1"/></Option>
@@ -44,7 +46,7 @@
 					<Option id="5" displayName="5000"><Entry varId="GoldAmount" value="5"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C0" displayName="Code digit 1" displayType="OPTIONS">
+			<Var id="C0" displayName="Co-op: Code digit 1" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C0" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C0" value="1"/></Option>
@@ -64,7 +66,7 @@
 					<Option id="15" displayName="F"><Entry varId="C0" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C1" displayName="Code digit 2" displayType="OPTIONS">
+			<Var id="C1" displayName="Co-op: Code digit 2" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C1" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C1" value="1"/></Option>
@@ -84,7 +86,7 @@
 					<Option id="15" displayName="F"><Entry varId="C1" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C2" displayName="Code digit 3" displayType="OPTIONS">
+			<Var id="C2" displayName="Co-op: Code digit 3" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C2" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C2" value="1"/></Option>
@@ -104,7 +106,7 @@
 					<Option id="15" displayName="F"><Entry varId="C2" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C3" displayName="Code digit 4" displayType="OPTIONS">
+			<Var id="C3" displayName="Co-op: Code digit 4" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C3" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C3" value="1"/></Option>
@@ -124,7 +126,7 @@
 					<Option id="15" displayName="F"><Entry varId="C3" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C4" displayName="Code digit 5" displayType="OPTIONS">
+			<Var id="C4" displayName="Co-op: Code digit 5" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C4" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C4" value="1"/></Option>
@@ -144,7 +146,7 @@
 					<Option id="15" displayName="F"><Entry varId="C4" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C5" displayName="Code digit 6" displayType="OPTIONS">
+			<Var id="C5" displayName="Co-op: Code digit 6" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C5" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C5" value="1"/></Option>
@@ -164,7 +166,7 @@
 					<Option id="15" displayName="F"><Entry varId="C5" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C6" displayName="Code digit 7" displayType="OPTIONS">
+			<Var id="C6" displayName="Co-op: Code digit 7" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C6" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C6" value="1"/></Option>
@@ -184,7 +186,7 @@
 					<Option id="15" displayName="F"><Entry varId="C6" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C7" displayName="Code digit 8" displayType="OPTIONS">
+			<Var id="C7" displayName="Co-op: Code digit 8" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C7" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C7" value="1"/></Option>
@@ -204,7 +206,7 @@
 					<Option id="15" displayName="F"><Entry varId="C7" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C8" displayName="Code digit 9" displayType="OPTIONS">
+			<Var id="C8" displayName="Co-op: Code digit 9" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C8" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C8" value="1"/></Option>
@@ -224,7 +226,7 @@
 					<Option id="15" displayName="F"><Entry varId="C8" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C9" displayName="Code digit 10" displayType="OPTIONS">
+			<Var id="C9" displayName="Co-op: Code digit 10" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C9" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C9" value="1"/></Option>
@@ -244,7 +246,7 @@
 					<Option id="15" displayName="F"><Entry varId="C9" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C10" displayName="Code digit 11" displayType="OPTIONS">
+			<Var id="C10" displayName="Co-op: Code digit 11" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C10" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C10" value="1"/></Option>
@@ -264,7 +266,7 @@
 					<Option id="15" displayName="F"><Entry varId="C10" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C11" displayName="Code digit 12" displayType="OPTIONS">
+			<Var id="C11" displayName="Co-op: Code digit 12" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C11" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C11" value="1"/></Option>
@@ -284,7 +286,7 @@
 					<Option id="15" displayName="F"><Entry varId="C11" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C12" displayName="Code digit 13" displayType="OPTIONS">
+			<Var id="C12" displayName="Co-op: Code digit 13" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C12" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C12" value="1"/></Option>
@@ -304,7 +306,7 @@
 					<Option id="15" displayName="F"><Entry varId="C12" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C13" displayName="Code digit 14" displayType="OPTIONS">
+			<Var id="C13" displayName="Co-op: Code digit 14" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C13" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C13" value="1"/></Option>
@@ -324,7 +326,7 @@
 					<Option id="15" displayName="F"><Entry varId="C13" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C14" displayName="Code digit 15" displayType="OPTIONS">
+			<Var id="C14" displayName="Co-op: Code digit 15" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C14" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C14" value="1"/></Option>
@@ -344,7 +346,7 @@
 					<Option id="15" displayName="F"><Entry varId="C14" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="C15" displayName="Code digit 16" displayType="OPTIONS">
+			<Var id="C15" displayName="Co-op: Code digit 16" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="0"><Entry varId="C15" value="0"/></Option>
 					<Option id="1" displayName="1"><Entry varId="C15" value="1"/></Option>
@@ -364,7 +366,7 @@
 					<Option id="15" displayName="F"><Entry varId="C15" value="15"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="Voice" displayName="Voice" displayType="OPTIONS">
+			<Var id="Voice" displayName="Co-op: Voice" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="Off"><Entry varId="Voice" value="0"/></Option>
 					<Option id="1" displayName="Push-to-talk"><Entry varId="Voice" value="1"/></Option>
@@ -372,7 +374,7 @@
 					<Option id="3" displayName="Loopback (test)"><Entry varId="Voice" value="3"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="VoiceKey" displayName="Voice key" displayType="OPTIONS">
+			<Var id="VoiceKey" displayName="Co-op: Voice key" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="Mouse 4"><Entry varId="VoiceKey" value="0"/></Option>
 					<Option id="1" displayName="Mouse 5"><Entry varId="VoiceKey" value="1"/></Option>
@@ -381,7 +383,7 @@
 					<Option id="4" displayName="Pause"><Entry varId="VoiceKey" value="4"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="VoiceVolume" displayName="Voice volume" displayType="OPTIONS">
+			<Var id="VoiceVolume" displayName="Co-op: Voice volume" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="25%"><Entry varId="VoiceVolume" value="0"/></Option>
 					<Option id="1" displayName="50%"><Entry varId="VoiceVolume" value="1"/></Option>
@@ -389,11 +391,11 @@
 					<Option id="3" displayName="100%"><Entry varId="VoiceVolume" value="3"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="MuteP1" displayName="Mute player 1" displayType="TOGGLE"/>
-			<Var id="MuteP2" displayName="Mute player 2" displayType="TOGGLE"/>
-			<Var id="MuteP3" displayName="Mute player 3" displayType="TOGGLE"/>
-			<Var id="MuteP4" displayName="Mute player 4" displayType="TOGGLE"/>
-			<Var id="MuteP5" displayName="Mute player 5" displayType="TOGGLE"/>
+			<Var id="MuteP1" displayName="Co-op: Mute player 1" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="MuteP2" displayName="Co-op: Mute player 2" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="MuteP3" displayName="Co-op: Mute player 3" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="MuteP4" displayName="Co-op: Mute player 4" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="MuteP5" displayName="Co-op: Mute player 5" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 		</VisibleVars>
 	</Group>
 </UserConfig>

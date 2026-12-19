@@ -1,5 +1,5 @@
 // M12 giving items (docs/tickets M12, decision 3): the ITEM event (kind 9, shared/protocol.h) on the gift handshake of
-// w3c_gift.ws. With "Drop gives" on (Co-op page, off by default), dropping an item in the inventory gives it to the
+// w3c_gift.ws. With "Drop gives" on (Co-op options, off by default), dropping an item in the inventory gives it to the
 // nearest player instead. The giver sends one PART per crafted ability (name and count), then GIVE (the item's name,
 // quantity, durability, the PART count), all on one stream; only when all of them are queued does it take the item. The
 // receiver adds the item by name and rebuilds it to the giver's crafted abilities, so its level and abilities are the
@@ -566,7 +566,7 @@ function W3CItemTick(now : float) : void
 	}
 }
 
-// "Drop gives" (Co-op page, off unless the player turns it on): a drop in the inventory gives the item instead; a refusal
+// "Drop gives" (Co-op options, off unless the player turns it on): a drop in the inventory gives the item instead; a refusal
 // keeps it (false: the menu leaves it where it is). Off, or equipment changes blocked: the vanilla drop.
 @wrapMethod(CR4InventoryMenu)
 function FinalDropItem(item : SItemUniqueId, quantity : int) : bool

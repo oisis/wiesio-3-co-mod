@@ -43,7 +43,7 @@ its remedy where there is one:
 
 ## 2. Key source
 
-The session code is the only secret the players already share, and the options page enters it as 16 hex digits
+The session code is the only secret the players already share, and the Co-op options enter it as 16 hex digits
 (T60). A second secret in the ini file would add a setup step for every player and a way to get it wrong. Decision:
 derive all key material from the 64-bit session code, with domain separation:
 
@@ -386,7 +386,7 @@ effect on the victim, so only the ten points bound it.
 
 Status: owner decision 2026-12-18, ACCEPTED, with the design `docs/tickets/m9-open-worlds.md` (local) and its critique.
 
-What an open world publishes. A host turns on **Open world** on the options page. While its player is the host and the
+What an open world publishes. A host turns on **Open world** in the Co-op options. While its player is the host and the
 session's code is the very one it opened (the plugin latches it, below), each PING is followed by an OPEN: the 64-bit
 session code in plaintext, the area code and the member token. The relay keeps the entry for 3 s after the last OPEN and
 drops it at once when the member leaves or times out. Anyone with the same protocol and mod version sends a LIST and gets
@@ -426,7 +426,7 @@ fills 16 open sessions hides the worlds behind them in the table (a denial of se
 
 ## 4b. Travel to a partner (M10)
 
-No new packet. Travel (Co-op page, **Travel to**, **Travel**) starts only on the local player's own action and reads a
+No new packet. Travel (Co-op options, **Travel to**, **Travel**) starts only on the local player's own action and reads a
 partner's last authenticated STATE: its position and area code, both untrusted. The area code must be on a fixed list of
 open-world areas (`W3CFindWorldPath`, `scripts/w3c_find.ws`) whose world path comes from the game's own table, never
 from peer data; the position must be finite and within ±20 km (±5 km in height); and the player lands only on a spot

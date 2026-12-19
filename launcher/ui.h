@@ -75,7 +75,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_PW_DONE] = "Session password set. Every player sets the same password here, then presses Play.",
         [T_PW_NEW] = "New password in the box: send it to the other players privately (a message, not a public "
                      "chat).",
-        [T_PW_FORGOTTEN] = "Session password removed. Join with the code digits on the game's Co-op page.",
+        [T_PW_FORGOTTEN] = "Session password removed. Join with the Co-op code digits in the game (Options, Gameplay).",
         [T_ERR_PW_SHORT] = "Type a password first, or press Random password.",
         [T_ERR_PW_LONG] = "The password is too long: at most 128 bytes.",
         [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
@@ -122,10 +122,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "replaces is kept and put back by Uninstall. After downloading a new release, run it again.\n\n"
             "4. Play: starts the game with the mod (through Steam for a Steam copy).\n\n"
             "Session password: every player types the same password (or one presses Random password and sends it "
-            "privately to the others), presses Set and then Play. The 16-digit code on the game's Co-op page still "
+            "privately to the others), presses Set and then Play. The 16-digit code in the game's Co-op options still "
             "works without a password.\n\n"
-            "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
-            "others; they enter it and turn on Online.\n\n"
+            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host turns on New session "
+            "and sends the 16-digit code to the others; they enter it and turn on Online.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, into Documents\\The "
             "Witcher 3 and shows the file. Send it with a few lines on what happened.",
         [T_RT_NONE] = "VC++ runtime not checked: no Proton prefix next to the game.",
@@ -148,10 +148,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "again.\n\n"
             "4. Play: starts the game through Steam.\n\n"
             "Session password: every player types the same password (or one presses Random password and sends it "
-            "privately to the others), presses Set and then Play. The 16-digit code on the game's Co-op page still "
+            "privately to the others), presses Set and then Play. The 16-digit code in the game's Co-op options still "
             "works without a password.\n\n"
-            "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
-            "others; they enter it and turn on Online.\n\n"
+            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host turns on New session "
+            "and sends the 16-digit code to the others; they enter it and turn on Online.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, next to the game's own "
             "logs (Documents/The Witcher 3 in the Proton prefix) and shows the folder. Send the file with a few "
             "lines on what happened.",
@@ -202,7 +202,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_PW_DONE] = "Hasło sesji ustawione. Każdy gracz ustawia tu to samo hasło, a potem naciska Graj.",
         [T_PW_NEW] = "Nowe hasło jest w polu: wyślij je pozostałym graczom prywatnie (wiadomością, nie na "
                      "publicznym czacie).",
-        [T_PW_FORGOTTEN] = "Hasło sesji usunięte. Dołącz kodem z cyfr na stronie Co-op w grze.",
+        [T_PW_FORGOTTEN] = "Hasło sesji usunięte. Dołącz kodem z cyfr Co-op w grze (Opcje, Rozgrywka).",
         [T_ERR_PW_SHORT] = "Najpierw wpisz hasło albo naciśnij Losowe hasło.",
         [T_ERR_PW_LONG] = "Hasło jest za długie: najwyżej 128 bajtów.",
         [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
@@ -250,10 +250,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "ponownie.\n\n"
             "4. Graj: uruchamia grę z modem (kopię ze Steam przez Steam).\n\n"
             "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
-            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod na stronie Co-op w grze nadal działa "
+            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod w opcjach Co-op w grze nadal działa "
             "bez hasła.\n\n"
-            "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
-            "wpisują i włączają Online.\n\n"
+            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host włącza New session i wysyła "
+            "pozostałym 16-cyfrowy kod; oni go wpisują i włączają Online.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, do Dokumenty\\The Witcher 3 i "
             "pokazuje plik. Wyślij go z kilkoma zdaniami o tym, co się stało.",
         [T_RT_NONE] = "Środowiska VC++ nie sprawdzono: obok gry nie ma prefiksu Protona.",
@@ -276,10 +276,10 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "wydania uruchom ponownie.\n\n"
             "4. Graj: uruchamia grę przez Steam.\n\n"
             "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
-            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod na stronie Co-op w grze nadal działa "
+            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod w opcjach Co-op w grze nadal działa "
             "bez hasła.\n\n"
-            "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
-            "wpisują i włączają Online.\n\n"
+            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host włącza New session i wysyła "
+            "pozostałym 16-cyfrowy kod; oni go wpisują i włączają Online.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, obok logów gry (Documents/The "
             "Witcher 3 w prefiksie Protona) i pokazuje folder. Wyślij plik z kilkoma zdaniami o tym, co się stało.",
     },

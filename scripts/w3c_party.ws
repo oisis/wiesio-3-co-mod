@@ -128,7 +128,7 @@ function W3CPartyFastTravelEvent(from : int, a : int, x : int, y : int, key : in
 	LogChannel('W3C', "W3C party offer from " + IntToString(from) + ", area " + IntToString(code) + " at " + W3CPartyPosText(pos));
 	if (W3CPartyNoticeDue(from))
 		GetGuiManager().ShowNotification("Co-op: player " + IntToString(from) + " fast travelled " + W3CPartyWhere(code, pos, "to")
-			+ ". Follow on the Co-op page within " + IntToString(RoundF(W3CPartyOfferTime())) + " s to go there");
+			+ ". Co-op: Follow (Options, Gameplay) within " + IntToString(RoundF(W3CPartyOfferTime())) + " s to go there");
 }
 
 // One notice per sender and kind (slot: from for offers, from + 6 for pings) every W3CPartyNoticeGap, so a flood cannot
