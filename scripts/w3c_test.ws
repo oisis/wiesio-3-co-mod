@@ -6384,7 +6384,7 @@ function W3CTestPuppetSword() : bool
 		npc = w3cPuppets[id];
 	if (w3cSwordPhase == 0)
 	{
-		SetImmortalityMode(AIM_Invulnerable, AIC_Default);  // health still changes on a hit (the check below)
+		SetImmortalityMode(AIM_Immortal, AIC_Default);  // a hit still costs health (the check below), we never die
 		w3cSwordHealth = GetStat(BCS_Vitality);
 		w3cSwordPhase = 1;
 		LogChannel('W3C', "W3C-TEST-INFO puppet_sword waiting for peer, own sword flags " + IntToString(W3CNetSwordFlags()));

@@ -319,6 +319,12 @@ animation on that player's puppet when the counter changes, at most one per 0.4 
 rides, swims, sails or is knocked out. Nothing decides a hit from it: hits stay HIT and MOBHIT EVENTs (rule 6). A
 modified client can make its puppet swing, cast or throw at that rate on the others' screens, as it can walk anywhere.
 
+**A drawn sword, in STATE (protocol 33, 83e).** Each player reports whether its steel (`W3C_STATE_STEEL`, bit 5) or
+silver (`W3C_STATE_SILVER`, bit 6) sword is in hand. A receiver puts that sword of the player's look in the puppet's hand
+(the other on its back), at most once a second per puppet. Nothing decides a hit from it (rule 6): a puppet's swing with
+a sword in hand reaches our `ProcessAction` wrap, which drops its damage as before. A modified client can show its puppet
+with a sword drawn when it has none, or both bits at once (read as steel).
+
 **In a scene, in STATE (protocol 20, T168).** Each player reports whether it is in a dialog or cutscene
 (`W3C_STATE_SCENE`, flags bit 4), as it reports its own position. A receiver only shows "Player N is talking to <NPC>"
 when the bit comes on, at most once per 10 s per player; the NPC is the one with an interaction scene nearest to that
