@@ -415,7 +415,7 @@ function W3CMenuBrowseTick() : void
 	}
 }
 
-// Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
+// Every second while playing, not while a menu is open or the game paused: changes apply once it closes. New session
 // draws a code, puts it on the page and goes online; Online true joins the page's code (again when a digit changes),
 // false leaves. The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
 // the page gets its code and Online on. Not saved here; a later save of the settings keeps them, as after any join.
@@ -427,7 +427,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	var code : string;
 	var world : int;
 
-	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud() || theGame.IsPaused())  // the HUD, out of menus
+	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud() || theGame.IsPaused()
+		|| theGame.GetGuiManager().IsAnyMenu())  // the HUD, out of menus (they no longer pause in a session, T320)
 		return;
 	w = theGame.GetInGameConfigWrapper();
 	online = w.GetVarValue('W3Coop', 'Online');
@@ -544,4 +545,37 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		W3C_Leave();
 	w3cMenuOnline = online;
 	w3cMenuSeenCode = code;
+}
+
+// In a session with another player (joined, and a peer announced that has not left): menus do not pause the world.
+@addMethod(CR4Game)
+function W3CMenuOthers() : bool
+{
+	var id, own : int;
+
+	if (W3C_Status() != 2)
+		return false;
+	own = W3C_PlayerId();
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (id != own && W3CPeerKnown(id))
+			return true;
+	}
+	return false;
+}
+
+// Every frame (CR4Game.OnTick): while paused in a session with another player, the pauses that menus add from the
+// scripts go (T320): every CommonMenu tab, the world map, book and painting popups, quick item selection and the
+// meditation tab. The save panel, tutorials and the death screen stay paused. Unpause of a reason that is not set does
+// nothing (docs/re/witcherscript-api.md).
+@addMethod(CR4Game)
+function W3CMenuNoPause() : void
+{
+	if (!IsPaused() || !W3CMenuOthers())
+		return;
+	Unpause("menus");
+	Unpause("MapMenuNotTraveling");
+	Unpause("Popup");
+	Unpause("ItemSelectionPopup");
+	Unpause("MeditationLock");
 }
