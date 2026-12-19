@@ -486,7 +486,7 @@ access your microphone" under Privacy settings) leaves you silent; the plugin lo
 
 Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like
 the rest of the session, but the relay can see who talks and when. Talking uses about 53 kbps upload, and each talking
-player about 53 kbps download. Every player and the relay need the same version (protocol 31).
+player about 53 kbps download. Every player and the relay need the same version (protocol 32).
 
 ### Finding each other (in development)
 
@@ -503,6 +503,19 @@ player about 53 kbps download. Every player and the relay need the same version 
   fast travel. It is refused in combat, on a horse or a boat, swimming, in a scene, in a duel or with a duel challenge open, and where the game blocks
   fast travel; the notice says why. If there is no safe spot next to them, you are put back where you were (in your own world) or stay
   where the loading put you (in theirs, "could not get closer"). Loading a save while travelling cancels the travel.
+
+### Fast travel together and map marks (in development)
+
+- When a player fast travels from a signpost, everyone else in the same world sees "Co-op: player N fast travelled ..."
+  with the distance and direction, or the region. Turn on **Follow** on the Co-op page within 60 s (it turns itself
+  off again) and leave the menu: you travel to the same signpost the way **Travel** does, with the same refusals and no
+  save. Follow takes the newest offer; an offer you do not follow simply runs out. Their own fast travel still saves
+  their game as usual.
+- A mark you put on the world map (or take off again) is sent to the others while **Share map marks** is on (the
+  default). They see it on their world map as a notice board pin, "Marked by player N", for 2 minutes, and a notice
+  with how far and which way it is. A new mark from the same player replaces the old one; it disappears when that
+  player leaves. It is drawn only on the map of the world it was set in, it never becomes one of their own map pins,
+  and nothing about it is saved. One mark every 3 s at most. There is no minimap marker.
 
 ### Shared experience (in development)
 

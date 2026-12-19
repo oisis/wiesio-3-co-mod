@@ -38,6 +38,7 @@ its remedy where there is one:
 | Voice metadata and reach (protocol 29, M9) | The relay and an on-path observer learn who talks, when and for how long (sizes are constant, the content is sealed). Every member receives all voice of the session: distance is only a playback gain on the receiver, not a filter on the sender or the relay. A code holder can inject VOICE under another member's id, as with a STATE (members are not authenticated to each other, existing accepted limit). A stranger who joins an open world (4a) hears every member's voice from then on; open mic shows its notice again at every session change. A mute holds a player id, not a person: a muted member who leaves and joins again (a new membership in the slot) is no longer muted. |
 | Shared quest experience (protocol 30, M11) | The world authority can claim any reward name the member's game knows, at any time, so a modded authority can give members experience for quests they never did with it. Each member's own game takes the amount from its own reward definitions, gives only experience (no gold, items or achievements), at most once per reward name per save, only near the authority after 60 s together in the last 10 minutes, and stops at two levels above the level of its first join in the game run. A member can turn it off (SharedXP). The saves are copied before the first grant. A reward is sent once: a member whose stream is full (32 events unacknowledged) misses it. Section 4c. |
 | Giving items (protocol 31, M12) | What arrives is the giver's word, as with gold: a modified client can give a willing or unwilling partner any item its game knows, with any crafted abilities from the game's own list (up to 16 names, 255 in all) and any durability, one gift after another (there is no rate limit and receiving cannot be turned off, as with gold). Each receiver's own game builds the item from its own definitions and rolls the values inside each ability's range. A gift and its refund (30 s without the receiver, or a changed stream key) can both happen when a stream changes between the receiver's add and the GOT reaching the giver (the gold window: a copy). Every pass between players, and every refund, rolls the values again inside the same ranges. Section 4d. |
+| Fast travel offers and map marks (protocol 32, M13) | A code holder can send any member a FASTTRAVEL offer or a PING for any position inside the protocol's bounds, as with a STATE: a modified client can claim a fast travel it never made or mark any spot. An offer does nothing until the member turns on Follow, which runs the same gated travel as Travel to a player (M10: refused in combat, on a horse or boat, swimming, in a scene or a duel, where the game blocks fast travel, to a world travel cannot reach; safe spot or undo) and writes no save; it is taken only from a sender whose STATE is in the member's world. A ping is drawn on the world map for 2 minutes, one per sender, and shown as a notice: it is never a user pin and never saved. The relay's EVENT limit bounds the rate; the sender's 3 s cooldown is only its own. Section 4e. |
 | Opus decoder input (protocol 29, M9) | Only VOICE bodies that passed the MAC reach `opus_decode`, so only code holders can feed it, with at most 160 bytes per frame. libopus is built with `ENABLE_HARDENING` (the upstream default): an internal decoder assert aborts witcher3.exe instead of corrupting memory, so a decoder bug reachable from a malicious member would end every listener's game. Owner decision 2026-12-18, ACCEPTED: an abort over silent corruption. The decode call is fuzzed in `client/voice_test.c` (random, bit-flipped, every TOC byte, truncated packets). |
 
 ## 2. Key source
@@ -170,7 +171,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter; v20: bit 4 in a scene), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14..v20; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 120 (v30; 80 v12..v29) | sealed: nonce 24, body 68 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg, v30: 40 byte name, zero except kind 8 REWARD: 1..40 of [A-Za-z0-9_] and v31 kind 9 ITEM GIVE and PART: 1..40 of [A-Za-z0-9_ ] not starting with a space, then zeros; v19: kind 5 QUEST; v23: kind 7 GOLD; v30: kind 8 REWARD; v31: kind 9 ITEM), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 120 (v30; 80 v12..v29) | sealed: nonce 24, body 68 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg, v30: 40 byte name, zero except kind 8 REWARD: 1..40 of [A-Za-z0-9_] and v31 kind 9 ITEM GIVE and PART: 1..40 of [A-Za-z0-9_ ] not starting with a space, then zeros; v19: kind 5 QUEST; v23: kind 7 GOLD; v30: kind 8 REWARD; v31: kind 9 ITEM; v32: kind 10 PING, kind 11 FASTTRAVEL, no name), mac 16; then u32 generation, u64 token |
 | VOICE | – | – | 216 (v29) | sealed: nonce 24, body 164 (u16 frame seq, u16 Opus length 1..160, 160 bytes of Opus data, zero after the length; fixed size, so the relay learns nothing from packet sizes), mac 16; then u32 generation, u64 token. 236 bytes with the header, 25 a second while a member talks. Own relay bucket (30 a second). |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
@@ -473,6 +474,26 @@ carry, and rolled items in a stack. A modified client skips those checks on its 
 There is no consent and no rate limit, as with gold: one pending gift per sender means one at a time, and the next
 GIVE comes once the last is answered, so a modified member can fill a partner's inventory (and saves) with what its
 game knows. Remedy: New session. The relay forwards sealed EVENTs it cannot open.
+
+## 4e. Fast travel together and map marks (protocol 32, M13)
+
+EVENT kind 10 PING carries a world code 1..255 and x, y in whole metres as int32 within 20000; kind 11 FASTTRAVEL the
+destination's world code | z << 16 (int16 within 5000, bits 8..15 zero) and x, y as PING (`shared/protocol.h`). Neither
+carries a name. The sender of a FASTTRAVEL is whoever fast travels from a signpost: a wrap of each
+`Perform*FastTravelTeleport` computes the landing spot with vanilla's own `GetFastTravelPointPosition` before vanilla
+moves the player (docs/re/witcherscript-api.md §8.5) and sends it to every member, not while sailing, and only to a
+world travel can reach. The sender's own fast travel and its autosave are vanilla's.
+
+The receiver keeps one offer per sender for 60 s, only while the sender's STATE is in its own world, and shows a notice.
+Nothing moves until the player turns on Follow: it takes the newest live offer once and runs M10's travel
+(`W3CFindTravelGo`) with its gates, safe spot, undo and world allow list. The position is untrusted, as a partner's
+STATE is for Travel to a player. No save is written for it.
+
+A PING is sent after vanilla set a user pin, when a pin now exists at that spot (a click that removed one sends
+nothing), at most every 3 s, while Share map marks is on. The receiver keeps one per sender for 120 s, drops it when
+the sender leaves, and pushes it to the world map from the `UpdateEntityPins` wrap only on the map of its world, as a
+notice board pin. It never calls `ToggleUserMapPin`, so nothing of a partner's mark reaches the save. A modified client
+can send marks and offers as fast as the relay's EVENT limit lets it; each replaces its previous one.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 
