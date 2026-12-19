@@ -437,7 +437,8 @@ Typing 16 hex digits into the game is slow. The launcher can make the code from 
 2. Every other player types the same password in the box and presses **Set**. Capital letters and spaces inside the
    password count; spaces at the start and end do not. A password of your own needs at least 12 characters.
 3. Everybody presses **Play**. The game joins the session at the start: the Co-op page shows its code once, and
-   **Online** and **New session** work as before.
+   **Online** and **New session** work as before, until the next start: while a password is set, every start joins
+   its session again. Press **Forget** to go back to codes from the game.
 
 The launcher writes only the code made from the password, as `session=` in `witcher3-coop.ini` (game folder,
 `bin/x64_dx12`), and never stores the password. **Forget** removes the line; then the code digits in the game are used

@@ -239,6 +239,8 @@ pw_cli password --random >"$tmp/log" || fail "password --random failed: $(cat "$
 grep -qE '^([a-z]{3,6}-){4}[a-z]{3,6}$' "$tmp/log" || fail "--random printed no password: $(cat "$tmp/log")"
 [[ $(sed -n 1p "$ini") =~ ^session=[0-9a-f]{16}$ && $(sed -n 1p "$ini") != "$first" && $(session_lines) == 1 ]] ||
     fail "--random did not change the session line"
+if pw_cli password --random --forget >/dev/null 2>&1; then fail "--random with --forget was accepted"; else rc=$?; fi
+[[ $rc == 2 ]] || fail "--random with --forget: exit code $rc"
 pw_cli password --forget >/dev/null || fail "password --forget failed"
 [[ $(session_lines) == 0 && $(cat "$ini") == $'# mine\nrelay=example.org\nport=40101' ]] || fail "--forget: $(cat "$ini")"
 pw_cli password --forget >/dev/null || fail "a second --forget failed"

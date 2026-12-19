@@ -284,7 +284,8 @@ static void report(void)
     sys_show_file(path);
 }
 
-/* Set takes the box's text, Random password puts a new one in the box first; the copy of it is wiped after use. */
+/* Set takes the box's text; Random password makes a new one and shows it in the box once it is set (a failed write
+ * shows no password nobody has). The copy is wiped after use. */
 static void set_password(int random_pw)
 {
     char pw[512] = "";
@@ -292,19 +293,19 @@ static void set_password(int random_pw)
     int r = CORE_OK;
     if (random_pw) {
         r = core_password_random(pw, sizeof pw);
-        if (r == CORE_OK) {
-            gtk_entry_set_text(GTK_ENTRY(g_pw), pw);
-        }
     } else if (snprintf(pw, sizeof pw, "%s", gtk_entry_get_text(GTK_ENTRY(g_pw))) >= (int)sizeof pw) {
         r = CORE_PW_LONG; /* does not fit the buffer */
     }
     if (r == CORE_OK) {
         r = core_password_code(pw, &code);
     }
-    crypto_wipe(pw, sizeof pw);
     if (r == CORE_OK) {
         r = core_session_set(game_dir(), code, 0);
     }
+    if (r == CORE_OK && random_pw) {
+        gtk_entry_set_text(GTK_ENTRY(g_pw), pw);
+    }
+    crypto_wipe(pw, sizeof pw);
     if (r == CORE_OK) {
         log_line(T[T_PW_DONE]);
         if (random_pw) {

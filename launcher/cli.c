@@ -197,7 +197,7 @@ int main(int argc, char **argv)
         return core_play(game) ? 0 : CORE_FAIL;
     }
     if (strcmp(cmd, "password") == 0) {
-        return password(game, dry, random_pw, forget);
+        return random_pw && forget ? usage() : password(game, dry, random_pw, forget);
     }
     return usage();
 }

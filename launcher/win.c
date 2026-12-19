@@ -323,7 +323,8 @@ static void report(void)
     sys_show_file(path);
 }
 
-/* Set takes the box's text, Random password puts a new one in the box first; the copies of it are wiped after use. */
+/* Set takes the box's text; Random password makes a new one and shows it in the box once it is set (a write that fails,
+ * as under Program Files before the elevated restart, shows no password nobody has). The copies are wiped after use. */
 static void set_password(int random_pw)
 {
     char pw[512] = "";
@@ -332,9 +333,6 @@ static void set_password(int random_pw)
     int r = CORE_OK;
     if (random_pw) {
         r = core_password_random(pw, sizeof pw);
-        if (r == CORE_OK && MultiByteToWideChar(CP_UTF8, 0, pw, -1, w, 512) > 0) {
-            SetWindowTextW(g_pw, w);
-        }
     } else {
         GetWindowTextW(g_pw, w, 512);
         if (WideCharToMultiByte(CP_UTF8, 0, w, -1, pw, sizeof pw, NULL, NULL) == 0) {
@@ -344,11 +342,14 @@ static void set_password(int random_pw)
     if (r == CORE_OK) {
         r = core_password_code(pw, &code);
     }
-    crypto_wipe(pw, sizeof pw);
-    crypto_wipe(w, sizeof w);
     if (r == CORE_OK) {
         r = core_session_set(game_dir(), code, 0);
     }
+    if (r == CORE_OK && random_pw && MultiByteToWideChar(CP_UTF8, 0, pw, -1, w, 512) > 0) {
+        SetWindowTextW(g_pw, w);
+    }
+    crypto_wipe(pw, sizeof pw);
+    crypto_wipe(w, sizeof w);
     if (r == CORE_OK) {
         log_line(T[T_PW_DONE]);
         if (random_pw) {
