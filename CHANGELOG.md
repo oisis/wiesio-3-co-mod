@@ -3,9 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.22.0
 
-- Every player and the relay need the next version: protocol 30 (a reward name in every EVENT).
+- Every player and the relay need 0.22.0: the relay refuses 0.21.0. The public relay `w3pvp.oisis.pl` runs 0.22.0.
+  Protocol 30 (a reward name in every EVENT).
 - **Shared XP** on the Co-op options page (on by default): when the player who leads the world gets a quest reward, you
   get its experience too, as your own game defines it, if you are within 50 m of them and have been near them for a
   minute in the last ten. Only experience (no gold, items or achievements), quest and contract rewards only, once per
