@@ -1096,6 +1096,22 @@ mouse):**
 So T60 enters the session code as 16 hex digits in an options page (keyboard, mouse and gamepad alike), with toggles
 for "online" and "new code"; the script watches the values and calls the join natives.
 
+**The main menu and the pause menu, and text in the UI (read 2026-12-19 for M15, VERIFIED by reading unless marked):**
+
+| Fact | file:line | Status |
+|---|---|---|
+| Both menus are one script-built list: `IngameMenuStructureCreator.PopulateMenuData()` returns the `CScriptedFlashArray` of top-level entries (`isMainMenu` picks Continue/New game/Mods/Credits or Resume/Save/Quit); `CR4IngameMenu.PopulateMenuData` hands it to Flash as `ingamemenu.entries` | `game/gui/main_menu/ingamemenu/igmStructureCreator.ws:58`, `ingameMenu.ws:4254` | VERIFIED (reading) |
+| An entry is a Flash object `red.game.witcher3.menus.mainmenu.IngameMenuEntry` with `id`, `label`, `tag`, `type` (`IGMActionType_*`, `ingameMenu.ws:8-52`) and `subElements`; `CreateMenuItem` falls back to `"#" + key` for a label without a string | `igmStructureCreator.ws:21` | VERIFIED (reading) |
+| The Options page fills a config group into any array: `IngameMenu_FillArrayFromConfigGroup(storage, groupID, rootArray, isMainMenu)` (a `MenuLastHolder` named by the group's display name with one item per var) | `ingamemenu/igmOptions.ws:292, 336, 717` | VERIFIED (reading) |
+| A changed option reaches `CR4IngameMenu.OnOptionValueChanged(groupId, optionName, optionValue)` whatever entry it sits under; the values are saved when the menu closes (`OnClosingMenu` → `SaveChangedSettings` → `SaveUserSettings`) | `ingameMenu.ws:1861, 616-628, 3495` | VERIFIED (reading) |
+| So `@wrapMethod(IngameMenuStructureCreator) function PopulateMenuData()` can append a top-level "Co-op" entry filled from `W3Coop`, in the main menu and the pause menu, without replacing a vanilla file | — | INFERRED; whether Flash draws toggles one level below the top list outside the Options panel (`showOptionsPanel`) is UNKNOWN until a spike |
+| The vanilla "Mods" entry (`IGMActionType_ModMenu`) opens the mod.io browser (`CR4ModMenu`), not a settings page for installed mods; it is greyed out without mod.io | `igmStructureCreator.ws:191`, `menus/modMenu.ws:60` | VERIFIED (reading) |
+| Option var types the menu knows: TOGGLE, OPTIONS, SLIDER, BUTTON and a few special ones; no text field | `igmOptions.ws:33` | VERIFIED (reading) |
+| The only text fields in the UI are in the mod.io Flash panels (search `OnSearchInputAddWord(filterIndex, word)`, report `OnSubmitReport(modid, desc)`); on a gamepad they call `OnUseTextInput` → `theInput.OpenVirtualKeyboard` (also on PC, then `WaitForVKBClose`). `CR4MenuPopup.OnSetText(NewText)` exists but is empty | `menus/modMenu.ws:383, 463, 1040`, `modmenu_states/modMenuStates.ws:630`, `menus/popupMenu.ws:334` | VERIFIED (reading); which popup content (`GetContentRef`) has a text field is UNKNOWN (it is in the SWF) |
+| `OpenVirtualKeyboard` on a desktop under Proton returns `''` at once (spike T59, above); on a Steam Deck in Game Mode or in Steam Big Picture | — | UNKNOWN |
+| `CInGameConfigWrapper.WriteIniFile(iniFileName, key, newValue)` is a native no vanilla script calls; which file it writes and where | `game/inGameConfigWrapper.ws:45` | UNKNOWN |
+| WitcherScript has no other file-writing API found; the scripts reach the plugin through int natives (strings are unreliable, [native-bridge.md](native-bridge.md)) or through `dx12user.settings`, which the plugin could read itself | — | VERIFIED (grep of `import` functions), the plugin reading `dx12user.settings` untried |
+
 ---
 
 ## 10. Logging, debugging, automation
