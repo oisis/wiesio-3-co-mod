@@ -213,6 +213,11 @@ Goal: a player gives an item from their inventory to another player in the sessi
 Exit: on two machines, a player gives a stack of materials and a sword to the other; the receiver has them in their own
 save, the giver no longer has them, and a gift to a player who leaves comes back.
 
+Status: built (0.23.0, Sprint 82 spike S4 and group 78): checked under Proton with the fakeclient (`item_give`,
+`item_receive`, `gold_give`, `gold_receive`). Rolled values inside an item's bonuses roll again at the receiver (the
+game has no setter; spike S4); level, bonuses and durability travel. Awaiting the owner's two-machine exit test
+(release scenario D17).
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
