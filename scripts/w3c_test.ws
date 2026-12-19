@@ -5585,23 +5585,6 @@ function W3CTestFindItem(n : name, crafted : string, level : int, dur : int) : b
 	return false;
 }
 
-// A 'n' whose crafted abilities contain `crafted` with a level in lo..hi.
-function W3CTestFindItemLevel(n : name, crafted : string, lo : int, hi : int) : bool
-{
-	var ids : array<SItemUniqueId>;
-	var i, l : int;
-
-	ids = thePlayer.inv.GetItemsByName(n);
-	for (i = 0; i < ids.Size(); i += 1)
-	{
-		l = thePlayer.inv.GetItemLevel(ids[i]);
-		LogChannel('W3C', "W3C-TEST-INFO " + NameToString(n) + " level " + IntToString(l) + ", " + W3CTestCrafted(ids[i]));
-		if (StrFindFirst(W3CTestCrafted(ids[i]), crafted) >= 0 && l >= lo && l <= hi)
-			return true;
-	}
-	return false;
-}
-
 // item_receive: no GOT or BACK to `id` before a time far ahead, as after a send into its full window (w3c_item.ws).
 @addMethod(CR4Game)
 function W3CTestItemHold(id : int) : void
@@ -5786,8 +5769,12 @@ function W3CTestItemReceive() : bool
 		if (!W3CTestFindItem('Short sword 1', "autogen_steel_base:1,autogen_steel_dmg:5,", 0, 51)
 			&& !W3CTestFindItem('Short sword 1', "autogen_steel_dmg:5,autogen_steel_base:1,", 0, 51))
 			return W3CTestGhostFail("no 'Short sword 1' with autogen_steel_base 1, autogen_steel_dmg 5 at 50 %");
-		// the giver's level, not ours: 4 or 5 for dmg 5 (rolled damage, api §8.4); a fresh copy at our level 1 is 1
-		if (!W3CTestFindItemLevel('Short sword 1', "autogen_steel_dmg:5", 4, 5))
+		// the same sword at the giver's level, not ours: 4 or 5 for dmg 5 (rolled damage, api §8.4); a fresh copy at our
+		// level 1 is 1
+		if (!W3CTestFindItem('Short sword 1', "autogen_steel_base:1,autogen_steel_dmg:5,", 4, 51)
+			&& !W3CTestFindItem('Short sword 1', "autogen_steel_dmg:5,autogen_steel_base:1,", 4, 51)
+			&& !W3CTestFindItem('Short sword 1', "autogen_steel_base:1,autogen_steel_dmg:5,", 5, 51)
+			&& !W3CTestFindItem('Short sword 1', "autogen_steel_dmg:5,autogen_steel_base:1,", 5, 51))
 			return W3CTestGhostFail("the received 'Short sword 1' is not level 4..5");
 		w3cMobTestPhase = 2;
 		w3cTestTime = 0.0;
