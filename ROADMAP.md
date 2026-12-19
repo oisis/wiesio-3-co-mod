@@ -186,10 +186,13 @@ Status: built (0.21.0, Sprint 79 spike, Sprint 80): checked under Proton with th
 ### M11: Progress together
 
 Goal: a member gains something in their own save for playing in a session. Proposed on 2026-12-18 after M9.
-- Today a member's save gets no quest facts, journal changes or quest rewards (M6, `docs/m6-design.md`). M11 grants
-  experience, and perhaps rewards, for quests and monsters finished together, without mirroring the host's story.
-- First change that writes to a member's save on purpose: hard rule 7 (backup) applies, and a grant must not come from
-  any client's word. Design first, with a threat model in `docs/protocol-security.md`, and a security gate.
+- Today a member's save gets no quest facts, journal changes or quest rewards (M6, `docs/m6-design.md`); experience
+  for monsters hit together already reaches it (T111). M11 grants experience for quests finished together, without
+  mirroring the host's story. No gold or items.
+- First change that writes to a member's save on purpose: hard rule 7 (backup) applies. "A quest was finished" can only
+  be the host's word (M6); the owner accepted that on 2026-12-19. The member's own game decides the amount, presence,
+  once-only and a per-run cap, and a member can switch shared experience off. Threat model in
+  `docs/protocol-security.md`, and a security gate.
 
 Exit: on two machines, a member who finishes a quest and a monster fight with the host gets the agreed experience in
 their own save, once, and nothing they did not take part in.
