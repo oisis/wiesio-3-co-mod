@@ -6344,10 +6344,19 @@ function W3CTestParty(scenario : name) : bool
 
 // puppet_noai (83f): the orbiter walks round us at 2.5 m. With its AI stopped the puppet must still face where it walks
 // (W3CPuppetFace) and must not react to us: from 30 s on we hold the steel sword drawn (an NPC's AI cowers or backs
-// away), and the puppet stays on its peer's track (within 3 m of the target) until 60 s. Facing: the mean of
+// away), and the puppet stays on its peer's track as well as in the 30 s before (at most 1 m farther off, and 3 m is always fine) until 60 s. Facing: the mean of
 // |puppet heading - its move direction| over the samples where it moves above 0.5 m/s, under 45 degrees.
 @addField(CR4Player)
 var w3cNoAiFacing : float;
+
+@addField(CR4Player)
+var w3cNoAiWaiting : bool;
+
+@addField(CR4Player)
+var w3cNoAiOffBefore : float;
+
+@addField(CR4Player)
+var w3cNoAiOffAfter : float;
 
 @addField(CR4Player)
 var w3cNoAiSamples : int;
@@ -6367,6 +6376,11 @@ function W3CTestPuppetNoAI() : bool
 	var off : float;
 	var item : SItemUniqueId;
 
+	if (!w3cNoAiWaiting)
+	{
+		w3cNoAiWaiting = true;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+	}
 	id = W3CTestAnyPuppet();
 	if (id == 0)
 	{
@@ -6394,11 +6408,19 @@ function W3CTestPuppetNoAI() : bool
 		if (!w3cNoAiHeld && w3cTestTime >= 35.0)
 			return W3CTestGhostFail("our steel sword is not drawn 5 s after OnEquipMeleeWeapon");
 	}
+	// The orbit catches on the scenery twice a lap (the puppet stands, then catches up: up to 3.4 m off, seen before
+	// any sword, 2026-12-20): the sword must not make it worse than the 30 s before it.
 	off = VecDistance2D(npc.GetWorldPosition(), w3cPuppetTarget[id]);
-	if (w3cTestTime >= 32.0 && off > 3.0)
-		return W3CTestGhostFail("sword drawn: the puppet is " + FloatToStringPrec(off, 1) + " m off its peer's track");
+	if (w3cTestTime < 30.0)
+		w3cNoAiOffBefore = MaxF(w3cNoAiOffBefore, off);
+	else if (w3cTestTime >= 32.0)
+		w3cNoAiOffAfter = MaxF(w3cNoAiOffAfter, off);
 	if (w3cTestTime < 60.0)
 		return false;
+	LogChannel('W3C', "W3C-TEST-INFO puppet_noai off the track at most " + FloatToStringPrec(w3cNoAiOffBefore, 1) + " m before the sword, "
+		+ FloatToStringPrec(w3cNoAiOffAfter, 1) + " m with it");
+	if (w3cNoAiOffAfter > MaxF(3.0, w3cNoAiOffBefore + 1.0))
+		return W3CTestGhostFail("sword drawn: the puppet went " + FloatToStringPrec(w3cNoAiOffAfter, 1) + " m off its peer's track");
 	off = w3cNoAiFacing / MaxF(1.0, (float)w3cNoAiSamples);
 	LogChannel('W3C', "W3C-TEST-INFO puppet_noai facing " + FloatToStringPrec(off, 0) + " over " + IntToString(w3cNoAiSamples)
 		+ " samples");
