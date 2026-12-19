@@ -541,6 +541,30 @@ case_reward() {
         { echo "A did not get the REWARD once: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 
+case_item() {
+    # B sends A two PARTs, a GIVE (durability 50 % + 1, 2 parts), a GOT and a BACK under 30 % EVENT loss on both sides: A
+    # prints each ITEM once, in order, with the item and ability names (protocol 31); bad ones are usage errors
+    local a=$TMP/it-a b=$TMP/it-b pa pb idb rc=0 i
+    local -a bad=("1 1 1 1 -" "1 2 1 1 x" "1 1 1 1 bad-name" "1 26113 1 1 x" "1 4 1 1 x" "1 1 1 1001 x")
+    for i in "${!bad[@]}"; do  # GIVE without a name, GOT with one, '-' in a name, durability 102, PART count 0, quantity past W3C_ITEM_MAX
+        # shellcheck disable=SC2086  # the five words are separate arguments
+        fc --session 905 --orbit 3 --item-at ${bad[$i]} >/dev/null 2>&1 || rc=$?
+        [[ $rc == 2 ]] || { echo "--item-at ${bad[$i]}: rc=$rc, want the usage error 2"; return 1; }
+        rc=0
+    done
+    fc --session 905 --orbit 3 --item-at 1 1 1 1 " Short" >/dev/null 2>&1 || rc=$?
+    [[ $rc == 2 ]] || { echo "--item-at with a leading space: rc=$rc, want the usage error 2"; return 1; }
+    fc --session 905 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --item-at 1 1284 3 1 autogen_steel_dmg \
+        --item-at 1 260 3 2 autogen_steel_base --item-at 1 144129 3 1 "Short sword 1" --item-at 2 2 3 1 - \
+        --item-at 2 3 4 1000 - >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 905 --seconds 10 --event-loss 30 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    idb=$(player_of "$b")
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 9 1284 3 1 autogen_steel_dmg;EVENT $idb 9 260 3 2 autogen_steel_base;EVENT $idb 9 144129 3 1 Short sword 1;EVENT $idb 9 2 3 1;EVENT $idb 9 3 4 1000;" ]] ||
+        { echo "A did not get the five ITEMs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
+}
+
 # The world cases share the relay's one LIST bucket and its table of open worlds, so they run one after the other.
 case_list-empty() {
     fc --list >"$TMP/le" || { echo "exit $?"; return 1; }
@@ -648,7 +672,7 @@ run_case() {
 }
 
 list_cases=(list-empty open-list list-closed list-full list-page open-bad-token list-version list-limit)
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs voice events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold reward relay-mod-version stats ip-limit table-full "${list_cases[@]}")
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs voice events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold reward item relay-mod-version stats ip-limit table-full "${list_cases[@]}")
 for c in "${cases[@]}"; do
     [[ " ${list_cases[*]} " == *" $c "* ]] || run_case "$c" &  # separate sessions, so cases run concurrently
 done
