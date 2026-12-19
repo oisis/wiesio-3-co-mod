@@ -518,7 +518,7 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = W3C_EVENT_REWARD + 1);    /* unknown kind */
+    EVENT_BAD(body[1] = W3C_EVENT_ITEM + 1);      /* unknown kind */
     EVENT_BAD(body[28] = 'x');                  /* a name on a HIT */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
@@ -652,6 +652,42 @@ int main(void)
     p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_GOLD, .echo = 1, .seq = 1, .arg = {1, 1, 1}, .name = "x"};
     w3c_body_put(&p, body);
     assert(w3c_body_get(&ev, body) == W3C_ERR_VALUE); /* a name on a GOLD */
+    /* ITEM (protocol 31): GIVE and PART carry a name of [A-Za-z0-9_ ] (no leading space), GOT and BACK none */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_ITEM, .echo = 1, .seq = 1,
+                                 .arg = {W3C_ITEM_GIVE | 101u << 8 | (uint32_t)W3C_ITEM_PARTS << 16, INT32_MAX, W3C_ITEM_MAX},
+                                 .name = "Short sword 1"};
+    body_roundtrip(&p);
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&ev, body) == 0 && strcmp(ev.event.name, "Short sword 1") == 0);
+    ev.event.to = 9;
+    EVENT_BAD(body[28] = 0);                                         /* GIVE without a name */
+    EVENT_BAD(body[28] = ' ');                                       /* a leading space */
+    EVENT_BAD(body[30] = '-');
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_GIVE | 102u << 8));     /* durability past 100 % + 1 */
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_GIVE | (W3C_ITEM_PARTS + 1u) << 16)); /* too many parts */
+    EVENT_BAD(w3c_put_u32(body + 20, 0));                             /* transfer id 0 */
+    EVENT_BAD(w3c_put_u32(body + 20, 0x80000000u));                   /* transfer id past INT32_MAX */
+    EVENT_BAD(w3c_put_u32(body + 24, 0));                             /* quantity 0 */
+    EVENT_BAD(w3c_put_u32(body + 24, W3C_ITEM_MAX + 1));
+    EVENT_BAD(w3c_put_u32(body + 16, 0));                             /* op 0 */
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_OP_COUNT));             /* unknown op */
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_GOT));                  /* GOT with a name */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_ITEM, .echo = 1, .seq = 1, .arg = {W3C_ITEM_PART | 255u << 8, 1, W3C_ITEM_PARTS},
+                                 .name = "autogen_steel_dmg"};
+    body_roundtrip(&p);
+    ev.event.to = 9;
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_PART));                 /* count 0 */
+    EVENT_BAD(w3c_put_u32(body + 16, W3C_ITEM_PART | 1u << 8 | 1u << 16)); /* y on a PART */
+    EVENT_BAD(w3c_put_u32(body + 24, 0));                             /* index 0 */
+    EVENT_BAD(w3c_put_u32(body + 24, W3C_ITEM_PARTS + 1));
+    for (uint32_t op = W3C_ITEM_GOT; op <= W3C_ITEM_BACK; op++) {
+        p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_ITEM, .echo = 1, .seq = 1, .arg = {op, 7, 1}};
+        body_roundtrip(&p);
+        ev.event.to = 9;
+        EVENT_BAD(body[28] = 'x');                                    /* a name on a GOT or BACK */
+        EVENT_BAD(w3c_put_u32(body + 16, op | 1u << 8));              /* x on a GOT or BACK */
+        EVENT_BAD(w3c_put_u32(body + 24, 0));                         /* quantity 0 */
+    }
 #undef EVENT_BAD
 
     /* encode limits */

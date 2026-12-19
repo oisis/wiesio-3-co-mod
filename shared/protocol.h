@@ -66,9 +66,15 @@
  *       (the swing, the sign cast, the bomb or the bolt); HIT the attacker 1..W3C_MAX_PLAYERS, the victim's duel points left 1..W3C_DUEL_POINTS - 1
  *       | the effect << 8: 0, W3C_EFFECT_BURNING (Igni), W3C_EFFECT_STAGGER (Aard, Axii) or W3C_EFFECT_SLOWDOWN (Yrden));
  *       GOLD: op (enum w3c_gold_op: GIVE giver to receiver, GOT receiver to giver), the transfer id 1..INT32_MAX, the amount
- *       1..W3C_GOLD_MAX; REWARD, protocol 30: the arg are all 0 and the name field below carries a reward name). Then a
- *       40 byte name field: REWARD only, 1..W3C_EVENT_NAME characters of [A-Za-z0-9_], then zero bytes; all zero for every
- *       other kind. A reliable, ordered
+ *       1..W3C_GOLD_MAX; REWARD, protocol 30: the arg are all 0 and the name field below carries a reward name; ITEM,
+ *       protocol 31 (docs/tickets M12): arg 0 the op (enum w3c_item_op) | x << 8 | y << 16, arg 1 the transfer id
+ *       1..INT32_MAX, arg 2 per op: GIVE giver to receiver, x the durability percent + 1 (0..101, 0: none), y the number
+ *       of PARTs sent before it on the same stream (0..W3C_ITEM_PARTS), arg 2 the quantity 1..W3C_ITEM_MAX, the name the
+ *       item's; PART giver to receiver, before its GIVE, one crafted ability: x its count 1..255, y 0, arg 2 its index
+ *       1..W3C_ITEM_PARTS (1 starts a gift's parts), the name the ability's; GOT and BACK receiver to giver (the item is
+ *       in, or could not be added), x and y 0, arg 2 the GIVE's quantity). Then a 40 byte name field: REWARD, ITEM GIVE
+ *       and ITEM PART only (REWARD 1..W3C_EVENT_NAME characters of [A-Za-z0-9_]; ITEM also spaces, not the first), then
+ *       zero bytes; all zero for every other kind and op. A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
  *       with its own echo. Like LOOK it never binds an instance.
  *     VOICE body, 164 bytes, protocol 29: u16 frame seq (per sender, +1 per W3C_VOICE_FRAME_MS), u16 Opus length (1..W3C_VOICE_OPUS_MAX),
@@ -98,7 +104,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 30
+#define W3C_PROTOCOL_VERSION 31
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -131,7 +137,7 @@ _Static_assert(W3C_WORLDS_SIZE <= W3C_LIST_SIZE, "WORLDS must not be larger than
 #define W3C_MOB_STATES 15u
 #define W3C_MOB_RECORD 28
 #define W3C_MOBS_BODY (8 + W3C_MOB_MAX * W3C_MOB_RECORD)
-#define W3C_EVENT_NAME 40 /* name bytes in an EVENT (REWARD) */
+#define W3C_EVENT_NAME 40 /* name bytes in an EVENT (REWARD, ITEM) */
 #define W3C_EVENT_BODY (28 + W3C_EVENT_NAME)
 #define W3C_EVENT_INTERVAL_MS 20 /* the pace of a member's EVENT packets */
 #define W3C_VOICE_FRAME_MS 40    /* one Opus frame */
@@ -204,11 +210,16 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7, W3C_EVENT_REWARD = 8 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7, W3C_EVENT_REWARD = 8, W3C_EVENT_ITEM = 9 };
 
 /* GOLD ops (arg 0): the giver sends GIVE, the receiver answers GOT once it has the gold. */
 enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
 #define W3C_GOLD_MAX 5000 /* the most one transfer carries */
+
+/* ITEM ops (arg 0 bits 0..7), the layout above: the giver sends its PARTs, then GIVE; the receiver answers GOT or BACK. */
+enum w3c_item_op { W3C_ITEM_GIVE = 1, W3C_ITEM_GOT, W3C_ITEM_BACK, W3C_ITEM_PART, W3C_ITEM_OP_COUNT };
+#define W3C_ITEM_MAX 1000 /* the most one transfer carries */
+#define W3C_ITEM_PARTS 16 /* crafted abilities (distinct names) one item carries */
 
 /* DUEL ops (arg 0), docs/m7-design.md section 3. */
 enum w3c_duel_op {
@@ -302,8 +313,9 @@ struct w3c_event {
     uint32_t arg[3]; /* HIT: mob id, encounter, damage (whole points); EFFECT: mob id, encounter, enum w3c_effect;
                         NEST: the nest's encounter, 0, 0; MOBHIT: as HIT; QUEST: quest title id, objective title id
                         or 0, status 1..3; DUEL: op, then as the layout above;
-                        GOLD: op, transfer id, amount; REWARD: 0, 0, 0 */
-    char name[W3C_EVENT_NAME + 1]; /* NUL-terminated; REWARD: the reward name, else "" */
+                        GOLD: op, transfer id, amount; REWARD: 0, 0, 0; ITEM: op | x << 8 | y << 16, transfer id,
+                        quantity or part index */
+    char name[W3C_EVENT_NAME + 1]; /* NUL-terminated; REWARD: the reward name, ITEM GIVE/PART the item or ability, else "" */
 };
 
 static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
@@ -330,20 +342,47 @@ static inline int w3c_duel_valid(uint32_t op, uint32_t a, uint32_t b)
     }
 }
 
-/* The name is [A-Za-z0-9_] up to the first NUL (REWARD: 1..W3C_EVENT_NAME of them, every other kind: none), zero bytes after. */
+/* An ITEM GIVE or PART: the ops that carry a name. */
+static inline int w3c_item_named(const struct w3c_event *e)
+{
+    return e->kind == W3C_EVENT_ITEM && ((e->arg[0] & 0xff) == W3C_ITEM_GIVE || (e->arg[0] & 0xff) == W3C_ITEM_PART);
+}
+
+/* The name is [A-Za-z0-9_] (ITEM also ' ', not first) up to the first NUL, zero bytes after: REWARD, ITEM GIVE and ITEM
+ * PART 1..W3C_EVENT_NAME of them, every other kind and op none. */
 static inline int w3c_event_name_valid(const struct w3c_event *e)
 {
+    int space = e->kind == W3C_EVENT_ITEM;
     size_t n = 0;
     while (n < W3C_EVENT_NAME) {
         char c = e->name[n];
-        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'))
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || (space && n && c == ' ')))
             break;
         n++;
     }
     for (size_t i = n; i <= W3C_EVENT_NAME; i++)
         if (e->name[i] != '\0')
             return 0; /* a bad character, or a byte after the end of the name */
-    return e->kind == W3C_EVENT_REWARD ? n >= 1 : n == 0;
+    return e->kind == W3C_EVENT_REWARD || w3c_item_named(e) ? n >= 1 : n == 0;
+}
+
+static inline int w3c_item_valid(uint32_t a, uint32_t id, uint32_t c)
+{
+    uint32_t op = a & 0xff, x = a >> 8 & 0xff, y = a >> 16;
+
+    if (id < 1 || id > INT32_MAX)
+        return 0;
+    switch (op) {
+    case W3C_ITEM_GIVE:
+        return x <= 101 && y <= W3C_ITEM_PARTS && c >= 1 && c <= W3C_ITEM_MAX;
+    case W3C_ITEM_PART:
+        return x >= 1 && y == 0 && c >= 1 && c <= W3C_ITEM_PARTS;
+    case W3C_ITEM_GOT:
+    case W3C_ITEM_BACK:
+        return x == 0 && y == 0 && c >= 1 && c <= W3C_ITEM_MAX;
+    default:
+        return 0;
+    }
 }
 
 static inline int w3c_event_valid(const struct w3c_event *e)
@@ -367,6 +406,8 @@ static inline int w3c_event_valid(const struct w3c_event *e)
     if (e->kind == W3C_EVENT_GOLD)
         return e->arg[0] >= 1 && e->arg[0] < W3C_GOLD_OP_COUNT && e->arg[1] >= 1 && e->arg[1] <= INT32_MAX &&
                e->arg[2] >= 1 && e->arg[2] <= W3C_GOLD_MAX;
+    if (e->kind == W3C_EVENT_ITEM)
+        return w3c_item_valid(e->arg[0], e->arg[1], e->arg[2]);
     return 0;
 }
 
