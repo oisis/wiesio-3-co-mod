@@ -3,8 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.25.0
 
+- Every player and the relay need 0.25.0: the relay refuses 0.24.1. The public relay `w3pvp.oisis.pl` runs 0.25.0.
+  Protocol 32, unchanged.
 - Session password: instead of 16 code digits in the game, every player types the same password in the launcher
   (or one player presses **Random password** and sends it privately to the others), presses **Set**, then **Play**.
   The game joins that session at every start. The password needs at least 12 characters; the launcher keeps only the
