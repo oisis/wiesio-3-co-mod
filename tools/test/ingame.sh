@@ -8,7 +8,8 @@
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
 #   SESSION_PASSWORD=1 ingame.sh <scenario>  the game's session comes from witcher3-coop.ini, written by
-#                                            out/launcher-cli password --random (M14), not from the control file
+#                                            out/launcher-cli password --random (M14), not from the control file; the
+#                                            page's saved values name another code with Online on (=off: Online off)
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed, the game crashed, ovh refused or unreachable.
 # Logs go to test-results/<timestamp>-<scenario>/.
@@ -389,7 +390,7 @@ USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results
 INI=$BIN/witcher3-coop.ini
 INI_BACKUP=$INI.w3c-test  # the same: the player's ini may hold a session=
 if [[ -n ${SESSION_PASSWORD:-} ]]; then
-    [[ -n $RELAY ]] || { echo "ingame: SESSION_PASSWORD needs a scenario with a relay" >&2; exit 2; }
+    [[ -n $RELAY && -n $KEEP_USER ]] || { echo "ingame: SESSION_PASSWORD needs a scenario with a relay and KEEP_USER" >&2; exit 2; }
     [[ ! -e $INI_BACKUP ]] || { echo "ingame: $INI_BACKUP exists (an earlier run did not restore it): put it back first" >&2; exit 2; }
 fi
 
@@ -567,6 +568,11 @@ if [[ -n $KEEP_USER ]]; then
         awk '/^\[/ {skip = (tolower($0) ~ /^\[w3coop\]/)} !skip' "$USER_SETTINGS" >"$USER_SETTINGS.w3c-tmp"
         mv "$USER_SETTINGS.w3c-tmp" "$USER_SETTINGS"
     fi
+fi
+
+if [[ -n ${SESSION_PASSWORD:-} ]]; then  # a player who used the page before: the ini's session must still win
+    printf '[W3Coop]\nOnline=%s\n' "$([[ $SESSION_PASSWORD == off ]] && echo false || echo true)" >>"$USER_SETTINGS"
+    for k in $(seq 0 15); do printf 'C%d=%d\n' "$k" $(((k * 7 + 3) % 16)) >>"$USER_SETTINGS"; done
 fi
 
 if [[ -n $PRESET_OPEN ]]; then  # a toggle saved by an earlier session: the page must reset it at the launch

@@ -1628,7 +1628,8 @@ function W3CTestJoinIngame() : bool
 	{
 		if (w.GetGroupIdx("W3Coop") < 0)
 			return W3CTestGhostFail("the options page is not installed");
-		if (status == 2 && W3CMenuCode() != "")  // the page gets the ini's code on its first tick, up to 1 s after the join
+		// the page gets the ini's code on its first tick, up to 1 s after the join, also over saved values (SESSION_PASSWORD)
+		if (status == 2 && W3CMenuCode() != "" && W3CMenuCode() == W3CMenuPluginCode())
 		{
 			w3cJoinOld = W3CMenuCode();
 			W3CTestJoinStep(1, "waiting for peer");

@@ -363,6 +363,22 @@ static void test_session_ini(void)
     t = read_ini(game);
     assert(strcmp(t, old) == 0); /* dry run: unchanged */
     free(t);
+    /* a bare "session" (no '=') is no key to the plugin: it stays; over 4095 bytes in all is refused, nothing written */
+    char big[4100];
+    memset(big, '#', sizeof big - 2);
+    big[sizeof big - 2] = '\n';
+    big[sizeof big - 1] = '\0';
+    put_text("sgame/" SESSION_INI, big);
+    assert(core_session_set(game, code, 0) == CORE_FAIL);
+    t = read_ini(game);
+    assert(strcmp(t, big) == 0);
+    free(t);
+    put_text("sgame/" SESSION_INI, "session\n");
+    assert(core_session_set(game, code, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, "session=90332a94e2ce2696\nsession\n") == 0);
+    free(t);
+    put_text("sgame/" SESSION_INI, old);
     assert(core_session_set(game, code, 0) == CORE_OK);
     t = read_ini(game);
     assert(strcmp(t, "session=90332a94e2ce2696\n# my settings\nrelay=example.org\nport=40101\n"

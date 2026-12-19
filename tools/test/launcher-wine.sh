@@ -118,7 +118,7 @@ pg=$tmp/pwgame
 mkgame "$pg"
 printf 'relay=example.org\n' >"$pg/bin/x64_dx12/witcher3-coop.ini"
 printf 'correct-horse-battery-staple-x\n' | cli --game "$(win "$pg")" password >"$tmp/log" || fail "password failed: $(cat "$tmp/log")"
-[[ $(tr -d '\r' <"$pg/bin/x64_dx12/witcher3-coop.ini" | tr '\n' ' ') =~ ^session=[0-9a-f]{16}\ relay=example.org\ $ ]] ||
+[[ $(tr -d '\r' <"$pg/bin/x64_dx12/witcher3-coop.ini" | tr '\n' ' ') == 'session=90332a94e2ce2696 relay=example.org ' ]] ||
     fail "password: ini is $(cat "$pg/bin/x64_dx12/witcher3-coop.ini")"
 cli --game "$(win "$pg")" password --forget >/dev/null || fail "password --forget failed"
 [[ $(cat "$pg/bin/x64_dx12/witcher3-coop.ini") == relay=example.org ]] || fail "--forget: ini is $(cat "$pg/bin/x64_dx12/witcher3-coop.ini")"

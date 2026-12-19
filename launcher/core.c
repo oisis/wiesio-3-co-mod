@@ -1962,6 +1962,9 @@ static int is_session_line(const char *line, size_t len)
     while (eq < len && line[eq] != '=') {
         eq++;
     }
+    if (eq == len) { /* no '=': the plugin skips the line, so it stays */
+        return 0;
+    }
     while (eq > a && strchr(ws, line[eq - 1]) != NULL) {
         eq--;
     }
@@ -2031,9 +2034,13 @@ static int write_session(const char *game, unsigned long long code, int dry)
     }
     memcpy(out, text ? text : "", bom);
     memcpy(out + bom, line, add);
-    say(code ? "session password set in %s" : "session password removed from %s", ini);
-    if (!dry) {
+    if (bom + add + kept > 4095) { /* the plugin reads 4095 bytes (client/config.c): relay= or port= could fall off */
+        r = fail(CORE_FAIL, "%s is over 4095 bytes: shorten it first", ini);
+    } else if (!dry) {
         r = replace_ini(ini, out, bom + add + kept);
+    }
+    if (r == CORE_OK) {
+        say(code ? "session password set in %s" : "session password removed from %s", ini);
     }
 done:
     free(out);

@@ -363,6 +363,7 @@ static void forget_password(void)
 {
     int r = core_session_forget(game_dir(), 0);
     if (r == CORE_OK) {
+        SetWindowTextW(g_pw, L""); /* the password is no longer in use: nothing left on screen */
         log_line(T[T_PW_FORGOTTEN]);
     }
     show_result(r);

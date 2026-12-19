@@ -222,7 +222,7 @@ session_lines() { grep -c '^session' "$ini" || true; }
 printf 'correct-horse-battery-staple-x\n' | pw_cli --dry-run password >"$tmp/log" || fail "password --dry-run: $(cat "$tmp/log")"
 grep -qx 'session = 1111111111111111' "$ini" || fail "password --dry-run changed the ini"
 printf 'correct-horse-battery-staple-x\n' | pw_cli password >"$tmp/log" || fail "password failed: $(cat "$tmp/log")"
-[[ $(session_lines) == 1 && $(sed -n 1p "$ini") =~ ^session=[0-9a-f]{16}$ ]] || fail "password: session line not first and alone"
+[[ $(session_lines) == 1 && $(sed -n 1p "$ini") == session=90332a94e2ce2696 ]] || fail "password: session line not first and alone, or not the vector"
 [[ $(sed -n '2,$p' "$ini") == $'# mine\nrelay=example.org\nport=40101' ]] || fail "password: other lines not kept"
 first=$(sed -n 1p "$ini")
 printf '  correct-horse-battery-staple-x\r\n' | pw_cli password >/dev/null || fail "password again failed"

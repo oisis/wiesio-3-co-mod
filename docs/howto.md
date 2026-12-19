@@ -474,8 +474,10 @@ $b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().G
 A code you type by hand, such as `1111111111111111`, can be guessed. A code from New session or the commands above
 cannot.
 
-A code can also go into the ini as `session=`. The plugin joins it at every start, before the options page takes over,
-and the page shows it once per launch until you use **Online**. Once you use the page, remove the `session` line.
+A code can also go into the ini as `session=` (the launcher's session password writes it). The plugin joins it at every
+start, and at the first moment in the game the Co-op page takes its code and turns **Online** on, whatever the page
+had saved; for the rest of that launch the page works as usual. Like any code joined from the page, it may stay on the
+page for later starts. To use codes from the page again, remove the line (**Forget**).
 
 Your positions, looks and hits are encrypted with a key derived from the code. Neither the relay operator nor someone
 on the network path can read them or learn the code. They can still see who plays together, when, from which address
