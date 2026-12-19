@@ -1061,7 +1061,12 @@ check_item() {
     item_give)
         events=$(awk '$1 == "EVENT" && $2 == 1 && $3 == 9 && $4 % 256 == 1 { n = $7; for (i = 8; i <= NF; i++) n = n " " $i; printf "%s:%s:%s;", $5, $6, n }' "$RESULTS/fakeclient.log")
         [[ $lines == "W3C item give refused equipped;W3C item give refused alchemy;W3C item give 1 to 2 'Short sword 1' x1 parts 2 sent;W3C item give 1 to 2 got;W3C item give 2 to 2 'Dwarven spirit' x3 parts 0 sent;W3C item give 2 to 2 refunded back;W3C item give 3 to 2 'Short sword 1' x1 parts 2 sent;W3C item give 3 to 2 refunded gone;" ]] || { echo "the item lines are not refused equipped, alchemy, give 1 sent, got, give 2 sent, refunded back, give 3 sent, refunded gone: $lines"; return 1; }
-        [[ $events == '1:1:Short sword 1;2:3:Dwarven spirit;3:1:Short sword 1;' ]] || { echo "the orbiter did not get exactly GIVE 1, 2 and 3 once each, got $events"; return 1; } ;;
+        [[ $events == '1:1:Short sword 1;2:3:Dwarven spirit;3:1:Short sword 1;' ]] || { echo "the orbiter did not get exactly GIVE 1, 2 and 3 once each, got $events"; return 1; }
+        # the PARTs as the script read the swords' crafted abilities (name:count, in index order)
+        local want got
+        want=$(grep -aoE 'W3C-TEST-INFO parts [13] [A-Za-z0-9_:,]+' "$SLOG" | tr -d '\r' | awk '{ printf "%s=%s;", $3, $4 }')
+        got=$(awk '$1 == "EVENT" && $2 == 1 && $3 == 9 && $4 % 256 == 4 { n = $7; for (i = 8; i <= NF; i++) n = n " " $i; p[$5] = p[$5] n ":" int($4 / 256) % 256 "," } END { printf "1=%s;3=%s;", p[1], p[3] }' "$RESULTS/fakeclient.log")
+        [[ $want == 1=?*\;3=?*\; && $got == "$want" ]] || { echo "the orbiter's PARTs $got are not the swords' crafted abilities $want"; return 1; } ;;
     item_receive)
         events=$(duel_events "$RESULTS/fakeclient.log" 1 9)
         [[ $lines == "W3C item got 7 from 2 'Short sword 1' x1 parts 2;W3C item stray got 99 from 2;W3C item back 8 from 2 'w3c_no_such_item' unknown;W3C item back 9 from 2 'Short sword 1' parts;W3C item got 10 from 2 'Dwarven spirit' x5 parts 0;W3C item back 11 from 2 'Dwarven spirit' merged;" ]] || { echo "the item lines are not got 7, stray got 99, back 8 unknown, back 9 parts, got 10, back 11 merged: $lines"; return 1; }

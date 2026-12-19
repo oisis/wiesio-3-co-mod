@@ -239,7 +239,7 @@ var w3cItemPartNames : array<name>;
 @addField(CR4Game)
 var w3cItemPartCounts : array<int>;
 
-// Per sender (1..5): the PARTs received since its PART index 1 (transfer id, how many, names and counts at sender * 16 +
+// Per sender (1..5): the PARTs received since its PART index 1 (transfer id, how many, names and counts at sender * W3CItemParts() +
 // index - 1), and the parts of its pending entry, copied there by its GIVE.
 @addField(CR4Game)
 var w3cItemBufId : array<int>;
@@ -276,10 +276,10 @@ function W3CItemGift() : W3CGift
 		w3cItem.lockName = "w3c_item";
 		w3cItemBufId.Resize(6);
 		w3cItemBufN.Resize(6);
-		w3cItemBufNames.Resize(6 * 16);
-		w3cItemBufCounts.Resize(6 * 16);
-		w3cItemInNames.Resize(6 * 16);
-		w3cItemInCounts.Resize(6 * 16);
+		w3cItemBufNames.Resize(6 * W3CItemParts());
+		w3cItemBufCounts.Resize(6 * W3CItemParts());
+		w3cItemInNames.Resize(6 * W3CItemParts());
+		w3cItemInCounts.Resize(6 * W3CItemParts());
 		w3cItemInN.Resize(6);
 	}
 	return w3cItem;
@@ -447,8 +447,8 @@ function W3CItemEvent(from : int, a : int, id : int, c : int, key : int, n : nam
 		k = w3cItemBufN[from];
 		if (w3cItemBufId[from] == id && k == c - 1 && k < W3CItemParts())
 		{
-			w3cItemBufNames[from * 16 + k] = n;
-			w3cItemBufCounts[from * 16 + k] = x;
+			w3cItemBufNames[from * W3CItemParts() + k] = n;
+			w3cItemBufCounts[from * W3CItemParts() + k] = x;
 			w3cItemBufN[from] = k + 1;
 		}
 	}
@@ -464,8 +464,8 @@ function W3CItemEvent(from : int, a : int, id : int, c : int, key : int, n : nam
 				w3cItemInN[from] = y;
 			for (i = 0; i < w3cItemInN[from]; i += 1)
 			{
-				w3cItemInNames[from * 16 + i] = w3cItemBufNames[from * 16 + i];
-				w3cItemInCounts[from * 16 + i] = w3cItemBufCounts[from * 16 + i];
+				w3cItemInNames[from * W3CItemParts() + i] = w3cItemBufNames[from * W3CItemParts() + i];
+				w3cItemInCounts[from * W3CItemParts() + i] = w3cItemBufCounts[from * W3CItemParts() + i];
 			}
 		}
 	}
@@ -527,8 +527,8 @@ function W3CItemTick(now : float) : void
 			counts.Clear();
 			for (j = 0; j < w3cItemInN[from]; j += 1)
 			{
-				names.PushBack(w3cItemInNames[from * 16 + j]);
-				counts.PushBack(w3cItemInCounts[from * 16 + j]);
+				names.PushBack(w3cItemInNames[from * W3CItemParts() + j]);
+				counts.PushBack(w3cItemInCounts[from * W3CItemParts() + j]);
 			}
 			why = W3CItemAdd(n, qty, g.inB[i] % 256, names, counts, false, ids);
 		}

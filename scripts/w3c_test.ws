@@ -5598,6 +5598,9 @@ var w3cTestItemLevel : int;
 @addField(CR4Player)
 var w3cTestItemCount : int;
 
+@addField(CR4Player)
+var w3cTestItemSwords : int;
+
 // item_give: we are player 1, the orbiter (player 2, 2 m away, --event-loss 30) answers (its clock): 25 GOT id 1, 35 BACK
 // id 2 (3), 50 LEAVE. Ours, once its puppet is up: the equipped steel sword and a potion are refused; with Drop gives on,
 // the inventory menu's own drop gives a new 'Short sword 1' S (id 1, its crafted abilities as PARTs); GOT ends it. Then
@@ -5621,7 +5624,7 @@ function W3CTestItemGive() : bool
 		w3cMobTestPhase = 1;
 		return false;
 	}
-	if (w3cMobTestPhase == 1)  // the first to join, the orbiter's puppet up, our backup done (no gift before it)
+	if (w3cMobTestPhase == 1)  // the first to join, the orbiter's puppet up (a giver needs no backup)
 	{
 		if (w3cTestTime > 120.0)
 			return W3CTestGhostFail("not player 1 with player 2's puppet in 120 s, id " + IntToString(W3C_PlayerId()));
@@ -5635,6 +5638,7 @@ function W3CTestItemGive() : bool
 			return W3CTestGhostFail("a potion was given");
 		ids = inv.AddAnItem('Short sword 1', 1);
 		w3cTestItemS = ids[0];
+		LogChannel('W3C', "W3C-TEST-INFO parts 1 " + W3CTestCrafted(w3cTestItemS));  // the PARTs the orbiter must get
 		ids = inv.AddAnItem('Dwarven spirit', 5);
 		w3cTestItemSpirit = ids[0];
 		w3cTestItemCount = inv.GetItemQuantityByName('Dwarven spirit');
@@ -5692,6 +5696,7 @@ function W3CTestItemGive() : bool
 		w3cTestItemT = ids[0];
 		inv.SetItemDurabilityScript(w3cTestItemT, inv.GetItemMaxDurability(w3cTestItemT) * 0.7);
 		w3cTestItemCrafted = W3CTestCrafted(w3cTestItemT);
+		LogChannel('W3C', "W3C-TEST-INFO parts 3 " + w3cTestItemCrafted);
 		w3cTestItemLevel = inv.GetItemLevel(w3cTestItemT);
 		if (!theGame.W3CItemGive(w3cTestItemT, 1) || g.id != 3 || inv.IsIdValid(w3cTestItemT))
 			return W3CTestGhostFail("sword T was not given as id 3: id " + IntToString(g.id));
@@ -5732,11 +5737,11 @@ function W3CTestItemReceive() : bool
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
 		w3cTestTime = 0.0;
 		w3cMobTestPhase = 1;
-		w3cTestItemLevel = inv.GetItemQuantityByName('Short sword 1');
+		w3cTestItemSwords = inv.GetItemQuantityByName('Short sword 1');
 		w3cTestItemCount = inv.GetItemQuantityByName('Dwarven spirit');
 		return false;
 	}
-	swords = inv.GetItemQuantityByName('Short sword 1') - w3cTestItemLevel;
+	swords = inv.GetItemQuantityByName('Short sword 1') - w3cTestItemSwords;
 	spirits = inv.GetItemQuantityByName('Dwarven spirit') - w3cTestItemCount;
 	if (swords > 1 || (spirits != 0 && spirits != 5) || inv.GetItemQuantityByName('w3c_no_such_item') != 0)
 		return W3CTestGhostFail("new swords " + IntToString(swords) + " spirits " + IntToString(spirits) + ", expected at most 1 and 0 or 5");
