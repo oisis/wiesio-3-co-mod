@@ -154,7 +154,7 @@ int session_peer_mobs(const struct w3c_session *s, int id, int slot, uint32_t no
  * EVENT): the peer id, or 0 if none is due. session_event_next pops a received event in order: 1, or 0. A restarted
  * stream drops its events in flight; session_take_event_drops returns that count and zeroes it. */
 uint32_t session_event_key(const struct w3c_session *s, int id);
-uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], uint32_t now_ms);
+uint32_t session_event_send(struct w3c_session *s, int to, uint8_t kind, const uint32_t arg[3], const char *name, uint32_t now_ms);
 int session_event_poll(struct w3c_session *s, int *last, uint32_t now_ms, struct w3c_event *out);
 int session_event_next(struct w3c_session *s, struct w3c_rel_item *out);
 int session_take_event_drops(struct w3c_session *s);

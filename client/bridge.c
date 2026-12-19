@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "bridge.h"
+#include "backup.h"
 #include "config.h"
 #include "log.h"
 #include "net.h"
@@ -195,6 +196,12 @@ static void native_status(void *ctx, void *frame, void *result)
     return_int(frame, result, net_status());
 }
 
+static void native_backup_done(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, backup_state());
+}
+
 static void native_rtt(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -221,17 +228,13 @@ static void native_peer(void *ctx, void *frame, void *result)
     return_float(frame, result, net_peer_field(id, field));
 }
 
-/* W3C_SetLook(slot, 12 ints): an item name packed by the scripts, 4 ASCII codes per int, low byte first, ending at
- * the first 0 (docs/re/witcherscript-api.md, "Puppet appearance"). */
-static void native_set_look(void *ctx, void *frame, void *result)
+/* Reads `ints` packed ints into name: 4 ASCII codes per int, low byte first, ending at the first 0 (the scripts pack
+ * names this way, docs/re/witcherscript-api.md, "Puppet appearance"). name has room for ints * 4 + 1 bytes. */
+static void read_packed_name(void *frame, int ints, char *name)
 {
-    (void)ctx;
-    (void)result;
-    int slot = read_int_parameter(frame);
-    char name[W3C_LOOK_NAME + 1];
     size_t n = 0;
     int ended = 0;
-    for (int i = 0; i < W3C_LOOK_NAME / 4; i++) {
+    for (int i = 0; i < ints; i++) {
         unsigned v = (unsigned)read_int_parameter(frame);
         for (int b = 0; b < 4; b++) {
             char c = (char)((v >> (8 * b)) & 0xffu);
@@ -241,8 +244,28 @@ static void native_set_look(void *ctx, void *frame, void *result)
         }
     }
     name[n] = '\0';
+}
+
+/* W3C_SetLook(slot, 12 ints): an item name packed by the scripts (docs/re/witcherscript-api.md, "Puppet appearance"). */
+static void native_set_look(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    int slot = read_int_parameter(frame);
+    char name[W3C_LOOK_NAME + 1];
+    read_packed_name(frame, W3C_LOOK_NAME / 4, name);
     net_set_look(slot, name);
     return_void(frame);
+}
+
+/* W3C_SendReward(to, 10 ints): as W3C_SendEvent for a REWARD event; the reward name is packed like W3C_SetLook's */
+static void native_send_reward(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int to = read_int_parameter(frame);
+    char name[W3C_EVENT_NAME + 1];
+    read_packed_name(frame, W3C_EVENT_NAME / 4, name);
+    return_int(frame, result, net_send_reward(to, name));
 }
 
 static void native_peer_look(void *ctx, void *frame, void *result)
@@ -251,20 +274,36 @@ static void native_peer_look(void *ctx, void *frame, void *result)
     return_int(frame, result, net_peer_look(read_int_parameter(frame)));
 }
 
-static void native_peer_item(void *ctx, void *frame, void *result)
+/* name: a LOOK item or an EVENT reward name, printable ASCII of at most W3C_LOOK_NAME bytes */
+_Static_assert(W3C_EVENT_NAME <= W3C_LOOK_NAME, "return_ascii_name sizes for the longer name");
+static void return_ascii_name(void *frame, void *result, const char *name)
 {
-    (void)ctx;
-    int id = read_int_parameter(frame);
-    int slot = read_int_parameter(frame);
-    char name[W3C_LOOK_NAME + 1];
     wchar_t wide[W3C_LOOK_NAME + 1];
-    net_peer_item(id, slot, name);
     size_t i = 0;
     for (; name[i] != '\0'; i++) {
         wide[i] = (wchar_t)(unsigned char)name[i]; /* printable ASCII (protocol.h), so widening is exact */
     }
     wide[i] = L'\0';
     return_name_from_string(frame, result, wide);
+}
+
+static void native_peer_item(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    int id = read_int_parameter(frame);
+    int slot = read_int_parameter(frame);
+    char name[W3C_LOOK_NAME + 1];
+    net_peer_item(id, slot, name);
+    return_ascii_name(frame, result, name);
+}
+
+/* W3C_EventName(): name, the reward name of the event W3C_NextEvent took ("" when none or not REWARD) */
+static void native_event_name(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    char name[W3C_EVENT_NAME + 1];
+    net_event_name(name);
+    return_ascii_name(frame, result, name);
 }
 
 /* W3C_Join(q0, q1, q2, q3): the session code as four 16-bit quarters, q0 the highest (scripts have no shifts). */
@@ -407,12 +446,15 @@ int bridge_init(const char *test_scenario)
         {"W3C_MobInt", native_mob_int},
         {"W3C_MobF", native_mob_f},
         {"W3C_SendEvent", native_send_event},
+        {"W3C_SendReward", native_send_reward},
         {"W3C_SendEventOn", native_send_event_on},
         {"W3C_EventKey", native_event_key},
         {"W3C_PeerMember", native_peer_member},
         {"W3C_NextEvent", native_next_event},
         {"W3C_EventField", native_event_field},
+        {"W3C_EventName", native_event_name},
         {"W3C_Status", native_status},
+        {"W3C_BackupDone", native_backup_done},
         {"W3C_Rtt", native_rtt},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},

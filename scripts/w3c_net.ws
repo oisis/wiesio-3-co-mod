@@ -220,33 +220,42 @@ function W3CLookCharCode(c : string) : int
 	return 0;
 }
 
-// Hands an item name to the plugin, 4 character codes per int, low byte first. A name the wire cannot carry (over 48
-// characters, not printable ASCII) goes as nothing.
-function W3CLookSet(slot : int, item : name) : void
+// Packs text for the plugin into `ints` ints, 4 character codes per int, low byte first (the natives unpack it, client/bridge.c).
+// False, and all zeros, when it does not fit or has a character that is not printable ASCII.
+function W3CPackName(text : string, ints : int, out v : array<int>) : bool
 {
-	var text : string;
-	var v : array<int>;
 	var k, i, code, mul : int;
 
-	v.Resize(12);
-	if (item != '')
-		text = NameToString(item);
-	if (StrLen(text) > 48)
-		text = "";
+	v.Clear();
+	v.Resize(ints);
+	if (StrLen(text) > ints * 4)
+		return false;
 	for (k = 0; k < StrLen(text); k += 1)
 	{
 		code = W3CLookCharCode(StrMid(text, k, 1));
 		if (code == 0)
 		{
 			v.Clear();
-			v.Resize(12);
-			break;
+			v.Resize(ints);
+			return false;
 		}
 		mul = 1;
 		for (i = 0; i < k % 4; i += 1)
 			mul *= 256;
 		v[k / 4] += code * mul;
 	}
+	return true;
+}
+
+// Hands an item name to the plugin. A name the wire cannot carry (over 48 characters, not printable ASCII) goes as nothing.
+function W3CLookSet(slot : int, item : name) : void
+{
+	var v : array<int>;
+
+	if (item != '')
+		W3CPackName(NameToString(item), 12, v);
+	else
+		v.Resize(12);
 	W3C_SetLook(slot, v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11]);
 }
 
@@ -353,6 +362,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	W3CPuppetTick(area);
 	W3CWorldTick(area);
 	W3CMobTick(area);
+	theGame.W3CXpTick(area, pos);
 }
 
 // The only CR4Player.OnSpawned wrap of the mod: every timer of ours is added here.

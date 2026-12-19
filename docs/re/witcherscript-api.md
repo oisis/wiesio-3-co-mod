@@ -1178,6 +1178,25 @@ Paths under `content0/scripts/`. VERIFIED from the scripts unless marked.
 | U1: what the HUD shows after `AddMoney` alone (a popup, or only the counter) | | UNKNOWN (scenario or owner check) |
 | U2: whether a no-save lock also blocks the quicksave key | | INFERRED (the menus check it; the key path was not read), owner check |
 
+### 8.3 Quest rewards (M11 spike S3, 2026-12-19, scenario `reward_probe` on the local branch `spike/m11`, 7 runs, white-orchard fixture, Polish game)
+
+The probe wrapped `CR4Game.OnGiveReward` (logging, then `wrappedMethod`). Fixture state: level 1, 618 experience, no
+gold, difficulty 1, no NG+. Active quests: "Q001 Find Yennefer" (objective "Ask Nilfgaardians about Yennefer"),
+"mq0003: Noonwraith", "MQ0001 Missing Brother". The inn fistfight (`q001_2_after_bandits`, 350) is already done there.
+
+| Fact | Evidence | Status |
+|---|---|---|
+| Reward definitions are `gameplay\rewards\rewards.xml` in `content0/bundles/xml.bundle` (zlib): 622 `<reward name level experience gold achievement>` entries, some with `<items>`. Every name is ASCII `[A-Za-z0-9_]`, at most 39 characters, no duplicates. Experience 0 to 4000; 26 have an achievement | Read from the bundle. TOC: `POTATO70`, TOC size at 0x10, entries of 0x130 bytes from 0x20 (name 0x100, MD5 16, offset u32 at 0x110, size at 0x118, compressed size at 0x11c) | VERIFIED |
+| `theGame.GetReward(name, out r)` returns the definition and does not apply it. Unknown name: false, all zeros. Logged: `q001_1_after_dream` 250 xp, level 1; `mq0004_01_returned_pan` 10 xp + 5 each of Baked apple, Bread, Apple juice; `mq0005_02_arsonists_pay` 50 xp, 20 gold; `q002_1_helped_herbalist` 350 xp, 50 gold, level 2, 3 items; `q002_5_after_emhyr` 150 xp, achievement 1; `mh101_final_reward` 235 xp, 235 gold, level 8 | (a), every run | VERIFIED |
+| A real quest-graph `CQuestRewardBlock` raises `CR4Game.OnGiveReward` and our wrap: mq0004 "A Frying Pan, Spick and Span", block `Reward [mq0004_01_returned_pan]` after `PLAYER has mq0004_frying_pan > 0`; target `thePlayer`, the full definition (10 xp, 0 gold, 3 items); `IsDialogOrCutscenePlaying()` false at that moment. The probe talked to the old woman by script (`PlayDialog`, "Dobrze, pomogę ci." sets `mq0004_quest_accepted`), set `mq0004_breakable_door_destroyed` in place of the Aard hits, teleported through the door triggers and added the pan with `AddAnItem`; the reward block itself is the game's | (b), run `20261219_115018` | VERIFIED (gate passed) |
+| `theGame.GiveReward(name, thePlayer)` called from script raises the same event synchronously, the vanilla amounts applied (`mq0005_02_arsonists_pay`: +50 xp, +20 gold) | (b), runs `114824`, `115018` | VERIFIED |
+| `theGame.OnGiveReward(thePlayer, name, r)` called directly, with `r` from `GetReward` and `gold = 0`, `items.Clear()`, `achievement = 0`: only experience is added (`q002_1_helped_herbalist`: +350 xp, gold +0, inventory +0). A direct call goes through our wrap too, so a wrap that publishes rewards must tell its own grant apart | (c), every run | VERIFIED |
+| Reward names of the expansions (Hearts of Stone, Blood and Wine): M11 shares only names of `q`, `mq`, `sq` or `mh` and a digit, checked against the base game's `rewards.xml` only (622 names: repeatable ones are `lw_rescuetown_*` and `hr*_regular_reward_repeat`; fistfights `ff`, `br`, gwent `cg`, races `hr` are per player) | not read | UNKNOWN |
+| `CR4Game.GameplayFactsSet(name, value)` / `GameplayFactsQuerySum(name)` (`r4Game.ws:1769`, `1824`): a `string` key of any length, kept in `private saved var gameplayFacts` (`r4Game.ws:60`), so it is written into the save; `GameplayFactsAdd` ignores values below 0. M11 keeps its once-per-reward marks there (`w3c_xpg_<reward>`, `w3c_xpo_<reward>`) | read | VERIFIED (source); persistence across a save and load not run |
+| Vanilla scaling in `OnGiveReward` applied to these: none visible at level 1 to 2 against reward levels 1 to 2 (amounts equal the definitions). The level-gap, NG+ and difficulty branches (`r4Game.ws:1025-1094`) were not exercised | (b), (c) | UNKNOWN in game (read only) |
+| The plugin in the game process under Proton: `SHGetKnownFolderPath(FOLDERID_Documents)` = `C:\users\steamuser\Documents` (S_OK), `USERPROFILE` = `C:\users\steamuser`; `<Documents>\The Witcher 3\gamesaves\*.sav` lists the saves (4 on the dev machine, the newest `w3cfixture.sav`, 223314 bytes); the exe path is `S:\steamapps\common\The Witcher 3\bin\x64_dx12\witcher3.exe` | (d), plugin log, every run | VERIFIED (Proton). Windows, OneDrive-redirected Documents, GOG and Epic: UNKNOWN |
+| Quest NPCs of an inactive community are not loaded: `GetEntityByTag('mq0004_old_woman')` was NULL at the fixture spot and found her ("Staruszka", interaction scene) after a teleport next to her house | (b) | VERIFIED |
+
 ---
 
 ## Open questions (runtime testing or exe-level RE)

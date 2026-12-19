@@ -6,6 +6,7 @@
 #include <math.h>
 #include <ws2tcpip.h>
 
+#include "backup.h"
 #include "log.h"
 #include "session.h"
 
@@ -555,6 +556,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         }
         if (status == W3C_JOINED) {
             log_line("joined p=%u", (unsigned)own_id);
+            backup_start(); /* once per process, before any co-op experience */
         } else if (status == W3C_UNREACHABLE) {
             log_line("relay unreachable, still trying");
             next_resolve = 0; /* at once, then every UNREACHABLE_RESOLVE_MS */
@@ -941,7 +943,7 @@ void net_set_look(int slot, const char *name)
 
 /* expect_key 0 = any stream; else the event is queued only if the stream with `to` still has that key, checked under the
  * same lock as the queue (the network thread cannot bind a new stream in between). */
-static int send_event_locked(int to, int expect_key, int kind, int a, int b, int c)
+static int send_event_locked(int to, int expect_key, int kind, int a, int b, int c, const char *name)
 {
     if (kind < 0 || kind > 0xff)
         return 0;
@@ -949,19 +951,24 @@ static int send_event_locked(int to, int expect_key, int kind, int a, int b, int
     AcquireSRWLockExclusive(&lock);
     int key = 0;
     if (expect_key == 0 || (int)session_event_key(&session, to) == expect_key)
-        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, (uint32_t)GetTickCount64());
+        key = (int)session_event_send(&session, to, (uint8_t)kind, arg, name, (uint32_t)GetTickCount64());
     ReleaseSRWLockExclusive(&lock);
     return key;
 }
 
 int net_send_event(int to, int kind, int a, int b, int c)
 {
-    return send_event_locked(to, 0, kind, a, b, c);
+    return send_event_locked(to, 0, kind, a, b, c, NULL);
+}
+
+int net_send_reward(int to, const char *name)
+{
+    return send_event_locked(to, 0, W3C_EVENT_REWARD, 0, 0, 0, name);
 }
 
 int net_send_event_on(int to, int key, int kind, int a, int b, int c)
 {
-    return key == 0 ? 0 : send_event_locked(to, key, kind, a, b, c);
+    return key == 0 ? 0 : send_event_locked(to, key, kind, a, b, c, NULL);
 }
 
 int net_event_key(int id)
@@ -1013,6 +1020,12 @@ int net_event_field(int field)
     default:
         return 0;
     }
+}
+
+/* name (W3C_EVENT_NAME + 1 bytes): the captured event's reward name, "" when there is none or it is not a REWARD. */
+void net_event_name(char *name)
+{
+    memcpy(name, event_snapshot.ev.name, W3C_EVENT_NAME + 1);
 }
 
 /* Script thread only: the look net_peer_look returned, so its version and items cannot come from different moments. */

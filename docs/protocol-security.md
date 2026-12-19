@@ -36,6 +36,7 @@ its remedy where there is one:
 | Strangers in an open world | A stranger who joins an open world is a full member under the trust model above, with every accepted member capability (forged STATE under another id, unsolicited gold, nest blows that reach saves, and as world authority MOBHITs and QUEST notices). There is no kick. Remedy: New session. Section 4a. |
 | Listing impersonation | The relay does not bind the code in an OPEN to the opener's session (it links no crypto), and a tag is 16 bits of the code, which an opener chooses freely. A member can list a code whose tag and area copy a real open world, with its own session's player count; a joiner cannot tell the two entries apart and lands in the impostor's world. A stranger who joined an open world can also send its own code from there, and the session's entry shows whichever opener comes first in the relay's table; and anyone who knows a closed session's code (a former member) can join it and list it. A relay-side check (the routing id derived from the code equals the opener's session) would stop the last two, not a chosen tag; the relay links no crypto, so it is not made. Remedy: join only worlds you were told about; the README warns. Section 4a. |
 | Voice metadata and reach (protocol 29, M9) | The relay and an on-path observer learn who talks, when and for how long (sizes are constant, the content is sealed). Every member receives all voice of the session: distance is only a playback gain on the receiver, not a filter on the sender or the relay. A code holder can inject VOICE under another member's id, as with a STATE (members are not authenticated to each other, existing accepted limit). A stranger who joins an open world (4a) hears every member's voice from then on; open mic shows its notice again at every session change. A mute holds a player id, not a person: a muted member who leaves and joins again (a new membership in the slot) is no longer muted. |
+| Shared quest experience (protocol 30, M11) | The world authority can claim any reward name the member's game knows, at any time, so a modded authority can give members experience for quests they never did with it. Each member's own game takes the amount from its own reward definitions, gives only experience (no gold, items or achievements), at most once per reward name per save, only near the authority after 60 s together in the last 10 minutes, and stops at two levels above the level of its first join in the game run. A member can turn it off (SharedXP). The saves are copied before the first grant. A reward is sent once: a member whose stream is full (32 events unacknowledged) misses it. Section 4c. |
 | Opus decoder input (protocol 29, M9) | Only VOICE bodies that passed the MAC reach `opus_decode`, so only code holders can feed it, with at most 160 bytes per frame. libopus is built with `ENABLE_HARDENING` (the upstream default): an internal decoder assert aborts witcher3.exe instead of corrupting memory, so a decoder bug reachable from a malicious member would end every listener's game. Owner decision 2026-12-18, ACCEPTED: an abort over silent corruption. The decode call is fuzzed in `client/voice_test.c` (random, bit-flipped, every TOC byte, truncated packets). |
 
 ## 2. Key source
@@ -168,7 +169,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter; v20: bit 4 in a scene), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14..v20; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 80 (v12..v23) | sealed: nonce 24, body 28 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg; v19: kind 5 QUEST; v23: kind 7 GOLD), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 120 (v30; 80 v12..v29) | sealed: nonce 24, body 68 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg, v30: 40 byte name, zero except kind 8 REWARD: 1..40 of [A-Za-z0-9_], then zeros; v19: kind 5 QUEST; v23: kind 7 GOLD; v30: kind 8 REWARD), mac 16; then u32 generation, u64 token |
 | VOICE | – | – | 216 (v29) | sealed: nonce 24, body 164 (u16 frame seq, u16 Opus length 1..160, 160 bytes of Opus data, zero after the length; fixed size, so the relay learns nothing from packet sizes), mac 16; then u32 generation, u64 token. 236 bytes with the header, 25 a second while a member talks. Own relay bucket (30 a second). |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
@@ -410,6 +411,37 @@ stay where the game's own load placed them. A save loaded meanwhile cancels the 
 player it moves). Travel is refused in combat and while a duel runs or a duel challenge is open (ours or to us), so it is no way out of
 a fight. A member can lure a player who
 chooses to travel to them only to a reachable spot of an open world, which they could walk to anyway.
+
+## 4c. Shared quest experience (protocol 30, M11)
+
+EVENT kind 8 REWARD carries one reward name (1 to 40 of `[A-Za-z0-9_]`, the rest of the 40-byte field zero) and three
+zero arguments; any other kind must have the name field all zero. The world authority sends one to every member when
+the game hands it a quest or contract reward (a name of `q`, `mq`, `sq` or `mh` and a digit) that has experience, while
+it plays Geralt (the `CR4Game.OnGiveReward` wrap, `scripts/w3c_xp.ws`). Neither an
+amount nor a source travels: a member looks the name up in its own game (`GetReward`) and gives itself only the
+experience, through the vanilla `OnGiveReward`, so the game's own scaling applies.
+
+A member refuses a REWARD, and logs `W3C xp refused <reason>`, in this order: `not-authority` (the sender is not the
+world authority), `off` (SharedXP off), `backup-failed` (this game run's save backup failed: nothing until the game restarts), `backup` (the backup is not done
+yet), `not-geralt` (the member plays Ciri), `unknown` (no such reward or
+none with experience in its game), `not-quest` (only names of `q`, `mq`, `sq` or `mh` and a digit are shared: other
+rewards repeat under one name, as `lw_rescuetown_nml` for every place freed, or come from what a player does alone), `own`
+(it got that reward itself while joined), `granted` (co-op gave it before),
+`world` (not in the authority's world), `far` (more than 50 m from the authority's last STATE), `presence` (less than
+60 s within that range in the last 10 minutes, counted in whole minutes, near this membership of the sender), `budget`
+(already two levels above the level of its first join in this game run; the check is before a grant, so one large
+reward can end above that). Both "once" facts (`w3c_xpg_<name>`, `w3c_xpo_<name>`) are gameplay facts, saved with the save: a member who
+gets a reward co-op already gave has its experience zeroed. `own` knows only rewards the member got while joined with its
+backup done: a quest it did alone, or before it installed the mod, gives its experience once more when the authority
+finishes it (accepted: the game keeps no record of which rewards a save already got).
+
+Positions and presence come from what each player says, so a modded authority can still give out experience within
+these limits. That is a co-op rule, not a protection: whoever plays with a modded authority accepts its world. The
+plugin copies the newest five saves to `Documents\The Witcher 3\witcher3-coop-backup\<stamp>` once per game run, at
+its first join, and grants nothing (quest experience and kill credit) until that copy is done; it never deletes a copy.
+Gold from another player and a nest the authority blew wait for the copy too (a gift is held without its GOT, so the
+giver keeps its gold locked meanwhile; a NEST is refused `backup`). Health changes (MOBHIT, duels) are not gated: they are
+combat state, which the member's own monsters change the same way.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

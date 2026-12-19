@@ -16,12 +16,15 @@ import function W3C_SetMobs(slot : int, encounter : int, count : int);
 // W3C_EventField reads it right after: 0 sender id, 1..3 the arguments, 4 the key of the stream the
 // event came on (for GOLD, read before the next W3C_NextEvent).
 import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) : int;
+// A REWARD event (kind 8) to `to`: the reward name packed as W3C_SetLook's (4 ASCII codes per int, low byte first).
+import function W3C_SendReward(to : int, a : int, b : int, c : int, d : int, e : int, f : int, g : int, h : int, i : int, j : int) : int;
 // As W3C_SendEvent, but queued only while the stream with `to` still has `key` (0 = refused).
 import function W3C_SendEventOn(to : int, key : int, kind : int, a : int, b : int, c : int) : int;
 import function W3C_EventKey(id : int) : int;
 import function W3C_PeerMember(id : int) : int;
 import function W3C_NextEvent() : int;
 import function W3C_EventField(field : int) : int;
+import function W3C_EventName() : name;
 
 function W3CMobSlots() : int
 {
@@ -441,8 +444,9 @@ function W3CMobUpdate(slot : int, now : float) : void
 		{
 			w3cMobKilled[k] = true;
 			// the corpse stays until the pack is released. Our kill when we hit it lately: the game gives our XP for it
-			// (npc.ws ShouldGiveExp); else the puppet itself is the killer, a monster, which gives none (T111)
-			credited = w3cMobHitAt[k] > 0.0 && now - w3cMobHitAt[k] <= W3CMobCreditTime();
+			// (npc.ws ShouldGiveExp); else the puppet itself is the killer, a monster, which gives none (T111). No
+			// co-op experience before this game run's save backup is done (M11, client/backup.c)
+			credited = w3cMobHitAt[k] > 0.0 && now - w3cMobHitAt[k] <= W3CMobCreditTime() && W3C_BackupDone() == 1;
 			w3cMobHitAt[k] = 0.0;  // used up: a corpse the engine removed comes back and is killed again, without XP
 			if (!w3cMobLooted.Contains(w3cMobAuth * 65536 + id))
 			{
@@ -1211,7 +1215,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 }
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
-// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176), GOLD (7).
+// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176), GOLD (7), REWARD (8, M11).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1240,6 +1244,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			theGame.W3CDuelEvent(from, id, enc, value);  // DUEL: op and two arguments (w3c_duel.ws)
 		else if (kind == 7)
 			theGame.W3CGoldEvent(from, id, enc, value, W3C_EventField(4));  // GOLD: op, transfer id, amount (w3c_gold.ws)
+		else if (kind == 8)
+			theGame.W3CXpEvent(from, W3CXpEventName(from));  // REWARD: the authority's reward name (w3c_xp.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();

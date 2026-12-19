@@ -527,6 +527,20 @@ case_gold() {
         { echo "A did not get the four GOLDs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 
+case_reward() {
+    # B sends A a REWARD under 30 % EVENT loss on both sides: A prints it once, with its name (protocol 30); a bad name is a usage error
+    local a=$TMP/rw-a b=$TMP/rw-b pa pb idb rc=0
+    fc --session 904 --orbit 3 --reward-at 1 bad-name >/dev/null 2>&1 || rc=$?
+    [[ $rc == 2 ]] || { echo "--reward-at bad-name: rc=$rc, want the usage error 2"; return 1; }
+    fc --session 904 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --reward-at 1 q002_1_helped_herbalist >"$b" & pb=$!
+    wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
+    fc --session 904 --seconds 10 --event-loss 30 >"$a" & pa=$!
+    wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
+    idb=$(player_of "$b")
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 8 0 0 0 q002_1_helped_herbalist;" ]] ||
+        { echo "A did not get the REWARD once: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
+}
+
 # The world cases share the relay's one LIST bucket and its table of open worlds, so they run one after the other.
 case_list-empty() {
     fc --list >"$TMP/le" || { echo "exit $?"; return 1; }
@@ -634,7 +648,7 @@ run_case() {
 }
 
 list_cases=(list-empty open-list list-closed list-full list-page open-bad-token list-version list-limit)
-cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs voice events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold relay-mod-version stats ip-limit table-full "${list_cases[@]}")
+cases=(join version-reject protocol-reject cookie session-code bad-token relay-state flood mobs voice events log-limit look capture isolation timeout leave leave-lost full-party garbage move orbit duel gold reward relay-mod-version stats ip-limit table-full "${list_cases[@]}")
 for c in "${cases[@]}"; do
     [[ " ${list_cases[*]} " == *" $c "* ]] || run_case "$c" &  # separate sessions, so cases run concurrently
 done
