@@ -158,7 +158,8 @@ Goal: players find each other in the game and talk while they play. Asked for by
 Status: open worlds built (protocol 28, Sprint 75; `docs/protocol-security.md` section 4a: an open world publishes its
 code, owner decision 2026-12-18), tested on one machine with the fakeclient (`world_open`, `world_browse`). Voice chat
 built (0.20.0, protocol 29, Sprint 77): checked under Proton with the fakeclient (`voice_hear`, net case `voice`,
-`voice_test`); awaiting the owner's two-machine exit test (release scenario D14).
+`voice_test`). The owner and a tester played 0.20.1 on two machines and a Steam Deck on 2026-12-19: all
+checks passed (owner's report).
 Exit: on two machines, player 2 finds player 1's open world in the menu and joins it, and both hear each other, louder
 when close.
 
@@ -178,6 +179,9 @@ Spike first, in the game: a pin type with a player-like icon on the minimap and 
 position next to a partner, and what it does to a member's save; how to show a panel (HUD module or notices).
 Exit: on two machines, player 2 sees player 1 on the world map and travels to them from the menu, in the same area and
 from another area, and both see the other's health and area in the party panel.
+
+Status: built (0.21.0, Sprint 79 spike, Sprint 80): checked under Proton with the fakeclient (`map_pins`,
+`party_panel`, `travel_peer`, `travel_world`); awaiting the owner's two-machine exit test (release scenario D15).
 
 ### M11: Progress together
 
