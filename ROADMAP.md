@@ -218,6 +218,18 @@ Status: built (0.23.0, Sprint 82 spike S4 and group 78): checked under Proton wi
 game has no setter; spike S4); level, bonuses and durability travel. Awaiting the owner's two-machine exit test
 (release scenario D17).
 
+### M13: Party
+
+Goal: playing together feels like one party on the move. Proposed and accepted on 2026-12-19 after M12.
+- Fast travel together: when a player fast travels from a signpost, the others in the same world get an offer to
+  follow and arrive next to them (M10 travel), with the same gate as M10 travel (combat, horse, boat, scene, duel).
+- Map pings: a player marks a place on the world map, and every partner sees that mark on their world map and minimap
+  for a while, with a notice saying who marked it.
+- Nothing written to any save: the follow is a teleport as in M10, and a ping lives only in memory.
+
+Exit: on two machines, player 1 fast travels from a signpost and player 2 follows and arrives next to them; player 2
+marks a place on the map and player 1 sees the mark and walks to it.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
