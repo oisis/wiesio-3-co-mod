@@ -444,6 +444,11 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	W3CMenuVoiceTick(w);
 	theGame.W3CFindPanelTick(w);
 	theGame.W3CFindTravelTick();
+	if (w.GetVarValue('W3Coop', 'SharedXP') == "")  // on by default (M11): an unset toggle reads "" and shows off
+	{
+		w.SetVarValue('W3Coop', 'SharedXP', "true");
+		theGame.SaveUserSettings();
+	}
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");

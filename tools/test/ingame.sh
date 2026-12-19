@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -290,6 +290,12 @@ case $SCENARIO in
     # T198 giving gold, we receive: GIVE id 7 (250) at 15 s, a stray GOT id 99 at 20 s, GIVE id 8 (50) at 30 s; 30 % of its EVENTs lost
     gold_receive) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 15 1 7 250
         --gold-at 20 2 99 10 --gold-at 30 1 8 50 --seconds 86400) ;;
+    # M11 shared quest experience (scripts/w3c_test.ws has each timeline): xp_host, our own reward goes to the orbiter by
+    # name; xp_member, the orbiter leads and sends rewards (too soon, unknown, granted, again, with SharedXP off)
+    xp_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
+    xp_member) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
+        --reward-at 10 q002_1_helped_herbalist --reward-at 15 w3c_no_such_reward --reward-at 140 q002_1_helped_herbalist
+        --reward-at 145 q002_1_helped_herbalist --reward-at 165 q002_1_helped_herbalist --seconds 86400) ;;
 esac
 TIMEOUT=${2:-$([[ -n $FIXTURE ]] && echo 600 || echo 420)}
 [[ $TIMEOUT =~ ^[1-9][0-9]*$ ]] || { echo "usage: $0 <scenario> [timeout_s]" >&2; exit 2; }
@@ -383,9 +389,12 @@ save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.
 # The plugin backs up the newest saves at its first join (client/backup.c): what this run adds there is removed by
 # the cleanup, nothing that existed before.
 BACKUP_DIR=$DOCS/witcher3-coop-backup
-BACKUP_BEFORE=$(ls -A "$BACKUP_DIR" 2>/dev/null || true)
+BACKUP_BEFORE=""
 backup_dir_existed=""
-[[ ! -d $BACKUP_DIR ]] || backup_dir_existed=1
+if [[ -d $BACKUP_DIR ]]; then
+    backup_dir_existed=1
+    BACKUP_BEFORE=$(ls -A "$BACKUP_DIR") || { echo "cannot list $BACKUP_DIR" >&2; exit 2; }
+fi
 
 # shellcheck disable=SC2329  # runs from the EXIT trap (cleanup)
 remove_new_backups() {
@@ -1033,6 +1042,21 @@ check_gold() {
         [[ $events == '2:7:250;2:8:50;' ]] || { echo "the orbiter did not get exactly GOT 7 (250) and GOT 8 (50) once each (2:7:250;2:8:50;), got $events"; return 1; } ;;
     esac
 }
+# xp_*: the plugin backed up the saves, then the exact xp lines in scriptslog.txt; xp_host: the orbiter got our REWARD once.
+check_xp() {
+    local lines r=q002_1_helped_herbalist
+    grep -qE '^.*backup: [1-5] saves to [0-9]{8}_[0-9]{6}' "$BIN/witcher3-coop.log" || { echo "no 'backup: <n> saves to <stamp>' in the plugin log"; return 1; }
+    lines=$(grep -oE 'W3C xp (sent|granted|refused) .*' "$SLOG" | tr -d '\r' | sed 's/[[:space:]]*$//' | tr '\n' ';')
+    case $SCENARIO in
+    xp_host)
+        [[ $lines == "W3C xp sent $r 350 to 1;" ]] || { echo "the xp lines are not one 'W3C xp sent $r 350 to 1': $lines"; return 1; }
+        [[ $(awk '$1 == "EVENT" && $3 == 8 { printf "%s;", $0 }' "$RESULTS/fakeclient.log") == "EVENT 1 8 0 0 0 $r;" ]] ||
+            { echo "the orbiter did not get our REWARD once"; return 1; } ;;
+    xp_member)
+        [[ $lines == "W3C xp refused presence $r from 1, 1 refused;W3C xp refused unknown w3c_no_such_reward from 1, 2 refused;W3C xp granted $r 350 from 1;W3C xp refused granted $r from 1, 3 refused;W3C xp refused off $r from 1, 4 refused;" ]] ||
+            { echo "the xp lines are not presence, unknown, granted 350, granted, off: $lines"; return 1; } ;;
+    esac
+}
 check_duel() {
     local ev
     case $SCENARIO in
@@ -1336,6 +1360,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == gold_* ]] && ! msg=$(check_gold); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == xp_* ]] && ! msg=$(check_xp); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == mob_host ]] && ! msg=$(check_mob_host); then

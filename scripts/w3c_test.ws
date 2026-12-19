@@ -14,7 +14,8 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
-		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world';
+		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
+		|| scenario == 'xp_host' || scenario == 'xp_member';
 }
 
 @addField(CR4Game)
@@ -1478,6 +1479,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'gold_receive')
 	{
 		if (!W3CTestGoldReceive())
+			return;
+	}
+	else if (scenario == 'xp_host')
+	{
+		if (!W3CTestXpHost())
+			return;
+	}
+	else if (scenario == 'xp_member')
+	{
+		if (!W3CTestXpMember())
 			return;
 	}
 	else if (scenario == 'nest_find')
@@ -5474,6 +5485,121 @@ function W3CTestGoldReceive() : bool
 	LogChannel('W3C', "W3C-TEST PASS gold_receive");
 	return true;
 }
+
+// ---- M11 progress together (T255, T256) ----
+// The reward both scenarios use: 350 experience at the fixture's level 1 (docs/re/witcherscript-api.md §8.3).
+function W3CTestXpReward() : name
+{
+	return 'q002_1_helped_herbalist';
+}
+
+// xp_host: we are player 1 (the world authority), the orbiter player 2 records. Once its puppet is up and our save
+// backup is done, a vanilla reward of ours (GiveReward, as a quest block) gives us its experience, goes to the orbiter
+// once by name and is recorded as our own. The harness reads the orbiter's REWARD.
+@addMethod(CR4Player)
+function W3CTestXpHost() : bool
+{
+	var xp : int;
+
+	xp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cTestTime = 0.0;
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cMobTestPhase == 1)
+	{
+		if (w3cTestTime > 120.0)
+			return W3CTestGhostFail("not player 1 with player 2's puppet and the backup in 120 s, id " + IntToString(W3C_PlayerId())
+				+ ", backup " + IntToString(W3C_BackupDone()));
+		if (W3C_PlayerId() != 1 || !W3CPuppetUp(2) || W3C_BackupDone() != 1)
+			return false;
+		w3cTestXp = xp;
+		theGame.GiveReward(W3CTestXpReward(), thePlayer);  // raises OnGiveReward synchronously (§8.3)
+		if (theGame.w3cXpSent != 1)
+			return W3CTestGhostFail("the reward went to " + IntToString(theGame.w3cXpSent) + " members, expected 1");
+		if (xp + 350 != GetWitcherPlayer().GetPointsTotal(EExperiencePoint))
+			return W3CTestGhostFail("our own reward gave " + IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint) - xp)
+				+ " experience, expected 350");
+		if (theGame.GameplayFactsQuerySum("w3c_xpo_" + NameToString(W3CTestXpReward())) != 1)
+			return W3CTestGhostFail("our own reward was not recorded");
+		w3cMobTestPhase = 2;
+		w3cTestTime = 0.0;
+		return false;
+	}
+	if (w3cTestTime < 10.0)  // the reliable stream delivers it
+		return false;
+	LogChannel('W3C', "W3C-TEST PASS xp_host");
+	return true;
+}
+
+// xp_member: the orbiter (player 1, the world authority, 3 m away) sends REWARDs at its clock: 10 s ours (too soon:
+// presence), 15 s an unknown name, 140 s ours (granted: +350, recorded as co-op's, not as our own), 145 s ours again
+// (granted before). Then we switch SharedXP off; at 165 s ours is refused "off". The harness reads the log lines. Its
+// clock is wall time and ours stops while the game pauses (loading, the tutorial popup): 140 s leaves room for the 60.
+@addMethod(CR4Player)
+function W3CTestXpMember() : bool
+{
+	var w : CInGameConfigWrapper;
+	var key, want : string;
+	var n : int;
+
+	w = theGame.GetInGameConfigWrapper();
+	key = NameToString(W3CTestXpReward());
+	n = theGame.w3cXpEvents;
+	if (w3cMobTestPhase == 0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO waiting for the authority");
+		w3cTestTime = 0.0;
+		w3cTestXp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
+		w3cMobTestPhase = 1;
+		return false;
+	}
+	if (w3cTestTime > 240.0)
+		return W3CTestGhostFail(IntToString(n) + " REWARDs in 240 s, the last " + theGame.w3cXpLast);
+	if (n <= w3cTestXpSeen)
+		return false;
+	w3cTestXpSeen = n;
+	if (n == 1)
+		want = "presence";
+	else if (n == 2)
+		want = "unknown";
+	else if (n == 3 || n == 4)
+		want = "granted";
+	else
+		want = "off";
+	if (theGame.w3cXpLast != want)
+		return W3CTestGhostFail("REWARD " + IntToString(n) + ": " + theGame.w3cXpLast + ", expected " + want + " (near the authority "
+			+ IntToString(theGame.W3CXpPresent()) + " s)");
+	if (n == 3)
+	{
+		if (w3cTestXp + 350 != GetWitcherPlayer().GetPointsTotal(EExperiencePoint))
+			return W3CTestGhostFail("the grant gave " + IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint) - w3cTestXp)
+				+ " experience, expected 350");
+		if (theGame.GameplayFactsQuerySum("w3c_xpg_" + key) != 1 || theGame.GameplayFactsQuerySum("w3c_xpo_" + key) != 0)
+			return W3CTestGhostFail("the grant was not recorded as co-op's only");
+	}
+	if (n == 4)
+	{
+		if (w3cTestXp + 350 != GetWitcherPlayer().GetPointsTotal(EExperiencePoint))
+			return W3CTestGhostFail("the second REWARD changed the experience");
+		w.SetVarValue('W3Coop', 'SharedXP', "false");
+		LogChannel('W3C', "W3C-TEST-INFO SharedXP off");
+	}
+	if (n < 5)
+		return false;
+	w.SetVarValue('W3Coop', 'SharedXP', "true");
+	LogChannel('W3C', "W3C-TEST PASS xp_member");
+	return true;
+}
+
+@addField(CR4Player)
+var w3cTestXp : int;
+
+@addField(CR4Player)
+var w3cTestXpSeen : int;
 
 // ---- M10 find each other (T244, T246, T247, T248) ----
 // Phases in w3cTravelPhase / w3cTravelSince (CR4Game: travel_world replaces the player). The options page drives the
