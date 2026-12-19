@@ -6338,7 +6338,7 @@ function W3CTestParty(scenario : name) : bool
 
 // menu_nopause (T321): with the orbiter in the session, menus opened by the scripts no longer pause the world. Driven
 // from CR4Game.OnTick, which runs while paused, so a pause still there fails instead of stopping the test. Phases: 1
-// waiting for the peer, 2 inventory open, 3 map open, 4 Esc menu open (a probe: the engine pauses it, reason unknown).
+// waiting for the peer, 2 inventory open, 3 map open, 4 Esc menu open.
 @addField(CR4Game)
 var w3cNpPhase : int;
 
@@ -6381,19 +6381,10 @@ function W3CTestNoPauseCheck(what : string) : bool
 }
 
 @addMethod(CR4Game)
-function W3CTestNoPauseProbe() : void
-{
-	LogChannel('W3C', "W3C-TEST-INFO menu_nopause Esc menu: paused " + W3CTestBool(IsPaused()) + ", actively "
-		+ W3CTestBool(IsActivelyPaused()) + ", menus " + W3CTestBool(IsPausedForReason("menus")) + ", IngameMenu "
-		+ W3CTestBool(IsPausedForReason("IngameMenu")) + ", CommonIngameMenu " + W3CTestBool(IsPausedForReason("CommonIngameMenu"))
-		+ ", CommonMenu " + W3CTestBool(IsPausedForReason("CommonMenu")) + ", menu " + W3CTestBool(IsPausedForReason("menu"))
-		+ ", Popup " + W3CTestBool(IsPausedForReason("Popup")));
-}
-
-@addMethod(CR4Game)
 function W3CTestNoPause() : void
 {
 	var now : float;
+	var pass : bool;
 
 	if (!w3cTestWorldUp)  // OnTick runs on the main menu too, without a player
 		return;
@@ -6434,11 +6425,11 @@ function W3CTestNoPause() : void
 			RequestMenu('CommonIngameMenu');
 		}
 	}
-	else if (w3cNpPhase == 4 && now - w3cNpSince >= 3.0)
+	else if (w3cNpPhase == 4 && now - w3cNpSince >= 5.0)
 	{
-		W3CTestNoPauseProbe();
+		pass = W3CTestNoPauseCheck("Esc menu");
 		GetGuiManager().GetRootMenu().CloseMenu();
-		W3CTestNoPauseEnd(true, "");
+		W3CTestNoPauseEnd(pass, "");
 	}
 }
 
