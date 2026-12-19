@@ -162,6 +162,29 @@ Map pins:
   fixture; one Escape (uinput) closed the tutorial and switched to the global view, but did not close the map. Scripts
   stay paused while the map is open.
 
+### 1.6b The player's arrow for partners (83h, read from the game's Flash, 2026-12-19; not run yet)
+
+Read from `panel_worldmap.redswf` (`content0/bundles/r4gui.bundle`) and `hud_minimap2.redswf`
+(`content0/bundles/startup.bundle`): each is a CR2W file holding a zlib-compressed GFx movie (`CFX`, inflated to a
+`FWS` SWF), whose AS3 bytecode was dumped with a small ABC parser (no decompiler on the machine). Facts:
+
+| Question | Answer | Status |
+|---|---|---|
+| Why a pushed `"Player"` pin with `isPlayer` false draws nothing on the world map | `HubMap.showPinsFromCategory` hides every pin whose `type` is not a legend category; `"Player"` is none. A pin with `isPlayer` true is never hidden | READ |
+| What the icon is | `StaticMapPinDescribed.update`: `mcIcon.mcPinIcon.gotoAndStop(data.type)`; the icon clip `PinIcon_122` has 136 frame labels: `Player` (the arrow), also `Companion`, `User1`..`User7`, `QuestReturn`, `HorseRacingNPC` | READ |
+| Whether a pin can be turned | `HubMap.CreatePin`: `mcIcon.rotation = data.rotation` for any pin with a non-zero `rotation` (vanilla `UpdatePlayerPin` sends `-Yaw`, `mapMenu.ws:821`) | READ |
+| What `isPlayer` does besides showing | `HubMap.processMapPins`: an `isPlayer` pin sets `m_playerWorldPos` and `_playerPinIdx` (the pin the map centres on), the last one wins; it gets no edge pointer (`PinPointersManager`) and is left out of the legend panel. `CR4MapMenu.UpdateData` pushes `UpdateEntityPins` (our wrap) before `UpdatePlayerPin`, so vanilla's own player pin comes last whenever the map shows our area (`IsCurrentAreaShown`) | READ |
+| A colour for a world-map pin | **No**: `StaticMapPinData` has no colour field, nothing in the pin code reads one; the pins are unnamed display objects created in Flash, so a script (`CScriptedFlashSprite`: frames, alpha, rotation, position, scale only) cannot reach them to tint them | READ |
+| The minimap's own arrow | Not a pin: the Flash module draws it from `SetPlayerPositionAndRotation` (`hudModuleMinimap2.ws:83`). Dynamic pins come from the engine by type; `'Player'` draws nothing there (§1.6a) | READ |
+| Coloured shapes on the minimap | **Yes**: `CR4HudModuleMinimap2.AddMapPath(SMapPathInstance)` (via `CCommonMapManager.AddMapPathToMinimap`, `commonMapManager.ws:367`) sends `hud.minimap.paths.add`; `CommonMap.AddPath` makes a `MapPath` under the map container (it moves and turns with the map), `MapPath.DrawCurve` draws a polyline through `position + splinePoints[i]` (world metres, `WorldToMapX/Y`) with `lineStyle(lineWidth, color & 0xFFFFFF, alpha = (color >>> 24) / 255)`; an existing id is not redrawn, `DeleteMapPathsFromMinimap(ids)` removes it | READ |
+
+So the world map can show a partner as the player's arrow, turned to its heading, but in the player's colours only;
+the minimap can show a coloured outline arrow per partner. Implemented in `scripts/w3c_find.ws` (`W3CFindMapPin` with
+`isPlayer` and `rotation` where the map shows our area, `W3CFindArrows`). **UNKNOWN** until a run (`map_arrows`): the
+arrow's size at the minimap's zoom and the line width's units, whether a delete and add in the same frame redraw it,
+the map arrow's hover label, and whether any other map code treats the extra `isPlayer` pins as the player (gamepad
+selection, the centre-on-player key).
+
 HUD text (screenshots):
 - **VERIFIED:** `GetGuiManager().ShowNotification("a<br>b<br>c", 20000.0)` shows three lines in the bottom-left box,
   still on screen after 8 s. One notice at a time.

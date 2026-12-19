@@ -174,11 +174,11 @@ function W3CPuppetOnelinerId(id : int) : int
 	return 90000 + id;
 }
 
-// Minimap pin of a puppet: a dynamic map pin follows the entity with the tag. useAgents must be false for a spawned
-// NPC. No pin type means "player"; 'HorseRacingNPC' draws a neutral blue dot (witcherscript-api.md §1.6a).
-function W3CPuppetPin(id : int, enable : bool) : void
+// The puppet's minimap dot of earlier versions ('HorseRacingNPC', witcherscript-api.md §1.6a), switched off: a save
+// made while a peer was here keeps it. The minimap shows each partner as a coloured arrow now (W3CFindArrows, §1.6b).
+function W3CPuppetPinOff(id : int) : void
 {
-	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), enable, 'HorseRacingNPC', false, true);
+	theGame.GetCommonMapManager().EnableDynamicMappin(W3CPuppetTag(id), false, 'HorseRacingNPC', false, true);
 }
 
 // No hyphens in name literals (REFUTED in game, T17); no string-to-name function exists in the vanilla scripts.
@@ -1341,7 +1341,6 @@ function W3CPuppetSpawn(id : int, now : float) : void
 	w3cPuppetHorseFailed[id] = 0.0;
 	w3cPuppetSwimSet[id] = false;  // a new NPC
 	module.OnCreateOneliner(w3cPuppets[id], "Player " + IntToString(id), W3CPuppetOnelinerId(id));
-	W3CPuppetPin(id, true);
 	LogChannel('W3C', "W3C puppet up " + IntToString(id));
 }
 
@@ -1355,7 +1354,7 @@ function W3CPuppetDespawn(id : int) : void
 		module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
 	if (w3cPuppetHealth.Size() > id)
 		w3cPuppetHealth[id] = -1;
-	W3CPuppetPin(id, false);
+	W3CPuppetPinOff(id);
 	W3CPuppetDropHorse(id);
 	W3CPuppetDropBoat(id);
 	w3cPuppetBoatRefused[id] = false;  // the next puppet of this id logs its own refusal
@@ -1640,7 +1639,7 @@ function W3CPuppetDestroyOrphans() : void
 	module = W3CPuppetOneliners();
 	for (id = 1; id <= 5; id += 1)
 	{
-		W3CPuppetPin(id, false);  // a save made while a peer was here keeps its pin
+		W3CPuppetPinOff(id);  // a save made while a peer was here keeps its pin
 		entities.Clear();
 		theGame.GetEntitiesByTag(W3CPuppetTag(id), entities);
 		for (i = 0; i < entities.Size(); i += 1)
@@ -1736,4 +1735,5 @@ function W3CPuppetTick(area : int) : void
 	theGame.W3CDuelTick(now);
 	theGame.W3CGoldTick(now);
 	theGame.W3CItemTick(now);
+	W3CFindArrows(now);
 }

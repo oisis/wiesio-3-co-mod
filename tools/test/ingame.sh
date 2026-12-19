@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, map_arrows, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -277,6 +277,8 @@ case $SCENARIO in
     # M10: a partner pin on the world map; the panel with the orbiter's health; travel to it 420 m away (at the ghoul nest, same area); travel to it in
     # area 4 (the Novigrad world, on the ground under Velen's default spawn, which is 186 m up) from White Orchard
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
+    # 83h: close enough for the minimap; the orbit moves the arrow
+    map_arrows) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 15 --orbit-speed 2 --seconds 400) ;;
     party_panel) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --health 80 --seconds 400) ;;
     travel_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 20 900 1
         --away-at -29.6 417.9 14.2 --seconds 900) ;;

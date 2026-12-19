@@ -19,15 +19,21 @@ function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), W3CAreaCode(m_shownArea))
 			&& W3CFindPosOk(W3CFindPeerPos(id)))
 		{
-			W3CFindMapPin(flashArray, W3CPuppetTag(id), W3CFindPeerPos(id), "QuestReturn", "Player " + IntToString(id),
-				"Co-op partner");  // HorseRacingNPC, Player, MonsterNest draw nothing here (§1.6a)
+			// The player's arrow, turned to the partner's heading (83h, §1.6b): only where the map shows our own area,
+			// where vanilla's own player pin comes after ours and stays the one the map centres on; elsewhere the "?".
+			if (IsCurrentAreaShown())
+				W3CFindMapPin(flashArray, W3CPuppetTag(id), W3CFindPeerPos(id), "Player", "Player " + IntToString(id),
+					"Co-op partner", true, W3CFindMapRotation(W3C_Peer(id, 3)));
+			else
+				W3CFindMapPin(flashArray, W3CPuppetTag(id), W3CFindPeerPos(id), "QuestReturn", "Player " + IntToString(id),
+					"Co-op partner", false, 0.0);
 			LogChannel('W3C', "W3C map pin " + IntToString(id) + " " + NameToString(m_shownArea));
 			theGame.W3CTestMapPin(id, W3CFindPeerPos(id));
 		}
 		if (id != W3C_PlayerId() && theGame.W3CPartyPingOn(id, W3CAreaCode(m_shownArea), pos))
 		{
 			W3CFindMapPin(flashArray, W3CPartyPingTag(id), pos, "NoticeBoard", "Marked by player " + IntToString(id),
-				"Co-op map mark");  // distinct from the partner's QuestReturn (§8.5)
+				"Co-op map mark", false, 0.0);  // distinct from the partner's QuestReturn (§8.5)
 			LogChannel('W3C', "W3C map ping " + IntToString(id) + " " + NameToString(m_shownArea));
 			theGame.W3CTestMapPing(id, pos);
 		}
@@ -36,7 +42,7 @@ function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 
 @addMethod(CR4MapMenu)
 function W3CFindMapPin(out flashArray : CScriptedFlashArray, tag : name, pos : Vector, type : string, label : string,
-	description : string) : void
+	description : string, isPlayer : bool, rotation : float) : void
 {
 	var o : CScriptedFlashObject;
 
@@ -53,9 +59,10 @@ function W3CFindMapPin(out flashArray : CScriptedFlashArray, tag : name, pos : V
 	o.SetMemberFlashNumber("radius", 0);
 	o.SetMemberFlashBool("isFastTravel", false);
 	o.SetMemberFlashBool("isQuest", false);
-	o.SetMemberFlashBool("isPlayer", false);
+	o.SetMemberFlashBool("isPlayer", isPlayer);  // shown whatever the legend filters (§1.6b)
 	o.SetMemberFlashBool("isUserPin", false);
 	o.SetMemberFlashNumber("distance", 0);
+	o.SetMemberFlashNumber("rotation", rotation);
 	flashArray.PushBackFlashObject(o);
 }
 
@@ -418,4 +425,160 @@ function W3CFindTravelTick() : void
 	FadeInAsync(1.0);
 	thePlayer.SetImmortalityMode(AIM_None, AIC_SyncedAnim);
 	w3cFindTravel = 0;
+}
+
+// A heading in degrees as the map's "rotation", as vanilla UpdatePlayerPin turns its arrow (mapMenu.ws:821).
+function W3CFindMapRotation(heading : float) : float
+{
+	var r : float;
+
+	r = -heading;
+	while (r < 0.0)
+		r += 360.0;
+	while (r >= 360.0)
+		r -= 360.0;
+	return r;
+}
+
+// ---- minimap ----
+
+// Each partner's arrow on the minimap (83h, §1.6b), in its own colour: the minimap draws the player's arrow itself and
+// no pin type is an arrow, but it draws the map paths a script adds (CR4HudModuleMinimap2.AddMapPath, a polyline at
+// world positions in an ARGB colour). An outlined chevron at the puppet, pointing where the partner faces; drawn again
+// when it moved or turned, at most 10 times a second, and every 2 s (a rebuilt HUD drops it); gone with the puppet.
+@addField(CR4Player)
+var w3cFindArrowPos : array<Vector>;
+
+@addField(CR4Player)
+var w3cFindArrowYaw : array<float>;
+
+@addField(CR4Player)
+var w3cFindArrowOn : array<bool>;
+
+@addField(CR4Player)
+var w3cFindArrowDrawn : array<float>;  // engine time each arrow was last drawn
+
+@addField(CR4Player)
+var w3cFindArrowAt : float;
+
+@addField(CR4Player)
+var w3cFindArrowCount : int;  // arrows drawn since the game started (scenario map_arrows)
+
+// Path ids of the arrows, 83000 + player id (vanilla quest paths number from 0).
+function W3CFindArrowId(id : int) : int
+{
+	return 83000 + id;
+}
+
+// Length of an arrow in metres (UNKNOWN until seen: how large it looks at the minimap's zoom).
+function W3CFindArrowSize() : float
+{
+	return 6.0;
+}
+
+// ARGB colour per player id: 1 green, 2 blue, 3 yellow, 4 red, 5 violet.
+function W3CFindArrowColor(id : int) : int
+{
+	switch (id)
+	{
+		case 1:
+			return -12135866;  // 0xFF46D246
+		case 2:
+			return -12151041;  // 0xFF4696FF
+		case 3:
+			return -10446;  // 0xFFFFD732
+		case 4:
+			return -42426;  // 0xFFFF5A46
+		default:
+			return -3640321;  // 0xFFC873FF
+	}
+}
+
+@addMethod(CR4Player)
+function W3CFindArrows(now : float) : void
+{
+	var id : int;
+	var pos : Vector;
+	var yaw : float;
+
+	if (w3cFindArrowOn.Size() != 6)
+	{
+		w3cFindArrowPos.Resize(6);
+		w3cFindArrowYaw.Resize(6);
+		w3cFindArrowOn.Resize(6);
+		w3cFindArrowDrawn.Resize(6);
+	}
+	if (w3cFindArrowAt > 0.0 && now - w3cFindArrowAt < 0.1 && now >= w3cFindArrowAt)
+		return;
+	w3cFindArrowAt = now;
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (w3cPuppets.Size() > id && w3cPuppets[id])
+		{
+			pos = w3cPuppets[id].GetWorldPosition();
+			yaw = w3cPuppetYaw[id];
+			if (!w3cFindArrowOn[id] || VecDistance2D(pos, w3cFindArrowPos[id]) > 0.3
+				|| AbsF(AngleDistance(yaw, w3cFindArrowYaw[id])) > 5.0 || now - w3cFindArrowDrawn[id] > 2.0
+				|| now < w3cFindArrowDrawn[id])
+			{
+				W3CFindArrowDraw(id, pos, yaw);
+				w3cFindArrowDrawn[id] = now;
+			}
+		}
+		else if (w3cFindArrowOn[id])
+			W3CFindArrowClear(id);
+	}
+}
+
+@addMethod(CR4Player)
+function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
+{
+	var path : SMapPathInstance;
+	var fwd, side : Vector;
+	var len : float;
+
+	if (w3cFindArrowOn[id])
+		W3CFindArrowClear(id);
+	len = W3CFindArrowSize();
+	fwd = VecFromHeading(yaw) * len;
+	side = VecFromHeading(yaw - 90.0) * (len * 0.5);
+	path.id = W3CFindArrowId(id);
+	path.position = pos;
+	path.color = W3CFindArrowColor(id);
+	path.lineWidth = 3.0;
+	// points relative to the position (MapPath.DrawCurve adds them): back left, tip, back right, notch, back left
+	path.splinePoints.PushBack(fwd * (-0.5) - side);
+	path.splinePoints.PushBack(fwd * 0.5);
+	path.splinePoints.PushBack(fwd * (-0.5) + side);
+	path.splinePoints.PushBack(fwd * (-0.25));
+	path.splinePoints.PushBack(fwd * (-0.5) - side);
+	theGame.GetCommonMapManager().AddMapPathToMinimap(path);
+	if (!w3cFindArrowOn[id])
+		LogChannel('W3C', "W3C minimap arrow " + IntToString(id) + " on");
+	w3cFindArrowOn[id] = true;
+	w3cFindArrowCount += 1;
+	w3cFindArrowPos[id] = pos;
+	w3cFindArrowYaw[id] = yaw;
+}
+
+@addMethod(CR4Player)
+function W3CFindArrowClear(id : int) : void
+{
+	var ids : array<int>;
+
+	ids.PushBack(W3CFindArrowId(id));
+	theGame.GetCommonMapManager().DeleteMapPathsFromMinimap(ids);
+	w3cFindArrowOn[id] = false;
+}
+
+@addMethod(CR4Player)
+function W3CFindArrowShown(id : int) : bool
+{
+	return w3cFindArrowOn.Size() > id && w3cFindArrowOn[id];
+}
+
+@addMethod(CR4Player)
+function W3CFindArrowDraws() : int
+{
+	return w3cFindArrowCount;
 }

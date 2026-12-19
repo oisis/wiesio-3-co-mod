@@ -5,6 +5,8 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
+- Partners show as arrows pointing where they face. On the minimap each player has their own colour (player 1 green,
+  2 blue, 3 yellow, 4 red, 5 violet); on the world map they get the same arrow as yours, in the game's own colour.
 - The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
   starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
   most visibly on the Steam Deck. Saved values are kept.
