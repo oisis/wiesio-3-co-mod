@@ -2,7 +2,7 @@
 # Levels 3-4: run one scenario in the real game (Linux, Steam + Proton). See docs/test-automation.md.
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
-#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
+#                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, puppet_noai, world_sync,
 #                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
@@ -125,6 +125,8 @@ case $SCENARIO in
     ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
         --look 3 'Starting Gloves' --look 4 'Long Steel Sword' --look 5 'Witcher Silver Sword' --look 6 'Half With Tail Hairstyle'
         --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
+    # 83f: a walk round us; the puppet faces where it walks and ignores our drawn sword
+    puppet_noai) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.6 --seconds 300) ;;
     # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
     # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws); it runs

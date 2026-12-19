@@ -780,6 +780,26 @@ Setup as `duel_bomb_attack`: the orbiter is the host (player 1), the duel starts
 
 Verdict for the host: a duel bolt is judged from `ProcessDamageAction` on the shooter's side (caster the player, victim the puppet): it is the one hook that sees the hit; nothing else does, a miss calls nothing. The shot is noted as kind 3 (one action per shot, no second note). Special bolts are not tested (level 10/15/20 needed).
 
+### 4.3g A player puppet's own AI (83f, from code; scenario `puppet_noai`, not run yet)
+
+A player puppet is `geralt_npc` spawned as a `CNewNPC` and keeps that NPC's AI unless it is stopped. The owner saw it
+"behave like an NPC" on the Steam Deck. What that AI does on its own, from the vanilla scripts:
+
+| Behaviour | Source | Status |
+|---|---|---|
+| Reactions to the player: a drawn sword (fear, backing away), rain, the player's presence, greetings | the NPC's reaction tree under its AI (`CNewNPC` behaviour trees) | **UNKNOWN** which ones ran on the Deck; all go with the AI |
+| Its own combat as a `hostile_to_player` NPC in a duel (`W3CDuelHostile`) | the combat tree | **INFERRED** from the attitude; stopped with the AI |
+| The head following the player (look-at) | `actor.ws:1815-1824` | `DisableLookAt()` at the spawn |
+| Talking, voice | `DisableTalking`, the `talk` component off; voicetag None | **VERIFIED** earlier (Sprint 32) |
+
+The fix (`W3CPuppetStopAI`, at the spawn only): `CAIDoNothingAction` forced with `ForceAIBehavior(tree, BTAP_AboveCombat)`,
+as a monster puppet's (section 1.9), then `DisableLookAt()`. With its AI stopped, locomotion C does not turn a driven
+wolf (section 1.9): a puppet on foot is turned with `AddCustomDelta` at `W3CMobTurnRate()` (`W3CPuppetFace`), moving or
+standing, toward its move direction or the peer's yaw. **UNKNOWN** until a game run: whether the human puppet turns
+without that, whether its slot animations (`NPC_ANIM_SLOT`, the actions of `w3c_action.ws`) still play (`puppet_attack`),
+and whether the horse, boat and swimming transitions still work (`ghost_horse`, `ghost_boat`, `ghost_swim`,
+`ghost_transitions`).
+
 ### 4.4 The player's death and a revive without the death screen (T137 spike, 2026-12-17, 2 runs)
 
 - VERIFIED (vanilla `player/player.ws:1068`): `CPlayer.OnDeath` pushes state `Unconscious` instead of dying when
