@@ -518,7 +518,7 @@ int main(void)
     EVENT_BAD(body[0] = W3C_MAX_PLAYERS + 1);   /* to 6 */
     EVENT_BAD(body[2] = 1);                     /* u16 */
     EVENT_BAD(w3c_put_u32(body + 4, 0));        /* echo 0 */
-    EVENT_BAD(body[1] = W3C_EVENT_ITEM + 1);      /* unknown kind */
+    EVENT_BAD(body[1] = W3C_EVENT_FASTTRAVEL + 1); /* unknown kind */
     EVENT_BAD(body[28] = 'x');                  /* a name on a HIT */
     EVENT_BAD(w3c_put_u32(body + 16, 0));       /* mob 0 */
     EVENT_BAD(w3c_put_u32(body + 16, 0x10000)); /* mob 65536 */
@@ -688,6 +688,32 @@ int main(void)
         EVENT_BAD(w3c_put_u32(body + 16, op | 1u << 8));              /* x on a GOT or BACK */
         EVENT_BAD(w3c_put_u32(body + 24, 0));                         /* quantity 0 */
     }
+    /* PING (protocol 32): an area code and x, y as int32 within W3C_MAP_MAX, no name */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_PING, .echo = 1, .seq = 1,
+                                 .arg = {255, (uint32_t)-W3C_MAP_MAX, W3C_MAP_MAX}};
+    body_roundtrip(&p);
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&ev, body) == 0 && (int32_t)ev.event.arg[1] == -W3C_MAP_MAX && ev.event.arg[2] == W3C_MAP_MAX);
+    ev.event.to = 9;
+    EVENT_BAD(w3c_put_u32(body + 16, 0));                             /* area 0 */
+    EVENT_BAD(w3c_put_u32(body + 16, 256));                           /* area past 255 */
+    EVENT_BAD(w3c_put_u32(body + 20, (uint32_t)-(W3C_MAP_MAX + 1)));   /* x past -W3C_MAP_MAX */
+    EVENT_BAD(w3c_put_u32(body + 24, W3C_MAP_MAX + 1));               /* y past W3C_MAP_MAX */
+    EVENT_BAD(w3c_put_u32(body + 24, 0x80000000u));                   /* y INT32_MIN */
+    EVENT_BAD(body[28] = 'x');                                        /* a name */
+    /* FASTTRAVEL (protocol 32): area | int16 z << 16, bits 8..15 zero, x and y as PING */
+    p.event = (struct w3c_event){.to = 2, .kind = W3C_EVENT_FASTTRAVEL, .echo = 1, .seq = 1,
+                                 .arg = {4 | (uint32_t)(uint16_t)-W3C_MAP_Z << 16, 1589, (uint32_t)-920}};
+    body_roundtrip(&p);
+    w3c_body_put(&p, body);
+    assert(w3c_body_get(&ev, body) == 0 && (int16_t)(ev.event.arg[0] >> 16) == -W3C_MAP_Z && (int32_t)ev.event.arg[2] == -920);
+    ev.event.to = 9;
+    EVENT_BAD(w3c_put_u32(body + 16, 4 | 1u << 8));                   /* bits 8..15 set */
+    EVENT_BAD(w3c_put_u32(body + 16, (uint32_t)(W3C_MAP_Z + 1) << 16 | 4)); /* z past W3C_MAP_Z */
+    EVENT_BAD(w3c_put_u32(body + 16, (uint32_t)(uint16_t)-(W3C_MAP_Z + 1) << 16 | 4)); /* z past -W3C_MAP_Z */
+    EVENT_BAD(w3c_put_u32(body + 16, (uint32_t)W3C_MAP_Z << 16));     /* area 0 */
+    EVENT_BAD(w3c_put_u32(body + 20, W3C_MAP_MAX + 1));               /* x past W3C_MAP_MAX */
+    EVENT_BAD(body[28] = 'x');                                        /* a name */
 #undef EVENT_BAD
 
     /* encode limits */

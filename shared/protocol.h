@@ -72,7 +72,11 @@
  *       of PARTs sent before it on the same stream (0..W3C_ITEM_PARTS), arg 2 the quantity 1..W3C_ITEM_MAX, the name the
  *       item's; PART giver to receiver, before its GIVE, one crafted ability: x its count 1..255, y 0, arg 2 its index
  *       1..W3C_ITEM_PARTS (1 starts a gift's parts), the name the ability's; GOT and BACK receiver to giver (the item is
- *       in, or could not be added), x and y 0, arg 2 the GIVE's quantity). Then a 40 byte name field: REWARD, ITEM GIVE
+ *       in, or could not be added), x and y 0, arg 2 the GIVE's quantity); PING, protocol 32 (docs/tickets M13), a mark the
+ *       sender set on its world map: arg 0 the map's world (area code 1..255), arg 1 and arg 2 x and y in whole metres as
+ *       int32, |v| <= W3C_MAP_MAX; FASTTRAVEL, protocol 32, the sender fast travels (an offer to follow): arg 0 the
+ *       destination's world (1..255) | z << 16 (z in whole metres as int16, |z| <= W3C_MAP_Z; bits 8..15 zero), arg 1 and
+ *       arg 2 x and y as PING. Then a 40 byte name field: REWARD, ITEM GIVE
  *       and ITEM PART only (REWARD 1..W3C_EVENT_NAME characters of [A-Za-z0-9_]; ITEM also spaces, not the first), then
  *       zero bytes; all zero for every other kind and op. A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
@@ -104,7 +108,7 @@
     (((uint32_t)(W3C_VERSION_MAJOR) << 16) | ((uint32_t)(W3C_VERSION_MINOR) << 8) | (uint32_t)(W3C_VERSION_PATCH))
 
 #define W3C_MAGIC 0x4F433357u
-#define W3C_PROTOCOL_VERSION 31
+#define W3C_PROTOCOL_VERSION 32
 #define W3C_DEFAULT_PORT 40100
 #define W3C_DEFAULT_RELAY "w3pvp.oisis.pl" /* the public relay, used when the ini has no relay= */
 #define W3C_MAX_PLAYERS 5
@@ -210,7 +214,7 @@ enum w3c_look_slot {
 };
 
 /* EVENT kinds. ACK is a bare acknowledgement (never acknowledged itself). Append only. */
-enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7, W3C_EVENT_REWARD = 8, W3C_EVENT_ITEM = 9 };
+enum w3c_event_kind { W3C_EVENT_ACK = 0, W3C_EVENT_HIT = 1, W3C_EVENT_EFFECT = 2, W3C_EVENT_NEST = 3, W3C_EVENT_MOBHIT = 4, W3C_EVENT_QUEST = 5, W3C_EVENT_DUEL = 6, W3C_EVENT_GOLD = 7, W3C_EVENT_REWARD = 8, W3C_EVENT_ITEM = 9, W3C_EVENT_PING = 10, W3C_EVENT_FASTTRAVEL = 11 };
 
 /* GOLD ops (arg 0): the giver sends GIVE, the receiver answers GOT once it has the gold. */
 enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
@@ -220,6 +224,10 @@ enum w3c_gold_op { W3C_GOLD_GIVE = 1, W3C_GOLD_GOT, W3C_GOLD_OP_COUNT };
 enum w3c_item_op { W3C_ITEM_GIVE = 1, W3C_ITEM_GOT, W3C_ITEM_BACK, W3C_ITEM_PART, W3C_ITEM_OP_COUNT };
 #define W3C_ITEM_MAX 1000 /* the most one transfer carries */
 #define W3C_ITEM_PARTS 16 /* crafted abilities (distinct names) one item carries */
+
+/* PING and FASTTRAVEL positions (whole metres): the furthest a world reaches from its centre, and in height. */
+#define W3C_MAP_MAX 20000
+#define W3C_MAP_Z 5000
 
 /* DUEL ops (arg 0), docs/m7-design.md section 3. */
 enum w3c_duel_op {
@@ -385,6 +393,14 @@ static inline int w3c_item_valid(uint32_t a, uint32_t id, uint32_t c)
     }
 }
 
+/* A world map position: an area code 1..255 (bits 0..7 of a), x and y as int32 within W3C_MAP_MAX. */
+static inline int w3c_map_valid(uint32_t a, uint32_t x, uint32_t y)
+{
+    int32_t sx = (int32_t)x, sy = (int32_t)y;
+
+    return (a & 0xff) >= 1 && sx >= -W3C_MAP_MAX && sx <= W3C_MAP_MAX && sy >= -W3C_MAP_MAX && sy <= W3C_MAP_MAX;
+}
+
 static inline int w3c_event_valid(const struct w3c_event *e)
 {
     if (!w3c_event_name_valid(e))
@@ -408,6 +424,12 @@ static inline int w3c_event_valid(const struct w3c_event *e)
                e->arg[2] >= 1 && e->arg[2] <= W3C_GOLD_MAX;
     if (e->kind == W3C_EVENT_ITEM)
         return w3c_item_valid(e->arg[0], e->arg[1], e->arg[2]);
+    if (e->kind == W3C_EVENT_PING)
+        return e->arg[0] <= 0xff && w3c_map_valid(e->arg[0], e->arg[1], e->arg[2]);
+    if (e->kind == W3C_EVENT_FASTTRAVEL) {
+        int32_t z = (int16_t)(e->arg[0] >> 16);
+        return (e->arg[0] & 0xff00) == 0 && z >= -W3C_MAP_Z && z <= W3C_MAP_Z && w3c_map_valid(e->arg[0], e->arg[1], e->arg[2]);
+    }
     return 0;
 }
 
