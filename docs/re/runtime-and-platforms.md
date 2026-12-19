@@ -333,7 +333,15 @@ The chosen harness design is in [test-automation.md](../test-automation.md).
   (`joined p=1`), and the game reaches the main menu with no script error. Without `-debugscripts` the game writes no
   `scriptslog.txt`; `bin/x64_dx12/witcher3-coop.log` is written either way. So Game Mode needs no step beyond the
   Desktop Mode install; without `--launcher-skip` REDlauncher shows first and needs its Play button. Game Mode itself
-  (gamescope, Steam Input) and the GTK window on SteamOS (it links `libgtk-3` and `libjson-glib-1.0`): U until a Deck run.
+  (gamescope, Steam Input) and the GTK window on SteamOS (it links `libgtk-3` and `libjson-glib-1.0`): see the next point.
+- **Game Mode on a Deck** (V-local, 2026-12-19, SteamOS 3.9.8, 0.25.1): the release zip unpacked in `~`, `launcher-cli
+  install` and `password` over SSH, then a library start in Game Mode with empty launch options: REDlauncher, then
+  `witcher3.exe -runningOnSteamDeck ...`, the plugin loads (`exe ok`, `bridge ok`) and joins the public relay with the
+  ini session. The GTK window runs on SteamOS Desktop Mode (both libraries present) and fits 1280x800. Two traps seen:
+  Steam pauses a game update when the disk is short (`content_log.txt`: "Not enough disk space"), so the old exe stays
+  and the plugin is inert; and a launch option that loads `lsfg-vk` (Lossless Scaling frame generation) kills the game
+  before the plugin loads when its `Lossless.dll` is newer than the layer ("Shader not found ... Is Lossless Scaling
+  up to date?" in `console-linux.txt`). Neither is the mod's.
 
 ---
 

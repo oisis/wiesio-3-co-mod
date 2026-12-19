@@ -96,7 +96,7 @@ repository has no record yet of a test between two real game copies, on Windows 
 |---|---|
 | Linux (Steam + Proton) | primary dev platform, tested in the game |
 | Windows (Steam, GOG, Epic) | install and launch scripts exist; the installer is tested in a PowerShell container, not yet with a real Windows game |
-| Steam Deck | same scripts as Linux, not tested on a Deck yet |
+| Steam Deck | same as Linux; install in Desktop Mode, play in Game Mode (checked with 0.25.1) |
 | macOS (CrossOver) | not supported; experimental launch script only |
 | Consoles | out of scope: console mods cannot ship native code |
 
