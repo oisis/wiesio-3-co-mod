@@ -1,4 +1,4 @@
-// The co-op options page (T60): config/w3coop.xml, installed into bin/config/r4game/user_config_matrix/pc/. The player
+// The co-op options (T60, on the Gameplay page): config/w3coop.xml, installed into bin/config/r4game/user_config_matrix/pc/. The player
 // turns Online on or off, picks the 16 hex digits of a session code, or turns New session on for a fresh code. The page
 // keeps its values in the user settings, so the next start joins the same way. Facts: docs/re/witcherscript-api.md §9.
 // The code admits anyone to the session: it is shown on the page and in one notification, never logged.

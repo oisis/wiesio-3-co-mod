@@ -15,20 +15,20 @@ install the release named in the [CHANGELOG](CHANGELOG.md). Play on a save you c
 
 What works in the code today:
 
-- Sessions of up to 5 players on a relay. Players join with a 16-digit session code from a Co-op page in the game's
+- Sessions of up to 5 players on a relay. Players join with a 16-digit session code from the Co-op options in the game's
   options. Traffic is encrypted with a key derived from that code ([docs/protocol-security.md](docs/protocol-security.md)).
 - Other players appear as characters in your world and move with them: walking, running, sprinting, swimming, riding
   a horse and sailing a boat. They wear the other player's equipment. You get a message when a player arrives in your
   area or leaves it.
 - Time of day and weather follow one player, the world authority.
-- Duels (0.11.0): turn on **Duel** on the Co-op options page to challenge the nearest player. Melee only; ten hits
+- Duels (0.11.0): turn on **Duel** in the Co-op options to challenge the nearest player. Melee only; ten hits
   knock the loser out.
 - Open worlds (M9, in development): a host can turn on **Open world**, and others find it with **Browse worlds** and join it
   with **Join world**, without typing a code. An open world is public: its code goes to the relay and to everyone who
   lists it, and anyone who joins is a full player, with no way to kick them; only **New session** closes it for good.
   Open a world only to people you would give the code to, and join only worlds you were told about (a fake entry can
   copy a real one's tag).
-- Proximity voice chat (M9, in development, off by default): on the Co-op options page set **Voice** to Push-to-talk
+- Proximity voice chat (M9, in development, off by default): in the Co-op options set **Voice** to Push-to-talk
   (hold the **Voice key**: Mouse 4 by default, or Mouse 5, Caps Lock, Insert, Pause) or Open mic. Players hear each
   other at full volume up to 5 m, fading linearly to silence at 40 m, and not at all in another area; the sound is
   panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute player 1..5** toggle
@@ -110,7 +110,7 @@ launcher/  Witcher3Coop.exe (Windows), Witcher3Coop (Linux): find the game, get 
 scripts/   WitcherScript, our own code only (installed as mods/modWitcher3Coop)
 server/    relay server and its Dockerfile
 shared/    network protocol, the one definition used by client, server and tools
-config/    the Co-op page of the game's options menu
+config/    the Co-op options (on the Gameplay page of the game's options menu)
 tools/     build, package, install, launch, test and RE helpers; fakeclient (a simulated player)
 docs/      how-to, test plans, research notes
 .github/   the GitHub Actions workflow: build, tests, release zips
@@ -130,7 +130,7 @@ Witcher3Coop.exe          the Windows launcher: install, play, report in one win
 Witcher3Coop              the same for Linux and Steam Deck (GTK 3)
 out/witcher3-coop.asi     the plugin
 out/scripts/              the WitcherScript files
-out/config/w3coop.xml     the Co-op page of the options menu
+out/config/w3coop.xml     the Co-op options (Gameplay page of the options menu)
 out/relay                 the relay server (Linux), for server/Dockerfile
 out/launcher-cli          the launcher on the Linux command line (status, install, uninstall, report)
 server/Dockerfile         builds the relay image from out/
