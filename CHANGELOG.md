@@ -5,8 +5,8 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
-- After a load, also after death, a player who is not the host gets the host's time of day and weather while the
-  loading screen is still up, instead of a visible jump right after it.
+- After a load, also after death, a player who is not the host gets the host's time of day and weather before the
+  world shows (under the loading screen's black fade-in), instead of a visible jump right after it.
 - The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
   starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
   most visibly on the Steam Deck. Saved values are kept.

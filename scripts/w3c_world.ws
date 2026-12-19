@@ -96,7 +96,7 @@ function W3CWorldAuthority() : int
 @addField(CR4Player)
 var w3cWorldSets : int;
 
-// Of those, the sets made while the loading screen was up (read by world_sync)
+// Of those, the sets made while the world was hidden (read by world_sync)
 @addField(CR4Player)
 var w3cWorldLoadSets : int;
 
@@ -117,9 +117,11 @@ var w3cWorldOutFrom : int;
 @addField(CR4Player)
 var w3cWorldTickAt : float;
 
-// While the loading screen is up (a load, after death too: our timers already tick then) the authority's time and
-// weather apply at once, without the settle and the 10 s limits, so the world shows them from its first frame: no jump
-// after the loading screen (83g). Only from a state at most 1 s old (W3C_Peer field 12), the guard the settle stands for.
+// While the world is hidden, the authority's time and weather apply at once, without the settle and the 10 s limits, so
+// the world shows them from its first frame: no jump after a load (83g). After a load (after death too) our timer ticks
+// once under the loading screen, engine time standing still, and the authority's state binds only once our first STATE
+// is echoed: the black screen and the fade-in that follow are the window (VERIFIED in world_sync, 2026-12-19). Only from
+// a state at most 1 s old (W3C_Peer field 12), the guard the settle stands for.
 @addMethod(CR4Player)
 function W3CWorldTick(area : int) : void
 {
@@ -129,10 +131,10 @@ function W3CWorldTick(area : int) : void
 	var weather : name;
 	var playerState : name;
 	var now : float;
-	var loading : bool;
+	var hidden : bool;
 
 	now = theGame.GetEngineTimeAsSeconds();
-	loading = theGame.IsLoadingScreenVideoPlaying();
+	hidden = theGame.IsLoadingScreenVideoPlaying() || theGame.IsBlackscreenOrFading();
 	if (now - w3cWorldTickAt > 0.5)
 		w3cWorldOutAt = 0.0;
 	w3cWorldTickAt = now;
@@ -167,7 +169,7 @@ function W3CWorldTick(area : int) : void
 	}
 	if ((w3cWorldOutAt > 0.0 && now - w3cWorldOutAt >= W3CWorldTimeSettle()
 		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
-		|| (loading && w3cWorldOutAt > 0.0 && W3C_Peer(a, 12) <= 1000.0))
+		|| (hidden && w3cWorldOutAt > 0.0 && W3C_Peer(a, 12) <= 1000.0))
 	{
 		w3cWorldSetAt = now;
 		w3cWorldOutAt = 0.0;
@@ -175,10 +177,10 @@ function W3CWorldTick(area : int) : void
 		// callEvents false: the quest system's time events stay as they were (Open question 14)
 		theGame.SetGameTime(GameTimeCreateFromGameSeconds(t + diff), false);
 		w3cWorldSets += 1;
-		if (loading)
+		if (hidden)
 		{
 			w3cWorldLoadSets += 1;
-			LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s, loading");
+			LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s, hidden");
 		}
 		else
 			LogChannel('W3C', "W3C world: time moved " + IntToString(diff) + " s to player " + IntToString(a) + "'s");
@@ -189,13 +191,13 @@ function W3CWorldTick(area : int) : void
 	// questPause true, quest_function.ws:1622).
 	if (weather != '' && weather != GetWeatherConditionName() && !IsWeatherPauseRequested() && area != 0
 		&& (int)W3C_Peer(a, 5) == area
-		&& (loading || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
+		&& (hidden || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
 	{
 		w3cWorldWeatherAt = now;
-		if (loading)
+		if (hidden)
 		{
 			if (RequestWeatherChangeTo(weather, 0.0, false))  // no blend: nobody sees it yet
-				LogChannel('W3C', "W3C world: weather " + NameToString(weather) + " from player " + IntToString(a) + ", loading");
+				LogChannel('W3C', "W3C world: weather " + NameToString(weather) + " from player " + IntToString(a) + ", hidden");
 		}
 		else if (RequestWeatherChangeTo(weather, 5.0, false))
 			LogChannel('W3C', "W3C world: weather " + NameToString(weather) + " from player " + IntToString(a));

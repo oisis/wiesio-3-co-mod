@@ -1802,7 +1802,7 @@ function W3CTestOpenWorld(scenario : name) : bool
 
 // world_sync: the fakeclient joined before us (player 1) and advertises a time of day and a storm. Once its state is
 // here, one sample a second: within 10 samples our time of day is within the slack of its and our weather is its, with
-// the clock set once, while the fixture's loading screen was up (83g); then 10 more samples in step, with no set while the previous sample was 50 game seconds inside the
+// the clock set once, while the fixture's loading screen or the black screen after it hid the world (83g); then 10 more samples in step, with no set while the previous sample was 50 game seconds inside the
 // slack (the fakeclient's clock runs on wall time, ours on engine time, slower below 15 fps: they drift apart, and past
 // the slack a set is right).
 @addField(CR4Player)
@@ -1845,8 +1845,8 @@ function W3CTestWorldSync() : bool
 			return W3CTestGhostFail("the clock was set " + IntToString(w3cWorldSets) + " times before it was in step");
 		if (synced && w3cWorldSets == 1)
 		{
-			if (w3cWorldLoadSets != 1)  // 83g: under the loading screen, not seen as a jump after it
-				return W3CTestGhostFail("the clock was set after the loading screen, not during it");
+			if (w3cWorldLoadSets != 1)  // 83g: while hidden, not seen as a jump after the load
+				return W3CTestGhostFail("the clock was set while the world showed, not under the load's black screen");
 			w3cWorldSyncAt = w3cGhostSamples;
 		}
 		else if (w3cGhostSamples >= 10)
