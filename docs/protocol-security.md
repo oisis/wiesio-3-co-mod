@@ -37,6 +37,7 @@ its remedy where there is one:
 | Listing impersonation | The relay does not bind the code in an OPEN to the opener's session (it links no crypto), and a tag is 16 bits of the code, which an opener chooses freely. A member can list a code whose tag and area copy a real open world, with its own session's player count; a joiner cannot tell the two entries apart and lands in the impostor's world. A stranger who joined an open world can also send its own code from there, and the session's entry shows whichever opener comes first in the relay's table; and anyone who knows a closed session's code (a former member) can join it and list it. A relay-side check (the routing id derived from the code equals the opener's session) would stop the last two, not a chosen tag; the relay links no crypto, so it is not made. Remedy: join only worlds you were told about; the README warns. Section 4a. |
 | Voice metadata and reach (protocol 29, M9) | The relay and an on-path observer learn who talks, when and for how long (sizes are constant, the content is sealed). Every member receives all voice of the session: distance is only a playback gain on the receiver, not a filter on the sender or the relay. A code holder can inject VOICE under another member's id, as with a STATE (members are not authenticated to each other, existing accepted limit). A stranger who joins an open world (4a) hears every member's voice from then on; open mic shows its notice again at every session change. A mute holds a player id, not a person: a muted member who leaves and joins again (a new membership in the slot) is no longer muted. |
 | Shared quest experience (protocol 30, M11) | The world authority can claim any reward name the member's game knows, at any time, so a modded authority can give members experience for quests they never did with it. Each member's own game takes the amount from its own reward definitions, gives only experience (no gold, items or achievements), at most once per reward name per save, only near the authority after 60 s together in the last 10 minutes, and stops at two levels above the level of its first join in the game run. A member can turn it off (SharedXP). The saves are copied before the first grant. A reward is sent once: a member whose stream is full (32 events unacknowledged) misses it. Section 4c. |
+| Giving items (protocol 31, M12) | What arrives is the giver's word, as with gold: a modified client can give a willing or unwilling partner any item its game knows, with any crafted abilities from the game's own list (up to 16 names, 255 of each) and any durability. Each receiver's own game builds the item from its own definitions and rolls the values inside each ability's range. A gift and its BACK refund can both happen when a stream changes between the receiver's add and the giver's answer (the gold window: a copy, never a loss). Every pass between players, and every refund, rolls the values again inside the same ranges. Section 4d. |
 | Opus decoder input (protocol 29, M9) | Only VOICE bodies that passed the MAC reach `opus_decode`, so only code holders can feed it, with at most 160 bytes per frame. libopus is built with `ENABLE_HARDENING` (the upstream default): an internal decoder assert aborts witcher3.exe instead of corrupting memory, so a decoder bug reachable from a malicious member would end every listener's game. Owner decision 2026-12-18, ACCEPTED: an abort over silent corruption. The decode call is fuzzed in `client/voice_test.c` (random, bit-flipped, every TOC byte, truncated packets). |
 
 ## 2. Key source
@@ -169,7 +170,7 @@ Packet sizes (payload after the 20-byte header):
 | STATE | 48 | 88 | 108 | sealed: nonce 24, body 56 (x, y, z, yaw, speed, area, flags (v17: bit 3 down, bits 8..15 health % + 1; v18: bits 16..19 action kind, 20..27 action counter; v20: bit 4 in a scene), time, weather, echo 5 × u32), mac 16; then u32 generation, u64 token |
 | LOOK | 64 | 104 | 104 | sealed: nonce 24, body 52 (slot, name 48, 3 zero bytes), mac 16; then u32 generation, u64 token |
 | MOBS | – | – | 284 (v14..v20; 252 v11..v13) | sealed: nonce 24, body 232 (u32 encounter, u8 slot 0..3, u8 count 1..8, u16 0, 8 records of 28 bytes: u16 id, u8 template, u8 hp, f32 x, y, z, yaw, speed, u8 state bits (knockdown, burning, bleeding, poison; unknown bits refused), 3 zero bytes; records past count all zero), mac 16; then u32 generation, u64 token |
-| EVENT | – | – | 120 (v30; 80 v12..v29) | sealed: nonce 24, body 68 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg, v30: 40 byte name, zero except kind 8 REWARD: 1..40 of [A-Za-z0-9_], then zeros; v19: kind 5 QUEST; v23: kind 7 GOLD; v30: kind 8 REWARD), mac 16; then u32 generation, u64 token |
+| EVENT | – | – | 120 (v30; 80 v12..v29) | sealed: nonce 24, body 68 (u8 to, u8 kind, u16 0, u32 echo, u32 seq, u32 ack, 3 × u32 arg, v30: 40 byte name, zero except kind 8 REWARD: 1..40 of [A-Za-z0-9_] and v31 kind 9 ITEM GIVE and PART: 1..40 of [A-Za-z0-9_ ] not starting with a space, then zeros; v19: kind 5 QUEST; v23: kind 7 GOLD; v30: kind 8 REWARD; v31: kind 9 ITEM), mac 16; then u32 generation, u64 token |
 | VOICE | – | – | 216 (v29) | sealed: nonce 24, body 164 (u16 frame seq, u16 Opus length 1..160, 160 bytes of Opus data, zero after the length; fixed size, so the relay learns nothing from packet sizes), mac 16; then u32 generation, u64 token. 236 bytes with the header, 25 a second while a member talks. Own relay bucket (30 a second). |
 
 At 20 STATE and 5 LOOK a second per member, v9 added about 1 KB/s per member per peer and the echo 0.4 KB/s more.
@@ -442,6 +443,31 @@ its first join, and grants nothing (quest experience and kill credit) until that
 Gold from another player and a nest the authority blew wait for the copy too (a gift is held without its GOT, so the
 giver keeps its gold locked meanwhile; a NEST is refused `backup`). Health changes (MOBHIT, duels) are not gated: they are
 combat state, which the member's own monsters change the same way.
+
+## 4d. Giving items (protocol 31, M12)
+
+EVENT kind 9 ITEM carries op | x << 8 | y << 16, a transfer id and a third argument (`shared/protocol.h`): PART (an
+ability name and its count 1..255, its index 1..16), GIVE (the item name, durability percent + 1, the number of PARTs
+0..16, the quantity 1..1000), GOT and BACK (no name, the quantity echoed). Names are 1 to 40 of `[A-Za-z0-9_ ]`, not
+starting with a space; GOT and BACK carry none. The giver sends its PARTs, then GIVE, on one stream, and takes the item
+only when all of them are queued; it runs the gold handshake (`scripts/w3c_gift.ws`): one pending gift, the no-save lock
+`w3c_item`, a refund on a changed stream key or 30 s without the receiver, and on BACK. A refund rebuilds the item by
+the same path the receiver uses, so it rolls again too.
+
+The receiver accepts a GIVE only with exactly the PARTs it announced (since index 1, in order, same id), waits for the
+save backup, adds the item by name (`AddAnItem`), checks the id is valid and named as sent (an unknown name gives an
+invalid id, not an empty list), strips and adds crafted abilities until they are the sent ones, sets the durability, and
+answers GOT. It answers BACK, and keeps nothing, when the name is unknown to its game (a DLC it lacks), a PART is
+missing, or the rebuild does not match. If GOT cannot be queued it removes the item again and retries.
+
+The giver sends no attribute values. Per-instance values (damage, armour, enhancement strengths) roll inside each
+ability's range in the receiver's game, at the level the crafted abilities give, never the receiver's level
+(docs/re/witcherscript-api.md §8.4: there is no setter for them). Passing an item back and forth re-rolls it within its
+range each time; that is accepted for co-op. The giver refuses quest and NoDrop items, alchemy items, singletons, Gwent
+cards, hidden items, what is equipped, upgraded, enchanted or dyed (none of that is carried), names the wire cannot
+carry, and rolled items in a stack. A modified client skips those checks on its own side only: it can still only give.
+There is no consent, as with gold; one pending gift per sender bounds it. The relay forwards sealed EVENTs it cannot
+open.
 
 ## 5. The frozen JOIN frame and the cookie handshake
 

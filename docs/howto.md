@@ -486,7 +486,7 @@ access your microphone" under Privacy settings) leaves you silent; the plugin lo
 
 Every session member receives all voice; distance only changes the playback volume. Voice is encrypted end to end like
 the rest of the session, but the relay can see who talks and when. Talking uses about 53 kbps upload, and each talking
-player about 53 kbps download. Every player and the relay need the same version (protocol 30).
+player about 53 kbps download. Every player and the relay need the same version (protocol 31).
 
 ### Finding each other (in development)
 
@@ -530,6 +530,21 @@ player about 53 kbps download. Every player and the relay need the same version 
 - If that player leaves the session first, the gold comes back to you 30 s later ("Gold for player n came back"). If that
   player's game crashes, the gold comes back about 45 s later. Do not load a save while a gift is on its way: the save
   has the gold you had then (release scenario D12 in [release-testing.md](release-testing.md), not passed yet).
+
+### Giving items (in development)
+
+- Turn on **Drop gives** on the Co-op options page (off by default). While it is on, dropping an item in your inventory
+  gives it to the nearest player within 10 m instead: they see it arrive and "Player n gave you ...", you see "Player n
+  received ...". Turn it off to drop items on the ground again. Your game does not save until the gift arrives. One
+  gift at a time; a stack goes whole or as the amount you pick.
+- The item arrives with its level and its bonuses (the same crafted abilities), and its durability. The exact numbers
+  inside each bonus roll again in the receiver's game, inside the range the game gives that item, as for any copy of it
+  you could loot. So passing an item back and forth can change its damage or bonus a little each time, up or down.
+- Not given (a notice says why, and the item stays): quest items, potions, oils and bombs, unique items, Gwent cards,
+  what you have equipped, and items with runes or glyphs, an enchantment or a dye.
+- If the other player's game does not know the item (an expansion they do not have), it comes back to you at once. If
+  they leave the session first, it comes back 30 s later ("Item for player n came back"). An item that comes back is
+  rebuilt like a received one, so its numbers roll again too.
 
 ### Duels (in development)
 
