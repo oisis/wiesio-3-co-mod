@@ -230,6 +230,10 @@ Goal: playing together feels like one party on the move. Proposed and accepted o
 Exit: on two machines, player 1 fast travels from a signpost and player 2 follows and arrives next to them; player 2
 marks a place on the map and player 1 sees the mark and walks to it.
 
+Status: built (0.24.0, protocol 32, Sprint 83). The mark shows on the world map with a notice; the minimap marker was
+left out (the spike found no way to draw one, `docs/re/witcherscript-api.md` section 8.5). Checked under Proton with the
+fakeclient (`ping_send`, `ping_receive`, `follow_peer`, `follow_world`); two machines: D18 (`docs/release-testing.md`).
+
 ### M14: Session password
 
 Goal: players join one session by a password typed in the launcher instead of 16 code digits in the game. Asked for
@@ -242,6 +246,10 @@ by the owner on 2026-12-19 ("retyping a 16-digit code is not a good idea").
 
 Exit: on two machines, both players type the same password in the launcher, start the game and are in one session
 without touching the code digits.
+
+Status: built (0.25.0, Sprint 84): launcher windows and `launcher-cli password`, a random password of 6 words, the
+session from the ini taking precedence over the Co-op page once per game start. Checked under Proton (`join_ingame` with
+the password); two machines: D19 (`docs/release-testing.md`).
 
 ## Parking lot
 
