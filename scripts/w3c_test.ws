@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'horse_rider' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
@@ -1534,6 +1534,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost_transitions')
 	{
 		if (!W3CTestTransitions())
+			return;
+	}
+	else if (scenario == 'horse_rider')
+	{
+		if (!W3CTestHorseRider())
 			return;
 	}
 	else if (scenario == 'ghost_leave')
@@ -6793,4 +6798,85 @@ function W3CTestPuppetNoAI() : bool
 			+ IntToString(w3cNoAiSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST PASS puppet_noai");
 	return true;
+}
+
+// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 40 s and rides again from 75 s (--flags-at). From 3 s
+// after each change on: while it rides its rider sits in sight and the puppet is hidden, on foot the reverse. The
+// screenshot watcher takes `riding`, `foot` and `riding2` (judged by eye: a seated rider in the peer's look, no second
+// figure; the harness's watcher takes a series over half an orbit). PASS 20 s after the third with no wrong sample. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
+@addField(CR4Player)
+var w3cRiderMounted : bool;  // the peer's mounted flag last seen
+
+@addField(CR4Player)
+var w3cRiderSince : float;  // test time it last changed
+
+@addField(CR4Player)
+var w3cRiderShots : int;  // screenshots asked for
+
+@addMethod(CR4Player)
+function W3CTestHorseRider() : bool
+{
+	var id : int;
+	var mounted : bool;
+	var t : float;
+
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+		return false;
+	}
+	if (w3cGhostPhase == 1)
+	{
+		if (id == 0)
+		{
+			if (w3cTestTime > 120.0)
+				return W3CTestGhostFail("no puppet within 120 s");
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cRiderMounted = false;
+		w3cRiderSince = w3cTestTime;
+		return false;
+	}
+	id = w3cGhostId;
+	if (!W3CPuppetUp(id))
+		return W3CTestGhostFail("puppet " + IntToString(id) + " gone");
+	if (!w3cPuppetRider[id])
+		return W3CTestGhostFail("no rider for puppet " + IntToString(id));
+	mounted = w3cPuppetMounted[id];
+	if (mounted != w3cRiderMounted)
+	{
+		w3cRiderMounted = mounted;
+		w3cRiderSince = w3cTestTime;
+		LogChannel('W3C', "W3C-TEST-INFO horse_rider peer mounted " + W3CTestBool(mounted));
+	}
+	t = w3cTestTime - w3cRiderSince;
+	if (t < 3.0)
+		return false;
+	if (W3CPuppetRiderShown(id) != mounted)
+		return W3CTestGhostFail("rider in sight " + W3CTestBool(W3CPuppetRiderShown(id)) + " " + FloatToStringPrec(t, 1)
+			+ " s after the peer's mounted flag became " + W3CTestBool(mounted));
+	if (t < 5.0)
+		return false;
+	if (mounted && w3cRiderShots == 0)
+		LogChannel('W3C', "W3C-TEST-INFO shot riding");
+	else if (!mounted && w3cRiderShots == 1)
+		LogChannel('W3C', "W3C-TEST-INFO shot foot");
+	else if (mounted && w3cRiderShots == 2)
+		LogChannel('W3C', "W3C-TEST-INFO shot riding2");
+	else if (w3cRiderShots == 3 && t >= 25.0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS horse_rider");
+		return true;
+	}
+	else
+		return false;
+	w3cRiderShots += 1;
+	return false;
 }
