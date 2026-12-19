@@ -6273,7 +6273,7 @@ function W3CTestParty(scenario : name) : bool
 			W3CTestTravelPhase(5, "offer before the orbiter's valid one");
 		else if (w3cTravelPhase == 4 && waited >= 3.0)
 			W3CTestTravelPhase(5, "no offer yet");
-		else if (w3cTravelPhase == 5 && w3cPartyOfferAt[id] > 0)
+		else if (w3cTravelPhase == 5 && w3cPartyOfferAt[id] > 0 && !thePlayer.IsInCombat() && !thePlayer.IsThreatened())  // wildlife
 		{
 			w3cPartyTestTo = w3cPartyOfferPos[id];
 			w.SetVarValue('W3Coop', 'Follow', "true");
