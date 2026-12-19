@@ -514,8 +514,9 @@ player about 53 kbps download. Every player and the relay need the same version 
 - A mark you put on the world map (or take off again) is sent to the others while **Share map marks** is on (the
   default). They see it on their world map as a notice board pin, "Marked by player N", for 2 minutes, and a notice
   with how far and which way it is. A new mark from the same player replaces the old one; it disappears when that
-  player leaves. It is drawn only on the map of the world it was set in, it never becomes one of their own map pins,
-  and nothing about it is saved. One mark every 3 s at most. There is no minimap marker.
+  player leaves. It is drawn only on the map of the world it was set in, the mod never adds it to their own map pins,
+  and nothing about it is saved. One mark every 3 s at most. With Share map marks off you neither send marks nor see
+  the others'. There is no minimap marker.
 
 ### Shared experience (in development)
 

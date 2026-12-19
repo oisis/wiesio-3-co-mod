@@ -1253,9 +1253,9 @@ function W3CMobEvents(hosting : bool, area : int) : void
 		else if (kind == 9)
 			theGame.W3CItemEvent(from, id, enc, value, W3C_EventField(4), W3C_EventName());  // ITEM (w3c_item.ws)
 		else if (kind == 10)
-			theGame.W3CPartyPingEvent(from, id, enc, value);  // PING: a partner's map mark (w3c_party.ws)
+			theGame.W3CPartyPingEvent(from, id, enc, value, W3C_EventField(4));  // PING: a partner's map mark (w3c_party.ws)
 		else if (kind == 11)
-			theGame.W3CPartyFastTravelEvent(from, id, enc, value);  // FASTTRAVEL: an offer to follow (w3c_party.ws)
+			theGame.W3CPartyFastTravelEvent(from, id, enc, value, W3C_EventField(4));  // FASTTRAVEL: an offer to follow (w3c_party.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();

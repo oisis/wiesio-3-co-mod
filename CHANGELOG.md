@@ -10,8 +10,9 @@ What changed for players in each release. Every player and the relay need the sa
   where they went, and can turn on **Follow** on the Co-op options page within 60 s to travel to the same signpost
   (the same travel as Travel to a player, with no save).
 - Map marks: a mark you put on the world map shows on the other players' world maps for 2 minutes as "Marked by player
-  N", with a notice that says how far and which way it is. **Share map marks** on the Co-op page (on by default) turns
-  sending them off. Their marks never become your own map pins and are not saved. There is no minimap marker.
+  N", with a notice that says how far and which way it is. **Share map marks** on the Co-op page (on by default):
+  turned off, you neither send marks nor see the others'. Their marks are not added to your own map pins and are not
+  saved. There is no minimap marker.
 
 ## 0.23.0
 
