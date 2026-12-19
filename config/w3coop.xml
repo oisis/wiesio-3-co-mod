@@ -26,14 +26,14 @@
 				</OptionsArray>
 			</Var>
 			<Var id="DropGives" displayName="Co-op: Drop gives" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="TravelTo" displayName="Co-op: Travel to" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
+			<Var id="Travel" displayName="Co-op: Travel to" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
-					<Option id="0" displayName="-"><Entry varId="TravelTo" value="0"/></Option>
-					<Option id="1" displayName="Player 1"><Entry varId="TravelTo" value="1"/></Option>
-					<Option id="2" displayName="Player 2"><Entry varId="TravelTo" value="2"/></Option>
-					<Option id="3" displayName="Player 3"><Entry varId="TravelTo" value="3"/></Option>
-					<Option id="4" displayName="Player 4"><Entry varId="TravelTo" value="4"/></Option>
-					<Option id="5" displayName="Player 5"><Entry varId="TravelTo" value="5"/></Option>
+					<Option id="0" displayName="-"><Entry varId="Travel" value="0"/></Option>
+					<Option id="1" displayName="Player 1"><Entry varId="Travel" value="1"/></Option>
+					<Option id="2" displayName="Player 2"><Entry varId="Travel" value="2"/></Option>
+					<Option id="3" displayName="Player 3"><Entry varId="Travel" value="3"/></Option>
+					<Option id="4" displayName="Player 4"><Entry varId="Travel" value="4"/></Option>
+					<Option id="5" displayName="Player 5"><Entry varId="Travel" value="5"/></Option>
 				</OptionsArray>
 			</Var>
 			<Var id="Follow" displayName="Co-op: Follow" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>

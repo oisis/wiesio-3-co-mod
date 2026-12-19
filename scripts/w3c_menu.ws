@@ -494,7 +494,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.SaveUserSettings();
 		return;
 	}
-	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot like New session: what it does depends on the duel state (w3c_duel.ws)
+	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot: what it does depends on the duel state (w3c_duel.ws)
 	{
 		w.SetVarValue('W3Coop', 'Duel', "false");
 		theGame.SaveUserSettings();
@@ -507,7 +507,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.W3CGoldGive(W3CGoldAmount(pick - 1));
 		return;
 	}
-	pick = W3CMenuTake(w, 'TravelTo');  // one-shot list: -, then players 1..5
+	pick = W3CMenuTake(w, 'Travel');  // one-shot list: -, then players 1..5 (a new id: TravelTo's saved index would act)
 	if (pick > 0)
 	{
 		theGame.W3CFindTravelStart(pick);

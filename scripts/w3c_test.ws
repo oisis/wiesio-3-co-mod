@@ -6025,14 +6025,14 @@ function W3CTestFind(scenario : name) : bool
 		if (w3cTravelPhase == 2 && waited >= 3.0)
 		{
 			w3cTravelFrom = thePlayer.GetWorldPosition();
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(W3C_PlayerId()));  // ourselves: refused
+			w.SetVarValue('W3Coop', 'Travel', IntToString(W3C_PlayerId()));  // ourselves: refused
 			W3CTestTravelPhase(3, "travel to ourselves");
 		}
 		else if (w3cTravelPhase == 3 && waited >= 3.0 && (w3cFindTravel != 0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) > 1.0))
 			return thePlayer.W3CTestGhostFail("travel to ourselves was not refused");
 		else if (w3cTravelPhase == 3 && waited >= 3.0 && VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)) > 100.0)
 		{  // the orbiter moved to its far spot (--away-at): a travel with a loading screen
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId));
+			w.SetVarValue('W3Coop', 'Travel', IntToString(w3cFindTestId));
 			W3CTestTravelPhase(4, "travel to player " + IntToString(w3cFindTestId) + " at "
 				+ FloatToStringPrec(VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)), 1) + " m");
 		}
@@ -6054,7 +6054,7 @@ function W3CTestFind(scenario : name) : bool
 	{
 		if (w3cTravelPhase == 2 && W3C_PeerSeq(w3cFindTestId) != 0 && (int)W3C_Peer(w3cFindTestId, 5) == 4)
 		{
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId));
+			w.SetVarValue('W3Coop', 'Travel', IntToString(w3cFindTestId));
 			W3CTestTravelPhase(3, "travel to player " + IntToString(w3cFindTestId) + " in area 4");
 		}
 		else if (w3cTravelPhase == 2 && waited > 120.0)
