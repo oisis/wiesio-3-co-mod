@@ -2,6 +2,7 @@
 #include <winsock2.h> /* before windows.h, which would bring the old winsock.h */
 #include <ws2tcpip.h>
 #include <windows.h>
+#include <bcrypt.h>
 #include <knownfolders.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -290,6 +291,11 @@ int sys_runtime_dll(char *out, size_t cap)
     UINT n = GetSystemDirectoryW(sys, MAX_PATH);
     return n > 0 && n < MAX_PATH && utf8(sys, dir, sizeof dir) &&
            snprintf(out, cap, "%s/msvcp140.dll", dir) < (int)cap;
+}
+
+int sys_random(void *buf, size_t n)
+{
+    return BCRYPT_SUCCESS(BCryptGenRandom(NULL, buf, (ULONG)n, BCRYPT_USE_SYSTEM_PREFERRED_RNG));
 }
 
 int sys_game_running(void)

@@ -213,6 +213,36 @@ steam_cli status | grep -qx 'override set' || fail "status: override after insta
 steam_cli uninstall >/dev/null || fail "uninstall of the Steam copy failed"
 grep -qxF '"dinput8"="native,builtin"' "$pfx/user.reg" || fail "uninstall removed the dinput8 override"
 
+# the session password: one line on stdin becomes session=<16 hex> first in the ini, the other lines stay
+pg=$tmp/pwgame ini=$tmp/pwgame/bin/x64_dx12/witcher3-coop.ini
+mkdir -p "$pg/bin/x64_dx12"
+printf '# mine\nrelay=example.org\nsession = 1111111111111111\nport=40101\n' >"$ini"
+pw_cli() { out/launcher-cli --game "$pg" "$@"; }
+session_lines() { grep -c '^session' "$ini" || true; }
+printf 'correct-horse-battery-staple-x\n' | pw_cli --dry-run password >"$tmp/log" || fail "password --dry-run: $(cat "$tmp/log")"
+grep -qx 'session = 1111111111111111' "$ini" || fail "password --dry-run changed the ini"
+printf 'correct-horse-battery-staple-x\n' | pw_cli password >"$tmp/log" || fail "password failed: $(cat "$tmp/log")"
+[[ $(session_lines) == 1 && $(sed -n 1p "$ini") =~ ^session=[0-9a-f]{16}$ ]] || fail "password: session line not first and alone"
+[[ $(sed -n '2,$p' "$ini") == $'# mine\nrelay=example.org\nport=40101' ]] || fail "password: other lines not kept"
+first=$(sed -n 1p "$ini")
+printf '  correct-horse-battery-staple-x\r\n' | pw_cli password >/dev/null || fail "password again failed"
+[[ $(sed -n 1p "$ini") == "$first" && $(session_lines) == 1 ]] || fail "the same password gave another line"
+kept=$(cat "$ini")
+if printf 'too short\n' | pw_cli password >"$tmp/log" 2>&1; then fail "a short password was accepted"; else rc=$?; fi
+[[ $rc == 11 ]] || fail "short password: exit code $rc"
+grep -qx 'password too short: at least 12 characters' "$tmp/log" || fail "short password message: $(cat "$tmp/log")"
+if printf '%0200d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a long password was accepted"; else rc=$?; fi
+[[ $rc == 12 ]] || fail "long password: exit code $rc"
+if printf '%0600d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a line longer than the buffer was accepted"; else rc=$?; fi
+[[ $rc == 12 && $(cat "$ini") == "$kept" ]] || fail "long line: exit code $rc or the ini changed"
+pw_cli password --random >"$tmp/log" || fail "password --random failed: $(cat "$tmp/log")"
+grep -qE '^([a-z]{3,6}-){4}[a-z]{3,6}$' "$tmp/log" || fail "--random printed no password: $(cat "$tmp/log")"
+[[ $(sed -n 1p "$ini") =~ ^session=[0-9a-f]{16}$ && $(sed -n 1p "$ini") != "$first" && $(session_lines) == 1 ]] ||
+    fail "--random did not change the session line"
+pw_cli password --forget >/dev/null || fail "password --forget failed"
+[[ $(session_lines) == 0 && $(cat "$ini") == $'# mine\nrelay=example.org\nport=40101' ]] || fail "--forget: $(cat "$ini")"
+pw_cli password --forget >/dev/null || fail "a second --forget failed"
+
 # the update check: the relay of the game's ini answers a JOIN with its own version (out/relay, loopback)
 port=$((41000 + RANDOM % 2000)) rg=$tmp/relaygame
 mkdir -p "$rg/bin/x64_dx12"

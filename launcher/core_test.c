@@ -260,6 +260,148 @@ static void test_ui_status(void) /* the status lines both windows show */
            ui_error(CORE_CANCELLED) == 0); /* a cancel needs no dialog */
 }
 
+static void test_argon2_rfc9106(void) /* §5.3 test vector: the primitive is the real Argon2id */
+{
+    uint8_t pass[32], salt[16], key[8], ad[12], tag[32], *work = malloc(32 * 1024);
+    memset(pass, 1, sizeof pass);
+    memset(salt, 2, sizeof salt);
+    memset(key, 3, sizeof key);
+    memset(ad, 4, sizeof ad);
+    const uint8_t want[32] = {0x0d, 0x64, 0x0d, 0xf5, 0x8d, 0x78, 0x76, 0x6c, 0x08, 0xc0, 0x37, 0xa3, 0x4a, 0x8b, 0x53, 0xc9,
+                              0xd0, 0x1e, 0xf0, 0x45, 0x2d, 0x75, 0xb6, 0x5e, 0xb5, 0x25, 0x20, 0xe9, 0x6b, 0x01, 0xe6, 0x59};
+    assert(work != NULL);
+    crypto_argon2(tag, sizeof tag, work, (crypto_argon2_config){CRYPTO_ARGON2_ID, 32, 3, 4},
+                  (crypto_argon2_inputs){pass, salt, sizeof pass, sizeof salt}, (crypto_argon2_extras){key, ad, 8, 12});
+    assert(memcmp(tag, want, sizeof want) == 0);
+    free(work);
+}
+
+static void test_password(void)
+{
+    unsigned long long code = 0, other = 0;
+    assert(core_password_code("correct-horse-battery-staple-x", &code) == CORE_OK);
+    assert(code == 0x90332a94e2ce2696ULL);
+    assert(core_password_code("  correct-horse-battery-staple-x\r\n", &other) == CORE_OK && other == code);
+    assert(core_password_code("Correct-horse-battery-staple-x", &other) == CORE_OK && other != code);
+    assert(code_from_hash((const unsigned char[8]){0}) == 1);
+    assert(code_from_hash((const unsigned char[8]){0x96, 0x26, 0xce, 0xe2, 0x94, 0x2a, 0x33, 0x90}) == code);
+    /* 12 code points, not bytes: 11 x "ż" is 22 bytes */
+    assert(core_password_code("12345678901", &other) == CORE_PW_SHORT);
+    assert(core_password_code("123456789012", &other) == CORE_OK);
+    assert(core_password_code("żżżżżżżżżżż", &other) == CORE_PW_SHORT);
+    assert(core_password_code("żżżżżżżżżżżż", &other) == CORE_OK);
+    assert(core_password_code(" \t\r\n   ", &other) == CORE_PW_SHORT);
+    char long_pw[200];
+    memset(long_pw, 'a', 128);
+    long_pw[128] = '\0';
+    assert(core_password_code(long_pw, &other) == CORE_OK);
+    long_pw[128] = 'a';
+    long_pw[129] = '\0';
+    assert(core_password_code(long_pw, &other) == CORE_PW_LONG);
+}
+
+static void test_password_random(void)
+{
+    static const char alpha[] = "abcdefghijklmnopqrstuvwxyz";
+    for (int i = 0; i < 256; i++) {
+        size_t n = strlen(pw_word[i]);
+        assert(n >= 3 && n <= 6 && strspn(pw_word[i], alpha) == n);
+        for (int j = 0; j < i; j++) {
+            assert(strcmp(pw_word[i], pw_word[j]) != 0);
+        }
+    }
+    char a[64], b[64];
+    unsigned long long code;
+    assert(core_password_random(a, sizeof a) == CORE_OK && core_password_random(b, sizeof b) == CORE_OK);
+    assert(strcmp(a, b) != 0);
+    int dashes = 0;
+    for (const char *s = a; *s; s++) {
+        dashes += *s == '-';
+        assert(*s == '-' || strchr(alpha, *s) != NULL);
+    }
+    assert(dashes == 4 && a[0] != '-' && a[strlen(a) - 1] != '-' && strstr(a, "--") == NULL);
+    assert(core_password_code(a, &code) == CORE_OK);
+    assert(core_password_random(a, 10) == CORE_FAIL); /* too small */
+}
+
+static char *read_ini(const char *game) { return read_file(join((char[SYS_PATH]){0}, game, SESSION_INI), NULL); }
+
+static void check_session(const char *text, unsigned long long code)
+{
+    struct w3c_config c;
+    config_init(&c);
+    config_parse(&c, text);
+    assert(c.session_state == W3C_CFG_OK && c.session == code);
+    assert(strstr(text, "session = ") == NULL);
+}
+
+static void test_session_ini(void)
+{
+    char game[SYS_PATH], ini[SYS_PATH];
+    join(game, g_tmp, "sgame");
+    sys_mkdir(game);
+    sys_mkdir(join(ini, game, "bin"));
+    sys_mkdir(join(ini, game, BIN));
+    join(ini, game, SESSION_INI);
+    const unsigned long long code = 0x90332a94e2ce2696ULL;
+    char *t;
+    assert(core_session_forget(game, 0) == CORE_OK && !sys_exists(ini)); /* no file: nothing to do */
+    assert(core_session_set(game, code, 1) == CORE_OK && !sys_exists(ini)); /* dry run */
+    assert(core_session_set(game, code, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, "session=90332a94e2ce2696\n") == 0);
+    free(t);
+    /* old lines go, comments and the other keys stay, ours comes first */
+    const char *old = "# my settings\nrelay=example.org\n  session = 1111111111111111\nport=40101\n"
+                      "# session=2222222222222222\nsession=3333333333333333\n";
+    put_text("sgame/" SESSION_INI, old);
+    assert(core_session_set(game, code, 1) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, old) == 0); /* dry run: unchanged */
+    free(t);
+    assert(core_session_set(game, code, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, "session=90332a94e2ce2696\n# my settings\nrelay=example.org\nport=40101\n"
+                     "# session=2222222222222222\n") == 0);
+    check_session(t, code);
+    free(t);
+    assert(!sys_exists(join(ini, game, SESSION_INI ".w3c-tmp")) && !sys_exists(join(ini, game, SESSION_INI ".w3c-backup")));
+    /* forget keeps the rest; a second forget changes nothing */
+    assert(core_session_forget(game, 0) == CORE_OK);
+    const char *rest = "# my settings\nrelay=example.org\nport=40101\n# session=2222222222222222\n";
+    t = read_ini(game);
+    assert(strcmp(t, rest) == 0);
+    free(t);
+    assert(core_session_forget(game, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, rest) == 0);
+    free(t);
+    /* CRLF file, and the last line without a newline */
+    put_text("sgame/" SESSION_INI, "relay=example.org\r\nsession=1111111111111111");
+    assert(core_session_set(game, code, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, "session=90332a94e2ce2696\r\nrelay=example.org\r\n") == 0);
+    check_session(t, code);
+    free(t);
+    /* a BOM stays the first bytes */
+    put_text("sgame/" SESSION_INI, "\xEF\xBB\xBFrelay=example.org\nsession=1111111111111111\n");
+    assert(core_session_set(game, code, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(strcmp(t, "\xEF\xBB\xBFsession=90332a94e2ce2696\nrelay=example.org\n") == 0);
+    check_session(t, code);
+    free(t);
+    /* forget may leave an empty file: it was not ours to delete */
+    assert(core_session_forget(game, 0) == CORE_OK);
+    put_text("sgame/" SESSION_INI, "session=1111111111111111\n");
+    assert(core_session_forget(game, 0) == CORE_OK);
+    t = read_ini(game);
+    assert(t != NULL && t[0] == '\0');
+    free(t);
+    /* no bin folder: the write fails */
+    join(game, g_tmp, "nogame");
+    assert(core_session_set(game, code, 0) == CORE_FAIL);
+}
+
 int main(void)
 {
     snprintf(g_tmp, sizeof g_tmp, "%s/launcher_test.XXXXXX", getenv("TMPDIR") ? getenv("TMPDIR") : "/tmp");
@@ -274,6 +416,10 @@ int main(void)
     test_texts();
     test_ui_status();
     test_download_cancel();
+    test_argon2_rfc9106();
+    test_password();
+    test_password_random();
+    test_session_ini();
     char cmd[300];
     snprintf(cmd, sizeof cmd, "rm -rf '%s'", g_tmp);
     assert(system(cmd) == 0);

@@ -59,6 +59,8 @@ int sys_start_steam(const char *steam_root, const char *args);
 int sys_prefix_busy(const char *prefix);
 void sys_open_url(const char *url);
 void sys_show_file(const char *path); /* the folder, with the file selected */
+/* n bytes from the system's random generator. Returns 1 on success; there is no fallback. */
+int sys_random(void *buf, size_t n);
 const char *sys_os_name(void);
 const char *sys_user_name(void); /* "" where the report needs no extra rule (Windows: the Users folder) */
 
