@@ -3,6 +3,12 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Giving items: when the game could not answer one giver (its event window full, for example a player whose game does
+  not acknowledge), it no longer holds the answers to everyone else who gave at the same time; their saves stay
+  unblocked.
+
 ## 0.24.0
 
 - Every player and the relay need 0.24.0: the relay refuses 0.23.0. The public relay `w3pvp.oisis.pl` runs 0.24.0.
