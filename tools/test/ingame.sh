@@ -279,8 +279,8 @@ case $SCENARIO in
         --away-at -29.6 417.9 14.2 --seconds 900) ;;
     travel_world) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 30 900 4
         --away-at 53.2 -6.0 11.0 --seconds 900) ;;
-    # M13 party (scripts/w3c_test.ws has each timeline): ping_send, our map pins go to the orbiter (one sent, one held by
-    # the cooldown); ping_receive, the orbiter's pings at 10 and 15 s (the second replaces the first, on
+    # M13 party (scripts/w3c_test.ws has each timeline): ping_send, our two map pins go to the orbiter;
+    # ping_receive, the orbiter's pings at 10 and 15 s (the second replaces the first, on
     # our map) and at 40 s in world 4 (not on our map); follow_peer, our fast travel reaches the orbiter, then its offer from
     # world 4 (20..35 s) is ignored and the one at 50 s followed to the woesong_bridge signpost; follow_world, its offer to a
     # Velen signpost at 20 s followed to area 4. A vanilla fast travel requests an autosave: the test session's save lock
@@ -1095,10 +1095,12 @@ check_party() {
         printf "%s:%s:%s:%s:%s;", $3, a, $5, $6, z }' "$RESULTS/fakeclient.log")
     case $SCENARIO in
     ping_send)
-        want=$(grep -aoE 'W3C-TEST-INFO ping at -?[0-9]+ -?[0-9]+' "$SLOG" | tr -d '\r' | awk '{ print $4 " " $5 }')
-        [[ -n $want && $lines == "W3C party ping sent to 1, area 1 at $want;W3C party ping not sent: cooldown;" ]] ||
-            { echo "the party lines are not one ping sent at $want and one held by the cooldown: $lines"; return 1; }
-        [[ $events == "10:1:${want/ /:}:0;" ]] || { echo "the orbiter did not get exactly our ping at $want: $events"; return 1; } ;;
+        local u v
+        read -r u v < <(grep -aoE 'W3C-TEST-INFO ping at -?[0-9]+ -?[0-9]+ then -?[0-9]+ -?[0-9]+' "$SLOG" | tr -d '\r' |
+            awk '{ print $4 ":" $5, $7 ":" $8 }')
+        [[ -n $v && $lines == "W3C party ping sent to 1, area 1 at ${u/:/ };W3C party ping sent to 1, area 1 at ${v/:/ };" ]] ||
+            { echo "the party lines are not our two pings at $u and $v: $lines"; return 1; }
+        [[ $events == "10:1:$u:0;10:1:$v:0;" ]] || { echo "the orbiter did not get exactly our pings at $u and $v: $events"; return 1; } ;;
     ping_receive)
         [[ $lines =~ ^"W3C party ping from "([0-9])", area 1 at 65 15;W3C party ping from "[0-9]", area 1 at -55 -35;W3C party ping from "[0-9]", area 4 at 1589 -920;"$ ]] ||
             { echo "the party lines are not the three pings: $lines"; return 1; } ;;

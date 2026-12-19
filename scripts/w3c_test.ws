@@ -6104,15 +6104,16 @@ function W3CTestPartyPhase() : int
 	return w3cTravelPhase;
 }
 
-// ping_send phase 3: our wrap sends the first pin; the second, under 3 s later, is held by the cooldown. A second
-// type 0 pin moves the first (witcherscript-api.md §8.5), so one user pin stays (the fixture profile, never saved).
+// ping_send phase 3: our wrap sets two pins, both sent. A second type 0 pin moves the first (witcherscript-api.md
+// §8.5), so one user pin stays (the fixture profile, never saved).
 @addMethod(CR4Game)
 function W3CTestPartyPins(out u : Vector, out v : Vector) : void
 {
 	u = thePlayer.GetWorldPosition() + Vector(60, 30, 0);
 	v = thePlayer.GetWorldPosition() + Vector(-60, -20, 0);
 	w3cPartyTestUserPins = GetCommonMapManager().GetUserMapPinCount();
-	LogChannel('W3C', "W3C-TEST-INFO ping at " + IntToString(RoundF(u.X)) + " " + IntToString(RoundF(u.Y)));
+	LogChannel('W3C', "W3C-TEST-INFO ping at " + IntToString(RoundF(u.X)) + " " + IntToString(RoundF(u.Y)) + " then "
+		+ IntToString(RoundF(v.X)) + " " + IntToString(RoundF(v.Y)));
 }
 
 // After the map's own OnConfigUI (its entity pins pushed): checks for the phase, then the phase to go on with.
@@ -6234,7 +6235,7 @@ function W3CTestParty(scenario : name) : bool
 	{
 		if (w3cTravelPhase == 2 && w3cPartyPingAt[id] > 0 && VecDistance2D(w3cPartyPingPos[id], Vector(-55, -35, 0)) < 1.0)
 		{
-			LogChannel('W3C', "W3C-TEST-INFO ping " + W3CPartyWhere(w3cPartyPingCode[id], w3cPartyPingPos[id]));
+			LogChannel('W3C', "W3C-TEST-INFO ping " + W3CPartyWhere(w3cPartyPingCode[id], w3cPartyPingPos[id], "in"));
 			W3CTestOpenMap(3, "second ping in, map open");
 		}
 		else if ((w3cTravelPhase == 2 || w3cTravelPhase == 3) && waited > 60.0)
