@@ -32,9 +32,13 @@ var w3cXpRefusedLogAt : float;
 @addField(CR4Game)
 var w3cXpNoticeShown : array<string>;  // refusal reasons already shown as a notice this game run
 
-// The authority the presence seconds were counted near: a new one starts from zero.
+// The authority (player id and its event stream key, a new membership in the slot has a new one) the presence seconds
+// were counted near: another starts from zero.
 @addField(CR4Game)
 var w3cXpAuth : int;
+
+@addField(CR4Game)
+var w3cXpAuthKey : int;
 
 // For the tests (xp_* scenarios): REWARD events handled, the last outcome ("granted" or the refusal), REWARDs sent.
 @addField(CR4Game)
@@ -133,9 +137,9 @@ function W3CXpPublish(rewardName : name, exp : int) : void
 function W3CXpTick(area : int, pos : Vector) : void
 {
 	var now : float;
-	var auth, minute, slot : int;
+	var auth, key, minute, slot : int;
 
-	if (W3C_Status() != 2)
+	if (W3C_Status() != 2 || !GetWitcherPlayer())  // playing Ciri: no experience of ours to count
 		return;
 	// a save of a lower level loaded since: count from it. ponytail: a higher one keeps the old base (fewer grants, the
 	// safe side); a per-save base would need a saved field
@@ -149,9 +153,13 @@ function W3CXpTick(area : int, pos : Vector) : void
 		return;
 	w3cXpNext = now + 1.0;
 	auth = W3CWorldAuthority();
-	if (auth != w3cXpAuth || w3cXpSeconds.Size() != 10)
+	key = 0;
+	if (auth != 0)
+		key = W3C_EventKey(auth);
+	if (auth != w3cXpAuth || key != w3cXpAuthKey || w3cXpSeconds.Size() != 10)
 	{
 		w3cXpAuth = auth;
+		w3cXpAuthKey = key;
 		w3cXpSeconds.Clear();
 		w3cXpMinute.Clear();
 		w3cXpSeconds.Resize(10);
@@ -205,6 +213,8 @@ function W3CXpRefusal(from : int, key : string, r : SReward) : string
 		return "off";
 	if (W3C_BackupDone() != 1)
 		return "backup";
+	if (!GetWitcherPlayer())
+		return "not-geralt";
 	if (r.experience <= 0)
 		return "unknown";
 	if (!W3CXpQuestName(key))
@@ -218,8 +228,8 @@ function W3CXpRefusal(from : int, key : string, r : SReward) : string
 		return "world";
 	if (!W3CXpNear(from, area, thePlayer.GetWorldPosition()))
 		return "far";
-	if (W3CXpPresent() < W3CXpPresence())
-		return "presence";
+	if (from != w3cXpAuth || W3C_EventKey(from) != w3cXpAuthKey || W3CXpPresent() < W3CXpPresence())
+		return "presence";  // the seconds counted are this membership's of the sender (a new authority starts at 0)
 	if (w3cXpBase > 0 && GetWitcherPlayer().GetLevel() >= w3cXpBase + W3CXpLevels())
 		return "budget";
 	return "";
@@ -265,7 +275,8 @@ function W3CXpEvent(from : int, rewardName : name) : void
 	w3cXpGranting = true;
 	OnGiveReward(thePlayer, rewardName, r);
 	w3cXpGranting = false;
-	GameplayFactsSet("w3c_xpg_" + key, 1);
+	if (GetWitcherPlayer().GetPointsTotal(EExperiencePoint) > xp0)  // vanilla scaling may give 0: then our own stays whole
+		GameplayFactsSet("w3c_xpg_" + key, 1);
 	w3cXpLast = "granted";
 	LogChannel('W3C', "W3C xp granted " + key + " " + IntToString(GetWitcherPlayer().GetPointsTotal(EExperiencePoint) - xp0)
 		+ " from " + IntToString(from));
@@ -287,6 +298,8 @@ function W3CXpReasonText(reason : string) : string
 		return "not in your game";
 	if (reason == "not-quest")
 		return "not a quest reward";
+	if (reason == "not-geralt")
+		return "you play Ciri";
 	if (reason == "own" || reason == "granted")
 		return "you already had it";
 	if (reason == "world")

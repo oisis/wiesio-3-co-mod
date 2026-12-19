@@ -293,7 +293,7 @@ case $SCENARIO in
     # M11 shared quest experience (scripts/w3c_test.ws has each timeline): xp_host, our own reward goes to the orbiter by
     # name; xp_member, the orbiter leads and sends rewards (too soon, unknown, granted, again, with SharedXP off)
     xp_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
-    xp_member) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
+    xp_member) FIXTURE=white-orchard RELAY=1 EARLY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --follow --world 43200 1
         --reward-at 10 q002_1_helped_herbalist --reward-at 15 w3c_no_such_reward --reward-at 140 q002_1_helped_herbalist
         --reward-at 145 q002_1_helped_herbalist --reward-at 165 q002_1_helped_herbalist --seconds 86400) ;;
 esac

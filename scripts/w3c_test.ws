@@ -5552,6 +5552,7 @@ function W3CTestXpMember() : bool
 	if (w3cMobTestPhase == 0)
 	{
 		LogChannel('W3C', "W3C-TEST-INFO waiting for the authority");
+		w.SetVarValue('W3Coop', 'SharedXP', "true");  // whatever the player chose (the harness restores the settings)
 		w3cTestTime = 0.0;
 		w3cTestXp = GetWitcherPlayer().GetPointsTotal(EExperiencePoint);
 		w3cMobTestPhase = 1;

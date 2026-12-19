@@ -8,8 +8,9 @@ What changed for players in each release. Every player and the relay need the sa
 - Every player and the relay need the next version: protocol 30 (a reward name in every EVENT).
 - **Shared XP** on the Co-op options page (on by default): when the player who leads the world gets a quest reward, you
   get its experience too, as your own game defines it, if you are within 50 m of them and have been near them for a
-  minute in the last ten. Only experience (no gold, items or achievements), once per reward per save, never a quest you
-  already did yourself, and at most two levels per game session.
+  minute in the last ten. Only experience (no gold, items or achievements), quest and contract rewards only, once per
+  reward per save, not for a reward you got yourself while in a session, and none once you are two levels above your
+  level at the session's first join. A quest you did alone or before installing the mod can pay its experience again.
 - At your first join of each game session the mod copies your newest five saves to
   `Documents\The Witcher 3\witcher3-coop-backup\<date_time>`. It never deletes them; remove old copies yourself.
   Shared experience and monster kill experience wait until the copy is done.

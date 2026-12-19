@@ -509,15 +509,17 @@ player about 53 kbps download. Every player and the relay need the same version 
 - **Shared XP** on the Co-op page is on by default. When the player who leads the world (the lowest player number in
   it) gets a quest reward, every other player near them gets that reward's experience as their own game defines it:
   within 50 m, after at least a minute near them in the last ten minutes. Only experience: no gold, items or
-  achievements. Each reward counts once per save: a reward you already got yourself, or that co-op already gave you,
-  gives nothing again. Co-op gives at most two levels per game session (from the level you had at your first join).
+  achievements. A reward co-op already gave you gives no experience again, and one you got yourself while in a session
+  is not shared to you later. A quest you finished alone, or before installing the mod, can give its experience once
+  more. Shared rewards stop once you are two levels above your level at your first join in the game session. Playing
+  as Ciri you get none.
 - At your first join in a game session the mod copies your five newest saves (with their pictures) to
   `Documents\The Witcher 3\witcher3-coop-backup\<date_time>`. Until the copy is done no shared or monster kill
   experience is given. The mod never deletes these copies: each game session with a join adds one, so remove old
   ones yourself.
 - Only quest and contract rewards are shared. Fistfights, gwent, races and freed places are not.
-- A refused reward shows one notice per reason and game session ("Co-op: no shared experience for Player n's reward (...)") with
-  the reason; the script log has every refusal.
+- A refused reward shows one notice per reason and game session ("Co-op: no shared experience for Player n's reward
+  (...)"), none when Shared XP is off. The script log has the first three refusals, then one every 5 s.
 
 ### Giving gold (in development)
 
