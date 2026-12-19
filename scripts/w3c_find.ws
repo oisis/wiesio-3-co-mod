@@ -4,11 +4,12 @@
 // ---- world map ----
 
 // The world map does not draw the puppet's dynamic pin: one pin per partner whose STATE is in the area the map shows,
-// built like vanilla UpdatePlayerPin (mapMenu.ws).
+// built like vanilla UpdatePlayerPin (mapMenu.ws); and each partner's live ping (M13, w3c_party.ws) on its world's map.
 @wrapMethod(CR4MapMenu)
 function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 {
 	var id : int;
+	var pos : Vector;
 
 	wrappedMethod(flashArray);
 	if (m_shownArea == '')
@@ -17,27 +18,38 @@ function UpdateEntityPins(out flashArray : CScriptedFlashArray) : void
 	{
 		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3CFindSameWorld((int)W3C_Peer(id, 5), W3CAreaCode(m_shownArea))
 			&& W3CFindPosOk(W3CFindPeerPos(id)))
-			W3CFindMapPin(flashArray, id);
+		{
+			W3CFindMapPin(flashArray, W3CPuppetTag(id), W3CFindPeerPos(id), "QuestReturn", "Player " + IntToString(id),
+				"Co-op partner");  // HorseRacingNPC, Player, MonsterNest draw nothing here (§1.6a)
+			LogChannel('W3C', "W3C map pin " + IntToString(id) + " " + NameToString(m_shownArea));
+			theGame.W3CTestMapPin(id, W3CFindPeerPos(id));
+		}
+		if (id != W3C_PlayerId() && theGame.W3CPartyPingOn(id, W3CAreaCode(m_shownArea), pos))
+		{
+			W3CFindMapPin(flashArray, W3CPartyPingTag(id), pos, "NoticeBoard", "Marked by player " + IntToString(id),
+				"Co-op map mark");  // distinct from the partner's QuestReturn (§8.5)
+			LogChannel('W3C', "W3C map ping " + IntToString(id) + " " + NameToString(m_shownArea));
+			theGame.W3CTestMapPing(id, pos);
+		}
 	}
 }
 
 @addMethod(CR4MapMenu)
-function W3CFindMapPin(out flashArray : CScriptedFlashArray, id : int) : void
+function W3CFindMapPin(out flashArray : CScriptedFlashArray, tag : name, pos : Vector, type : string, label : string,
+	description : string) : void
 {
 	var o : CScriptedFlashObject;
-	var pos : Vector;
 
-	pos = W3CFindPeerPos(id);
 	o = GetMenuFlashValueStorage().CreateTempFlashObject("red.game.witcher3.data.StaticMapPinData");
-	o.SetMemberFlashUInt("id", NameToFlashUInt(W3CPuppetTag(id)));
+	o.SetMemberFlashUInt("id", NameToFlashUInt(tag));
 	o.SetMemberFlashUInt("areaId", NameToFlashUInt(m_shownArea));
 	o.SetMemberFlashUInt("journalAreaId", NameToFlashUInt(theGame.GetCommonMapManager().GetJournalAreaByPosition(m_shownArea, pos)));
 	o.SetMemberFlashNumber("posX", pos.X);
 	o.SetMemberFlashNumber("posY", pos.Y);
-	o.SetMemberFlashString("description", "Co-op partner");
-	o.SetMemberFlashString("label", "Player " + IntToString(id));
-	o.SetMemberFlashString("type", "QuestReturn");  // HorseRacingNPC, Player, MonsterNest draw nothing here (§1.6a)
-	o.SetMemberFlashString("filteredType", "QuestReturn");
+	o.SetMemberFlashString("description", description);
+	o.SetMemberFlashString("label", label);
+	o.SetMemberFlashString("type", type);
+	o.SetMemberFlashString("filteredType", type);
 	o.SetMemberFlashNumber("radius", 0);
 	o.SetMemberFlashBool("isFastTravel", false);
 	o.SetMemberFlashBool("isQuest", false);
@@ -45,8 +57,6 @@ function W3CFindMapPin(out flashArray : CScriptedFlashArray, id : int) : void
 	o.SetMemberFlashBool("isUserPin", false);
 	o.SetMemberFlashNumber("distance", 0);
 	flashArray.PushBackFlashObject(o);
-	LogChannel('W3C', "W3C map pin " + IntToString(id) + " " + NameToString(m_shownArea));
-	theGame.W3CTestMapPin(id, pos);
 }
 
 function W3CFindPeerPos(id : int) : Vector
@@ -265,19 +275,23 @@ function W3CFindTravelBlocked(sameWorld : bool, code : int, pos : Vector) : stri
 @addMethod(CR4Game)
 function W3CFindTravelStart(id : int) : void
 {
-	var code, own : int;
-	var pos : Vector;
-	var reason, path : string;
-	var rot : EulerAngles;
-
 	if (id == W3C_PlayerId() || W3C_PeerSeq(id) == 0)
 	{
 		LogChannel('W3C', "W3C travel " + IntToString(id) + " refused: not in the session");
 		GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " is not in the session");
 		return;
 	}
-	code = (int)W3C_Peer(id, 5);
-	pos = W3CFindPeerPos(id);
+	W3CFindTravelGo(id, (int)W3C_Peer(id, 5), W3CFindPeerPos(id));
+}
+
+// Travel to `pos` in world `code` for partner id (its STATE, or its fast travel offer, M13): the target is untrusted.
+@addMethod(CR4Game)
+function W3CFindTravelGo(id : int, code : int, pos : Vector) : void
+{
+	var own : int;
+	var reason, path : string;
+	var rot : EulerAngles;
+
 	own = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
 	path = W3CFindWorldPath(code);
 	reason = W3CFindTravelBlocked(W3CFindSameWorld(code, own), code, pos);

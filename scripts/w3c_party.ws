@@ -1,0 +1,300 @@
+// M13 party: fast travel together (an offer to follow) and map pings (docs/re/witcherscript-api.md §8.5).
+// FASTTRAVEL (EVENT kind 11): arg 0 = world code + z * 65536, arg 1 and 2 = x, y in whole metres.
+// PING (EVENT kind 10): arg 0 = the shown map's world code, arg 1 and 2 = x, y in whole metres.
+
+// ---- fast travel: the one who travels ----
+
+@wrapMethod(CCommonMapManager)
+function PerformLocalFastTravelTeleport(destinationPinTag : name)
+{
+	var pos : Vector;
+	var rot : EulerAngles;
+
+	// the arrival vanilla computes next (GetLocalFastTravelPointPosition reads the same pins), lands within 0.1 m (§8.5)
+	if (!thePlayer.IsSailing() && GetFastTravelPointPosition(theGame.GetWorld().GetDepotPath(), destinationPinTag, true, pos, rot))
+		theGame.W3CPartyFastTravelSend(W3CAreaCode(GetCurrentArea()), pos);
+	wrappedMethod(destinationPinTag);
+}
+
+@wrapMethod(CCommonMapManager)
+function PerformGlobalFastTravelTeleport(destinationArea : name, destinationPinTag : name)
+{
+	var pos : Vector;
+	var rot : EulerAngles;
+	var path : string;
+
+	path = GetWorldPathFromAreaType(destinationArea);
+	if (!thePlayer.IsSailing() && path != "" && GetFastTravelPointPosition(path, destinationPinTag, true, pos, rot))
+		theGame.W3CPartyFastTravelSend(W3CAreaCode(destinationArea), pos);
+	wrappedMethod(destinationArea, destinationPinTag);
+}
+
+// Each partner in the session gets the offer; a world travel cannot reach (W3CFindWorldPath) sends none.
+@addMethod(CR4Game)
+function W3CPartyFastTravelSend(code : int, pos : Vector) : void
+{
+	var id, n : int;
+
+	if (W3CFindWorldPath(code) == "" || !W3CFindPosOk(pos))
+		return;
+	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
+	{
+		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0
+			&& W3C_SendEvent(id, 11, code + RoundF(pos.Z) * 65536, RoundF(pos.X), RoundF(pos.Y)) != 0)
+			n += 1;
+	}
+	if (n > 0)
+		LogChannel('W3C', "W3C party fast travel sent to " + IntToString(n) + ", area " + IntToString(code) + " at "
+			+ W3CPartyPosText(pos));
+}
+
+function W3CPartyPosText(pos : Vector) : string
+{
+	return IntToString(RoundF(pos.X)) + " " + IntToString(RoundF(pos.Y)) + " " + IntToString(RoundF(pos.Z));
+}
+
+// ---- fast travel: the others (an offer per sender, Follow on the options page) ----
+
+@addField(CR4Game)
+var w3cPartyOfferAt : array<float>;  // engine time per sender 1..5, 0 = none
+
+@addField(CR4Game)
+var w3cPartyOfferCode : array<int>;
+
+@addField(CR4Game)
+var w3cPartyOfferPos : array<Vector>;
+
+function W3CPartyOfferTime() : float
+{
+	return 60.0;
+}
+
+@addMethod(CR4Game)
+function W3CPartyArrays() : void
+{
+	if (w3cPartyOfferAt.Size() == 6)
+		return;
+	w3cPartyOfferAt.Resize(6);
+	w3cPartyOfferCode.Resize(6);
+	w3cPartyOfferPos.Resize(6);
+	w3cPartyPingAt.Resize(6);
+	w3cPartyPingCode.Resize(6);
+	w3cPartyPingPos.Resize(6);
+}
+
+// arg 0 of PING or FASTTRAVEL: the world code in its low byte (the plugin checked bits 8..15 are zero).
+function W3CPartyCode(a : int) : int
+{
+	return ((a % 256) + 256) % 256;
+}
+
+// The sender's offer to follow it. Only from a partner in our world (its STATE), to a world travel can reach.
+@addMethod(CR4Game)
+function W3CPartyFastTravelEvent(from : int, a : int, x : int, y : int) : void
+{
+	var code, own : int;
+	var pos : Vector;
+
+	if (from < 1 || from > 5 || from == W3C_PlayerId())
+		return;
+	code = W3CPartyCode(a);
+	pos = Vector((float)x, (float)y, (float)((a - code) / 65536), 1.0);
+	own = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
+	if (W3CFindWorldPath(code) == "" || W3C_PeerSeq(from) == 0 || !W3CFindSameWorld((int)W3C_Peer(from, 5), own))
+	{
+		LogChannel('W3C', "W3C party offer from " + IntToString(from) + " ignored: not in our world or not a travel world");
+		return;
+	}
+	W3CPartyArrays();
+	w3cPartyOfferAt[from] = GetEngineTimeAsSeconds();
+	w3cPartyOfferCode[from] = code;
+	w3cPartyOfferPos[from] = pos;
+	LogChannel('W3C', "W3C party offer from " + IntToString(from) + ", area " + IntToString(code) + " at " + W3CPartyPosText(pos));
+	GetGuiManager().ShowNotification("Co-op: player " + IntToString(from) + " fast travelled " + W3CPartyWhere(code, pos)
+		+ ". Follow on the Co-op page within " + IntToString(RoundF(W3CPartyOfferTime())) + " s to go there");
+}
+
+// "in <area>" in another world, else "<distance> m <direction>" from us.
+@addMethod(CR4Game)
+function W3CPartyWhere(code : int, pos : Vector) : string
+{
+	var region : string;
+
+	if (W3CFindSameWorld(code, W3CAreaCode(GetCommonMapManager().GetCurrentArea())))
+		return IntToString(RoundF(VecDistance2D(thePlayer.GetWorldPosition(), pos))) + " m "
+			+ W3CPartyDirection(pos - thePlayer.GetWorldPosition());
+	region = W3CAreaDisplayName(code);
+	if (region == "")
+		return "to another region";
+	return "to " + region;
+}
+
+// Eight compass points; the world's X is east and Y north (the world map draws them so, §8.5).
+function W3CPartyDirection(d : Vector) : string
+{
+	var ns, ew : string;
+
+	if (d.Y >= 0)
+		ns = "north";
+	else
+		ns = "south";
+	if (d.X >= 0)
+		ew = "east";
+	else
+		ew = "west";
+	if (AbsF(d.X) < 0.414 * AbsF(d.Y))  // tan 22.5°
+		return ns;
+	if (AbsF(d.Y) < 0.414 * AbsF(d.X))
+		return ew;
+	return ns + "-" + ew;
+}
+
+// The Follow option: M10 travel to the newest offer still live from a partner still in the session.
+@addMethod(CR4Game)
+function W3CPartyFollow() : void
+{
+	var id, best : int;
+	var now : float;
+
+	W3CPartyArrays();
+	now = GetEngineTimeAsSeconds();
+	for (id = 1; id <= 5; id += 1)
+	{
+		if (w3cPartyOfferAt[id] > 0 && now - w3cPartyOfferAt[id] <= W3CPartyOfferTime() && W3C_PeerSeq(id) != 0
+			&& (best == 0 || w3cPartyOfferAt[id] > w3cPartyOfferAt[best]))
+			best = id;
+	}
+	if (best == 0)
+	{
+		LogChannel('W3C', "W3C party follow: no offer");
+		GetGuiManager().ShowNotification("Co-op: nobody to follow (an offer lasts " + IntToString(RoundF(W3CPartyOfferTime())) + " s)");
+		return;
+	}
+	w3cPartyOfferAt[best] = 0;  // one-shot: a refused travel is not tried again
+	LogChannel('W3C', "W3C party follow " + IntToString(best));
+	W3CFindTravelGo(best, w3cPartyOfferCode[best], w3cPartyOfferPos[best]);
+}
+
+// ---- map pings ----
+
+@addField(CR4Game)
+var w3cPartyPingSentAt : float;
+
+@addField(CR4Game)
+var w3cPartyPingAt : array<float>;  // engine time per sender 1..5, 0 = none
+
+@addField(CR4Game)
+var w3cPartyPingCode : array<int>;
+
+@addField(CR4Game)
+var w3cPartyPingPos : array<Vector>;
+
+function W3CPartyPingTime() : float
+{
+	return 120.0;
+}
+
+function W3CPartyPingCooldown() : float
+{
+	return 3.0;
+}
+
+// After vanilla set or removed the player's own pin: a pin now at (posX, posY) goes to the partners.
+@wrapMethod(CR4MapMenu)
+function OnUserMapPinSet(posX : float, posY : float, type : int, fromSelectionPanel : bool, insideBounds : bool)
+{
+	// no `return` in this wrap of an event: a bare one disables the mod (witcherscript-api.md §8.5)
+	wrappedMethod(posX, posY, type, fromSelectionPanel, insideBounds);
+	theGame.W3CPartyPingSend(m_shownArea, posX, posY);
+}
+
+@addMethod(CR4Game)
+function W3CPartyPingSend(area : name, x : float, y : float) : void
+{
+	var m : CCommonMapManager;
+	var id, n, i, pinId, pinType, code : int;
+	var pinArea : name;
+	var px, py : float;
+	var found : bool;
+
+	if (GetInGameConfigWrapper().GetVarValue('W3Coop', 'ShareMapMarks') == "false")  // unset reads "": on
+		return;
+	code = W3CAreaCode(area);
+	if (code < 1 || code > 255 || !W3CFindPosOk(Vector(x, y, 0)))
+		return;
+	m = GetCommonMapManager();
+	for (i = m.GetUserMapPinCount() - 1; i >= 0 && !found; i -= 1)
+		found = m.GetUserMapPinByIndex(i, pinId, pinArea, px, py, pinType) && AbsF(px - x) < 0.5 && AbsF(py - y) < 0.5
+			&& W3CFindSameWorld(W3CAreaCode(pinArea), code);  // vanilla stores the world's area (GetAreaFromWorldPath)
+	if (!found)  // the click removed a pin
+		return;
+	if (GetEngineTimeAsSeconds() - w3cPartyPingSentAt < W3CPartyPingCooldown() && w3cPartyPingSentAt > 0)
+	{
+		LogChannel('W3C', "W3C party ping not sent: cooldown");
+		return;
+	}
+	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
+	{
+		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3C_SendEvent(id, 10, code, RoundF(x), RoundF(y)) != 0)
+			n += 1;
+	}
+	if (n > 0)
+	{
+		w3cPartyPingSentAt = GetEngineTimeAsSeconds();
+		LogChannel('W3C', "W3C party ping sent to " + IntToString(n) + ", area " + IntToString(code) + " at "
+			+ IntToString(RoundF(x)) + " " + IntToString(RoundF(y)));
+	}
+}
+
+// A partner's mark replaces its previous one; drawn on that world's map only (W3CPartyPingPins), never a user pin.
+@addMethod(CR4Game)
+function W3CPartyPingEvent(from : int, a : int, x : int, y : int) : void
+{
+	var code : int;
+	var pos : Vector;
+
+	if (from < 1 || from > 5 || from == W3C_PlayerId() || W3C_PeerSeq(from) == 0)
+		return;
+	code = W3CPartyCode(a);
+	pos = Vector((float)x, (float)y, 0, 1.0);
+	W3CPartyArrays();
+	w3cPartyPingAt[from] = GetEngineTimeAsSeconds();
+	w3cPartyPingCode[from] = code;
+	w3cPartyPingPos[from] = pos;
+	LogChannel('W3C', "W3C party ping from " + IntToString(from) + ", area " + IntToString(code) + " at " + IntToString(x) + " "
+		+ IntToString(y));
+	GetGuiManager().ShowNotification("Co-op: player " + IntToString(from) + " marked a place " + W3CPartyWhere(code, pos));
+}
+
+// The live ping of sender `id` on the map of world `code`, if any.
+@addMethod(CR4Game)
+function W3CPartyPingOn(id : int, code : int, out pos : Vector) : bool
+{
+	W3CPartyArrays();
+	if (w3cPartyPingAt[id] <= 0)
+		return false;
+	if (W3C_PeerSeq(id) == 0 || GetEngineTimeAsSeconds() - w3cPartyPingAt[id] > W3CPartyPingTime())
+	{
+		w3cPartyPingAt[id] = 0;  // gone with its sender, or old
+		return false;
+	}
+	pos = w3cPartyPingPos[id];
+	return W3CFindSameWorld(w3cPartyPingCode[id], code);
+}
+
+function W3CPartyPingTag(id : int) : name
+{
+	switch (id)
+	{
+		case 1:
+			return 'w3c_ping_1';
+		case 2:
+			return 'w3c_ping_2';
+		case 3:
+			return 'w3c_ping_3';
+		case 4:
+			return 'w3c_ping_4';
+		default:
+			return 'w3c_ping_5';
+	}
+}

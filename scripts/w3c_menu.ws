@@ -449,6 +449,11 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		w.SetVarValue('W3Coop', 'SharedXP', "true");
 		theGame.SaveUserSettings();
 	}
+	if (w.GetVarValue('W3Coop', 'ShareMapMarks') == "")  // on by default (M13), shown on: the sender reads "" as on anyway
+	{
+		w.SetVarValue('W3Coop', 'ShareMapMarks', "true");
+		theGame.SaveUserSettings();
+	}
 	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
 	{
 		w.SetVarValue('W3Coop', 'NewSession', "false");
@@ -482,6 +487,13 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		w.SetVarValue('W3Coop', 'Travel', "false");
 		theGame.SaveUserSettings();
 		theGame.W3CFindTravelStart(Max(StringToInt(w.GetVarValue('W3Coop', 'TravelTo'), 0), 0) + 1);  // unset reads -1: player 1
+		return;
+	}
+	if (w.GetVarValue('W3Coop', 'Follow') == "true")  // one-shot like Travel: the newest fast travel offer (w3c_party.ws)
+	{
+		w.SetVarValue('W3Coop', 'Follow', "false");
+		theGame.SaveUserSettings();
+		theGame.W3CPartyFollow();
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Browse') == "true")  // one-shot: the answer comes to W3CMenuBrowseTick
