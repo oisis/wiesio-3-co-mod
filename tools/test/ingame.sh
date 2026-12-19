@@ -398,6 +398,14 @@ DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
 APPDATA=$(sed -n 's/^prefix  *//p' <<<"$paths")/drive_c/users/steamuser/AppData
 [[ -n $GAME_DIR && -n $DOCS ]] || { echo "ingame: game or Documents dir not found (tools/launch/linux.sh paths)" >&2; exit 2; }
 BIN=$GAME_DIR/bin/x64_dx12
+STEAM_LOG=$(sed -n 's/^steam  *//p' <<<"$paths")/logs/console_log.txt
+# The same Steam account plays the game on another device (the owner's Deck): Steam holds our launch at "waiting for
+# user response to KickingOtherSession" and answering it would stop the owner's game. Never answered, never relaunched.
+steam_kick_pending() {
+    [[ -r $STEAM_LOG ]] || return 1
+    grep -aE 'GameAction \[AppID 292030, ActionID [0-9]+\] : LaunchApp' "$STEAM_LOG" | tail -n 1 |
+        grep -q 'waiting for user response to KickingOtherSession'
+}
 CONTROL=$BIN/witcher3-coop.test
 # the plugin reads the ini before the control file: a relay or port there would take the game off the player's path
 if [[ ${RELAY_TARGET:-local} == ovh ]] && grep -qiE '^[[:space:]]*(relay|port)[[:space:]]*=' "$BIN/witcher3-coop.ini" 2>/dev/null; then
@@ -662,6 +670,7 @@ elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
+steam_kick_pending && finish 2 "ingame: Steam asks to stop the game on another device (KickingOtherSession): not launched, leave that dialog unanswered"
 launch_pending=1
 tools/launch/linux.sh run
 
@@ -702,6 +711,7 @@ echo "ingame: waiting for the game process"
 for i in $(seq 600); do
     pgrep -f "$GAME_RE" >/dev/null && break
     crash_check
+    steam_kick_pending && finish 2 "ingame: the account plays the game on another device: Steam asks to stop it there (KickingOtherSession); run stopped, leave that dialog unanswered"
     sleep 1
     if (( i % ${INGAME_LAUNCH_EVERY:-30} == 0 )) && ! pgrep -f "$GAME_RE" >/dev/null; then
         echo "ingame: no game after $i s, launching it again"
