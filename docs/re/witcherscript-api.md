@@ -71,7 +71,7 @@ General rules seen in code (VERIFIED):
 | `event OnSpawnPlayerHorse()` | `r4Game.ws:1665` | script | Roach summon. |
 | `function SetIsDialogOrCutscenePlaying(b)` | `r4Game.ws:1248` | script | Called on scene start/end (§7). |
 | `CGame.IsPaused()/IsActivelyPaused()/IsPausedForReason(s)` | `engine/game.ws:22/49/25` | native | Pause detection. |
-| `CGame.Pause(reason)/Unpause(reason)` | `engine/game.ws:34/37` | native | Menus call these from script: `commonMenu.ws:178,665`, `ingameMenu.ws:407`, `mapMenu.ws:50`, `popupMenu.ws:54`, `DeathScreenMenu.ws:31`, `tutorialPopup.ws:119`. Wrap those callers to stop menus pausing during co-op. |
+| `CGame.Pause(reason)/Unpause(reason)` | `engine/game.ws:34/37` | native | Menus call these from script: `commonMenu.ws:178,665` (`"menus"`, again on every tab switch; `Unpause` once at `:554`), `mapMenu.ws:50` (`"MapMenuNotTraveling"`), `popupMenu.ws:54` (`"Popup"`, only with `PauseGame`: books, paintings), `ItemSelectionPopup.ws:206`, `commonMenu.ws:661` (`"MeditationLock"`), `ingameMenu.ws:407` (`"IngameMenu"`, **only the save panel**), `DeathScreenMenu.ws:31`, `tutorialPopup.ws:119`. The reasons are a set, not a counter (`"menus"` is paused on each tab switch and unpaused once), and `Unpause` of a reason that is not set is normal in vanilla. **The Esc menu (`CommonIngameMenu`) has no script pause**: the exe has `CMenuPauseParam` / `EMenuPauseType` (`MPT_NoPause`, `MPT_FullPause`, `MPT_ActivePause`), so the engine pauses it from the menu's definition; its reason is UNKNOWN (scenario `menu_nopause` logs a probe). Natives cannot be wrapped, so we lift the script reasons from `CR4Game.OnTick` in a session (T320, `W3CMenuNoPause`). |
 | `CGame.IsStreaming()` | `engine/game.ws:182` | native | Skip proxy updates while streaming. |
 | `CGame.SetTimeScale(...)` / `RemoveTimeScale` | `engine/game.ws:64/67` | native | Slow-mo sources (e.g. witcher senses, radial menu). Must be neutralised or synced in co-op. |
 
@@ -1166,7 +1166,8 @@ Where `Log/LogChannel` output goes on the retail exe is exe-level.
   `StrMid` + `StrChar` comparison. Prefer `name` and `int` ids on the wire.
 - **Single player entity**: `thePlayer` is one native global; Geralt/Ciri swap via `ChangePlayer`. Remote
   players must be NPC puppets (§3).
-- **Menus pause the world** (§1.2): timers stop, so a client in its inventory freezes its own simulation.
+- **Menus pause the world** (§1.2): timers stop, so a client in its inventory freezes its own simulation. Since T320
+  the script pauses go in a session with another player (the Esc menu still pauses, from the engine).
   Wrap `Pause` callers or accept it and keep the network running in the ASI thread.
 - **Death flow**: `CPlayer.OnDeath` (`player.ws:1068`) → `hud.StartDeathTimer` (:1151, `hud.ws:208`) →
   `RequestMenu('DeathScreenMenu')` (`hud.ws:237`) → `LoadLastGameInit(true)` (`DeathScreenMenu.ws:195`,
@@ -1290,7 +1291,9 @@ saves were copied in full before the first run; their sha256 were the same after
 8. ~~Where does `LogChannel` write?~~ Answered: `scriptslog.txt`, see runtime-and-platforms.md. Debug console: still U.
 9. ~~Does the game exit cleanly?~~ `RequestExit()` does (§1.7); `ExitGame()` untested and not needed.
 10. ~~Does `LoadLastGameInit` work from the main menu?~~ Yes, from a `CR4Game.OnTick` wrap (§1.7).
-11. Can `Pause("menus")` be suppressed without breaking menu input, given that UI code expects a paused world?
+11. Can `Pause("menus")` be suppressed without breaking menu input, given that UI code expects a paused world? Lifted
+    from `OnTick` (T320); CommonMenu keeps gameplay input blocked itself (`theInput.StoreContext('EMPTY_CONTEXT')`,
+    `commonMenu.ws:384`). How the menus behave unpaused in the game: UNKNOWN until `menu_nopause` runs.
 12. ~~`SetRawPlacement` every frame?~~ No: it jumps (§1.7). `TeleportWithRotation` every frame is smooth.
 13. ~~Oneliner timeout and range?~~ No timeout, stays until `OnRemoveOneliner` (VERIFIED in game). Hidden beyond 45 m
     (`VISIBILITY_DISTANCE_SQUARED = 2025`, `hudModuleOneliners.ws:21`, VERIFIED in source).
