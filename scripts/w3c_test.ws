@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
@@ -1499,6 +1499,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'xp_member')
 	{
 		if (!W3CTestXpMember())
+			return;
+	}
+	else if (scenario == 'horse_look')
+	{
+		if (!W3CTestHorseLook())
 			return;
 	}
 	else if (scenario == 'horse_seat')
@@ -6354,6 +6359,9 @@ var w3cHsPhase : int;
 var w3cHsSince : float;
 
 @addField(CR4Player)
+var w3cHlReady : bool;
+
+@addField(CR4Player)
 var w3cHsNpc : array<CNewNPC>;
 
 @addField(CR4Player)
@@ -6513,6 +6521,181 @@ function W3CTestHorseSeat() : bool
 				+ ", rider var " + FloatToStringPrec(w3cHsNpc[k].GetBehaviorVariable('rider'), 1) + ", "
 				+ W3CTestHsPelvis(w3cHsNpc[k], w3cHsHorse[k]));
 		LogChannel('W3C', "W3C-TEST PASS horse_seat (spike: judge the pelvis heights above)");
+		return true;
+	}
+	return false;
+}
+
+// horse_look (spike S3, group 83c): does a `rider` take the peer's look? Two riders 5 m ahead facing us, with our own
+// equipped items (A), and with our head too and the template's own meshes hidden (B); shots on foot, then seated on their horses (the
+// harness's screenshot watcher takes them on the "shot" lines). Judged by eye.
+@addMethod(CR4Player)
+function W3CTestHlSpawn(k : int) : void
+{
+	var npcT, horseT : CEntityTemplate;
+	var tree : CAIHorseDoNothingAction;
+	var pos : Vector;
+	var side : float;
+
+	side = 6.0;  // on the fixture's road, right ahead of the camera (straight ahead is the notice board's house)
+	if (k == 1)
+		side = 8.0;
+	pos = GetWorldPosition() + VecFromHeading(GetHeading() - 55.0) * side;
+	npcT = (CEntityTemplate)LoadResource('rider');
+	horseT = (CEntityTemplate)LoadResource('horse');
+	w3cHsNpc[k] = (CNewNPC)theGame.CreateEntity(npcT, pos, EulerAngles(0, GetHeading() + 125.0, 0), true, false, false,
+		PM_DontPersist);
+	w3cHsHorse[k] = (CNewNPC)theGame.CreateEntity(horseT, pos + VecFromHeading(GetHeading() - 55.0) * 5.0,
+		EulerAngles(0, GetHeading() + 180.0, 0), true, false, false, PM_DontPersist);
+	if (w3cHsHorse[k])
+	{
+		w3cHsHorse[k].SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+		w3cHsHorse[k].GetHorseComponent().SetMountableByPlayer(false);
+		tree = new CAIHorseDoNothingAction in w3cHsHorse[k];
+		tree.OnCreated();
+		w3cHsHorse[k].ForceAIBehavior(tree, BTAP_AboveEmergency2);
+	}
+	if (w3cHsNpc[k])
+		W3CPuppetNeutralise(w3cHsNpc[k]);  // the rider template is a hostile guard
+}
+
+@addMethod(CR4Player)
+function W3CTestHlDress(k : int) : void
+{
+	var own, ids : array<SItemUniqueId>;
+	var inv : CInventoryComponent;
+	var i : int;
+	var item : name;
+	var worn : string;
+	var own_meshes : array<CComponent>;
+
+	inv = w3cHsNpc[k].GetInventory();
+	GetInventory().GetAllItems(own);
+	for (i = 0; i < own.Size(); i += 1)
+	{
+		item = GetInventory().GetItemName(own[i]);
+		if (!GetInventory().IsItemMounted(own[i]) || (k == 0 && GetInventory().GetItemCategory(own[i]) == 'head'))
+			continue;  // B also takes our head
+		ids = inv.AddAnItem(item, 1);
+		if (ids.Size() > 0)
+		{
+			inv.MountItem(ids[0]);
+			worn += " " + NameToString(item) + "(" + NameToString(GetInventory().GetItemCategory(own[i])) + ")";
+		}
+	}
+	if (k == 1)  // B: the template's own meshes (the guard's outfit and head) hidden, only the mounted items show
+	{
+		own_meshes = w3cHsNpc[k].GetComponentsByClassName('CDrawableComponent');
+		for (i = 0; i < own_meshes.Size(); i += 1)
+			((CDrawableComponent)own_meshes[i]).SetVisible(false);
+		worn += ", own drawables hidden " + IntToString(own_meshes.Size());
+	}
+	LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " wears" + worn);
+}
+
+// Every mounted item of rider k has its entity (the item meshes load after AddAnItem and MountItem).
+@addMethod(CR4Player)
+function W3CTestHlLoaded(k : int) : bool
+{
+	var inv : CInventoryComponent;
+	var ids : array<SItemUniqueId>;
+	var i : int;
+
+	inv = w3cHsNpc[k].GetInventory();
+	inv.GetAllItems(ids);
+	for (i = 0; i < ids.Size(); i += 1)
+		if (inv.IsItemMounted(ids[i]) && !inv.GetItemEntityUnsafe(ids[i]))
+			return false;
+	return true;
+}
+
+@addMethod(CR4Player)
+function W3CTestHorseLook() : bool
+{
+	var k : int;
+	var waited : float;
+
+	waited = w3cTestTime - w3cHsSince;
+	if (w3cHsPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		w3cHsNpc.Resize(2);
+		w3cHsHorse.Resize(2);
+		for (k = 0; k < 2; k += 1)
+			W3CTestHlSpawn(k);
+		w3cHsPhase = 1;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 1 && waited >= 2.0)
+	{
+		for (k = 0; k < 2; k += 1)
+		{
+			if (!w3cHsNpc[k] || !w3cHsHorse[k])
+				return W3CTestGhostFail("rider " + IntToString(k) + " did not spawn");
+			W3CTestHlDress(k);
+		}
+		w3cHsPhase = 2;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 2 && !w3cHlReady && W3CTestHlLoaded(1))
+	{
+		w3cHlReady = true;
+		LogChannel('W3C', "W3C-TEST-INFO horse_look rider 1 items loaded " + FloatToStringPrec(waited, 2) + " s after dressing");
+	}
+	else if (w3cHsPhase == 2 && waited >= 4.0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot foot");
+		w3cHsPhase = 3;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 3 && waited >= 2.0)
+	{
+		for (k = 0; k < 2; k += 1)
+		{
+			W3CTestHsSeat(k);
+			LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " InstantMount "
+				+ W3CTestBool(w3cHsNpc[k].RaiseForceEventWithoutTestCheck('InstantMount')));
+		}
+		w3cHsPhase = 4;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 4 && waited >= 4.0)
+	{
+		for (k = 0; k < 2; k += 1)
+			LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " " + W3CTestHsPelvis(w3cHsNpc[k], w3cHsHorse[k]));
+		LogChannel('W3C', "W3C-TEST-INFO shot mounted");
+		w3cHsPhase = 5;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 5 && waited >= 2.0)
+	{
+		w3cHsNpc[0].SetHideInGame(true);  // a hide/show swap: do the rider's items hide with it?
+		w3cHsHorse[0].SetHideInGame(true);
+		w3cHsPhase = 6;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 6 && waited >= 2.0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot hidden");
+		w3cHsPhase = 7;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 7 && waited >= 2.0)
+	{
+		w3cHsNpc[0].SetHideInGame(false);
+		w3cHsHorse[0].SetHideInGame(false);
+		w3cHsPhase = 8;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 8 && waited >= 0.5)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot shown");
+		w3cHsPhase = 9;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 9 && waited >= 3.0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS horse_look (spike: judge the shots)");
 		return true;
 	}
 	return false;
