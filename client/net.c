@@ -6,6 +6,7 @@
 #include <math.h>
 #include <ws2tcpip.h>
 
+#include "backup.h"
 #include "log.h"
 #include "session.h"
 
@@ -555,6 +556,7 @@ static DWORD WINAPI net_thread(LPVOID arg)
         }
         if (status == W3C_JOINED) {
             log_line("joined p=%u", (unsigned)own_id);
+            backup_start(); /* once per process, before any co-op experience */
         } else if (status == W3C_UNREACHABLE) {
             log_line("relay unreachable, still trying");
             next_resolve = 0; /* at once, then every UNREACHABLE_RESOLVE_MS */

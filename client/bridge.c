@@ -2,6 +2,7 @@
 #include <windows.h>
 
 #include "bridge.h"
+#include "backup.h"
 #include "config.h"
 #include "log.h"
 #include "net.h"
@@ -193,6 +194,12 @@ static void native_status(void *ctx, void *frame, void *result)
 {
     (void)ctx;
     return_int(frame, result, net_status());
+}
+
+static void native_backup_done(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, backup_state());
 }
 
 static void native_rtt(void *ctx, void *frame, void *result)
@@ -447,6 +454,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_EventField", native_event_field},
         {"W3C_EventName", native_event_name},
         {"W3C_Status", native_status},
+        {"W3C_BackupDone", native_backup_done},
         {"W3C_Rtt", native_rtt},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},

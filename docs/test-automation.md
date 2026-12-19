@@ -94,6 +94,9 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `relay <name> not resolved, still trying` | plugin, same log | the name does not resolve; status -4, a new lookup every 5 s, the first JOIN after it succeeds |
 | `relay <name> not resolved, keeping the old address` | plugin, same log | a lookup while the relay is unreachable failed; JOINs go on to the old address |
 | `joined p=<n>` | plugin, same log | relay accepted the JOIN, own player id `n` |
+| `backup: <n> saves to <stamp>` | plugin, same log | at the first join of the game process the newest `n` (at most 5) saves and their `.png` were copied to `<Documents>\The Witcher 3\witcher3-coop-backup\<stamp>` (local time `YYYYMMDD_HHMMSS`); once per process. `W3C_BackupDone()` is then 1 |
+| `backup: no saves` | plugin, same log | no `.sav` in `gamesaves`: nothing to protect, `W3C_BackupDone()` is 1 |
+| `backup failed: <step> <code>` | plugin, same log | the backup stopped (step `docs`, `mkdir`, `list`, `copy`, `check`, `rename`; `code` the Windows error, 0 when none); `W3C_BackupDone()` is -1. The plugin never deletes: a half copy stays as `<stamp>.tmp` |
 | `config relay=<name>:<port>, no session: off until one is joined` | plugin, same log | a relay but no `session=`: the network thread runs with status 0 until the options page joins a code |
 | `join session=<first 4 hex digits>...` / `left` | plugin, same log | the options page joined a code (leaving the old session first; the digits are the routing id's, as above) / left the session (status 0) |
 | `net: p=<id> fails authentication (another code, or not a member)` | plugin, same log | a STATE, LOOK, MOBS or EVENT of player `id` did not open (a bad MAC); once per player and at most once a second. With another code the routing id differs, so in normal play it never appears |
@@ -183,6 +186,8 @@ The only place these strings are defined; scripts, the harness and the `w3-run` 
 | `W3C gold give <id> to <p> amount <n> sent` / `W3C gold give <id> to <p> got` / `W3C gold give <id> to <p> refunded <changed/gone>` / `W3C gold give refused, not in a session` | scripts, channel `W3C`, normal play too | T195: as the giver we queued GIVE (the gold is taken, the no-save lock held) / the receiver's GOT ended it / the gold came back because the pair's stream key changed or the receiver was not a member for 30 s (`gone`; STATE silence alone never refunds) |
 | `W3C gold got <id> from <p> amount <n>` / `W3C gold stray got <id> from <p>` / `W3C gold give <id> from <p> ignored, one pending` / `W3C gold give <id> from <p> dropped <changed/overflow>` | scripts, channel `W3C`, normal play too | T195: as the receiver we queued GOT and added the gold (once per gift) / a GOT matching no pending give of ours / a second GIVE of a sender whose gift is not taken yet (one line per 5 s per sender) / a gift dropped (the giver's stream key changed, or the sum would overflow our gold: no GOT) |
 | `exe ok` / `exe mismatch <timestamp>` | plugin, `bin/x64_dx12/witcher3-coop.log` | exe build check result |
+
+The backup copies are copies of the player's saves, made by every run that joins: `tools/test/ingame.sh` records the entries of `witcher3-coop-backup` before the run and afterwards removes only the new ones named `YYYYMMDD_HHMMSS` or `YYYYMMDD_HHMMSS.tmp` (and the folder itself if the run created it and it is empty). Pre-existing entries are never touched.
 
 ## Scenarios
 

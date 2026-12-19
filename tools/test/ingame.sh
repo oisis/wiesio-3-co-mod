@@ -380,6 +380,24 @@ user_saved=""  # set once the player's dx12user.settings is backed up
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
 
+# The plugin backs up the newest saves at its first join (client/backup.c): what this run adds there is removed by
+# the cleanup, nothing that existed before.
+BACKUP_DIR=$DOCS/witcher3-coop-backup
+BACKUP_BEFORE=$(ls -A "$BACKUP_DIR" 2>/dev/null || true)
+backup_dir_existed=""
+[[ ! -d $BACKUP_DIR ]] || backup_dir_existed=1
+
+# shellcheck disable=SC2329  # runs from the EXIT trap (cleanup)
+remove_new_backups() {
+    local name
+    [[ -d $BACKUP_DIR ]] || return 0
+    while IFS= read -r name; do
+        [[ $name =~ ^[0-9]{8}_[0-9]{6}(\.tmp)?$ ]] || continue
+        grep -qxF -- "$name" <<<"$BACKUP_BEFORE" || rm -rf -- "${BACKUP_DIR:?}/$name"
+    done < <(ls -A "$BACKUP_DIR")
+    [[ -n $backup_dir_existed ]] || rmdir "$BACKUP_DIR" 2>/dev/null || true
+}
+
 if [[ -n $FIXTURE ]]; then
     for f in fixture.sav fixture.png; do
         [[ -f $FIXTURE_DIR/$f ]] || { echo "fixture $FIXTURE not found in $FIXTURE_DIR" >&2; exit 2; }
@@ -465,6 +483,7 @@ cleanup() {
     elif [[ $user_saved == none ]]; then
         rm -f "$USER_SETTINGS"
     fi
+    remove_new_backups
     if [[ -n $placed ]]; then
         rm -f "$FIXTURE_SAV" "$FIXTURE_PNG"
         if [[ $(save_hashes) != "$(cat "$SAVES_BEFORE")" ]]; then

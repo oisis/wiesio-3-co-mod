@@ -63,7 +63,7 @@ server=(); for f in server/*.c; do [[ $f == *_test.c ]] || server+=("$f"); done
 
 if ((${#client[@]})); then
     "$ZIG" cc "${CFLAGS[@]}" "${WIN[@]}" -shared -o out/witcher3-coop.asi "${MC_INC[@]}" "${OPUS_INC[@]}" "${client[@]}" out/obj/monocypher-win.o \
-        out/obj/opus-win.a -lws2_32 -lbcrypt -lwinmm
+        out/obj/opus-win.a -lws2_32 -lbcrypt -lwinmm -lshell32 -lole32
     echo "built out/witcher3-coop.asi"
 fi
 if ((${#server[@]})); then

@@ -2,6 +2,8 @@
 
 import function W3C_Ping(v : int) : int;
 import function W3C_TestScenario() : name;
+// The save backup of this game process (T253): 0 not done yet or running, 1 done (or nothing to copy), -1 failed.
+import function W3C_BackupDone() : int;
 
 // Network state (T15, T20). Status: 0 off, 1 joining, 2 joined, -1 version rejected (JOIN again every 30 s), -2 no free slot (still retrying),
 // -3 relay unreachable (the plugin keeps trying; a later ACK joins), -4 the relay name does not resolve (retried every 5 s).
