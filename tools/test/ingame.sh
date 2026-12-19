@@ -125,10 +125,10 @@ case $SCENARIO in
     ghost_look) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --look 1 'Starting Pants' --look 2 'Starting Boots'
         --look 3 'Starting Gloves' --look 4 'Long Steel Sword' --look 5 'Witcher Silver Sword' --look 6 'Half With Tail Hairstyle'
         --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01' --look-at 40 0 'Starting Armor' --seconds 300) ;;
-    # 83e: both swords worn, the steel one drawn from 20 s, the silver one from 40 s, none from 60 s, a swing a second
+    # 83e: both swords worn, the steel one drawn from 60 s, the silver one from 80 s, none from 100 s, a swing a second
     puppet_sword) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2.5 --orbit-speed 0.3 --look 4 'Long Steel Sword'
         --look 5 'Witcher Silver Sword' --look 7 'scabbard_steel_nomansland_01' --look 8 'scabbard_silver_1_01'
-        --flags-at 20 32 --flags-at 40 64 --flags-at 60 0 --attack 1 --attack-every 1 --seconds 300) ;;
+        --flags-at 60 32 --flags-at 80 64 --flags-at 100 0 --attack 1 --attack-every 1 --seconds 300) ;;
     # the orbiter reports area 4 (Velen and Novigrad) from 20 s to 40 s of its orbit, then White Orchard again
     area_change) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --area-away 20 40 4 --seconds 120) ;;
     # player 1 (joined before the game) advertises 00:30 and a rain storm (weather code 2, scripts/w3c_world.ws); it runs
