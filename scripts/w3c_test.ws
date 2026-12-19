@@ -6385,14 +6385,15 @@ function W3CTestHsGraphs(e : CEntity) : string
 function W3CTestHsPelvis(npc : CNewNPC, horse : CNewNPC) : string
 {
 	var bone : int;
-	var pos : Vector;
+	var pos, root : Vector;
 
 	bone = npc.GetBoneIndex('pelvis');
 	if (bone < 0)
 		return "no pelvis bone";
 	pos = MatrixGetTranslation(npc.GetBoneWorldMatrixByIndex(bone));
-	return "pelvis " + FloatToStringPrec(pos.Z - horse.GetWorldPosition().Z, 2) + " m above the horse, "
-		+ FloatToStringPrec(VecDistance2D(pos, horse.GetWorldPosition()), 2) + " m off its root";
+	root = horse.GetWorldPosition();  // no member access on a call's result (compile error, 2026-12-19)
+	return "pelvis " + FloatToStringPrec(pos.Z - root.Z, 2) + " m above the horse, "
+		+ FloatToStringPrec(VecDistance2D(pos, root), 2) + " m off its root";
 }
 
 @addMethod(CR4Player)
