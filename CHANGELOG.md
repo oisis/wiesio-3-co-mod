@@ -5,6 +5,8 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
+- A swing near another player no longer shows "you cannot attack this target" and no longer stops the attack: outside
+  a duel the other players are not targets.
 - The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
   starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
   most visibly on the Steam Deck. Saved values are kept.

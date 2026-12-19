@@ -696,6 +696,12 @@ anim event (native) → CR4Game.OnPreAttackEvent(entity,...)       r4Game.ws:202
 - VERIFIED: `puppet.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default)` turns `GetAttitudeBetween(puppet,
   thePlayer)` from 0 to 2 (hostile); `SetImmortalityMode(AIM_None, ...)`, `SetAttackableByPlayerPersistent(true)` and
   `SetTatgetableByPlayer(true)` take (`IsInvulnerable` 0, `IsAttackableByPlayer` 1, `IsTargetableByPlayer` 1).
+- "You cannot attack this target" near a puppet (owner, 2026-12-19): VERIFIED by reading, `CR4Player.AllowAttack`
+  (`r4Player.ws:10484`, check at :10497-10502) shows `panel_hud_message_cant_attack_this_target` and refuses the swing
+  when the target `IsTargetableByPlayer()` but not `IsAttackableByPlayer()`, which was the puppet outside a duel.
+  `SetTatgetableByPlayer(false)` (vanilla's spelling, `actor.ws:104`, a script field, default true) also keeps it out of
+  `FindMoveTarget` (`CanBeTargeted`, r4Player.ws:6080) and the display target. Since 83d the puppet and its horse are
+  not targets outside a duel; whether the native `FindTarget` can still pick it: UNKNOWN.
 - VERIFIED: a player puppet has no `BCS_Vitality` and no `BCS_Essence` (`GetStat` returns -1 for both).
 - VERIFIED: 13 `SetupCombatAction(EBAT_LightAttack, BS_Pressed)` at 1.3-3.8 m from the moving (orbiting) puppet, the
   player teleported to face it each time: the player swings unarmed (state `CombatFists`, our action counter +1 per

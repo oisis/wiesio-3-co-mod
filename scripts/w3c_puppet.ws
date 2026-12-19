@@ -456,6 +456,9 @@ function W3CPuppetNeutralise(puppet : CNewNPC) : void
 {
 	puppet.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
 	puppet.SetAttackableByPlayerPersistent(false);
+	// not a target either (actor.ws, the setter's name is vanilla's): else a swing near it shows "you cannot attack this
+	// target" and AllowAttack (r4Player.ws) stops the attack; a duel makes it a target again (W3CDuelHostile)
+	puppet.SetTatgetableByPlayer(false);
 	puppet.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
 	puppet.DisableTalking(true);
 	puppet.GetComponent("talk").SetEnabled(false);
@@ -704,6 +707,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		w3cPuppetHorseSpawns[id] += 1;
 		horse.SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
 		horse.SetAttackableByPlayerPersistent(false);
+		horse.SetTatgetableByPlayer(false);
 		horse.SetTemporaryAttitudeGroup('friendly_to_player', AGP_Default);
 		horse.GetHorseComponent().SetMountableByPlayer(false);  // horseComponent.ws: disables the horseMount interaction
 		// Its own AI bolts from monsters at ~12 m/s whatever locomotion C asks (T79: wolves 10 m away); the tree vanilla

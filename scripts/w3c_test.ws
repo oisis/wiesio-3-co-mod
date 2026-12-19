@@ -4253,6 +4253,8 @@ function W3CTestDuelLeft(opp : int) : string
 		return "the opponent's puppet is not neutral again";
 	if (puppet.IsAttackableByPlayer())
 		return "the opponent's puppet is still attackable after the duel";
+	if (puppet.IsTargetableByPlayer())
+		return "the opponent's puppet is still a target after the duel";
 	return "";
 }
 
@@ -4269,6 +4271,8 @@ function W3CTestDuelHostile(opp : int) : string
 		return "the opponent's puppet is not hostile in the duel";
 	if (!puppet.IsAttackableByPlayer())
 		return "the opponent's puppet is not attackable in the duel";
+	if (!puppet.IsTargetableByPlayer())
+		return "the opponent's puppet is not a target in the duel";
 	return "";
 }
 
