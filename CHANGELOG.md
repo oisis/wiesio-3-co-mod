@@ -3,9 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.23.0
 
-- Every player and the relay need the new version. Protocol 31 (an ITEM event).
+- Every player and the relay need 0.23.0: the relay refuses 0.22.0. The public relay `w3pvp.oisis.pl` runs 0.23.0.
+  Protocol 31 (an ITEM event).
 - **Drop gives** on the Co-op options page (off by default): while it is on, dropping an item in the inventory gives it
   to the nearest player within 10 m. The item keeps its level, bonuses and durability; the exact numbers inside each
   bonus roll again in the receiver's game, within the item's own range, so passing an item back and forth can change
