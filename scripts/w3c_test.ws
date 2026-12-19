@@ -6355,6 +6355,9 @@ var w3cNoAiSamples : int;
 @addField(CR4Player)
 var w3cNoAiDrawn : bool;
 
+@addField(CR4Player)
+var w3cNoAiHeld : bool;
+
 @addMethod(CR4Player)
 function W3CTestPuppetNoAI() : bool
 {
@@ -6362,6 +6365,7 @@ function W3CTestPuppetNoAI() : bool
 	var npc : CNewNPC;
 	var v : Vector;
 	var off : float;
+	var item : SItemUniqueId;
 
 	id = W3CTestAnyPuppet();
 	if (id == 0)
@@ -6383,6 +6387,12 @@ function W3CTestPuppetNoAI() : bool
 		OnEquipMeleeWeapon(PW_Steel, true);
 		LogChannel('W3C', "W3C-TEST-INFO puppet_noai steel sword drawn, facing so far "
 			+ FloatToStringPrec(w3cNoAiFacing / MaxF(1.0, (float)w3cNoAiSamples), 0) + " over " + IntToString(w3cNoAiSamples));
+	}
+	if (w3cTestTime >= 32.0 && !w3cNoAiHeld)
+	{
+		w3cNoAiHeld = GetInventory().GetItemEquippedOnSlot(EES_SteelSword, item) && GetInventory().IsItemHeld(item);
+		if (!w3cNoAiHeld && w3cTestTime >= 35.0)
+			return W3CTestGhostFail("our steel sword is not drawn 5 s after OnEquipMeleeWeapon");
 	}
 	off = VecDistance2D(npc.GetWorldPosition(), w3cPuppetTarget[id]);
 	if (w3cTestTime >= 32.0 && off > 3.0)
