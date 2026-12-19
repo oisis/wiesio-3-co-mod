@@ -1,5 +1,6 @@
 // M13 party: fast travel together (an offer to follow) and map pings (docs/re/witcherscript-api.md §8.5).
-// FASTTRAVEL (EVENT kind 11): arg 0 = world code + z * 65536, arg 1 and 2 = x, y in whole metres.
+// FASTTRAVEL (EVENT kind 11): arg 0 = destination world + the world left * 256 + z * 65536, arg 1 and 2 = x, y in whole
+// metres.
 // PING (EVENT kind 10): arg 0 = the shown map's world code, arg 1 and 2 = x, y in whole metres.
 
 // ---- fast travel: the one who travels ----
@@ -12,7 +13,7 @@ function PerformLocalFastTravelTeleport(destinationPinTag : name)
 
 	// the arrival vanilla computes next (GetLocalFastTravelPointPosition reads the same pins), lands within 0.1 m (§8.5)
 	if (!thePlayer.IsSailing() && GetFastTravelPointPosition(theGame.GetWorld().GetDepotPath(), destinationPinTag, true, pos, rot))
-		theGame.W3CPartyFastTravelSend(W3CAreaCode(GetCurrentArea()), pos);
+		theGame.W3CPartyFastTravelSend(W3CAreaCode(GetCurrentArea()), W3CAreaCode(GetCurrentArea()), pos);
 	wrappedMethod(destinationPinTag);
 }
 
@@ -25,28 +26,29 @@ function PerformGlobalFastTravelTeleport(destinationArea : name, destinationPinT
 
 	path = GetWorldPathFromAreaType(destinationArea);
 	if (!thePlayer.IsSailing() && path != "" && GetFastTravelPointPosition(path, destinationPinTag, true, pos, rot))
-		theGame.W3CPartyFastTravelSend(W3CAreaCode(destinationArea), pos);
+		theGame.W3CPartyFastTravelSend(W3CAreaCode(destinationArea), W3CAreaCode(GetCurrentArea()), pos);
 	wrappedMethod(destinationArea, destinationPinTag);
 }
 
-// Each partner in the session gets the offer; a world travel cannot reach (W3CFindWorldPath) sends none.
+// Each partner in the session gets the offer, with the world we leave (the receivers compare it with theirs: our STATE may
+// already be in the destination when a paused receiver reads it); a world travel cannot reach (W3CFindWorldPath) sends none.
 @addMethod(CR4Game)
-function W3CPartyFastTravelSend(code : int, pos : Vector) : void
+function W3CPartyFastTravelSend(code : int, left : int, pos : Vector) : void
 {
 	var id, n : int;
 
 	pos = Vector((float)RoundF(pos.X), (float)RoundF(pos.Y), (float)RoundF(pos.Z), 1.0);  // whole metres as sent (RoundF truncates): the receiver checks it so
-	if (W3CFindWorldPath(code) == "" || !W3CFindPosOk(pos))
+	if (W3CFindWorldPath(code) == "" || left < 1 || left > 255 || !W3CFindPosOk(pos))
 		return;
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
 	{
 		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0
-			&& W3C_SendEvent(id, 11, code + RoundF(pos.Z) * 65536, RoundF(pos.X), RoundF(pos.Y)) != 0)
+			&& W3C_SendEvent(id, 11, code + left * 256 + RoundF(pos.Z) * 65536, RoundF(pos.X), RoundF(pos.Y)) != 0)
 			n += 1;
 	}
 	if (n > 0)
-		LogChannel('W3C', "W3C party fast travel sent to " + IntToString(n) + ", area " + IntToString(code) + " at "
-			+ W3CPartyPosText(pos));
+		LogChannel('W3C', "W3C party fast travel sent to " + IntToString(n) + ", area " + IntToString(code) + " from "
+			+ IntToString(left) + " at " + W3CPartyPosText(pos));
 }
 
 function W3CPartyPosText(pos : Vector) : string
@@ -92,29 +94,30 @@ function W3CPartyArrays() : void
 	w3cPartyPingPos.Resize(6);
 }
 
-// arg 0 of PING or FASTTRAVEL: the world code in its low byte (the plugin checked bits 8..15 are zero).
+// The low byte of a: the world code in arg 0 of PING or FASTTRAVEL (a may be negative: FASTTRAVEL's z is in its top bits).
 function W3CPartyCode(a : int) : int
 {
 	return ((a % 256) + 256) % 256;
 }
 
-// The sender's offer to follow it, kept when its STATE says it is in our world (a filter: the STATE is its word) and
-// the destination is a world travel can reach. Nothing moves until Follow (W3CPartyFollow).
+// The sender's offer to follow it, kept when the world it left is ours (a filter: the sender's word) and the destination
+// is a world travel can reach. Nothing moves until Follow (W3CPartyFollow).
 @addMethod(CR4Game)
 function W3CPartyFastTravelEvent(from : int, a : int, x : int, y : int, key : int) : void
 {
-	var code, own : int;
+	var code, left, rest, own : int;
 	var pos : Vector;
 
 	if (from < 1 || from > 5 || from == W3C_PlayerId() || key == 0)
 		return;
 	code = W3CPartyCode(a);
-	pos = Vector((float)x, (float)y, (float)((a - code) / 65536), 1.0);
+	rest = (a - code) / 256;  // exact: the world left + z * 256
+	left = W3CPartyCode(rest);
+	pos = Vector((float)x, (float)y, (float)((rest - left) / 256), 1.0);
 	own = W3CAreaCode(GetCommonMapManager().GetCurrentArea());
-	if (W3CFindWorldPath(code) == "" || !W3CFindPosOk(pos) || W3C_PeerSeq(from) == 0
-		|| !W3CFindSameWorld((int)W3C_Peer(from, 5), own))
+	if (W3CFindWorldPath(code) == "" || !W3CFindPosOk(pos) || W3C_PeerSeq(from) == 0 || !W3CFindSameWorld(left, own))
 	{
-		LogChannel('W3C', "W3C party offer from " + IntToString(from) + " ignored: not in our world or not a travel world");
+		LogChannel('W3C', "W3C party offer from " + IntToString(from) + " ignored: from another world or not a travel world");
 		return;
 	}
 	W3CPartyArrays();

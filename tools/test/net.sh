@@ -570,20 +570,20 @@ case_party() {
     # order, as raw unsigned fields (protocol 32); bad ones are usage errors
     local a=$TMP/pa-a b=$TMP/pa-b pa pb idb rc=0 i
     local -a bad=("--ping-at 1 0 1 1" "--ping-at 1 256 1 1" "--ping-at 1 1 20001 1" "--ping-at 1 1 1 -20001" "--ping-at 1 1 1x 1"
-        "--ping-at 1 1 '' 1" "--fasttravel-at 1 1 5001 1 1" "--fasttravel-at 1 1 -5001 1 1" "--fasttravel-at 1 1 1 1 20001"
-        "--fasttravel-at 1 1 70000 1 1" "--ping-at -1 1 1 1")
-    for i in "${!bad[@]}"; do  # area 0 and 256, x and y past W3C_MAP_MAX, junk and an empty value, z past W3C_MAP_Z, z past int16, a negative time
+        "--ping-at 1 1 '' 1" "--fasttravel-at 1 1 1 5001 1 1" "--fasttravel-at 1 1 1 -5001 1 1" "--fasttravel-at 1 1 1 1 1 20001"
+        "--fasttravel-at 1 1 1 70000 1 1" "--ping-at -1 1 1 1" "--fasttravel-at 1 1 0 1 1 1" "--fasttravel-at 1 1 256 1 1 1")
+    for i in "${!bad[@]}"; do  # area 0 and 256, x and y past W3C_MAP_MAX, junk and an empty value, z past W3C_MAP_Z, z past int16, a negative time, world left 0 and 256
         eval "fc --session 906 --orbit 3 ${bad[$i]}" >/dev/null 2>&1 || rc=$?
         [[ $rc == 2 ]] || { echo "${bad[$i]}: rc=$rc, want the usage error 2"; return 1; }
         rc=0
     done
     fc --session 906 --seconds 12 --orbit 3 --orbit-peer 2 --event-loss 30 --ping-at 1 1 -55 -35 --ping-at 1 255 20000 -20000 \
-        --fasttravel-at 2 4 27 1589 -920 --fasttravel-at 2 1 -5000 97 3 >"$b" & pb=$!
+        --fasttravel-at 2 4 1 27 1589 -920 --fasttravel-at 2 1 1 -5000 97 3 >"$b" & pb=$!
     wait_ack "$b" || { kill "$pb" 2>/dev/null; echo "B got no ACK"; return 1; }
     fc --session 906 --seconds 10 --event-loss 30 >"$a" & pa=$!
     wait_both "$pa" "$pb" || { echo "client failed"; return 1; }
     idb=$(player_of "$b")
-    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 10 1 4294967241 4294967261;EVENT $idb 10 255 20000 4294947296;EVENT $idb 11 1769476 1589 4294966376;EVENT $idb 11 3967287297 97 3;" ]] ||
+    [[ $(awk '$1 == "EVENT" {printf "%s;", $0}' "$a") == "EVENT $idb 10 1 4294967241 4294967261;EVENT $idb 10 255 20000 4294947296;EVENT $idb 11 1769732 1589 4294966376;EVENT $idb 11 3967287553 97 3;" ]] ||
         { echo "A did not get the two PINGs and two FASTTRAVELs once and in order: $(grep '^EVENT' "$a" | tr '\n' ';')"; return 1; }
 }
 

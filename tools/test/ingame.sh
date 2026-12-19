@@ -281,16 +281,17 @@ case $SCENARIO in
         --away-at 53.2 -6.0 11.0 --seconds 900) ;;
     # M13 party (scripts/w3c_test.ws has each timeline): ping_send, our two map pins go to the orbiter;
     # ping_receive, the orbiter's pings at 10 and 15 s (the second replaces the first, on
-    # our map) and at 40 s in world 4 (not on our map); follow_peer, our fast travel reaches the orbiter, then its offer from
-    # world 4 (20..35 s) is ignored and the one at 50 s followed to the woesong_bridge signpost; follow_world, its offer to a
+    # our map) and at 40 s in world 4 (not on our map); follow_peer, our fast travel reaches the orbiter, then its offer that
+    # left world 4 (at 30 s, its STATE in ours) is ignored and the one at 50 s that left ours (its STATE already in world 4,
+    # 45..70 s: a receiver that read it late) followed to the woesong_bridge signpost; follow_world, its offer to a
     # Velen signpost at 20 s followed to area 4. A vanilla fast travel requests an autosave: the test session's save lock
     # keeps it from writing (witcherscript-api.md §8.5), the harness checks the user's saves
     ping_send) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --seconds 400) ;;
     ping_receive) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --ping-at 10 1 65 15
         --ping-at 15 1 -55 -35 --ping-at 40 4 1589 -920 --seconds 400) ;;
-    follow_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 20 35 4
-        --fasttravel-at 30 1 2 97 3 --fasttravel-at 50 1 2 97 3 --seconds 900) ;;
-    follow_world) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --fasttravel-at 20 4 27 1589 -920
+    follow_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 45 70 4
+        --fasttravel-at 30 1 4 2 97 3 --fasttravel-at 50 1 1 2 97 3 --seconds 900) ;;
+    follow_world) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --fasttravel-at 20 4 1 27 1589 -920
         --seconds 900) ;;
     voice_hear) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-to 20 20 --orbit-to 60 40 --orbit-speed 0.8 --voice 440 --seconds 400) ;;
     world_open) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 LOCAL_ONLY=1 WORLD_PEER=(--join-open --orbit 3 --orbit-speed 0.8 --seconds 400) ;;
@@ -1091,7 +1092,8 @@ check_party() {
     local lines events want
     lines=$(grep -oE 'W3C party .*' "$SLOG" | tr -d '\r' | sed 's/[[:space:]]*$//' | tr '\n' ';')
     events=$(awk '$1 == "EVENT" && $2 == 1 && ($3 == 10 || $3 == 11) { for (i = 4; i <= 6; i++) if ($i >= 2147483648) $i -= 4294967296;
-        a = $4; z = 0; if ($3 == 11) { z = int((a - a % 65536) / 65536); if (a % 65536 < 0) z -= 1; a = a - z * 65536 }
+        a = $4; z = 0; if ($3 == 11) { z = int((a - a % 65536) / 65536); if (a % 65536 < 0) z -= 1; a = a - z * 65536;
+        a = a % 256 ":" int(a / 256) }  # FASTTRAVEL: area:left
         printf "%s:%s:%s:%s:%s;", $3, a, $5, $6, z }' "$RESULTS/fakeclient.log")
     case $SCENARIO in
     ping_send)
@@ -1105,12 +1107,13 @@ check_party() {
         [[ $lines =~ ^"W3C party ping from "([0-9])", area 1 at 65 15;W3C party ping from "[0-9]", area 1 at -55 -35;W3C party ping from "[0-9]", area 4 at 1589 -920;"$ ]] ||
             { echo "the party lines are not the three pings: $lines"; return 1; } ;;
     follow_peer)
-        want=$(grep -oE 'W3C party fast travel sent to 1, area 1 at -?[0-9]+ -?[0-9]+ -?[0-9]+' "$SLOG" | tr -d '\r' | awk '{ print $11 ":" $12 ":" $13 }')
-        local ign='W3C party offer from [0-9] ignored: not in our world or not a travel world' none='W3C party follow: no offer'
-        local re="^W3C party fast travel sent to 1, area 1 at -?[0-9]+ -?[0-9]+ -?[0-9]+;($none;$ign|$ign;$none);W3C party offer from [0-9], area 1 at 97 3 2;W3C party follow [0-9];\$"
+        want=$(grep -oE 'W3C party fast travel sent to 1, area 1 from 1 at -?[0-9]+ -?[0-9]+ -?[0-9]+' "$SLOG" | tr -d '\r' |
+            awk '{ print $13 ":" $14 ":" $15 }')
+        local ign='W3C party offer from [0-9] ignored: from another world or not a travel world' none='W3C party follow: no offer'
+        local re="^W3C party fast travel sent to 1, area 1 from 1 at -?[0-9]+ -?[0-9]+ -?[0-9]+;($none;$ign|$ign;$none);W3C party offer from [0-9], area 1 at 97 3 2;W3C party follow [0-9];\$"
         [[ $lines =~ $re ]] ||
             { echo "the party lines are not sent, no offer, ignored, offer, follow: $lines"; return 1; }
-        [[ $events == "11:1:${want%:*}:${want##*:};" ]] || { echo "the orbiter did not get exactly our fast travel ($want as x:y:z): $events"; return 1; } ;;
+        [[ $events == "11:1:1:${want%:*}:${want##*:};" ]] || { echo "the orbiter did not get exactly our fast travel ($want as x:y:z): $events"; return 1; } ;;
     follow_world)
         [[ $lines =~ ^"W3C party offer from "([0-9])", area 4 at 1589 -920 27;W3C party follow "[0-9]";"$ ]] ||
             { echo "the party lines are not offer, follow: $lines"; return 1; } ;;

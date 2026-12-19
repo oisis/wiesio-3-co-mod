@@ -478,14 +478,15 @@ game knows. Remedy: New session. The relay forwards sealed EVENTs it cannot open
 ## 4e. Fast travel together and map marks (protocol 32, M13)
 
 EVENT kind 10 PING carries a world code 1..255 and x, y in whole metres as int32 within 20000; kind 11 FASTTRAVEL the
-destination's world code | z << 16 (int16 within 5000, bits 8..15 zero) and x, y as PING (`shared/protocol.h`). Neither
+destination's world code | the world it leaves (1..255) << 8 | z << 16 (int16 within 5000) and x, y as PING (`shared/protocol.h`). Neither
 carries a name. The sender of a FASTTRAVEL is whoever fast travels from a signpost: a wrap of each
 `Perform*FastTravelTeleport` computes the landing spot with vanilla's own `GetFastTravelPointPosition` before vanilla
 moves the player (docs/re/witcherscript-api.md §8.5) and sends it to every member, not while sailing, and only to a
 world travel can reach. The sender's own fast travel and its autosave are vanilla's.
 
-The receiver keeps one offer per sender for 60 s when, as it arrives, the sender's STATE says it is in the receiver's
-world (a filter for what makes sense to follow, not a check: the STATE is the sender's word), and shows a notice.
+The receiver keeps one offer per sender for 60 s when the world it says it left is the receiver's (a filter for what
+makes sense to follow, not a check: it is the sender's word), and shows a notice. It does not use the sender's STATE: a
+receiver with a menu or the map open reads its events late, when that STATE may already be in the destination.
 Nothing moves until the player turns on Follow: it takes the newest live offer and runs M10's travel
 (`W3CFindTravelGo`) with its gates, safe spot, undo and world allow list. The position is untrusted, as a partner's
 STATE is for Travel to a player. No save is written for it. Offers and pings are stored with the stream key they came

@@ -75,8 +75,8 @@
  *       in, or could not be added), x and y 0, arg 2 the GIVE's quantity); PING, protocol 32 (docs/tickets M13), a mark the
  *       sender set on its world map: arg 0 the map's world (area code 1..255), arg 1 and arg 2 x and y in whole metres as
  *       int32, |v| <= W3C_MAP_MAX; FASTTRAVEL, protocol 32, the sender fast travels (an offer to follow): arg 0 the
- *       destination's world (1..255) | z << 16 (z in whole metres as int16, |z| <= W3C_MAP_Z; bits 8..15 zero), arg 1 and
- *       arg 2 x and y as PING. Then a 40 byte name field: REWARD, ITEM GIVE
+ *       destination's world (1..255) | the world it leaves (1..255) << 8 | z << 16 (z in whole metres as int16,
+ *       |z| <= W3C_MAP_Z), arg 1 and arg 2 x and y as PING. Then a 40 byte name field: REWARD, ITEM GIVE
  *       and ITEM PART only (REWARD 1..W3C_EVENT_NAME characters of [A-Za-z0-9_]; ITEM also spaces, not the first), then
  *       zero bytes; all zero for every other kind and op. A reliable, ordered
  *       channel per pair of instances (shared/reliable.h). The relay forwards it to every member; only `to` uses it, and only
@@ -428,7 +428,7 @@ static inline int w3c_event_valid(const struct w3c_event *e)
         return e->arg[0] <= 0xff && w3c_map_valid(e->arg[0], e->arg[1], e->arg[2]);
     if (e->kind == W3C_EVENT_FASTTRAVEL) {
         int32_t z = (int16_t)(e->arg[0] >> 16);
-        return (e->arg[0] & 0xff00) == 0 && z >= -W3C_MAP_Z && z <= W3C_MAP_Z && w3c_map_valid(e->arg[0], e->arg[1], e->arg[2]);
+        return (e->arg[0] & 0xff00) != 0 && z >= -W3C_MAP_Z && z <= W3C_MAP_Z && w3c_map_valid(e->arg[0], e->arg[1], e->arg[2]);
     }
     return 0;
 }
