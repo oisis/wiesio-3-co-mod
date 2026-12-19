@@ -70,7 +70,9 @@ static int list_saves(const wchar_t *dir, backup_entry *top, size_t *count)
     HANDLE h = FindFirstFileW(pattern, &fd);
     if (h == INVALID_HANDLE_VALUE) {
         DWORD err = GetLastError();
-        return err == ERROR_FILE_NOT_FOUND || err == ERROR_PATH_NOT_FOUND ? 0 : fail("list", err);
+        /* an existing folder without saves: nothing to protect; no gamesaves folder may be a Documents the game does
+         * not use (redirected, unavailable), so no grant on it */
+        return err == ERROR_FILE_NOT_FOUND ? 0 : fail("list", err);
     }
     do {
         if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) && backup_is_sav(fd.cFileName)) {
