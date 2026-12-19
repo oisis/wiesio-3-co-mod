@@ -48,6 +48,14 @@ import function W3C_VoiceCleared() : int;
 import function W3C_Listener(heading : float);
 // 1 while the network thread runs (a relay is configured), else 0.
 import function W3C_NetReady() : int;
+// Session password typed in the game (spike M15, scripts/w3c_menu.ws): W3C_PwBegin() 1 when the plugin reads the keyboard
+// (until Enter or Esc); W3C_PwState() 0 idle, 1 typing, 2 hashing, 3 joined, 4 cancelled, 5 empty, 6 failed; W3C_PwLen() the
+// characters typed and W3C_PwChar(i) code point i of them (the screen shows the password as typed); W3C_PwTest(which) types test keys (scenario pw_input only).
+import function W3C_PwBegin() : int;
+import function W3C_PwState() : int;
+import function W3C_PwLen() : int;
+import function W3C_PwChar(i : int) : int;
+import function W3C_PwTest(which : int);
 
 // Test mode (docs/test-automation.md): run the scenario named in witcher3-coop.test, report, quit the game.
 function W3CRunTestScenario(scenario : name) : void

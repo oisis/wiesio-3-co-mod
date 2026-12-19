@@ -1,5 +1,5 @@
 // The co-op options (T60, on the Gameplay page): config/w3coop.xml, installed into bin/config/r4game/user_config_matrix/pc/. The player
-// sets Online to Off or On, picks the 16 hex digits of a session code, or picks New session for a fresh code. The page
+// sets Online to Off or On, picks the 16 hex digits of a session code, picks New session for a fresh code, or Type password to type the session password. The page
 // keeps its values in the user settings, so the next start joins the same way. Facts: docs/re/witcherscript-api.md §9.
 // The code admits anyone to the session: it is shown on the page and in one notification, never logged.
 
@@ -260,7 +260,7 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 		host = own == 1 || (own > 1 && W3CWorldAuthority() == 0 && now - w3cMenuJoinedAt >= 10.0);
 		other = own > 1 && W3CWorldAuthority() != 0;
 	}
-	if (w.GetVarValue('W3Coop', 'Online') == "2" || StringToInt(w.GetVarValue('W3Coop', 'Worlds'), 0) >= 2)
+	if (StringToInt(w.GetVarValue('W3Coop', 'Online'), 0) >= 2 || StringToInt(w.GetVarValue('W3Coop', 'Worlds'), 0) >= 2)
 		return;
 	if (other && w.GetVarValue('W3Coop', 'OpenWorld') == "true")
 	{
@@ -427,7 +427,7 @@ function W3CMenuBrowseTick() : void
 }
 
 // Every second while playing, not while a menu is open or the game paused: changes apply once it closes. Online's New session
-// draws a code, puts it on the page and goes online; On joins the page's code (again when a digit changes), Off leaves.
+// draws a code, puts it on the page and goes online; Type password reads the keyboard (W3CPwTimer); On joins the page's code (again when a digit changes), Off leaves.
 // The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
 // the page gets its code and Online on. Not saved here; a later save of the settings keeps them, as after any join.
 @addMethod(CR4Player)
@@ -442,7 +442,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		|| theGame.GetGuiManager().IsAnyMenu())  // the HUD, out of menus (they no longer pause in a session, T320)
 		return;
 	w = theGame.GetInGameConfigWrapper();
-	online = w.GetVarValue('W3Coop', 'Online');  // the list: 0 Off, 1 On, 2 New session
+	online = w.GetVarValue('W3Coop', 'Online');  // the list: 0 Off, 1 On, 2 New session, 3 Type password
 	if (online == "true" || online == "false")  // saved by the toggle before T310: the list's On or Off
 	{
 		if (online == "true")
@@ -493,6 +493,22 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 				+ StrUpper(StrMid(w3cMenuSeenCode, 12, 4)));
 		}
 		theGame.SaveUserSettings();
+		return;
+	}
+	if (online == "3")  // like New session: the plugin reads the keyboard, W3CPwTimer shows the text and joins
+	{
+		if (w3cMenuOnline == "true")
+			w.SetVarValue('W3Coop', 'Online', "1");
+		else
+			w.SetVarValue('W3Coop', 'Online', "0");
+		theGame.SaveUserSettings();
+		if (W3C_PwBegin() == 0)
+			W3CMenuNetOff();
+		else
+		{
+			w3cPwShown = "";
+			AddTimer('W3CPwTimer', 0.1, true);
+		}
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot: what it does depends on the duel state (w3c_duel.ws)
@@ -602,4 +618,61 @@ function W3CMenuNoPause() : void
 	Unpause("ItemSelectionPopup");
 	Unpause("MeditationLock");
 	Unpause("CR4CommonIngameMenu");
+}
+
+@addField(CR4Player)
+var w3cPwShown : string;
+
+// The typed session password as the plugin holds it (StrChar of each code point): shown on the screen as typed.
+function W3CPwText() : string
+{
+	var i, n : int;
+	var text : string;
+
+	n = W3C_PwLen();
+	for (i = 0; i < n; i += 1)
+		text += StrChar(W3C_PwChar(i));
+	return text;
+}
+
+// While the session password is typed: the text as typed, then the outcome. Never logged.
+@addMethod(CR4Player)
+timer function W3CPwTimer(dt : float, id : int) : void
+{
+	var state : int;
+	var text : string;
+	var w : CInGameConfigWrapper;
+
+	state = W3C_PwState();
+	if (state == 1)
+	{
+		text = "Co-op session password: " + W3CPwText() + "_  (Enter: join, Esc: cancel)";
+		if (text != w3cPwShown)
+		{
+			w3cPwShown = text;
+			theGame.GetGuiManager().ShowNotification(text, 60000.0);
+		}
+		return;
+	}
+	if (state == 2)
+	{
+		if (w3cPwShown != "")
+			theGame.GetGuiManager().ShowNotification("Co-op: checking the password...");
+		w3cPwShown = "";
+		return;
+	}
+	w3cPwShown = "";
+	RemoveTimer('W3CPwTimer');
+	w = theGame.GetInGameConfigWrapper();
+	if (state == 3 && W3CMenuJoined(w))
+	{
+		theGame.SaveUserSettings();
+		theGame.GetGuiManager().ShowNotification("Co-op: joining the password's session " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)));
+	}
+	else if (state == 4)
+		theGame.GetGuiManager().ShowNotification("Co-op: password cancelled");
+	else if (state == 5)
+		theGame.GetGuiManager().ShowNotification("Co-op: the password is empty");
+	else
+		theGame.GetGuiManager().ShowNotification("Co-op: the password could not be used, see witcher3-coop.log");
 }

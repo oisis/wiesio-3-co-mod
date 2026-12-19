@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
+	return scenario == 'connect' || scenario == 'pw_input' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
@@ -1295,6 +1295,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 			LogChannel('W3C', "W3C-TEST FAIL connect: no 'nobody else in this session' hint after "
 				+ FloatToStringPrec(w3cTestTime, 0) + " s alone");
 		else
+			return;
+	}
+	else if (scenario == 'pw_input')
+	{
+		if (!W3CTestPwInput())
 			return;
 	}
 	else if (scenario == 'send_state')
@@ -7128,5 +7133,93 @@ function W3CTestHorseRider() : bool
 	else
 		return false;
 	w3cRiderShots += 1;
+	return false;
+}
+
+@addField(CR4Player)
+var w3cPwPhase : int;
+
+@addField(CR4Player)
+var w3cPwAt : float;
+
+// pw_input (spike M15): the plugin reads the typed session password from the game window. Phase 0 starts typing and
+// sends game keys (map, inventory, journal), a Backspace and Esc: cancelled within 15 s, the game still unpaused (no
+// menu took the keys). Phase 1 types the test password (Polish letters as Unicode) and Enter: joined within 30 s with
+// the code the launcher derives from it. True when the scenario ended (PASS or FAIL logged).
+@addMethod(CR4Player)
+function W3CTestPwInput() : bool
+{
+	var state : int;
+
+	if (W3C_NetReady() == 0)
+	{
+		if (w3cTestTime > 20.0)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: no relay");
+			return true;
+		}
+		return false;
+	}
+	state = W3C_PwState();
+	if (w3cPwPhase == 0)
+	{
+		if (W3C_PwBegin() != 1)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: W3C_PwBegin refused");
+			return true;
+		}
+		W3C_PwTest(0);
+		w3cPwPhase = 1;
+		w3cPwAt = w3cTestTime;
+		return false;
+	}
+	if (theGame.IsPaused() || theGame.GetGuiManager().IsAnyMenu())
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: a menu opened while typing (phase " + IntToString(w3cPwPhase) + ")");
+		return true;
+	}
+	if (w3cPwPhase == 1)
+	{
+		if (state == 4)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO pw cancelled, game keys did not reach the game");
+			if (W3C_PwBegin() != 1)
+			{
+				LogChannel('W3C', "W3C-TEST FAIL pw_input: second W3C_PwBegin refused");
+				return true;
+			}
+			W3C_PwTest(1);
+			AddTimer('W3CPwTimer', 0.1, true);  // the menu's display of the typed text
+			w3cPwPhase = 2;
+			w3cPwAt = w3cTestTime;
+		}
+		else if (w3cTestTime - w3cPwAt > 15.0)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: not cancelled, state " + IntToString(state) + " typed " + IntToString(W3C_PwLen()));
+			return true;
+		}
+		return false;
+	}
+	if (w3cPwPhase == 2 && state == 1 && W3C_PwLen() == 20)
+	{
+		w3cPwPhase = 3;  // all typed, Enter comes 8 s later: the screen shows the text now
+		if (W3CPwText() == "Zażółć gęślą jaźń 42")
+			LogChannel('W3C', "W3C-TEST-INFO pw shown, matches the literal");
+		else
+			LogChannel('W3C', "W3C-TEST-INFO pw shown, differs from the literal");
+	}
+	if (state == 3)
+	{
+		if (W3CMenuPluginCode() == "64bc4af6fb327702")
+			LogChannel('W3C', "W3C-TEST PASS pw_input");
+		else
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: the plugin's code is not the test password's");
+		return true;
+	}
+	if (w3cTestTime - w3cPwAt > 30.0 || (state != 1 && state != 2))
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: state " + IntToString(state) + " typed " + IntToString(W3C_PwLen()));
+		return true;
+	}
 	return false;
 }

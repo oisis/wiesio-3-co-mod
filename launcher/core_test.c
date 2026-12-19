@@ -284,8 +284,8 @@ static void test_password(void)
     assert(code == 0x90332a94e2ce2696ULL);
     assert(core_password_code("  correct-horse-battery-staple-x\r\n", &other) == CORE_OK && other == code);
     assert(core_password_code("Correct-horse-battery-staple-x", &other) == CORE_OK && other != code);
-    assert(code_from_hash((const unsigned char[8]){0}) == 1);
-    assert(code_from_hash((const unsigned char[8]){0x96, 0x26, 0xce, 0xe2, 0x94, 0x2a, 0x33, 0x90}) == code);
+    assert(w3c_code_from_hash((const uint8_t[8]){0}) == 1);
+    assert(w3c_code_from_hash((const uint8_t[8]){0x96, 0x26, 0xce, 0xe2, 0x94, 0x2a, 0x33, 0x90}) == code);
     /* any length from 1 byte: short ones are the player's choice; empty or only whitespace is none */
     assert(core_password_code("a", &other) == CORE_OK && other != code);
     assert(core_password_code("abcde", &other) == CORE_OK);
