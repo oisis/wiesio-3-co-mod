@@ -486,7 +486,7 @@ world travel can reach. The sender's own fast travel and its autosave are vanill
 
 The receiver keeps one offer per sender for 60 s when, as it arrives, the sender's STATE says it is in the receiver's
 world (a filter for what makes sense to follow, not a check: the STATE is the sender's word), and shows a notice.
-Nothing moves until the player turns on Follow: it takes the newest live offer once and runs M10's travel
+Nothing moves until the player turns on Follow: it takes the newest live offer and runs M10's travel
 (`W3CFindTravelGo`) with its gates, safe spot, undo and world allow list. The position is untrusted, as a partner's
 STATE is for Travel to a player. No save is written for it. Offers and pings are stored with the stream key they came
 on; one from an earlier membership in the same slot is dropped, never shown as the new member's. Positions outside the

@@ -35,7 +35,7 @@ function W3CPartyFastTravelSend(code : int, pos : Vector) : void
 {
 	var id, n : int;
 
-	pos = Vector((float)RoundF(pos.X), (float)RoundF(pos.Y), (float)RoundF(pos.Z), 1.0);  // as sent: the receiver checks it so
+	pos = Vector((float)RoundF(pos.X), (float)RoundF(pos.Y), (float)RoundF(pos.Z), 1.0);  // whole metres as sent (RoundF truncates): the receiver checks it so
 	if (W3CFindWorldPath(code) == "" || !W3CFindPosOk(pos))
 		return;
 	for (id = 1; id <= 5; id += 1)  // W3C_MAX_PLAYERS
@@ -192,7 +192,7 @@ function W3CPartyDirection(d : Vector) : string
 @addMethod(CR4Game)
 function W3CPartyFollow() : void
 {
-	var id, best : int;
+	var id, best, was : int;
 	var now : float;
 
 	W3CPartyArrays();
@@ -209,10 +209,11 @@ function W3CPartyFollow() : void
 		GetGuiManager().ShowNotification("Co-op: nobody to follow (an offer lasts " + IntToString(RoundF(W3CPartyOfferTime())) + " s)");
 		return;
 	}
-	if (w3cFindTravel == 0)
-		w3cPartyOfferAt[best] = 0;  // one-shot: a refused travel is not tried again; "already travelling" keeps it
 	LogChannel('W3C', "W3C party follow " + IntToString(best));
+	was = w3cFindTravel;
 	W3CFindTravelGo(best, w3cPartyOfferCode[best], w3cPartyOfferPos[best]);
+	if (was == 0 && w3cFindTravel != 0)
+		w3cPartyOfferAt[best] = 0;  // used once it starts; a refusal (a horse, combat) keeps it for another Follow
 }
 
 // ---- map pings ----
@@ -268,7 +269,7 @@ function W3CPartyPingSend(area : name, x : float, y : float) : void
 		if (id != W3C_PlayerId() && W3C_PeerSeq(id) != 0 && W3C_SendEvent(id, 10, code, RoundF(x), RoundF(y)) != 0)
 			n += 1;
 	}
-	if (n > 0)  // no sender cooldown: the receiver limits notices, the relay the rate, and the newest mark always goes
+	if (n > 0)  // no sender cooldown: the receiver limits notices and the relay the rate (a full event window drops one)
 		LogChannel('W3C', "W3C party ping sent to " + IntToString(n) + ", area " + IntToString(code) + " at "
 			+ IntToString(RoundF(x)) + " " + IntToString(RoundF(y)));
 }

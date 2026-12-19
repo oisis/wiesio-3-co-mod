@@ -6123,8 +6123,8 @@ function W3CTestPartyMapDone(phase : int) : void
 	var pins : int;
 
 	pins = GetCommonMapManager().GetUserMapPinCount();
-	if (W3C_TestScenario() == 'ping_send' && pins == w3cPartyTestUserPins + 1)
-		w3cPartyTestUserPins = pins;  // our own pin, vanilla's
+	if (W3C_TestScenario() == 'ping_send')
+		w3cPartyTestUserPins += 1;  // our own pin, vanilla's: exactly one more
 	if (pins != w3cPartyTestUserPins)
 	{
 		thePlayer.W3CTestGhostFail("the user pins went from " + IntToString(w3cPartyTestUserPins) + " to " + IntToString(pins));

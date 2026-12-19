@@ -509,9 +509,9 @@ player about 53 kbps download. Every player and the relay need the same version 
 - When a player fast travels from a signpost, everyone else in the same world sees "Co-op: player N fast travelled ..."
   with the distance and direction, or the region. Turn on **Follow** on the Co-op page within 60 s (it turns itself
   off again) and leave the menu: you travel to the same signpost the way **Travel** does, with the same refusals and no
-  save. Follow takes the newest offer; an offer you do not follow simply runs out. Their own fast travel still saves
+  save. Follow takes the newest offer and uses it up once the travel starts (refused, say on a horse, you can try again); an offer you do not follow simply runs out. Their own fast travel still saves
   their game as usual.
-- A mark you put on the world map (or take off again) is sent to the others while **Share map marks** is on (the
+- A mark you put on the world map is sent to the others while **Share map marks** is on (the
   default). They see it on their world map as a notice board pin, "Marked by player N", for 2 minutes, and a notice
   with how far and which way it is. A new mark from the same player replaces the old one; it disappears when that
   player leaves. It is drawn only on the map of the world it was set in, the mod never adds it to their own map pins,
