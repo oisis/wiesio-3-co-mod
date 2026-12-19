@@ -1903,17 +1903,14 @@ int core_password_code(const char *password, unsigned long long *code)
     while (*password == ' ' || *password == '\t' || *password == '\r' || *password == '\n') {
         password++;
     }
-    size_t len = strlen(password), chars = 0;
+    size_t len = strlen(password);
     while (len > 0 && strchr(" \t\r\n", password[len - 1]) != NULL) {
         len--;
     }
     if (len > CORE_PW_MAX_BYTES) {
         return CORE_PW_LONG;
     }
-    for (size_t i = 0; i < len; i++) {
-        chars += ((unsigned char)password[i] & 0xC0) != 0x80; /* not a UTF-8 continuation byte */
-    }
-    if (chars < CORE_PW_MIN_CHARS) {
+    if (len == 0) { /* the length is the player's choice (owner, 2026-12-19); empty is no password */
         return CORE_PW_SHORT;
     }
     uint8_t *work = malloc((size_t)PW_BLOCKS * 1024);

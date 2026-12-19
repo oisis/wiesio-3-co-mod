@@ -75,7 +75,8 @@ password; it only separates this use from other Argon2 uses. The plugin, the pro
 launcher writes `session=` into witcher3-coop.ini and never stores or logs the password. Strength now rests on the
 password: the routing id still confirms a guess offline, but each guess costs one Argon2id run with 64 MiB (0.11 s on
 one Zen 5 core; on a GPU memory bandwidth limits it to roughly hundreds to a few thousand guesses a second, an
-estimate, not measured). The launcher refuses passwords under 12 code points and over 128 bytes. **Random password**
+estimate, not measured). The length is the player's choice (owner, 2026-12-19: any password of 1 to 128 bytes, a game
+session is no bank account): a short one falls to an offline search against the routing id in seconds to hours. **Random password**
 draws 6 of 256 words with the system CSPRNG (BCryptGenRandom, getrandom): 48 bits. The salt is fixed and the space of
 random passwords is known, so an attacker who sees many routing ids (the relay operator) attacks them all at once:
 with N sessions the first hit needs about 2^48 / N guesses (N = 1000: on the order of 10^11, years on one GPU at

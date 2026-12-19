@@ -286,11 +286,11 @@ static void test_password(void)
     assert(core_password_code("Correct-horse-battery-staple-x", &other) == CORE_OK && other != code);
     assert(code_from_hash((const unsigned char[8]){0}) == 1);
     assert(code_from_hash((const unsigned char[8]){0x96, 0x26, 0xce, 0xe2, 0x94, 0x2a, 0x33, 0x90}) == code);
-    /* 12 code points, not bytes: 11 x "ż" is 22 bytes */
-    assert(core_password_code("12345678901", &other) == CORE_PW_SHORT);
-    assert(core_password_code("123456789012", &other) == CORE_OK);
-    assert(core_password_code("żżżżżżżżżżż", &other) == CORE_PW_SHORT);
-    assert(core_password_code("żżżżżżżżżżżż", &other) == CORE_OK);
+    /* any length from 1 byte: short ones are the player's choice; empty or only whitespace is none */
+    assert(core_password_code("a", &other) == CORE_OK && other != code);
+    assert(core_password_code("abcde", &other) == CORE_OK);
+    assert(core_password_code("ż", &other) == CORE_OK);
+    assert(core_password_code("", &other) == CORE_PW_SHORT);
     assert(core_password_code(" \t\r\n   ", &other) == CORE_PW_SHORT);
     char long_pw[200];
     memset(long_pw, 'a', 128);
