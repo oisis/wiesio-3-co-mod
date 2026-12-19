@@ -3,9 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.24.0
 
-- Every player and the relay need the new version. Protocol 32 (PING and FASTTRAVEL events).
+- Every player and the relay need 0.24.0: the relay refuses 0.23.0. The public relay `w3pvp.oisis.pl` runs 0.24.0.
+  Protocol 32 (PING and FASTTRAVEL events).
 - Fast travel together: when a player fast travels from a signpost, the others in the same world get a notice with
   where they went, and can turn on **Follow** on the Co-op options page within 60 s to travel to the same signpost
   (the same travel as Travel to a player, with no save).
