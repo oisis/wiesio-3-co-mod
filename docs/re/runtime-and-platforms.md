@@ -360,6 +360,16 @@ scenario, a probe thread in the plugin, local branch `spike/voice`, never merged
 | S1e: `GetAsyncKeyState` sees keys injected through XTest | **No** on this setup (V-local), cause **U** | XTest (XWayland `:0`) pressed mouse button 8, then Pause, then Insert, 1 s each, while `GetForegroundWindow` was the game's: `GetAsyncKeyState` for `VK_XBUTTON1`, `VK_XBUTTON2`, `VK_PAUSE`, `VK_INSERT` never had bit 15 set in 30 s (two runs). Whether real keys reach it under Proton: **U** (the owner drives the game over RDP; check by hand). Automated tests therefore need a test-only transmit switch, not key injection. |
 | S1f: CPU of one encode and 4 decodes per 40 ms frame | **V-local** | In the running game (Proton, this CPU), 10 s of a speech-like signal, 24 kbps VBR, wideband cap, `OPUS_APPLICATION_VOIP`: complexity 5, encode 196-203 us and 4 decodes 102-107 us per frame on average, worst frame 0.56-1.0 ms, about 0.8 % of one core; complexity 9, 169 + 81 us. Packets 109 B average, 135 B max (140 B at complexity 9), below the 160 B cap. Encoder state from `opus_encoder_get_size(1)` and decoder state fit 64 KiB and 32 KiB static buffers. |
 
+## 8. Text input for the session password (M15 spike S1, 2026-12-19)
+
+| Fact | Status |
+|---|---|
+| The Steam build's `bin/x64_dx12/steam_api64.dll` exports `SteamAPI_SteamUtils_v011` (interface `SteamUtils011`), `SteamAPI_ISteamUtils_ShowGamepadTextInput`, `..._GetEnteredGamepadTextLength`, `..._GetEnteredGamepadTextInput`, `..._DismissGamepadTextInput`, `..._ShowFloatingGamepadTextInput`, `..._DismissFloatingGamepadTextInput`, `..._IsSteamInBigPictureMode`, `SteamAPI_RegisterCallback`, `SteamAPI_RunCallbacks`, `SteamAPI_ManualDispatch_Init` (1064 exports read from the PE export table) | VERIFIED (static) |
+| It has no `IsSteamRunningOnSteamDeck` export: the plugin cannot ask whether it runs on a Deck through this DLL | VERIFIED (static) |
+| `ShowGamepadTextInput` / `ShowFloatingGamepadTextInput` return false on desktop Steam outside Big Picture; the game calls `SteamAPI_RunCallbacks`, so a callback registered with `SteamAPI_RegisterCallback` (GamepadTextInputDismissed_t, id 714) is delivered | UNKNOWN: in-game run held (the account was playing on the Deck) |
+| A second launch on the same Steam account while it plays on another device: Steam holds `-applaunch` at `LaunchApp waiting for user response to KickingOtherSession` (`<Steam>/logs/console_log.txt`); answering it stops the game on the other device. `tools/test/ingame.sh` stops with exit 2 when it sees that line | VERIFIED (2026-12-19, oisis-pc while the owner played on the Deck) |
+| `StrChar(i : int) : string` (`core/string.ws:63`) builds a one-character string from a code; whether codes above 255 (Polish letters) come out right | VERIFIED exists / UNKNOWN above 255 |
+
 ## Recommended launch strategy per platform
 
 | Platform | Primary | Fallback |
