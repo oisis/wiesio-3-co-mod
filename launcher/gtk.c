@@ -8,15 +8,17 @@
 #include <unistd.h>
 
 #include "core.h"
+#include "monocypher.h"
 #include "sys.h"
 #include "ui.h"
 
-enum { B_GET_WNB, B_GET_VC, B_INSTALL, B_UNINSTALL, B_PLAY, B_REPORT, B_HELP, B_RELEASES, B_CLOSE, B_COUNT };
+enum { B_GET_WNB, B_GET_VC, B_INSTALL, B_UNINSTALL, B_PLAY, B_REPORT, B_HELP, B_RELEASES, B_CLOSE, B_PW_SET, B_PW_RANDOM, B_PW_FORGET,
+       B_COUNT };
 
 static const char *const *T = UI_TEXT[L_EN];
 static long g_relay = -1; /* core_relay_version, -1 while it runs */
 static int g_lang, g_busy, g_game_ok, g_cancel, g_quit; /* g_cancel: stop the download, g_quit: then close */
-static GtkWidget *g_window, *g_folder, *g_browse, *g_lang_box, *g_folder_label, *g_lang_label, *g_logbox;
+static GtkWidget *g_window, *g_folder, *g_browse, *g_lang_box, *g_folder_label, *g_lang_label, *g_logbox, *g_pw, *g_pw_label;
 static GtkWidget *g_status[S_COUNT], *g_button[B_COUNT];
 static struct core_status g_st;
 
@@ -113,13 +115,17 @@ static void refresh(void)
         gtk_widget_set_sensitive(g_button[B_UNINSTALL], g_game_ok && g_st.installed[0] != '\0');
         gtk_widget_set_sensitive(g_button[B_PLAY], is_steam); /* Heroic and Lutris start their own copies */
         gtk_widget_set_sensitive(g_button[B_REPORT], g_game_ok);
+        gtk_widget_set_sensitive(g_button[B_PW_SET], g_game_ok);
+        gtk_widget_set_sensitive(g_button[B_PW_RANDOM], g_game_ok);
+        gtk_widget_set_sensitive(g_button[B_PW_FORGET], g_game_ok && g_st.session);
     }
+    gtk_label_set_text(GTK_LABEL(g_pw_label), T[g_st.session ? T_PW_LABEL_ON : T_PW_LABEL_OFF]);
 }
 
 static void set_texts(void)
 {
     static const int text[B_COUNT] = {T_GET_WNB, T_GET_VC, T_INSTALL, T_UNINSTALL, T_PLAY, T_REPORT, T_HELP,
-                                      T_RELEASES, T_CLOSE};
+                                      T_RELEASES, T_CLOSE, T_PW_SET, T_PW_RANDOM, T_PW_FORGET};
     gtk_window_set_title(GTK_WINDOW(g_window), T[T_TITLE]);
     gtk_label_set_text(GTK_LABEL(g_folder_label), tr(T_GAME_FOLDER));
     gtk_label_set_text(GTK_LABEL(g_lang_label), T[T_LANGUAGE]);
@@ -144,7 +150,7 @@ static void show_result(int r)
 
 static void busy(int on)
 {
-    GtkWidget *const others[] = {g_folder, g_browse, g_lang_box};
+    GtkWidget *const others[] = {g_folder, g_browse, g_lang_box, g_pw};
     g_busy = on;
     g_cancel = 0;
     for (int i = 0; i < B_COUNT; i++) {
@@ -278,6 +284,47 @@ static void report(void)
     sys_show_file(path);
 }
 
+/* Set takes the box's text; Random password makes a new one and shows it in the box once it is set (a failed write
+ * shows no password nobody has). The copy is wiped after use. */
+static void set_password(int random_pw)
+{
+    char pw[512] = "";
+    unsigned long long code;
+    int r = CORE_OK;
+    if (random_pw) {
+        r = core_password_random(pw, sizeof pw);
+    } else if (snprintf(pw, sizeof pw, "%s", gtk_entry_get_text(GTK_ENTRY(g_pw))) >= (int)sizeof pw) {
+        r = CORE_PW_LONG; /* does not fit the buffer */
+    }
+    if (r == CORE_OK) {
+        r = core_password_code(pw, &code);
+    }
+    if (r == CORE_OK) {
+        r = core_session_set(game_dir(), code, 0);
+    }
+    if (r == CORE_OK && random_pw) {
+        gtk_entry_set_text(GTK_ENTRY(g_pw), pw);
+    }
+    crypto_wipe(pw, sizeof pw);
+    if (r == CORE_OK) {
+        log_line(T[T_PW_DONE]);
+        if (random_pw) {
+            log_line(T[T_PW_NEW]);
+        }
+    }
+    show_result(r);
+}
+
+static void forget_password(void)
+{
+    int r = core_session_forget(game_dir(), 0);
+    if (r == CORE_OK) {
+        gtk_entry_set_text(GTK_ENTRY(g_pw), ""); /* the password is no longer in use: nothing left on screen */
+        log_line(T[T_PW_FORGOTTEN]);
+    }
+    show_result(r);
+}
+
 static void clicked(GtkWidget *w, gpointer id)
 {
     (void)w;
@@ -301,6 +348,9 @@ static void clicked(GtkWidget *w, gpointer id)
     case B_UNINSTALL: uninstall(); break;
     case B_PLAY: play(); break;
     case B_REPORT: report(); break;
+    case B_PW_SET: set_password(0); break;
+    case B_PW_RANDOM: set_password(1); break;
+    case B_PW_FORGET: forget_password(); break;
     }
     busy(0);
     if (g_quit) { /* closed while busy */
@@ -354,11 +404,11 @@ static GtkWidget *button(int id)
     return g_button[id];
 }
 
-/* folder row, five status lines, action buttons, the log, the bottom row: win.c's layout */
+/* folder row, six status lines, action buttons, the password row, the log, the bottom row: win.c's layout */
 static void create_window(void)
 {
     g_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
-    gtk_window_set_default_size(GTK_WINDOW(g_window), 760, 560);
+    gtk_window_set_default_size(GTK_WINDOW(g_window), 760, 620);
     g_signal_connect(g_window, "destroy", G_CALLBACK(gtk_main_quit), NULL);
     g_signal_connect(g_window, "delete-event", G_CALLBACK(on_delete), NULL);
     g_signal_connect(g_window, "focus-in-event", G_CALLBACK(on_focus), NULL);
@@ -402,6 +452,17 @@ static void create_window(void)
         gtk_box_pack_start(GTK_BOX(row), button(id), TRUE, TRUE, 0);
     }
     gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 4);
+
+    g_pw_label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(g_pw_label), 0);
+    gtk_box_pack_start(GTK_BOX(box), g_pw_label, FALSE, FALSE, 0);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    g_pw = gtk_entry_new();
+    gtk_box_pack_start(GTK_BOX(row), g_pw, TRUE, TRUE, 0);
+    for (int id = B_PW_SET; id <= B_PW_FORGET; id++) {
+        gtk_box_pack_start(GTK_BOX(row), button(id), FALSE, FALSE, 0);
+    }
+    gtk_box_pack_start(GTK_BOX(box), row, FALSE, FALSE, 0);
 
     g_logbox = gtk_text_view_new();
     gtk_text_view_set_editable(GTK_TEXT_VIEW(g_logbox), FALSE);

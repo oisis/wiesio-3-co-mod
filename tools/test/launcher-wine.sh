@@ -113,4 +113,13 @@ STEAM_ROOT=$sl out/launcher-cli --app "$repo" --pins "$repo/pins.txt" install >"
     fail "Linux install into a Wine prefix failed: $(cat "$tmp/log")"
 wine reg query 'HKCU\Software\Wine\DllOverrides' /v dinput8 2>/dev/null | grep -q 'native,builtin' ||
     fail "Wine does not read the dinput8 override the launcher wrote"
+# the session password through the Windows build: stdin in, session= out, then --forget
+pg=$tmp/pwgame
+mkgame "$pg"
+printf 'relay=example.org\n' >"$pg/bin/x64_dx12/witcher3-coop.ini"
+printf 'correct-horse-battery-staple-x\n' | cli --game "$(win "$pg")" password >"$tmp/log" || fail "password failed: $(cat "$tmp/log")"
+[[ $(tr -d '\r' <"$pg/bin/x64_dx12/witcher3-coop.ini" | tr '\n' ' ') == 'session=90332a94e2ce2696 relay=example.org ' ]] ||
+    fail "password: ini is $(cat "$pg/bin/x64_dx12/witcher3-coop.ini")"
+cli --game "$(win "$pg")" password --forget >/dev/null || fail "password --forget failed"
+[[ $(cat "$pg/bin/x64_dx12/witcher3-coop.ini") == relay=example.org ]] || fail "--forget: ini is $(cat "$pg/bin/x64_dx12/witcher3-coop.ini")"
 echo "launcher-wine ok"

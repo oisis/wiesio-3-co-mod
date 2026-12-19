@@ -417,8 +417,8 @@ function W3CMenuBrowseTick() : void
 
 // Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
 // draws a code, puts it on the page and goes online; Online true joins the page's code (again when a digit changes),
-// false leaves. While Online was never set the plugin keeps the ini's session, and the page gets that code once per
-// launch.
+// false leaves. The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
+// the page gets its code and Online on. Not saved here; a later save of the settings keeps them, as after any join.
 @addMethod(CR4Player)
 timer function W3CMenuTimer(dt : float, id : int) : void
 {
@@ -431,8 +431,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		return;
 	w = theGame.GetInGameConfigWrapper();
 	online = w.GetVarValue('W3Coop', 'Online');
-	if (online == "" && !theGame.W3CMenuSynced() && W3CMenuCode() != W3CMenuPluginCode() && W3CMenuFill())
-		theGame.SaveUserSettings();
+	if (!theGame.W3CMenuSynced() && W3CMenuJoined(w))  // at the first tick the plugin's code is the ini's
+		online = "true";
 	code = W3CMenuCode();
 	if (!w3cMenuOpenInit || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
 	{

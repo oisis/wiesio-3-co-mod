@@ -7,6 +7,9 @@
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
+#   SESSION_PASSWORD=1 ingame.sh <scenario>  the game's session comes from witcher3-coop.ini, written by
+#                                            out/launcher-cli password --random (M14), not from the control file; the
+#                                            page's saved values name another code with Online on (=off: Online off)
 #
 # Exit: 0 PASS, 1 FAIL, 2 timeout, mod not loaded or mod disabled, fixture missing, user saves changed, the game crashed, ovh refused or unreachable.
 # Logs go to test-results/<timestamp>-<scenario>/.
@@ -384,6 +387,12 @@ fi
 SETTINGS=$DOCS/mods.settings
 USER_SETTINGS=$DOCS/dx12user.settings
 USER_BACKUP=$USER_SETTINGS.w3c-test  # next to the original, not in test-results: it may hold the player's session code
+INI=$BIN/witcher3-coop.ini
+INI_BACKUP=$INI.w3c-test  # the same: the player's ini may hold a session=
+if [[ -n ${SESSION_PASSWORD:-} ]]; then
+    [[ -n $RELAY && -n $KEEP_USER ]] || { echo "ingame: SESSION_PASSWORD needs a scenario with a relay and KEEP_USER" >&2; exit 2; }
+    [[ ! -e $INI_BACKUP ]] || { echo "ingame: $INI_BACKUP exists (an earlier run did not restore it): put it back first" >&2; exit 2; }
+fi
 
 pgrep -f "$GAME_RE" >/dev/null && { echo "ingame: witcher3.exe is already running" >&2; exit 2; }
 if pgrep -f "$REPORTER_RE" >/dev/null; then
@@ -407,6 +416,7 @@ orbiter_pid=""
 second_pid=""
 third_pid=""
 user_saved=""  # set once the player's dx12user.settings is backed up
+ini_saved=""   # the same for witcher3-coop.ini (SESSION_PASSWORD)
 
 save_hashes() { (cd "$DOCS/gamesaves" 2>/dev/null && find . -type f \( -name '*.sav' -o -name '*.png' \) -print0 | sort -z | xargs -0 -r sha256sum) || true; }
 
@@ -516,6 +526,14 @@ cleanup() {
     elif [[ $user_saved == none ]]; then
         rm -f "$USER_SETTINGS"
     fi
+    if [[ $ini_saved == 1 ]]; then
+        if ! mv "$INI_BACKUP" "$INI"; then
+            echo "ingame: $INI not restored, the original is $INI_BACKUP"
+            rc=2
+        fi
+    elif [[ $ini_saved == none ]]; then
+        rm -f "$INI"
+    fi
     remove_new_backups
     if [[ -n $placed ]]; then
         rm -f "$FIXTURE_SAV" "$FIXTURE_PNG"
@@ -552,6 +570,11 @@ if [[ -n $KEEP_USER ]]; then
     fi
 fi
 
+if [[ -n ${SESSION_PASSWORD:-} ]]; then  # a player who used the page before: the ini's session must still win
+    printf '[W3Coop]\nOnline=%s\n' "$([[ $SESSION_PASSWORD == off ]] && echo false || echo true)" >>"$USER_SETTINGS"
+    for k in $(seq 0 15); do printf 'C%d=%d\n' "$k" $(((k * 7 + 3) % 16)) >>"$USER_SETTINGS"; done
+fi
+
 if [[ -n $PRESET_OPEN ]]; then  # a toggle saved by an earlier session: the page must reset it at the launch
     printf '[W3Coop]\nOpenWorld=true\n' >>"$USER_SETTINGS"
 fi
@@ -572,11 +595,24 @@ if [[ -n $RELAY ]]; then
         relay_start 40198 "${RELAY_ARGS[@]}"
     fi
     code=$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # 16 hex digits, as in the ini
+    line=session=$code
+    if [[ -n ${SESSION_PASSWORD:-} ]]; then  # the launcher writes the game's session into the ini; the control file has none
+        if [[ -e $INI ]]; then
+            cp -p "$INI" "$INI_BACKUP"
+            ini_saved=1  # only once the copy exists
+        else
+            ini_saved=none
+        fi
+        out/launcher-cli --game "$GAME_DIR" password --random >/dev/null || finish 2 "ingame: launcher-cli password --random failed"
+        code=$(sed -n 's/^\(\xEF\xBB\xBF\)\{0,1\}session=\([0-9a-f]\{16\}\)\r\{0,1\}$/\2/p' "$INI")  # after a BOM too
+        [[ $code =~ ^[0-9a-f]{16}$ ]] || finish 2 "ingame: launcher-cli password wrote no single session= line"
+        line=""
+    fi
     session=0x$code  # the fakeclients' form
     if [[ ${RELAY_TARGET:-local} == ovh ]]; then
-        printf 'session=%s\n' "$code" >>"$CONTROL"  # the plugin's default relay and port
+        [[ -z $line ]] || printf '%s\n' "$line" >>"$CONTROL"  # the plugin's default relay and port
     else
-        printf 'relay=localhost\nport=40198\nsession=%s\n' "$code" >>"$CONTROL"  # a host name: resolved by the plugin
+        printf 'relay=localhost\nport=40198\n%s\n' "$line" >>"$CONTROL"  # a host name: resolved by the plugin
     fi
     [[ -z $OTHER_SESSION ]] || session=0x$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')  # the game's own is the control file's
     if [[ -n $RECORDER ]]; then

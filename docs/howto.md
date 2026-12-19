@@ -254,7 +254,7 @@ port=40100
 |---|---|
 | `relay` | The relay's IPv4 address (such as `203.0.113.10`) or full host name with at least one dot (such as `relay.example.org`). `localhost` also works, for a relay on the same PC. No IPv6. Optional: without it the plugin uses the public relay `w3pvp.oisis.pl`. For your own relay, set it to that relay's address. |
 | `port` | Optional, 1 to 65535, default 40100. |
-| `session` | Optional, exactly 16 hex digits, not all 0. Joins that session at every game start. Most players leave it out and use the options page instead (see below). |
+| `session` | Optional, exactly 16 hex digits, not all 0. Joins that session at every game start. The launcher's session password writes and removes this line (see "Session password" below); most players leave it to the launcher or use the options page. |
 
 Lines starting with `#` are comments; unknown keys are ignored. A bad value switches networking off and says which key
 was wrong in the plugin log (`net off: bad relay`, `bad port` or `bad session`).
@@ -392,6 +392,9 @@ apart from the "joined as Player n" message.
    its UDP port. The default public relay needs nothing.
 2. Every player has installed the same build, uses the same relay (the default one, or `relay=` in `witcher3-coop.ini`) and starts the game with the launch
    script.
+With a session password (below) steps 3 to 5 are not needed: every player sets the same password in the launcher
+before **Play**, and the game joins that session at the start.
+
 3. Player 1, the host, loads a save, opens the options menu, picks the **Co-op** page and turns on **New session**.
    Close the menu: changes take effect within a second once you are back in the game. A message shows the new code in
    four groups of 4 hex digits, then "Co-op: joined as Player 1".
@@ -424,6 +427,40 @@ Status messages you may see:
 | Co-op: you lead the world now (monsters, time and weather) / Co-op: Player m leads the world now | after "Player n left the session" when that player's game led the world: its monsters went from each game at once (not after the 30 s) and each game's own ones come back soon after, the next player by number leads |
 | Co-op: nobody else in this session yet. Everyone needs the same code and relay | a minute in the session alone: if the others are online too, someone has another code or another `relay=` |
 
+### Session password (launcher)
+
+Typing 16 hex digits into the game is slow. The launcher can make the code from a password instead:
+
+1. One player presses **Random password** in the launcher. The password (six words, such as
+   `otter-lamp-quartz-ferry-basil-moss`) appears in the box and is set. Send it to the other players privately: a direct
+   message, not a public chat or a stream.
+2. Every other player types the same password in the box and presses **Set**. Capital letters and spaces inside the
+   password count; spaces at the start and end do not. A password of your own needs at least 12 characters.
+3. Everybody presses **Play**. The game joins the session at the start: the Co-op page shows its code once, and
+   **Online** and **New session** work as before, until the next start: while a password is set, every start joins
+   its session again. Press **Forget** to go back to codes from the game.
+
+The launcher writes only the code made from the password, as `session=` in `witcher3-coop.ini` (game folder,
+`bin/x64_dx12`), and never stores the password. **Forget** removes the line; then the code digits in the game are used
+again for new codes. The page may still hold the password's code with **Online** on from this or an earlier launch:
+turn **Online** off (or start a **New session**) in the game if you do not want to join it again. The status above
+the box says whether a password is set.
+
+On the command line (Linux: `out/launcher-cli`; Windows: `out\launcher-cli.exe`):
+
+```bash
+out/launcher-cli password            # type the password, then Enter
+out/launcher-cli password --random   # prints a new password once and sets it
+out/launcher-cli password --forget
+```
+
+The password is read from the keyboard, never from the command line, so it does not end up in the shell history.
+Making the code takes well under a second (Argon2id with 64 MiB of memory). Everybody with the password is in the
+session, so choose a new one when someone leaves the group. A short password made of common words can be guessed
+by anyone who sees the relay's traffic or a plugin log (see [docs/protocol-security.md](protocol-security.md), section
+2); a **Random password** is far harder to guess. On Windows, `launcher-cli.exe` reads the console in its own code page:
+type passwords with letters outside English (ą, ż, é) in the launcher window instead.
+
 ### The session code
 
 Use **New session** in the game, or make a code outside it:
@@ -439,8 +476,10 @@ $b = [byte[]]::new(8); [Security.Cryptography.RandomNumberGenerator]::Create().G
 A code you type by hand, such as `1111111111111111`, can be guessed. A code from New session or the commands above
 cannot.
 
-A code can also go into the ini as `session=`. The plugin joins it at every start, before the options page takes over,
-and the page shows it once per launch until you use **Online**. Once you use the page, remove the `session` line.
+A code can also go into the ini as `session=` (the launcher's session password writes it). The plugin joins it at every
+start, and at the first moment in the game the Co-op page takes its code and turns **Online** on, whatever the page
+had saved; for the rest of that launch the page works as usual. Like any code joined from the page, it may stay on the
+page for later starts. To use codes from the page again, remove the line (**Forget**).
 
 Your positions, looks and hits are encrypted with a key derived from the code. Neither the relay operator nor someone
 on the network path can read them or learn the code. They can still see who plays together, when, from which address

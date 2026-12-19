@@ -24,6 +24,8 @@ enum {
     CORE_NO_FILES,  /* our own files (out/) are missing next to the launcher: the zip was not unpacked whole */
     CORE_BAD_GAME,  /* no bin/x64_dx12/witcher3.exe in the folder */
     CORE_CANCELLED, /* the player cancelled the download: nothing changed */
+    CORE_PW_SHORT,  /* the session password has fewer than 12 characters */
+    CORE_PW_LONG,   /* the session password is longer than 128 bytes */
 };
 
 /* One line of progress or error text per call, UTF-8, no newline. */
@@ -61,6 +63,7 @@ struct core_status {
     int disabled;      /* the game disabled the mod in mods.settings */
     int override;      /* dinput8 override in the Proton prefix: 1 set, 0 not set, -2 a Steam copy on Linux whose
                           prefix the game's first start has not made yet, -1 not ours to set (Windows, Heroic) */
+    int session;       /* the game's witcher3-coop.ini has a valid session= line */
 };
 void core_status(const char *game, struct core_status *st);
 
@@ -81,5 +84,18 @@ int core_report(const char *game, char *out, size_t cap);
 
 /* Steam copy: steam -applaunch; any other: bin/x64_dx12/witcher3.exe. Returns 1 when it started. */
 int core_play(const char *game);
+
+/* The session password: the same text gives the same 64-bit session code (Argon2id, fixed salt), so players who share
+ * a password join the same session. Trimmed of whitespace, case-sensitive, 12 characters to 128 bytes. CORE_OK,
+ * CORE_PW_SHORT, CORE_PW_LONG or CORE_FAIL. Takes ~0.1 s and 64 MiB. */
+#define CORE_PW_MIN_CHARS 12
+#define CORE_PW_MAX_BYTES 128
+int core_password_code(const char *password, unsigned long long *code);
+/* Six random words joined by '-', always >= 12 characters. CORE_OK or CORE_FAIL. */
+int core_password_random(char *out, size_t cap);
+/* session=<code> as the first line of the game's witcher3-coop.ini (the plugin joins it at every game start), in place
+ * of older session lines; every other line stays. forget removes the session lines. dry: write nothing. */
+int core_session_set(const char *game, unsigned long long code, int dry);
+int core_session_forget(const char *game, int dry);
 
 #endif

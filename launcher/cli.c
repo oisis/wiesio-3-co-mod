@@ -1,6 +1,9 @@
 /* Command-line front end of the launcher core, for tests and for scripts:
  *   launcher-cli [--app DIR] [--pins FILE] [--docs DIR] [--game DIR] [--dry-run] COMMAND [ARG]
- * COMMAND: find | status | install | uninstall | report | wnb-search DIR | wnb-import ZIP | play
+ * COMMAND: find | status | install | uninstall | report | wnb-search DIR | wnb-import ZIP | play |
+ *          password [--random | --forget]
+ * password: one line from stdin (never argv: ps and the shell history show it) becomes the session code in the game's
+ * witcher3-coop.ini; --random makes a password, prints it once on stdout and sets it; --forget removes the code.
  * --app: the unpacked release (out/, vendor/), default the current folder. --pins: a third_party.txt in place of the
  * one built in. --docs: Documents/The Witcher 3. --game: the game root, default found through the stores.
  * Exit code: 0 success, otherwise the core's result code (core.h), 2 for usage. */
@@ -9,6 +12,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "monocypher.h"
 #include "sys.h"
 
 #ifdef _WIN32
@@ -40,8 +44,41 @@ static void print(const char *line) { printf("%s\n", line), fflush(stdout); }
 static int usage(void)
 {
     fprintf(stderr, "usage: launcher-cli [--app DIR] [--pins FILE] [--docs DIR] [--game DIR] [--dry-run] "
-                    "find|status|install|uninstall|report|wnb-search DIR|wnb-import ZIP|play|relay\n");
+                    "find|status|install|uninstall|report|wnb-search DIR|wnb-import ZIP|play|relay|password [--random|--forget]\n");
     return 2;
+}
+
+/* the password command: the core logs what it did; a bad password is the one error worth a sentence */
+static int password(const char *game, int dry, int random_pw, int forget)
+{
+    char pw[512] = "";
+    unsigned long long code;
+    int r = CORE_OK;
+    if (forget) {
+        return core_session_forget(game, dry);
+    }
+    if (random_pw) {
+        r = core_password_random(pw, sizeof pw);
+    } else if (fgets(pw, sizeof pw, stdin) != NULL && strchr(pw, '\n') == NULL && !feof(stdin)) {
+        r = CORE_PW_LONG; /* the line did not fit the buffer */
+    }
+    if (r == CORE_OK) {
+        r = core_password_code(pw, &code);
+    }
+    if (r == CORE_OK) {
+        r = core_session_set(game, code, dry);
+    }
+    if (r == CORE_OK && random_pw) { /* only once it is set: a failed write prints no password nobody has */
+        printf("%s\n", pw);
+        fflush(stdout);
+    }
+    crypto_wipe(pw, sizeof pw);
+    if (r == CORE_PW_SHORT || r == CORE_PW_LONG) {
+        fprintf(stderr, r == CORE_PW_SHORT ? "password too short: at least %d characters\n"
+                                           : "password too long: at most %d bytes\n",
+                r == CORE_PW_SHORT ? CORE_PW_MIN_CHARS : CORE_PW_MAX_BYTES);
+    }
+    return r;
 }
 
 int main(int argc, char **argv)
@@ -54,7 +91,7 @@ int main(int argc, char **argv)
 #endif
     const char *app = ".", *pins_file = NULL, *docs = NULL, *cmd = NULL, *arg = NULL;
     char game[SYS_PATH] = "";
-    int dry = 0;
+    int dry = 0, random_pw = 0, forget = 0;
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (i + 1 < argc && strcmp(a, "--app") == 0) {
@@ -67,6 +104,10 @@ int main(int argc, char **argv)
             snprintf(game, sizeof game, "%s", argv[++i]);
         } else if (strcmp(a, "--dry-run") == 0) {
             dry = 1;
+        } else if (strcmp(a, "--random") == 0) {
+            random_pw = 1;
+        } else if (strcmp(a, "--forget") == 0) {
+            forget = 1;
         } else if (cmd == NULL && a[0] != '-') {
             cmd = a;
         } else if (arg == NULL && a[0] != '-') {
@@ -77,8 +118,12 @@ int main(int argc, char **argv)
     }
     char known[64];
     snprintf(known, sizeof known, " %s ", cmd ? cmd : "");
-    if (strstr(" find status install uninstall report wnb-search wnb-import play relay ", known) == NULL) {
+    if (strstr(" find status install uninstall report wnb-search wnb-import play relay password ", known) == NULL) {
         return usage();
+    }
+    int pw_cmd = strcmp(cmd, "password") == 0;
+    if (((random_pw || forget) && !pw_cmd) || (pw_cmd && arg != NULL)) { /* the flags belong to password; its text */
+        return usage();                                                   /* comes on stdin, never in the history */
     }
     sys_init();
     char *pins = NULL;
@@ -157,6 +202,9 @@ int main(int argc, char **argv)
     }
     if (strcmp(cmd, "play") == 0) {
         return core_play(game) ? 0 : CORE_FAIL;
+    }
+    if (strcmp(cmd, "password") == 0) {
+        return random_pw && forget ? usage() : password(game, dry, random_pw, forget);
     }
     return usage();
 }
