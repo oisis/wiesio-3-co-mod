@@ -5928,7 +5928,7 @@ function W3CTestMapPin(id : int, pos : Vector) : void
 		LogChannel('W3C', "W3C-TEST FAIL map_pins: pin for player " + IntToString(id) + ", the peer is " + IntToString(w3cFindTestId));
 		return;
 	}
-	LogChannel('W3C', "W3C-TEST PASS map_pins: pin for player " + IntToString(id) + " at " + FloatToStringPrec(VecDistance2D(pos,
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()) + ": pin for player " + IntToString(id) + " at " + FloatToStringPrec(VecDistance2D(pos,
 		thePlayer.GetWorldPosition()), 1) + " m from us");
 	w3cTravelPhase = 4;
 }

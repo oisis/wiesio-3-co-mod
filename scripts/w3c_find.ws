@@ -536,8 +536,10 @@ function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
 	var path : SMapPathInstance;
 	var fwd, side : Vector;
 	var len : float;
+	var was : bool;
 
-	if (w3cFindArrowOn[id])
+	was = w3cFindArrowOn[id];
+	if (was)
 		W3CFindArrowClear(id);
 	len = W3CFindArrowSize();
 	fwd = VecFromHeading(yaw) * len;
@@ -553,7 +555,7 @@ function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
 	path.splinePoints.PushBack(fwd * (-0.25));
 	path.splinePoints.PushBack(fwd * (-0.5) - side);
 	theGame.GetCommonMapManager().AddMapPathToMinimap(path);
-	if (!w3cFindArrowOn[id])
+	if (!was)
 		LogChannel('W3C', "W3C minimap arrow " + IntToString(id) + " on");
 	w3cFindArrowOn[id] = true;
 	w3cFindArrowCount += 1;
