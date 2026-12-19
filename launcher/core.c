@@ -926,6 +926,13 @@ void core_status(const char *game, struct core_status *st)
     if (st->override == -1 && !sys_runtime_dll(p, sizeof p) && core_is_steam(game, p, sizeof p)) {
         st->override = -2; /* Proton makes the prefix at the game's first start */
     }
+    struct w3c_config c;
+    config_init(&c);
+    FILE *f = sys_fopen(join(p, game, BIN "/witcher3-coop.ini"), "rb");
+    if (f != NULL) {
+        config_load(&c, f); /* closes f */
+    }
+    st->session = c.session_state == W3C_CFG_OK;
 }
 
 /* ---- install and uninstall */

@@ -8,6 +8,7 @@
 #include <string.h>
 
 #include "core.h"
+#include "monocypher.h"
 #include "sys.h"
 #include "ui.h"
 
@@ -17,12 +18,12 @@ enum {
     ID_FOLDER_LABEL = 100, ID_FOLDER, ID_BROWSE, ID_LANG_LABEL, ID_LANG,
     ID_STATUS, /* S_COUNT lines: game, exe, runtime, bridge, mod, relay */
     ID_GET_WNB = ID_STATUS + S_COUNT, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_LOG, ID_PLAY, ID_REPORT, ID_HELP, ID_CLOSE,
-    ID_RELEASES,
+    ID_RELEASES, ID_PW_LABEL, ID_PW, ID_PW_SET, ID_PW_RANDOM, ID_PW_FORGET,
 };
 
 static const char *const *T = UI_TEXT[L_EN];
 static int g_lang;
-static HWND g_window, g_folder, g_log;
+static HWND g_window, g_folder, g_log, g_pw;
 static HFONT g_font;
 static int g_dpi = 96, g_busy, g_elevated; /* g_elevated: restarted as administrator */
 static int g_cancel, g_quit;               /* g_cancel: stop the download, g_quit: then close */
@@ -133,7 +134,11 @@ static void refresh(void)
         EnableWindow(GetDlgItem(g_window, ID_UNINSTALL), g_game_ok && g_st.installed[0] != '\0');
         EnableWindow(GetDlgItem(g_window, ID_PLAY), g_game_ok);
         EnableWindow(GetDlgItem(g_window, ID_REPORT), g_game_ok);
+        EnableWindow(GetDlgItem(g_window, ID_PW_SET), g_game_ok);
+        EnableWindow(GetDlgItem(g_window, ID_PW_RANDOM), g_game_ok);
+        EnableWindow(GetDlgItem(g_window, ID_PW_FORGET), g_game_ok && g_st.session);
     }
+    SetWindowTextW(GetDlgItem(g_window, ID_PW_LABEL), wide(T[g_st.session ? T_PW_LABEL_ON : T_PW_LABEL_OFF]));
     InvalidateRect(g_window, NULL, TRUE);
 }
 
@@ -143,6 +148,7 @@ static void set_texts(void)
         {ID_FOLDER_LABEL, T_GAME_FOLDER}, {ID_BROWSE, T_BROWSE}, {ID_LANG_LABEL, T_LANGUAGE}, {ID_GET_WNB, T_GET_WNB},
         {ID_GET_VC, T_GET_VC}, {ID_INSTALL, T_INSTALL}, {ID_UNINSTALL, T_UNINSTALL}, {ID_PLAY, T_PLAY},
         {ID_REPORT, T_REPORT}, {ID_HELP, T_HELP}, {ID_CLOSE, T_CLOSE}, {ID_RELEASES, T_RELEASES},
+        {ID_PW_SET, T_PW_SET}, {ID_PW_RANDOM, T_PW_RANDOM}, {ID_PW_FORGET, T_PW_FORGET},
     };
     SetWindowTextW(g_window, wide(T[T_TITLE]));
     for (size_t i = 0; i < sizeof items / sizeof *items; i++) {
@@ -181,7 +187,7 @@ static void show_result(int r)
 static void busy(int on)
 {
     static const int ids[] = {ID_FOLDER, ID_LANG, ID_BROWSE, ID_GET_WNB, ID_GET_VC, ID_INSTALL, ID_UNINSTALL, ID_PLAY,
-                              ID_REPORT, ID_RELEASES, ID_CLOSE};
+                              ID_REPORT, ID_RELEASES, ID_CLOSE, ID_PW, ID_PW_SET, ID_PW_RANDOM, ID_PW_FORGET};
     g_busy = on;
     g_cancel = 0;
     for (size_t i = 0; i < sizeof ids / sizeof *ids; i++) {
@@ -317,6 +323,50 @@ static void report(void)
     sys_show_file(path);
 }
 
+/* Set takes the box's text, Random password puts a new one in the box first; the copies of it are wiped after use. */
+static void set_password(int random_pw)
+{
+    char pw[512] = "";
+    wchar_t w[512] = L"";
+    unsigned long long code;
+    int r = CORE_OK;
+    if (random_pw) {
+        r = core_password_random(pw, sizeof pw);
+        if (r == CORE_OK && MultiByteToWideChar(CP_UTF8, 0, pw, -1, w, 512) > 0) {
+            SetWindowTextW(g_pw, w);
+        }
+    } else {
+        GetWindowTextW(g_pw, w, 512);
+        if (WideCharToMultiByte(CP_UTF8, 0, w, -1, pw, sizeof pw, NULL, NULL) == 0) {
+            r = CORE_PW_LONG; /* does not fit the buffer */
+        }
+    }
+    if (r == CORE_OK) {
+        r = core_password_code(pw, &code);
+    }
+    crypto_wipe(pw, sizeof pw);
+    crypto_wipe(w, sizeof w);
+    if (r == CORE_OK) {
+        r = core_session_set(game_dir(), code, 0);
+    }
+    if (r == CORE_OK) {
+        log_line(T[T_PW_DONE]);
+        if (random_pw) {
+            log_line(T[T_PW_NEW]);
+        }
+    }
+    show_result(r);
+}
+
+static void forget_password(void)
+{
+    int r = core_session_forget(game_dir(), 0);
+    if (r == CORE_OK) {
+        log_line(T[T_PW_FORGOTTEN]);
+    }
+    show_result(r);
+}
+
 static void command(int id)
 {
     if (g_busy) {
@@ -344,6 +394,9 @@ static void command(int id)
     case ID_UNINSTALL: uninstall(); break;
     case ID_PLAY: play(); break;
     case ID_REPORT: report(); break;
+    case ID_PW_SET: set_password(0); break;
+    case ID_PW_RANDOM: set_password(1); break;
+    case ID_PW_FORGET: forget_password(); break;
     }
     if (IsWindow(g_window)) {
         busy(0);
@@ -361,7 +414,7 @@ static HWND child(const wchar_t *cls, DWORD style, int id, int x, int y, int w, 
     return c;
 }
 
-/* 760 x 552 at 96 dpi: folder row, six status lines, action buttons, the log, the bottom row */
+/* 760 x 600 at 96 dpi: folder row, six status lines, action buttons, the password row, the log, the bottom row */
 static void create_children(void)
 {
     const int m = 12, w = 736;
@@ -382,13 +435,18 @@ static void create_children(void)
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_GET_VC, m + (bw + 8), 214, bw, 32);
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_INSTALL, m + 2 * (bw + 8), 214, bw, 32);
     child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_UNINSTALL, m + 3 * (bw + 8), 214, bw, 32);
-    g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 258, w, 228);
+    child(L"STATIC", SS_LEFTNOWORDWRAP | SS_NOPREFIX | SS_ENDELLIPSIS, ID_PW_LABEL, m, 256, w, 20);
+    g_pw = child(L"EDIT", ES_AUTOHSCROLL | WS_TABSTOP, ID_PW, m, 280, w - 340, 26);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_PW_SET, m + w - 332, 279, 80, 28);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_PW_RANDOM, m + w - 244, 279, 150, 28);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_PW_FORGET, m + w - 86, 279, 86, 28);
+    g_log = child(L"EDIT", ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL | WS_VSCROLL, ID_LOG, m, 318, w, 218);
     SendMessageW(g_log, EM_SETLIMITTEXT, 0, 0); /* past the default 30000 characters */
-    child(L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, m, 498, 220, 40);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 504, 140, 30);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 384, 504, 90, 30);
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_RELEASES, m + 482, 504, 136, 30); /* up to m + 618, Close at 626 */
-    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE, m + w - 110, 504, 110, 30);
+    child(L"BUTTON", BS_DEFPUSHBUTTON | WS_TABSTOP, ID_PLAY, m, 548, 220, 40);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_REPORT, m + 236, 554, 140, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_HELP, m + 384, 554, 90, 30);
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_RELEASES, m + 482, 554, 136, 30); /* up to m + 618, Close at 626 */
+    child(L"BUTTON", BS_PUSHBUTTON | WS_TABSTOP, ID_CLOSE, m + w - 110, 554, 110, 30);
 }
 
 static LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -495,7 +553,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.lpszClassName = L"Witcher3Coop";
     RegisterClassW(&wc);
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    RECT r = {0, 0, px(760), px(552)};
+    RECT r = {0, 0, px(760), px(600)};
     AdjustWindowRect(&r, style, FALSE);
     g_window = CreateWindowW(wc.lpszClassName, L"", style, CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left,
                              r.bottom - r.top, NULL, NULL, inst, NULL);

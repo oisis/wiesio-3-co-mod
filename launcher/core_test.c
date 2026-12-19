@@ -258,6 +258,7 @@ static void test_ui_status(void) /* the status lines both windows show */
     assert(state[S_RELAY] == NEUTRAL && strstr(text[S_RELAY], "relay 0.0.1: the relay is older") != NULL);
     assert(ui_error(CORE_OK) == 0 && ui_error(CORE_DENIED) == 0 && ui_error(CORE_RUNNING) == T_ERR_RUNNING &&
            ui_error(CORE_CANCELLED) == 0); /* a cancel needs no dialog */
+    assert(ui_error(CORE_PW_SHORT) == T_ERR_PW_SHORT && ui_error(CORE_PW_LONG) == T_ERR_PW_LONG);
 }
 
 static void test_argon2_rfc9106(void) /* §5.3 test vector: the primitive is the real Argon2id */
@@ -351,6 +352,9 @@ static void test_session_ini(void)
     t = read_ini(game);
     assert(strcmp(t, "session=90332a94e2ce2696\n") == 0);
     free(t);
+    struct core_status st;
+    core_status(game, &st);
+    assert(st.session == 1);
     /* old lines go, comments and the other keys stay, ours comes first */
     const char *old = "# my settings\nrelay=example.org\n  session = 1111111111111111\nport=40101\n"
                       "# session=2222222222222222\nsession=3333333333333333\n";
@@ -372,6 +376,8 @@ static void test_session_ini(void)
     t = read_ini(game);
     assert(strcmp(t, rest) == 0);
     free(t);
+    core_status(game, &st);
+    assert(st.session == 0);
     assert(core_session_forget(game, 0) == CORE_OK);
     t = read_ini(game);
     assert(strcmp(t, rest) == 0);

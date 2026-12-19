@@ -63,6 +63,7 @@ struct core_status {
     int disabled;      /* the game disabled the mod in mods.settings */
     int override;      /* dinput8 override in the Proton prefix: 1 set, 0 not set, -2 a Steam copy on Linux whose
                           prefix the game's first start has not made yet, -1 not ours to set (Windows, Heroic) */
+    int session;       /* the game's witcher3-coop.ini has a valid session= line */
 };
 void core_status(const char *game, struct core_status *st);
 

@@ -24,7 +24,9 @@ enum {
     T_ERR_GAME,
     T_HELP_TEXT,
     T_RT_NONE, T_MOD_NO_OVERRIDE, T_VC_HOWTO_PROTON, T_ERR_DENIED_LINUX, T_HELP_TEXT_LINUX, T_CANCEL,
-    T_RELAY_CHECK, T_RELAY_SAME, T_RELAY_NEWER, T_RELAY_OLDER, T_RELAY_NONE, T_RELEASES, T_COUNT
+    T_RELAY_CHECK, T_RELAY_SAME, T_RELAY_NEWER, T_RELAY_OLDER, T_RELAY_NONE, T_RELEASES,
+    T_PW_LABEL_OFF, T_PW_LABEL_ON, T_PW_SET, T_PW_RANDOM, T_PW_FORGET, T_PW_DONE, T_PW_NEW, T_PW_FORGOTTEN,
+    T_ERR_PW_SHORT, T_ERR_PW_LONG, T_COUNT
 };
 
 static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
@@ -65,6 +67,17 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_RELAY_OLDER] = "Mod %s, relay %s: the relay is older, co-op over it works once it is updated",
         [T_RELAY_NONE] = "Relay not reachable: version not checked",
         [T_RELEASES] = "Download page",
+        [T_PW_LABEL_OFF] = "Session password (not set; the in-game code digits work too):",
+        [T_PW_LABEL_ON] = "Session password (set; every player uses the same one):",
+        [T_PW_SET] = "Set",
+        [T_PW_RANDOM] = "Random password",
+        [T_PW_FORGET] = "Forget",
+        [T_PW_DONE] = "Session password set. Every player sets the same password here, then presses Play.",
+        [T_PW_NEW] = "New password in the box: send it to the other players privately (a message, not a public "
+                     "chat).",
+        [T_PW_FORGOTTEN] = "Session password removed. Join with the code digits on the game's Co-op page.",
+        [T_ERR_PW_SHORT] = "The password is too short: at least 12 characters. Random password makes a good one.",
+        [T_ERR_PW_LONG] = "The password is too long: at most 128 bytes.",
         [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
                         "1. Log in (a free account is enough).\n"
                         "2. Open the Files tab and download \"Witcher Native Bridge API - Remastered\" version %s with "
@@ -108,6 +121,9 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "3. Install / Update (with the game closed): puts the mod into the game folder. Every game file it "
             "replaces is kept and put back by Uninstall. After downloading a new release, run it again.\n\n"
             "4. Play: starts the game with the mod (through Steam for a Steam copy).\n\n"
+            "Session password: every player types the same password (or one presses Random password and sends it "
+            "privately to the others), presses Set and then Play. The 16-digit code on the game's Co-op page still "
+            "works without a password.\n\n"
             "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
             "others; they enter it and turn on Online.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, into Documents\\The "
@@ -131,6 +147,9 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "game file it replaces is kept and put back by Uninstall. After downloading a new release, run it "
             "again.\n\n"
             "4. Play: starts the game through Steam.\n\n"
+            "Session password: every player types the same password (or one presses Random password and sends it "
+            "privately to the others), presses Set and then Play. The 16-digit code on the game's Co-op page still "
+            "works without a password.\n\n"
             "In the game: Options, Co-op page. The host turns on New session and sends the 16-digit code to the "
             "others; they enter it and turn on Online.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, next to the game's own "
@@ -175,6 +194,17 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_RELAY_OLDER] = "Mod %s, serwer %s: serwer jest starszy, gra przez niego ruszy po jego aktualizacji",
         [T_RELAY_NONE] = "Serwer nieosiągalny: wersji nie sprawdzono",
         [T_RELEASES] = "Strona pobierania",
+        [T_PW_LABEL_OFF] = "Hasło sesji (nieustawione; cyfry kodu w grze też działają):",
+        [T_PW_LABEL_ON] = "Hasło sesji (ustawione; każdy gracz używa tego samego):",
+        [T_PW_SET] = "Ustaw",
+        [T_PW_RANDOM] = "Losowe hasło",
+        [T_PW_FORGET] = "Zapomnij",
+        [T_PW_DONE] = "Hasło sesji ustawione. Każdy gracz ustawia tu to samo hasło, a potem naciska Graj.",
+        [T_PW_NEW] = "Nowe hasło jest w polu: wyślij je pozostałym graczom prywatnie (wiadomością, nie na "
+                     "publicznym czacie).",
+        [T_PW_FORGOTTEN] = "Hasło sesji usunięte. Dołącz kodem z cyfr na stronie Co-op w grze.",
+        [T_ERR_PW_SHORT] = "Hasło jest za krótkie: co najmniej 12 znaków. Dobre hasło da przycisk Losowe hasło.",
+        [T_ERR_PW_LONG] = "Hasło jest za długie: najwyżej 128 bajtów.",
         [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
                         "1. Zaloguj się (wystarczy darmowe konto).\n"
                         "2. Otwórz zakładkę Files i pobierz \"Witcher Native Bridge API - Remastered\" w wersji %s "
@@ -219,6 +249,9 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "zastępuje, zostaje zachowany i wraca na miejsce przy Odinstaluj. Po pobraniu nowego wydania uruchom "
             "ponownie.\n\n"
             "4. Graj: uruchamia grę z modem (kopię ze Steam przez Steam).\n\n"
+            "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
+            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod na stronie Co-op w grze nadal działa "
+            "bez hasła.\n\n"
             "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
             "wpisują i włączają Online.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, do Dokumenty\\The Witcher 3 i "
@@ -242,6 +275,9 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "plik gry, który mod zastępuje, zostaje zachowany i wraca na miejsce przy Odinstaluj. Po pobraniu nowego "
             "wydania uruchom ponownie.\n\n"
             "4. Graj: uruchamia grę przez Steam.\n\n"
+            "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
+            "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod na stronie Co-op w grze nadal działa "
+            "bez hasła.\n\n"
             "W grze: Opcje, strona Co-op. Host włącza New session i wysyła pozostałym 16-cyfrowy kod; oni go "
             "wpisują i włączają Online.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, obok logów gry (Documents/The "
@@ -313,6 +349,7 @@ static int ui_error(int r)
         [CORE_FAIL] = T_ERR_FAIL, [CORE_RUNNING] = T_ERR_RUNNING, [CORE_RUNTIME] = T_ERR_RUNTIME,
         [CORE_NEED_WNB] = T_ERR_WNB, [CORE_BAD_SHA] = T_ERR_SHA, [CORE_DOWNLOAD] = T_ERR_DOWNLOAD,
         [CORE_NO_FILES] = T_ERR_FILES, [CORE_BAD_GAME] = T_ERR_GAME,
+        [CORE_PW_SHORT] = T_ERR_PW_SHORT, [CORE_PW_LONG] = T_ERR_PW_LONG,
     };
     return r > CORE_OK && r < (int)(sizeof text / sizeof *text) ? text[r] : 0;
 }
