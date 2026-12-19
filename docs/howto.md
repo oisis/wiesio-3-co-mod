@@ -431,8 +431,8 @@ Status messages you may see:
 
 Typing 16 hex digits into the game is slow. The launcher can make the code from a password instead:
 
-1. One player presses **Random password** in the launcher. The password (five words, such as
-   `otter-lamp-quartz-ferry-basil`) appears in the box and is set. Send it to the other players privately: a direct
+1. One player presses **Random password** in the launcher. The password (six words, such as
+   `otter-lamp-quartz-ferry-basil-moss`) appears in the box and is set. Send it to the other players privately: a direct
    message, not a public chat or a stream.
 2. Every other player types the same password in the box and presses **Set**. Capital letters and spaces inside the
    password count; spaces at the start and end do not. A password of your own needs at least 12 characters.
@@ -455,8 +455,9 @@ out/launcher-cli password --forget
 The password is read from the keyboard, never from the command line, so it does not end up in the shell history.
 Making the code takes well under a second (Argon2id with 64 MiB of memory). Everybody with the password is in the
 session, so choose a new one when someone leaves the group. A short password made of common words can be guessed
-by anyone who sees the relay's traffic (see [docs/protocol-security.md](protocol-security.md), section 2); **Random
-password** cannot.
+by anyone who sees the relay's traffic or a plugin log (see [docs/protocol-security.md](protocol-security.md), section
+2); a **Random password** is far harder to guess. On Windows, `launcher-cli.exe` reads the console in its own code page:
+type passwords with letters outside English (ą, ż, é) in the launcher window instead.
 
 ### The session code
 

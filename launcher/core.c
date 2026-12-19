@@ -1849,7 +1849,7 @@ int core_play(const char *game)
 /* ---- session password and the ini's session line */
 
 #define PW_BLOCKS 65536 /* Argon2id memory: 64 MiB */
-#define PW_WORDS 5
+#define PW_WORDS 6 /* 48 bits: the salt is fixed, so a table of every random password must stay out of reach */
 #define SESSION_INI BIN "/witcher3-coop.ini"
 
 static const char pw_word[256][8] = {
@@ -2004,6 +2004,9 @@ static int write_session(const char *game, unsigned long long code, int dry)
     char ini[SYS_PATH], line[32] = "";
     size_t n = 0;
     g_dry = dry;
+    if (!paths_fit(game)) { /* join would give "" and the code would go to .w3c-tmp in the current folder */
+        return fail(CORE_FAIL, "folder path too long: %s", game);
+    }
     join(ini, game, SESSION_INI);
     char *text = read_file(ini, &n);
     if (text == NULL && sys_exists(ini)) {

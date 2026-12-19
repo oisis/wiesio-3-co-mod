@@ -91,7 +91,7 @@ int core_play(const char *game);
 #define CORE_PW_MIN_CHARS 12
 #define CORE_PW_MAX_BYTES 128
 int core_password_code(const char *password, unsigned long long *code);
-/* Five random words joined by '-', always >= 12 characters. CORE_OK or CORE_FAIL. */
+/* Six random words joined by '-', always >= 12 characters. CORE_OK or CORE_FAIL. */
 int core_password_random(char *out, size_t cap);
 /* session=<code> as the first line of the game's witcher3-coop.ini (the plugin joins it at every game start), in place
  * of older session lines; every other line stays. forget removes the session lines. dry: write nothing. */

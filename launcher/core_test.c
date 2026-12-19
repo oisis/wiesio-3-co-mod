@@ -320,7 +320,7 @@ static void test_password_random(void)
         dashes += *s == '-';
         assert(*s == '-' || strchr(alpha, *s) != NULL);
     }
-    assert(dashes == 4 && a[0] != '-' && a[strlen(a) - 1] != '-' && strstr(a, "--") == NULL);
+    assert(dashes == PW_WORDS - 1 && a[0] != '-' && a[strlen(a) - 1] != '-' && strstr(a, "--") == NULL);
     assert(core_password_code(a, &code) == CORE_OK);
     assert(core_password_random(a, 10) == CORE_FAIL); /* too small */
 }

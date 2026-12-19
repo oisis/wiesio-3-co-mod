@@ -59,15 +59,18 @@ static int password(const char *game, int dry, int random_pw, int forget)
     }
     if (random_pw) {
         r = core_password_random(pw, sizeof pw);
-        if (r == CORE_OK) {
-            printf("%s\n", pw);
-            fflush(stdout);
-        }
     } else if (fgets(pw, sizeof pw, stdin) != NULL && strchr(pw, '\n') == NULL && !feof(stdin)) {
         r = CORE_PW_LONG; /* the line did not fit the buffer */
     }
     if (r == CORE_OK) {
         r = core_password_code(pw, &code);
+    }
+    if (r == CORE_OK) {
+        r = core_session_set(game, code, dry);
+    }
+    if (r == CORE_OK && random_pw) { /* only once it is set: a failed write prints no password nobody has */
+        printf("%s\n", pw);
+        fflush(stdout);
     }
     crypto_wipe(pw, sizeof pw);
     if (r == CORE_PW_SHORT || r == CORE_PW_LONG) {
@@ -75,7 +78,7 @@ static int password(const char *game, int dry, int random_pw, int forget)
                                            : "password too long: at most %d bytes\n",
                 r == CORE_PW_SHORT ? CORE_PW_MIN_CHARS : CORE_PW_MAX_BYTES);
     }
-    return r == CORE_OK ? core_session_set(game, code, dry) : r;
+    return r;
 }
 
 int main(int argc, char **argv)

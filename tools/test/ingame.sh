@@ -598,7 +598,7 @@ if [[ -n $RELAY ]]; then
             ini_saved=none
         fi
         out/launcher-cli --game "$GAME_DIR" password --random >/dev/null || finish 2 "ingame: launcher-cli password --random failed"
-        code=$(sed -n 's/^session=\([0-9a-f]\{16\}\)\r\{0,1\}$/\1/p' "$INI")
+        code=$(sed -n 's/^\(\xEF\xBB\xBF\)\{0,1\}session=\([0-9a-f]\{16\}\)\r\{0,1\}$/\2/p' "$INI")  # after a BOM too
         [[ $code =~ ^[0-9a-f]{16}$ ]] || finish 2 "ingame: launcher-cli password wrote no single session= line"
         line=""
     fi

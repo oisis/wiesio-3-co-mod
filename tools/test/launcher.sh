@@ -236,7 +236,7 @@ if printf '%0200d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a long pas
 if printf '%0600d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a line longer than the buffer was accepted"; else rc=$?; fi
 [[ $rc == 12 && $(cat "$ini") == "$kept" ]] || fail "long line: exit code $rc or the ini changed"
 pw_cli password --random >"$tmp/log" || fail "password --random failed: $(cat "$tmp/log")"
-grep -qE '^([a-z]{3,6}-){4}[a-z]{3,6}$' "$tmp/log" || fail "--random printed no password: $(cat "$tmp/log")"
+grep -qE '^([a-z]{3,6}-){5}[a-z]{3,6}$' "$tmp/log" || fail "--random printed no password: $(cat "$tmp/log")"
 [[ $(sed -n 1p "$ini") =~ ^session=[0-9a-f]{16}$ && $(sed -n 1p "$ini") != "$first" && $(session_lines) == 1 ]] ||
     fail "--random did not change the session line"
 if pw_cli password --random --forget >/dev/null 2>&1; then fail "--random with --forget was accepted"; else rc=$?; fi
