@@ -201,6 +201,18 @@ Status: built (0.22.0, Sprint 81 spike S3 and group 77): checked under Proton wi
 `xp_member`, `mob_hit_client`, `gold_receive`, `nest_client`); quest and contract rewards only. Awaiting the owner's
 two-machine exit test (release scenario D16), which also covers the save backup on Windows.
 
+### M12: Trade
+
+Goal: a player gives an item from their inventory to another player in the session. Proposed and accepted on
+2026-12-19 after M11.
+- Built on the gold gift (M5, `docs/m5-design.md` 3a): the giver's game takes the item and does not save until the
+  receiver's game confirms it, and it comes back if the receiver leaves. Received items wait for the save backup (M11).
+- Design first: which items can travel (not quest items; what of upgrades, runes, dyes and durability), how a player picks
+  the item and the receiver, and what a dishonest client can do (threat model in `docs/protocol-security.md`).
+
+Exit: on two machines, a player gives a stack of materials and a sword to the other; the receiver has them in their own
+save, the giver no longer has them, and a gift to a player who leaves comes back.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
