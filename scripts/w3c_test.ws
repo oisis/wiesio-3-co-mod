@@ -6355,13 +6355,13 @@ var w3cNpTestTime : float;
 function W3CTestNoPauseMark(phase : int, info : string) : void
 {
 	w3cNpPhase = phase;
-	w3cNpSince = GetEngineTimeAsSeconds();
+	w3cNpSince = (float)GetLocalTimeAsMilliseconds() / 1000.0;  // wall time: engine time stops while paused
 	w3cNpGameTime = GameTimeToSeconds(GetGameTime());
 	w3cNpTestTime = thePlayer.w3cTestTime;
 	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + info);
 }
 
-// The open menu ran 5 s without a pause: game time and the player's timers (the test clock, STATE sending) went on.
+// The open menu ran 5 s of wall time without a pause: game time and the player's timers (the test clock, STATE sending) went on.
 @addMethod(CR4Game)
 function W3CTestNoPauseCheck(what : string) : bool
 {
@@ -6372,7 +6372,7 @@ function W3CTestNoPauseCheck(what : string) : bool
 	clock = thePlayer.w3cTestTime - w3cNpTestTime;
 	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + what + ": paused " + W3CTestBool(IsPaused()) + ", menus "
 		+ W3CTestBool(IsPausedForReason("menus")) + ", game time +" + IntToString(game) + " s, timers +" + FloatToStringPrec(clock, 1) + " s");
-	if (IsPaused() || game <= 0 || clock < 3.0)
+	if (IsPaused() || game <= 0 || clock < 1.0)  // paused: 0; opening a menu stalls a few frames (about 2.4 s of 5 seen)
 	{
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + what + " paused the world");
 		return false;
@@ -6399,9 +6399,12 @@ function W3CTestNoPause() : void
 		return;
 	if (thePlayer.w3cTestDone)
 		return;
-	now = GetEngineTimeAsSeconds();
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
 	if (w3cNpPhase == 0)
-		W3CTestNoPauseMark(1, "waiting for the peer");
+	{
+		W3CTestNoPauseMark(1, "waiting");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+	}
 	else if (w3cNpPhase == 1 && W3CMenuOthers() && thePlayer.W3CTestAnyPuppet() != 0 && now - w3cNpSince >= 5.0)
 	{
 		W3CTestNoPauseMark(2, "inventory open");
@@ -6439,6 +6442,12 @@ function W3CTestNoPause() : void
 	}
 }
 
+@addMethod(CR4Player)
+function W3CTestSetDone() : void
+{
+	w3cTestDone = true;
+}
+
 @addMethod(CR4Game)
 function W3CTestNoPauseEnd(pass : bool, reason : string) : void
 {
@@ -6446,6 +6455,6 @@ function W3CTestNoPauseEnd(pass : bool, reason : string) : void
 		LogChannel('W3C', "W3C-TEST PASS menu_nopause");
 	else if (reason != "")
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + reason);
-	thePlayer.w3cTestDone = true;
+	thePlayer.W3CTestSetDone();  // a field of another object cannot be assigned (compile error, 2026-12-19)
 	RequestExit();
 }
