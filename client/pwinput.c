@@ -22,10 +22,37 @@ static int seen;             /* which keyboard messages came while typing (bits)
 
 enum { SEEN_KEYDOWN = 1, SEEN_CHAR = 2, SEEN_RAWKB = 4 };
 
-/* steam_api64.dll as the game loaded it (Steam builds only): never loaded or linked by us */
+/* steam_api64.dll as the game loaded it (Steam builds only): never loaded or linked by us. Big Picture and the Steam
+ * Deck show their text input (its own field, the text as typed) and answer by a callback; the floating keyboard is
+ * the fallback and types into the window like a keyboard. */
 typedef void *(*steam_utils_fn)(void);
 typedef _Bool (*steam_show_fn)(void *utils, int mode, int x, int y, int w, int h);
+typedef _Bool (*steam_input_fn)(void *utils, int mode, int line_mode, const char *description, unsigned max_chars,
+                                const char *existing);
 typedef _Bool (*steam_flag_fn)(void *utils);
+typedef unsigned (*steam_len_fn)(void *utils);
+typedef _Bool (*steam_text_fn)(void *utils, char *out, unsigned cap);
+typedef void (*steam_register_fn)(void *callback, int id);
+
+#define STEAM_GAMEPAD_TEXT_DISMISSED 714 /* k_iSteamUtilsCallbacks + 14: GamepadTextInputDismissed_t */
+
+struct steam_dismissed { /* GamepadTextInputDismissed_t */
+    _Bool submitted;
+    uint32_t length;
+    uint32_t app_id;
+};
+
+/* A CCallbackBase as steam_api64.dll sees it: a vtable, then the flags and the id RegisterCallback fills. Its two Run
+ * overloads sit in an order the C++ compiler picks: both slots get the same function, which reads only the first
+ * argument after this (x64: the rest are in registers it ignores). */
+struct steam_callback {
+    void *const *vtable;
+    uint8_t flags;
+    int id;
+};
+
+static void start_hash(void);
+static void finish(int s);
 
 static int steam_get(const char *name, void *out)
 {
@@ -35,32 +62,95 @@ static int steam_get(const char *name, void *out)
     return f != NULL;
 }
 
-static void steam_keyboard(int show)
+static void *steam_utils(void)
 {
     steam_utils_fn utils_of;
-    steam_show_fn show_fn;
+    return steam_get("SteamAPI_SteamUtils_v011", &utils_of) ? utils_of() : NULL;
+}
+
+/* Runs on the thread that calls SteamAPI_RunCallbacks (the game's). The submitted text replaces what was typed. */
+static void steam_dismissed_run(void *self, void *param)
+{
+    (void)self;
+    const struct steam_dismissed *d = param;
+    char in[4 * W3C_PW_MAX_BYTES + 8];
+    steam_len_fn len_fn;
+    steam_text_fn text_fn;
+    void *utils = steam_utils();
+    int got = d->submitted && utils != NULL && steam_get("SteamAPI_ISteamUtils_GetEnteredGamepadTextLength", &len_fn) &&
+              steam_get("SteamAPI_ISteamUtils_GetEnteredGamepadTextInput", &text_fn) && len_fn(utils) < sizeof in &&
+              text_fn(utils, in, sizeof in);
+    in[sizeof in - 1] = '\0';
+    size_t n = got ? strlen(in) : 0;
+    AcquireSRWLockExclusive(&lock);
+    int start = 0;
+    if (state == PW_TYPING) {
+        if (!d->submitted) {
+            finish(PW_CANCELLED);
+        } else if (!got || n > sizeof text) {
+            finish(PW_FAILED);
+        } else {
+            memcpy(text, in, n);
+            text_len = n;
+            state = PW_HASHING;
+            start = 1;
+        }
+    }
+    ReleaseSRWLockExclusive(&lock);
+    SecureZeroMemory(in, sizeof in);
+    log_line("pw steam text input %s", !d->submitted ? "cancelled" : got ? "submitted" : "unreadable");
+    if (start) {
+        start_hash();
+    }
+}
+
+static int steam_dismissed_size(void *self)
+{
+    (void)self;
+    return (int)sizeof(struct steam_dismissed);
+}
+
+static void *const steam_dismissed_vtable[] = {(void *)steam_dismissed_run, (void *)steam_dismissed_run,
+                                               (void *)steam_dismissed_size};
+static struct steam_callback steam_dismissed_cb = {steam_dismissed_vtable, 0, 0};
+
+static void steam_keyboard(int show)
+{
     steam_flag_fn flag_fn;
-    if (!steam_get("SteamAPI_SteamUtils_v011", &utils_of)) {
+    void *utils = steam_utils();
+    if (utils == NULL) {
         if (show) {
             log_line("pw steam api absent");
         }
         return;
     }
-    void *utils = utils_of();
-    if (utils == NULL) {
-        return;
-    }
     if (!show) {
+        if (steam_get("SteamAPI_ISteamUtils_DismissGamepadTextInput", &flag_fn)) {
+            flag_fn(utils);
+        }
         if (steam_get("SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput", &flag_fn)) {
             flag_fn(utils);
         }
         return;
     }
+    static int registered;
+    steam_register_fn register_fn;
+    if (!registered && steam_get("SteamAPI_RegisterCallback", &register_fn)) {
+        register_fn(&steam_dismissed_cb, STEAM_GAMEPAD_TEXT_DISMISSED);
+        registered = 1;
+    }
     int big = steam_get("SteamAPI_ISteamUtils_IsSteamInBigPictureMode", &flag_fn) ? flag_fn(utils) : -1;
-    int shown = steam_get("SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", &show_fn)
-                    ? show_fn(utils, 0 /* single line */, 0, 0, 0, 0)
+    steam_input_fn input_fn;
+    steam_show_fn show_fn;
+    int input = registered && steam_get("SteamAPI_ISteamUtils_ShowGamepadTextInput", &input_fn)
+                    ? input_fn(utils, 0 /* normal: shown as typed */, 0 /* single line */, "Co-op session password",
+                               W3C_PW_MAX_BYTES, "")
                     : -1;
-    log_line("pw steam keyboard %d big picture %d", shown, big);
+    int floating = input == 1 ? 0
+                   : steam_get("SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", &show_fn)
+                       ? show_fn(utils, 0 /* single line */, 0, 0, 0, 0)
+                       : -1;
+    log_line("pw steam text input %d floating keyboard %d big picture %d", input, floating, big);
 }
 
 static void finish(int s) /* lock held */
@@ -97,6 +187,19 @@ static DWORD WINAPI hash_thread(LPVOID arg)
     ReleaseSRWLockExclusive(&lock);
     log_line(r == W3C_PW_OK ? "pw joined" : r == W3C_PW_EMPTY ? "pw empty" : "pw failed");
     return 0;
+}
+
+static void start_hash(void)
+{
+    HANDLE t = CreateThread(NULL, 0, hash_thread, NULL, 0, NULL);
+    if (t != NULL) {
+        SetThreadPriority(t, THREAD_PRIORITY_BELOW_NORMAL);
+        CloseHandle(t);
+    } else {
+        AcquireSRWLockExclusive(&lock);
+        finish(PW_FAILED);
+        ReleaseSRWLockExclusive(&lock);
+    }
 }
 
 static void append(unsigned cp) /* lock held */
@@ -216,15 +319,7 @@ static LRESULT CALLBACK pw_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         steam_keyboard(0);
     }
     if (done) {
-        HANDLE t = CreateThread(NULL, 0, hash_thread, NULL, 0, NULL);
-        if (t != NULL) {
-            SetThreadPriority(t, THREAD_PRIORITY_BELOW_NORMAL);
-            CloseHandle(t);
-        } else {
-            AcquireSRWLockExclusive(&lock);
-            finish(PW_FAILED);
-            ReleaseSRWLockExclusive(&lock);
-        }
+        start_hash();
     }
     if (typing) {
         return msg == WM_INPUT ? DefWindowProcW(hwnd, msg, wp, lp) : 0; /* raw input still needs its cleanup */
