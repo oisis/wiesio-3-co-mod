@@ -3,6 +3,11 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Session password: any length from one character (it was at least 12). A short password is quick to type and easy
+  to guess; **Random password** still makes a long one.
+
 ## 0.25.0
 
 - Every player and the relay need 0.25.0: the relay refuses 0.24.1. The public relay `w3pvp.oisis.pl` runs 0.25.0.

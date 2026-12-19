@@ -228,9 +228,10 @@ first=$(sed -n 1p "$ini")
 printf '  correct-horse-battery-staple-x\r\n' | pw_cli password >/dev/null || fail "password again failed"
 [[ $(sed -n 1p "$ini") == "$first" && $(session_lines) == 1 ]] || fail "the same password gave another line"
 kept=$(cat "$ini")
-if printf 'too short\n' | pw_cli password >"$tmp/log" 2>&1; then fail "a short password was accepted"; else rc=$?; fi
-[[ $rc == 11 ]] || fail "short password: exit code $rc"
-grep -qx 'password too short: at least 12 characters' "$tmp/log" || fail "short password message: $(cat "$tmp/log")"
+if printf '   \n' | pw_cli password >"$tmp/log" 2>&1; then fail "an empty password was accepted"; else rc=$?; fi
+[[ $rc == 11 ]] || fail "empty password: exit code $rc"
+grep -qx 'password empty' "$tmp/log" || fail "empty password message: $(cat "$tmp/log")"
+printf 'abcde\n' | pw_cli --dry-run password >/dev/null || fail "a 5-character password was refused"
 if printf '%0200d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a long password was accepted"; else rc=$?; fi
 [[ $rc == 12 ]] || fail "long password: exit code $rc"
 if printf '%0600d\n' 0 | pw_cli password >"$tmp/log" 2>&1; then fail "a line longer than the buffer was accepted"; else rc=$?; fi

@@ -76,7 +76,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_PW_NEW] = "New password in the box: send it to the other players privately (a message, not a public "
                      "chat).",
         [T_PW_FORGOTTEN] = "Session password removed. Join with the code digits on the game's Co-op page.",
-        [T_ERR_PW_SHORT] = "The password is too short: at least 12 characters. Random password makes a good one.",
+        [T_ERR_PW_SHORT] = "Type a password first, or press Random password.",
         [T_ERR_PW_LONG] = "The password is too long: at most 128 bytes.",
         [T_WNB_HOWTO] = "The WitcherNativeBridge page on Nexus Mods opens in your browser.\n\n"
                         "1. Log in (a free account is enough).\n"
@@ -203,7 +203,7 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
         [T_PW_NEW] = "Nowe hasło jest w polu: wyślij je pozostałym graczom prywatnie (wiadomością, nie na "
                      "publicznym czacie).",
         [T_PW_FORGOTTEN] = "Hasło sesji usunięte. Dołącz kodem z cyfr na stronie Co-op w grze.",
-        [T_ERR_PW_SHORT] = "Hasło jest za krótkie: co najmniej 12 znaków. Dobre hasło da przycisk Losowe hasło.",
+        [T_ERR_PW_SHORT] = "Najpierw wpisz hasło albo naciśnij Losowe hasło.",
         [T_ERR_PW_LONG] = "Hasło jest za długie: najwyżej 128 bajtów.",
         [T_WNB_HOWTO] = "W przeglądarce otworzy się strona WitcherNativeBridge w Nexus Mods.\n\n"
                         "1. Zaloguj się (wystarczy darmowe konto).\n"

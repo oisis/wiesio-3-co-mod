@@ -74,9 +74,7 @@ static int password(const char *game, int dry, int random_pw, int forget)
     }
     crypto_wipe(pw, sizeof pw);
     if (r == CORE_PW_SHORT || r == CORE_PW_LONG) {
-        fprintf(stderr, r == CORE_PW_SHORT ? "password too short: at least %d characters\n"
-                                           : "password too long: at most %d bytes\n",
-                r == CORE_PW_SHORT ? CORE_PW_MIN_CHARS : CORE_PW_MAX_BYTES);
+        fprintf(stderr, r == CORE_PW_SHORT ? "password empty\n" : "password too long: at most %d bytes\n", CORE_PW_MAX_BYTES);
     }
     return r;
 }

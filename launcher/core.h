@@ -24,7 +24,7 @@ enum {
     CORE_NO_FILES,  /* our own files (out/) are missing next to the launcher: the zip was not unpacked whole */
     CORE_BAD_GAME,  /* no bin/x64_dx12/witcher3.exe in the folder */
     CORE_CANCELLED, /* the player cancelled the download: nothing changed */
-    CORE_PW_SHORT,  /* the session password has fewer than 12 characters */
+    CORE_PW_SHORT,  /* the session password is empty (only whitespace) */
     CORE_PW_LONG,   /* the session password is longer than 128 bytes */
 };
 
@@ -86,12 +86,12 @@ int core_report(const char *game, char *out, size_t cap);
 int core_play(const char *game);
 
 /* The session password: the same text gives the same 64-bit session code (Argon2id, fixed salt), so players who share
- * a password join the same session. Trimmed of whitespace, case-sensitive, 12 characters to 128 bytes. CORE_OK,
+ * a password join the same session. Trimmed of whitespace, case-sensitive, 1 to 128 bytes (any
+ * length the player picks: a short one can be guessed). CORE_OK,
  * CORE_PW_SHORT, CORE_PW_LONG or CORE_FAIL. Takes ~0.1 s and 64 MiB. */
-#define CORE_PW_MIN_CHARS 12
 #define CORE_PW_MAX_BYTES 128
 int core_password_code(const char *password, unsigned long long *code);
-/* Six random words joined by '-', always >= 12 characters. CORE_OK or CORE_FAIL. */
+/* Six random words joined by '-'. CORE_OK or CORE_FAIL. */
 int core_password_random(char *out, size_t cap);
 /* session=<code> as the first line of the game's witcher3-coop.ini (the plugin joins it at every game start), in place
  * of older session lines; every other line stays. forget removes the session lines. dry: write nothing. */

@@ -435,7 +435,8 @@ Typing 16 hex digits into the game is slow. The launcher can make the code from 
    `otter-lamp-quartz-ferry-basil-moss`) appears in the box and is set. Send it to the other players privately: a direct
    message, not a public chat or a stream.
 2. Every other player types the same password in the box and presses **Set**. Capital letters and spaces inside the
-   password count; spaces at the start and end do not. A password of your own needs at least 12 characters.
+   password count; spaces at the start and end do not. A password of your own can be any length; a short one is easy
+   to guess (below).
 3. Everybody presses **Play**. The game joins the session at the start: the Co-op page shows its code once, and
    **Online** and **New session** work as before, until the next start: while a password is set, every start joins
    its session again. Press **Forget** to go back to codes from the game.
