@@ -5,6 +5,8 @@ What changed for players in each release. Every player and the relay need the sa
 
 ## Unreleased
 
+- Every player and the relay need the next version: the relay refuses 0.20.1. Protocol 29 is unchanged, but the
+  relay checks the mod version.
 - Partners show as a blue dot on the minimap (before: the quest "!"), and on the world map as a "?" named "Player N".
 - **Party panel** on the Co-op options page (off by default): each partner's health, distance or area and connection,
   as a notice refreshed every 5 s that waits behind any other notice.
