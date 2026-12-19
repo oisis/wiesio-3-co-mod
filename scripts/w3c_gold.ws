@@ -11,7 +11,7 @@ function W3CGoldMax() : int
 	return 5000;  // W3C_GOLD_MAX, shared/protocol.h
 }
 
-// The options page's GoldAmount index (w3coop.xml) as crowns.
+// An amount of the page's Give gold list (w3coop.xml, its entry minus 1) as crowns.
 function W3CGoldAmount(index : int) : int
 {
 	if (index == 1)

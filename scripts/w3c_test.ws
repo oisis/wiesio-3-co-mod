@@ -1640,12 +1640,12 @@ function W3CTestJoinIngame() : bool
 	}
 	else if (w3cJoinPhase == 1 && W3CTestAnyPuppet() != 0)
 	{
-		w.SetVarValue('W3Coop', 'Online', "false");
+		w.SetVarValue('W3Coop', 'Online', "0");
 		W3CTestJoinStep(2, "join leaving");
 	}
 	else if (w3cJoinPhase == 2 && status == 0 && W3CTestAnyPuppet() == 0)
 	{
-		w.SetVarValue('W3Coop', 'Online', "true");
+		w.SetVarValue('W3Coop', 'Online', "1");
 		W3CTestJoinStep(3, "join rejoining");
 	}
 	else if (w3cJoinPhase == 3 && status == 2)
@@ -1655,12 +1655,11 @@ function W3CTestJoinIngame() : bool
 	else if (w3cJoinPhase == 5 && w3cTestTime - w3cJoinSince >= 5.0)
 	{
 		// 5 s with the puppet back before the new session: the orbiter's check needs 20 STATEs of this instance echoing it
-		w.SetVarValue('W3Coop', 'NewSession', "true");
+		w.SetVarValue('W3Coop', 'Online', "2");
 		W3CTestJoinStep(6, "join new session");
 	}
 	else if (w3cJoinPhase == 6 && status == 2 && W3CTestAnyPuppet() == 0 && W3CMenuCode() != "" && W3CMenuCode() != w3cJoinOld
-		&& W3CMenuCode() == W3CMenuPluginCode() && w.GetVarValue('W3Coop', 'Online') == "true"
-		&& w.GetVarValue('W3Coop', 'NewSession') == "false")
+		&& W3CMenuCode() == W3CMenuPluginCode() && w.GetVarValue('W3Coop', 'Online') == "1")
 	{
 		w3cJoinOld = W3CMenuCode();  // now the new session's: a digit edit while online moves to another code
 		w.SetVarValue('W3Coop', 'C15', IntToString((StringToInt(w.GetVarValue('W3Coop', 'C15'), 0) + 1) % 16));
@@ -1680,7 +1679,7 @@ function W3CTestJoinIngame() : bool
 // --join-open peer); its puppet comes; OpenWorld off; once the menu closed it, INFO "world closed" (the harness lists 5 s
 // later: nothing); PASS 20 s after.
 // world_browse: we are alone in our own session; the harness starts a peer that hosts an open world in another one (INFO
-// "waiting for peer"); Browse until the list has the world, World 0 and JoinWorld: the plugin's code is another, we are
+// "waiting for peer"); Refresh list until the list has the world, then Join world 1: the plugin's code is another, we are
 // in the peer's session and its puppet comes. OpenWorld was preset on in the user settings: it must be off by now.
 @addField(CR4Player)
 var w3cOwPhase : int;
@@ -1771,11 +1770,11 @@ function W3CTestOpenWorld(scenario : name) : bool
 	{
 		if (w3cOwPhase == 1 && waited >= 6.0)  // the peer joins, then opens each second
 		{
-			w.SetVarValue('W3Coop', 'Browse', "true");
+			w.SetVarValue('W3Coop', 'Worlds', "1");
 			w3cOwTries += 1;
 			W3CTestOwStep(2, "");
 		}
-		else if (w3cOwPhase == 2 && !w3cMenuBrowsing && w.GetVarValue('W3Coop', 'Browse') == "false")
+		else if (w3cOwPhase == 2 && !w3cMenuBrowsing && w.GetVarValue('W3Coop', 'Worlds') == "0")
 		{
 			if (W3C_Worlds() >= 1)
 				W3CTestOwStep(3, "world browsed");
@@ -1786,12 +1785,11 @@ function W3CTestOpenWorld(scenario : name) : bool
 		}
 		else if (w3cOwPhase == 3)
 		{
-			w.SetVarValue('W3Coop', 'World', "0");
-			w.SetVarValue('W3Coop', 'JoinWorld', "true");
+			w.SetVarValue('W3Coop', 'Worlds', "2");  // Join world 1
 			W3CTestOwStep(4, "world join requested");
 		}
 		else if (w3cOwPhase == 4 && status == 2 && W3CMenuPluginCode() != w3cOwOld && W3CMenuCode() == W3CMenuPluginCode()
-			&& w.GetVarValue('W3Coop', 'JoinWorld') == "false" && W3CTestAnyPuppet() != 0)
+			&& w.GetVarValue('W3Coop', 'Worlds') == "0" && W3CTestAnyPuppet() != 0)
 		{
 			LogChannel('W3C', "W3C-TEST PASS world_browse");
 			return true;
@@ -6027,16 +6025,14 @@ function W3CTestFind(scenario : name) : bool
 		if (w3cTravelPhase == 2 && waited >= 3.0)
 		{
 			w3cTravelFrom = thePlayer.GetWorldPosition();
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(W3C_PlayerId() - 1));  // ourselves: refused
-			w.SetVarValue('W3Coop', 'Travel', "true");
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(W3C_PlayerId()));  // ourselves: refused
 			W3CTestTravelPhase(3, "travel to ourselves");
 		}
 		else if (w3cTravelPhase == 3 && waited >= 3.0 && (w3cFindTravel != 0 || VecDistance(thePlayer.GetWorldPosition(), w3cTravelFrom) > 1.0))
 			return thePlayer.W3CTestGhostFail("travel to ourselves was not refused");
 		else if (w3cTravelPhase == 3 && waited >= 3.0 && VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)) > 100.0)
 		{  // the orbiter moved to its far spot (--away-at): a travel with a loading screen
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId - 1));
-			w.SetVarValue('W3Coop', 'Travel', "true");
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId));
 			W3CTestTravelPhase(4, "travel to player " + IntToString(w3cFindTestId) + " at "
 				+ FloatToStringPrec(VecDistance(w3cTravelFrom, W3CTestFindPeerPos(w3cFindTestId)), 1) + " m");
 		}
@@ -6058,8 +6054,7 @@ function W3CTestFind(scenario : name) : bool
 	{
 		if (w3cTravelPhase == 2 && W3C_PeerSeq(w3cFindTestId) != 0 && (int)W3C_Peer(w3cFindTestId, 5) == 4)
 		{
-			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId - 1));
-			w.SetVarValue('W3Coop', 'Travel', "true");
+			w.SetVarValue('W3Coop', 'TravelTo', IntToString(w3cFindTestId));
 			W3CTestTravelPhase(3, "travel to player " + IntToString(w3cFindTestId) + " in area 4");
 		}
 		else if (w3cTravelPhase == 2 && waited > 120.0)

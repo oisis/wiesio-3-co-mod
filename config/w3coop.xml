@@ -6,44 +6,49 @@
 <UserConfig>
 	<Group id="W3Coop" displayName="gameplay">
 		<VisibleVars>
-			<Var id="Online" displayName="Co-op: Online" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="NewSession" displayName="Co-op: New session" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="Online" displayName="Co-op: Online" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
+				<OptionsArray>
+					<Option id="0" displayName="Off"><Entry varId="Online" value="0"/></Option>
+					<Option id="1" displayName="On"><Entry varId="Online" value="1"/></Option>
+					<Option id="2" displayName="New session"><Entry varId="Online" value="2"/></Option>
+				</OptionsArray>
+			</Var>
 			<Var id="Duel" displayName="Co-op: Duel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="GiveGold" displayName="Co-op: Give gold" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="GiveGold" displayName="Co-op: Give gold" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
+				<OptionsArray>
+					<Option id="0" displayName="-"><Entry varId="GiveGold" value="0"/></Option>
+					<Option id="1" displayName="10"><Entry varId="GiveGold" value="1"/></Option>
+					<Option id="2" displayName="50"><Entry varId="GiveGold" value="2"/></Option>
+					<Option id="3" displayName="100"><Entry varId="GiveGold" value="3"/></Option>
+					<Option id="4" displayName="500"><Entry varId="GiveGold" value="4"/></Option>
+					<Option id="5" displayName="1000"><Entry varId="GiveGold" value="5"/></Option>
+					<Option id="6" displayName="5000"><Entry varId="GiveGold" value="6"/></Option>
+				</OptionsArray>
+			</Var>
 			<Var id="DropGives" displayName="Co-op: Drop gives" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="TravelTo" displayName="Co-op: Travel to" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
-					<Option id="0" displayName="Player 1"><Entry varId="TravelTo" value="0"/></Option>
-					<Option id="1" displayName="Player 2"><Entry varId="TravelTo" value="1"/></Option>
-					<Option id="2" displayName="Player 3"><Entry varId="TravelTo" value="2"/></Option>
-					<Option id="3" displayName="Player 4"><Entry varId="TravelTo" value="3"/></Option>
-					<Option id="4" displayName="Player 5"><Entry varId="TravelTo" value="4"/></Option>
+					<Option id="0" displayName="-"><Entry varId="TravelTo" value="0"/></Option>
+					<Option id="1" displayName="Player 1"><Entry varId="TravelTo" value="1"/></Option>
+					<Option id="2" displayName="Player 2"><Entry varId="TravelTo" value="2"/></Option>
+					<Option id="3" displayName="Player 3"><Entry varId="TravelTo" value="3"/></Option>
+					<Option id="4" displayName="Player 4"><Entry varId="TravelTo" value="4"/></Option>
+					<Option id="5" displayName="Player 5"><Entry varId="TravelTo" value="5"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="Travel" displayName="Co-op: Travel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="Follow" displayName="Co-op: Follow" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="ShareMapMarks" displayName="Co-op: Share map marks" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="PartyPanel" displayName="Co-op: Party panel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="SharedXP" displayName="Co-op: Shared XP" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
 			<Var id="OpenWorld" displayName="Co-op: Open world" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="Browse" displayName="Co-op: Browse worlds" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="World" displayName="Co-op: World" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
+			<Var id="Worlds" displayName="Co-op: Open worlds" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
-					<Option id="0" displayName="1"><Entry varId="World" value="0"/></Option>
-					<Option id="1" displayName="2"><Entry varId="World" value="1"/></Option>
-					<Option id="2" displayName="3"><Entry varId="World" value="2"/></Option>
-					<Option id="3" displayName="4"><Entry varId="World" value="3"/></Option>
-				</OptionsArray>
-			</Var>
-			<Var id="JoinWorld" displayName="Co-op: Join world" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="GoldAmount" displayName="Co-op: Gold amount" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
-				<OptionsArray>
-					<Option id="0" displayName="10"><Entry varId="GoldAmount" value="0"/></Option>
-					<Option id="1" displayName="50"><Entry varId="GoldAmount" value="1"/></Option>
-					<Option id="2" displayName="100"><Entry varId="GoldAmount" value="2"/></Option>
-					<Option id="3" displayName="500"><Entry varId="GoldAmount" value="3"/></Option>
-					<Option id="4" displayName="1000"><Entry varId="GoldAmount" value="4"/></Option>
-					<Option id="5" displayName="5000"><Entry varId="GoldAmount" value="5"/></Option>
+					<Option id="0" displayName="-"><Entry varId="Worlds" value="0"/></Option>
+					<Option id="1" displayName="Refresh list"><Entry varId="Worlds" value="1"/></Option>
+					<Option id="2" displayName="Join world 1"><Entry varId="Worlds" value="2"/></Option>
+					<Option id="3" displayName="Join world 2"><Entry varId="Worlds" value="3"/></Option>
+					<Option id="4" displayName="Join world 3"><Entry varId="Worlds" value="4"/></Option>
+					<Option id="5" displayName="Join world 4"><Entry varId="Worlds" value="5"/></Option>
 				</OptionsArray>
 			</Var>
 			<Var id="C0" displayName="Co-op: Code digit 1" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
@@ -369,18 +374,13 @@
 			<Var id="Voice" displayName="Co-op: Voice" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
 				<OptionsArray>
 					<Option id="0" displayName="Off"><Entry varId="Voice" value="0"/></Option>
-					<Option id="1" displayName="Push-to-talk"><Entry varId="Voice" value="1"/></Option>
+					<Option id="1" displayName="Push-to-talk (Mouse 4)"><Entry varId="Voice" value="1"/></Option>
 					<Option id="2" displayName="Open mic"><Entry varId="Voice" value="2"/></Option>
 					<Option id="3" displayName="Loopback (test)"><Entry varId="Voice" value="3"/></Option>
-				</OptionsArray>
-			</Var>
-			<Var id="VoiceKey" displayName="Co-op: Voice key" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
-				<OptionsArray>
-					<Option id="0" displayName="Mouse 4"><Entry varId="VoiceKey" value="0"/></Option>
-					<Option id="1" displayName="Mouse 5"><Entry varId="VoiceKey" value="1"/></Option>
-					<Option id="2" displayName="Caps Lock"><Entry varId="VoiceKey" value="2"/></Option>
-					<Option id="3" displayName="Insert"><Entry varId="VoiceKey" value="3"/></Option>
-					<Option id="4" displayName="Pause"><Entry varId="VoiceKey" value="4"/></Option>
+					<Option id="4" displayName="Push-to-talk (Mouse 5)"><Entry varId="Voice" value="4"/></Option>
+					<Option id="5" displayName="Push-to-talk (Caps Lock)"><Entry varId="Voice" value="5"/></Option>
+					<Option id="6" displayName="Push-to-talk (Insert)"><Entry varId="Voice" value="6"/></Option>
+					<Option id="7" displayName="Push-to-talk (Pause)"><Entry varId="Voice" value="7"/></Option>
 				</OptionsArray>
 			</Var>
 			<Var id="VoiceVolume" displayName="Co-op: Voice volume" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
@@ -391,11 +391,16 @@
 					<Option id="3" displayName="100%"><Entry varId="VoiceVolume" value="3"/></Option>
 				</OptionsArray>
 			</Var>
-			<Var id="MuteP1" displayName="Co-op: Mute player 1" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="MuteP2" displayName="Co-op: Mute player 2" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="MuteP3" displayName="Co-op: Mute player 3" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="MuteP4" displayName="Co-op: Mute player 4" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
-			<Var id="MuteP5" displayName="Co-op: Mute player 5" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>
+			<Var id="Mute" displayName="Co-op: Mute or unmute" displayType="OPTIONS" tags="nonLocalizedName;nonLocalized">
+				<OptionsArray>
+					<Option id="0" displayName="-"><Entry varId="Mute" value="0"/></Option>
+					<Option id="1" displayName="Player 1"><Entry varId="Mute" value="1"/></Option>
+					<Option id="2" displayName="Player 2"><Entry varId="Mute" value="2"/></Option>
+					<Option id="3" displayName="Player 3"><Entry varId="Mute" value="3"/></Option>
+					<Option id="4" displayName="Player 4"><Entry varId="Mute" value="4"/></Option>
+					<Option id="5" displayName="Player 5"><Entry varId="Mute" value="5"/></Option>
+				</OptionsArray>
+			</Var>
 		</VisibleVars>
 	</Group>
 </UserConfig>

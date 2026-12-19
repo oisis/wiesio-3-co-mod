@@ -1,5 +1,5 @@
 // The co-op options (T60, on the Gameplay page): config/w3coop.xml, installed into bin/config/r4game/user_config_matrix/pc/. The player
-// turns Online on or off, picks the 16 hex digits of a session code, or turns New session on for a fresh code. The page
+// sets Online to Off or On, picks the 16 hex digits of a session code, or picks New session for a fresh code. The page
 // keeps its values in the user settings, so the next start joins the same way. Facts: docs/re/witcherscript-api.md §9.
 // The code admits anyone to the session: it is shown on the page and in one notification, never logged.
 
@@ -143,6 +143,10 @@ var w3cMenuVoiceSent : int;
 @addField(CR4Player)
 var w3cMenuVoiceMode : int;
 
+// Muted players for this session (bit id, as W3C_Voice takes them), flipped from the page's Mute or unmute list.
+@addField(CR4Player)
+var w3cMenuMute : int;
+
 // The 16-bit tag of a world (the first quarter of its code) as 4 hex digits, as New session shows it.
 function W3CMenuTag(tag : int) : string
 {
@@ -185,41 +189,35 @@ function W3CMenuOpenOff(w : CInGameConfigWrapper) : void
 	w3cMenuOpen = false;
 	w3cMenuJoinedAt = 0;
 	W3C_SetOpen(0);
-	W3CMenuMutesOff(w);
+	w3cMenuMute = 0;  // mutes are for one session
 	w3cMenuVoiceSent = 0;  // the next W3CMenuVoiceTick sends the settings and shows the mode notice again
 	w3cMenuVoiceMode = 0;
 }
 
-// The page's Mute player toggle of player id (1..5): a name literal does not take a string.
-function W3CMenuMuteVar(id : int) : name
+// 2 to the power id: player id's bit in a mute mask.
+function W3CMenuBit(id : int) : int
 {
-	switch (id)
-	{
-		case 1: return 'MuteP1';
-		case 2: return 'MuteP2';
-		case 3: return 'MuteP3';
-		case 4: return 'MuteP4';
-		default: return 'MuteP5';
-	}
+	var b, i : int;
+
+	b = 1;
+	for (i = 0; i < id; i += 1)
+		b *= 2;
+	return b;
 }
 
-// Mutes are for one session: the page's Mute player toggles go back to false with every session change and each new player.
+// A one-shot list of the page (T310): entry 0 "-" does nothing; any other entry is returned once and the list goes back
+// to "-". Unset reads -1, a value saved by an old toggle reads 0.
 @addMethod(CR4Player)
-function W3CMenuMutesOff(w : CInGameConfigWrapper) : void
+function W3CMenuTake(w : CInGameConfigWrapper, id : name) : int
 {
-	var id : int;
-	var was : bool;
+	var v : int;
 
-	for (id = 1; id <= 5; id += 1)
-	{
-		if (w.GetVarValue('W3Coop', W3CMenuMuteVar(id)) == "true")
-		{
-			w.SetVarValue('W3Coop', W3CMenuMuteVar(id), "false");
-			was = true;
-		}
-	}
-	if (was)
-		theGame.SaveUserSettings();
+	v = StringToInt(w.GetVarValue('W3Coop', id), 0);
+	if (v <= 0)
+		return 0;
+	w.SetVarValue('W3Coop', id, "0");
+	theGame.SaveUserSettings();
+	return v;
 }
 
 // The plugin's code (a new or a listed session) onto the page and Online on; false when the plugin has no code.
@@ -229,7 +227,7 @@ function W3CMenuJoined(w : CInGameConfigWrapper) : bool
 	if (!W3CMenuFill())
 		return false;
 	theGame.W3CNetNoticeReset();
-	w.SetVarValue('W3Coop', 'Online', "true");
+	w.SetVarValue('W3Coop', 'Online', "1");
 	w3cMenuOnline = "true";
 	w3cMenuSeenCode = W3CMenuCode();
 	W3CMenuOpenOff(w);
@@ -239,7 +237,7 @@ function W3CMenuJoined(w : CInGameConfigWrapper) : bool
 // OpenWorld is on and we are the host (player 1, or nobody below us was heard in the 10 s since we joined) of the session
 // the page shows: the world is open to the list. A player below whom someone is heard is not the host: the toggle goes back
 // to false (refused, or closed if it was open). Within the 10 s, or with a page code that differs from the joined one
-// (Online never used), it waits. With a New session or Join world pending it does nothing: W3CMenuJoined closes it.
+// (Online never used), it waits. With a New session or a world join pending it does nothing: W3CMenuJoined closes it.
 @addMethod(CR4Player)
 function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 {
@@ -262,7 +260,7 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 		host = own == 1 || (own > 1 && W3CWorldAuthority() == 0 && now - w3cMenuJoinedAt >= 10.0);
 		other = own > 1 && W3CWorldAuthority() != 0;
 	}
-	if (w.GetVarValue('W3Coop', 'NewSession') == "true" || w.GetVarValue('W3Coop', 'JoinWorld') == "true")
+	if (w.GetVarValue('W3Coop', 'Online') == "2" || StringToInt(w.GetVarValue('W3Coop', 'Worlds'), 0) >= 2)
 		return;
 	if (other && w.GetVarValue('W3Coop', 'OpenWorld') == "true")
 	{
@@ -302,7 +300,8 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 	}
 }
 
-// Windows VK code and display name of the Voice key option (unset '-1' reads as Mouse 4): XBUTTON1, XBUTTON2, CAPITAL, INSERT, PAUSE.
+// Windows VK code and display name of a push-to-talk key (Voice list entries 1, 4..7 are keys 0..4): XBUTTON1,
+// XBUTTON2, CAPITAL, INSERT, PAUSE.
 function W3CMenuVoiceKey(index : int) : int
 {
 	switch (index)
@@ -328,42 +327,54 @@ function W3CMenuVoiceKeyName(index : int) : string
 }
 
 // Voice options to the plugin once and whenever the mode, key, volume or a mute changes; a notice when the mode changes.
+// The Voice list: 0 Off, 1 push-to-talk on Mouse 4, 2 Open mic, 3 Loopback (the values of the list before T310), 4..7
+// push-to-talk on the other keys. A pick in Mute or unmute flips that player's mute.
 @addMethod(CR4Player)
 function W3CMenuVoiceTick(w : CInGameConfigWrapper) : void
 {
-	var mode, key, volume, mute, bit, id, pack, cleared : int;
+	var mode, key, volume, bit, id, pack, cleared : int;
 
 	mode = StringToInt(w.GetVarValue('W3Coop', 'Voice'), 0);  // unset reads -1: Off
-	if (mode < 0 || mode > 3)
+	if (mode < 0 || mode > 7)
 		mode = 0;
-	key = StringToInt(w.GetVarValue('W3Coop', 'VoiceKey'), 0);
-	if (key < 0 || key > 4)
-		key = 0;
+	key = 0;
+	if (mode > 3)
+	{
+		key = mode - 3;
+		mode = 1;
+	}
 	volume = StringToInt(w.GetVarValue('W3Coop', 'VoiceVolume'), 3);  // unset reads -1: 100 %
 	if (volume < 0 || volume > 3)
 		volume = 3;
-	cleared = W3C_VoiceCleared() / 2;  // bit 0 is player 1 from here on
-	mute = 0;
-	bit = 2;
+	id = W3CMenuTake(w, 'Mute');
+	if (id >= 1 && id <= 5)
+	{
+		bit = W3CMenuBit(id);
+		if ((w3cMenuMute / bit) % 2 == 1)
+		{
+			w3cMenuMute -= bit;
+			theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " unmuted");
+		}
+		else
+		{
+			w3cMenuMute += bit;
+			theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " muted");
+		}
+	}
+	cleared = W3C_VoiceCleared();
 	for (id = 1; id <= 5; id += 1)
 	{
-		if (w.GetVarValue('W3Coop', W3CMenuMuteVar(id)) == "true")
+		bit = W3CMenuBit(id);
+		if ((w3cMenuMute / bit) % 2 == 1 && (cleared / bit) % 2 == 1)  // another player took the slot: the plugin dropped this mute
 		{
-			if (cleared % 2 == 1)  // another player took the slot: the plugin dropped this mute
-			{
-				w.SetVarValue('W3Coop', W3CMenuMuteVar(id), "false");
-				theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " changed, mute cleared");
-			}
-			else
-				mute += bit;
+			w3cMenuMute -= bit;
+			theGame.GetGuiManager().ShowNotification("Co-op: player " + IntToString(id) + " changed, mute cleared");
 		}
-		cleared = cleared / 2;
-		bit *= 2;
 	}
-	pack = 1 + mode + 4 * key + 32 * volume + 128 * mute;
+	pack = 1 + mode + 4 * key + 32 * volume + 128 * w3cMenuMute;
 	if (pack == w3cMenuVoiceSent)
 		return;
-	W3C_Voice(mode, W3CMenuVoiceKey(key), 25 * (volume + 1), mute);
+	W3C_Voice(mode, W3CMenuVoiceKey(key), 25 * (volume + 1), w3cMenuMute);
 	w3cMenuVoiceSent = pack;
 	if (mode == w3cMenuVoiceMode)
 		return;
@@ -415,9 +426,9 @@ function W3CMenuBrowseTick() : void
 	}
 }
 
-// Every second while playing, not while a menu pauses the game: changes apply once it closes. New session
-// draws a code, puts it on the page and goes online; Online true joins the page's code (again when a digit changes),
-// false leaves. The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
+// Every second while playing, not while a menu pauses the game: changes apply once it closes. Online's New session
+// draws a code, puts it on the page and goes online; On joins the page's code (again when a digit changes), Off leaves.
+// The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
 // the page gets its code and Online on. Not saved here; a later save of the settings keeps them, as after any join.
 @addMethod(CR4Player)
 timer function W3CMenuTimer(dt : float, id : int) : void
@@ -425,12 +436,24 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	var w : CInGameConfigWrapper;
 	var online : string;
 	var code : string;
-	var world : int;
+	var world, pick : int;
 
 	if (theGame.IsLoadingScreenVideoPlaying() || !theGame.GetHud() || theGame.IsPaused())  // the HUD, out of menus
 		return;
 	w = theGame.GetInGameConfigWrapper();
-	online = w.GetVarValue('W3Coop', 'Online');
+	online = w.GetVarValue('W3Coop', 'Online');  // the list: 0 Off, 1 On, 2 New session
+	if (online == "true" || online == "false")  // saved by the toggle before T310: the list's On or Off
+	{
+		if (online == "true")
+			w.SetVarValue('W3Coop', 'Online', "1");
+		else
+			w.SetVarValue('W3Coop', 'Online', "0");
+		theGame.SaveUserSettings();
+	}
+	if (online == "1" || online == "true")  // from here on "true" or "false" as with the toggle; unset stays as read
+		online = "true";
+	else if (online == "0")
+		online = "false";
 	if (!theGame.W3CMenuSynced() && W3CMenuJoined(w))  // at the first tick the plugin's code is the ini's
 		online = "true";
 	code = W3CMenuCode();
@@ -454,9 +477,12 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		w.SetVarValue('W3Coop', 'ShareMapMarks', "true");
 		theGame.SaveUserSettings();
 	}
-	if (w.GetVarValue('W3Coop', 'NewSession') == "true")
+	if (online == "2")
 	{
-		w.SetVarValue('W3Coop', 'NewSession', "false");
+		if (w3cMenuOnline == "true")  // On again unless the new session is joined
+			w.SetVarValue('W3Coop', 'Online', "1");
+		else
+			w.SetVarValue('W3Coop', 'Online', "0");
 		if (W3C_NewSession() == 0)
 			W3CMenuNetOff();
 		else if (W3CMenuJoined(w))
@@ -475,18 +501,16 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.W3CDuelToggle();
 		return;
 	}
-	if (w.GetVarValue('W3Coop', 'GiveGold') == "true")  // one-shot like Duel; GoldAmount '-1' (unset) or '' reads as index 0
+	pick = W3CMenuTake(w, 'GiveGold');  // one-shot list: -, then the amounts
+	if (pick > 0)
 	{
-		w.SetVarValue('W3Coop', 'GiveGold', "false");
-		theGame.SaveUserSettings();
-		theGame.W3CGoldGive(W3CGoldAmount(StringToInt(w.GetVarValue('W3Coop', 'GoldAmount'), 0)));
+		theGame.W3CGoldGive(W3CGoldAmount(pick - 1));
 		return;
 	}
-	if (w.GetVarValue('W3Coop', 'Travel') == "true")  // one-shot like Duel: to the player picked under Travel to
+	pick = W3CMenuTake(w, 'TravelTo');  // one-shot list: -, then players 1..5
+	if (pick > 0)
 	{
-		w.SetVarValue('W3Coop', 'Travel', "false");
-		theGame.SaveUserSettings();
-		theGame.W3CFindTravelStart(Max(StringToInt(w.GetVarValue('W3Coop', 'TravelTo'), 0), 0) + 1);  // unset reads -1: player 1
+		theGame.W3CFindTravelStart(pick);
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Follow') == "true")  // one-shot like Travel: the newest fast travel offer (w3c_party.ws)
@@ -496,11 +520,9 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		theGame.W3CPartyFollow();
 		return;
 	}
-	if (w.GetVarValue('W3Coop', 'Browse') == "true")  // one-shot: the answer comes to W3CMenuBrowseTick
+	pick = W3CMenuTake(w, 'Worlds');  // one-shot list: -, Refresh list (the answer comes to W3CMenuBrowseTick), Join world 1..4
+	if (pick == 1)
 	{
-		w.SetVarValue('W3Coop', 'Browse', "false");
-		w.SetVarValue('W3Coop', 'JoinWorld', "false");  // a Join world picks from a list the player has seen
-		theGame.SaveUserSettings();
 		if (W3C_NetReady() == 0)
 			W3CMenuNetOff();
 		else
@@ -510,10 +532,9 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		}
 		return;
 	}
-	if (w.GetVarValue('W3Coop', 'JoinWorld') == "true")  // one-shot: joins the World listed by the last Browse, as New session joins its code
+	if (pick >= 2)  // joins a world of the last Refresh list, as New session joins its code
 	{
-		w.SetVarValue('W3Coop', 'JoinWorld', "false");
-		world = Max(StringToInt(w.GetVarValue('W3Coop', 'World'), 0), 0);  // unset reads -1: the first world
+		world = pick - 2;
 		if (W3C_NetReady() == 0)
 			W3CMenuNetOff();
 		else if (W3C_JoinWorld(world) == 1 && W3CMenuJoined(w))
@@ -522,7 +543,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 			theGame.GetGuiManager().ShowNotification("Co-op: joining world " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)));
 		}
 		else
-			theGame.GetGuiManager().ShowNotification("Co-op: no world " + IntToString(world + 1) + " in the last Browse worlds");
+			theGame.GetGuiManager().ShowNotification("Co-op: no world " + IntToString(world + 1) + " in the last Refresh list");
 		theGame.SaveUserSettings();
 		return;
 	}
@@ -532,7 +553,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		if (W3C_NetReady() == 0)
 			W3CMenuNetOff();
 		else
-			theGame.GetGuiManager().ShowNotification("Co-op: set all 16 code digits (not all 0) or turn on New session");
+			theGame.GetGuiManager().ShowNotification("Co-op: set all 16 code digits (not all 0) or pick New session");
 	}
 	if (online == "true" && code != "" && (online != w3cMenuOnline || code != w3cMenuSeenCode))
 	{
