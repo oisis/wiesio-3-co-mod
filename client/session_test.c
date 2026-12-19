@@ -1066,7 +1066,12 @@ int main(void)
         const uint32_t gold[3] = {1, 1, 100}, gold_big[3] = {1, 1, W3C_GOLD_MAX + 1};
         assert(session_event_send(&s, 3, W3C_EVENT_GOLD, gold_big, NULL, 1) == 0);
         assert(session_event_send(&s, 3, W3C_EVENT_GOLD, gold, NULL, 1) != 0);
-        for (int i = 6; i < W3C_REL_WINDOW; i++)
+        const uint32_t none[3] = {0, 0, 0};
+        assert(session_event_send(&s, 3, W3C_EVENT_REWARD, none, NULL, 1) == 0);      /* REWARD needs a name */
+        assert(session_event_send(&s, 3, W3C_EVENT_REWARD, none, "q-1", 1) == 0);     /* not [A-Za-z0-9_] */
+        assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, "q002_x", 1) == 0);      /* a name on another kind */
+        assert(session_event_send(&s, 3, W3C_EVENT_REWARD, none, "q002_x", 1) != 0);
+        for (int i = 7; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, NULL, 1) != 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, NULL, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
@@ -1077,6 +1082,7 @@ int main(void)
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 4 && out.kind == W3C_EVENT_QUEST && out.arg[2] == 2);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 5 && out.kind == W3C_EVENT_DUEL && out.arg[2] == 255);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 6 && out.kind == W3C_EVENT_GOLD && out.arg[2] == 100);
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 7 && out.kind == W3C_EVENT_REWARD && !strcmp(out.name, "q002_x"));
 
         /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
          * read and nothing is lost */

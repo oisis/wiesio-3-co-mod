@@ -416,15 +416,17 @@ chooses to travel to them only to a reachable spot of an open world, which they 
 
 EVENT kind 8 REWARD carries one reward name (1 to 40 of `[A-Za-z0-9_]`, the rest of the 40-byte field zero) and three
 zero arguments; any other kind must have the name field all zero. The world authority sends one to every member when
-the game hands it a reward that has experience (the `CR4Game.OnGiveReward` wrap, `scripts/w3c_xp.ws`). Neither an
+the game hands it a quest or contract reward (a name of `q`, `mq`, `sq` or `mh` and a digit) that has experience, while
+it plays Geralt (the `CR4Game.OnGiveReward` wrap, `scripts/w3c_xp.ws`). Neither an
 amount nor a source travels: a member looks the name up in its own game (`GetReward`) and gives itself only the
 experience, through the vanilla `OnGiveReward`, so the game's own scaling applies.
 
 A member refuses a REWARD, and logs `W3C xp refused <reason>`, in this order: `not-authority` (the sender is not the
-world authority), `off` (SharedXP off), `backup` (this game run's save backup is not done), `unknown` (no such reward or
+world authority), `off` (SharedXP off), `backup-failed` (this game run's save backup failed: nothing until the game restarts), `backup` (the backup is not done
+yet), `not-geralt` (the member plays Ciri), `unknown` (no such reward or
 none with experience in its game), `not-quest` (only names of `q`, `mq`, `sq` or `mh` and a digit are shared: other
 rewards repeat under one name, as `lw_rescuetown_nml` for every place freed, or come from what a player does alone), `own`
-(it got that reward itself while joined), `granted` (co-op gave it before), `not-geralt` (the member plays Ciri),
+(it got that reward itself while joined), `granted` (co-op gave it before),
 `world` (not in the authority's world), `far` (more than 50 m from the authority's last STATE), `presence` (less than
 60 s within that range in the last 10 minutes, counted in whole minutes, near this membership of the sender), `budget`
 (already two levels above the level of its first join in this game run; the check is before a grant, so one large

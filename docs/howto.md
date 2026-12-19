@@ -515,7 +515,8 @@ player about 53 kbps download. Every player and the relay need the same version 
   as Ciri you get none.
 - At your first join in a game session the mod copies your five newest saves (with their pictures) to
   `Documents\The Witcher 3\witcher3-coop-backup\<date_time>`. Until the copy is done no shared or monster kill
-  experience is given. The mod never deletes these copies: each game session with a join adds one, so remove old
+  experience is given; if the copy fails (`backup failed` in `witcher3-coop.log`), none is given until you restart the
+  game. The mod never deletes these copies: each game session with a join adds one, so remove old
   ones yourself.
 - Only quest and contract rewards are shared. Fistfights, gwent, races and freed places are not.
 - A refused reward shows one notice per reason and game session ("Co-op: no shared experience for Player n's reward

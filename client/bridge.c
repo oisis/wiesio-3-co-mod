@@ -229,7 +229,7 @@ static void native_peer(void *ctx, void *frame, void *result)
 }
 
 /* Reads `ints` packed ints into name: 4 ASCII codes per int, low byte first, ending at the first 0 (the scripts pack
- * names this way, docs/re/native-bridge.md). name has room for ints * 4 + 1 bytes. */
+ * names this way, docs/re/witcherscript-api.md, "Puppet appearance"). name has room for ints * 4 + 1 bytes. */
 static void read_packed_name(void *frame, int ints, char *name)
 {
     size_t n = 0;

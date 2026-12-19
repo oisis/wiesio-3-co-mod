@@ -91,7 +91,7 @@ function OnGiveReward(target : CEntity, rewardName : name, rewrd : SReward)
 	var exp : int;
 
 	key = NameToString(rewardName);
-	if (target == thePlayer && !w3cXpGranting && rewrd.experience > 0 && W3CXpQuestName(key))
+	if (target == thePlayer && GetWitcherPlayer() && !w3cXpGranting && rewrd.experience > 0 && W3CXpQuestName(key))
 	{
 		exp = rewrd.experience;
 		if (GameplayFactsQuerySum("w3c_xpg_" + key) > 0)
@@ -211,6 +211,8 @@ function W3CXpRefusal(from : int, key : string, r : SReward) : string
 		return "not-authority";
 	if (GetInGameConfigWrapper().GetVarValue('W3Coop', 'SharedXP') == "false")
 		return "off";
+	if (W3C_BackupDone() == -1)
+		return "backup-failed";
 	if (W3C_BackupDone() != 1)
 		return "backup";
 	if (!GetWitcherPlayer())
@@ -294,6 +296,8 @@ function W3CXpReasonText(reason : string) : string
 {
 	if (reason == "backup")
 		return "your saves are not backed up yet";
+	if (reason == "backup-failed")
+		return "the save backup failed, see witcher3-coop.log; restart the game";
 	if (reason == "unknown")
 		return "not in your game";
 	if (reason == "not-quest")
