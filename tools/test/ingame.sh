@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -290,6 +290,16 @@ case $SCENARIO in
     # T198 giving gold, we receive: GIVE id 7 (250) at 15 s, a stray GOT id 99 at 20 s, GIVE id 8 (50) at 30 s; 30 % of its EVENTs lost
     gold_receive) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --gold-at 15 1 7 250
         --gold-at 20 2 99 10 --gold-at 30 1 8 50 --seconds 86400) ;;
+    # M12 giving items (scripts/w3c_test.ws has each timeline): item_give, we give (through the inventory menu's drop, then
+    # directly) and the orbiter answers GOT id 1 at 25 s, BACK id 2 at 35 s and leaves at 50 s; item_receive, the orbiter gives
+    # (PARTs and GIVE id 7 at 15 s, a stray GOT at 20 s, an unknown name at 25 s, missing PARTs at 30 s, a stack at 35 s, a
+    # crafted ability for one more of that stack at 40 s)
+    item_give) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --item-at 25 2 1 1 -
+        --item-at 35 3 2 3 - --leave-at 50 --seconds 86400) ;;
+    item_receive) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 2 --orbit-speed 0.3 --event-loss 30 --item-at 15 260 7 1 autogen_steel_base
+        --item-at 15 1284 7 2 autogen_steel_dmg --item-at 15 144129 7 1 "Short sword 1" --item-at 20 2 99 1 -
+        --item-at 25 1 8 1 w3c_no_such_item --item-at 30 131073 9 1 "Short sword 1" --item-at 35 1 10 5 "Dwarven spirit"
+        --item-at 40 260 11 1 autogen_steel_base --item-at 40 65537 11 1 "Dwarven spirit" --seconds 86400) ;;
     # M11 shared quest experience (scripts/w3c_test.ws has each timeline): xp_host, our own reward goes to the orbiter by
     # name; xp_member, the orbiter leads and sends rewards (too soon, unknown, granted, again, with SharedXP off)
     xp_host) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 86400) ;;
@@ -1042,6 +1052,27 @@ check_gold() {
         [[ $events == '2:7:250;2:8:50;' ]] || { echo "the orbiter did not get exactly GOT 7 (250) and GOT 8 (50) once each (2:7:250;2:8:50;), got $events"; return 1; } ;;
     esac
 }
+# item_*: the exact sequence of the item lines in scriptslog.txt and of the ITEM events (kind 9) the orbiter received:
+# item_give the GIVEs (id:quantity:name), item_receive the GOTs and BACKs (op:id:quantity).
+check_item() {
+    local lines events
+    lines=$(grep -oE 'W3C item .*' "$SLOG" | tr -d '\r' | sed 's/[[:space:]]*$//' | tr '\n' ';')
+    case $SCENARIO in
+    item_give)
+        events=$(awk '$1 == "EVENT" && $2 == 1 && $3 == 9 && $4 % 256 == 1 { n = $7; for (i = 8; i <= NF; i++) n = n " " $i; printf "%s:%s:%s;", $5, $6, n }' "$RESULTS/fakeclient.log")
+        [[ $lines == "W3C item give refused equipped;W3C item give refused alchemy;W3C item give 1 to 2 'Short sword 1' x1 parts 2 sent;W3C item give 1 to 2 got;W3C item give 2 to 2 'Dwarven spirit' x3 parts 0 sent;W3C item give 2 to 2 refunded back;W3C item give 3 to 2 'Short sword 1' x1 parts 2 sent;W3C item give 3 to 2 refunded gone;" ]] || { echo "the item lines are not refused equipped, alchemy, give 1 sent, got, give 2 sent, refunded back, give 3 sent, refunded gone: $lines"; return 1; }
+        [[ $events == '1:1:Short sword 1;2:3:Dwarven spirit;3:1:Short sword 1;' ]] || { echo "the orbiter did not get exactly GIVE 1, 2 and 3 once each, got $events"; return 1; }
+        # the PARTs as the script read the swords' crafted abilities (name:count, in index order)
+        local want got
+        want=$(grep -aoE 'W3C-TEST-INFO parts [13] [A-Za-z0-9_:,]+' "$SLOG" | tr -d '\r' | awk '{ printf "%s=%s;", $3, $4 }')
+        got=$(awk '$1 == "EVENT" && $2 == 1 && $3 == 9 && $4 % 256 == 4 { n = $7; for (i = 8; i <= NF; i++) n = n " " $i; p[$5] = p[$5] n ":" int($4 / 256) % 256 "," } END { printf "1=%s;3=%s;", p[1], p[3] }' "$RESULTS/fakeclient.log")
+        [[ $want == 1=?*\;3=?*\; && $got == "$want" ]] || { echo "the orbiter's PARTs $got are not the swords' crafted abilities $want"; return 1; } ;;
+    item_receive)
+        events=$(duel_events "$RESULTS/fakeclient.log" 1 9)
+        [[ $lines == "W3C item got 7 from 2 'Short sword 1' x1 parts 2;W3C item stray got 99 from 2;W3C item back 8 from 2 'w3c_no_such_item' unknown;W3C item back 9 from 2 'Short sword 1' parts;W3C item got 10 from 2 'Dwarven spirit' x5 parts 0;W3C item back 11 from 2 'Dwarven spirit' merged;" ]] || { echo "the item lines are not got 7, stray got 99, back 8 unknown, back 9 parts, got 10, back 11 merged: $lines"; return 1; }
+        [[ $events == '2:7:1;3:8:1;3:9:1;2:10:5;3:11:1;' ]] || { echo "the orbiter did not get exactly GOT 7, BACK 8, BACK 9, GOT 10, BACK 11 once each, got $events"; return 1; } ;;
+    esac
+}
 # xp_*: the plugin backed up the saves, then the exact xp lines in scriptslog.txt; xp_host: the orbiter got our REWARD once.
 check_xp() {
     local lines r=q002_1_helped_herbalist
@@ -1360,6 +1391,9 @@ if [[ $result == *"W3C-TEST PASS"* ]]; then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == gold_* ]] && ! msg=$(check_gold); then
+        finish 1 "ingame: $SCENARIO passed in the script but $msg"
+    fi
+    if [[ $SCENARIO == item_* ]] && ! msg=$(check_item); then
         finish 1 "ingame: $SCENARIO passed in the script but $msg"
     fi
     if [[ $SCENARIO == xp_* ]] && ! msg=$(check_xp); then

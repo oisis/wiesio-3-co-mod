@@ -20,6 +20,10 @@ import function W3C_SendEvent(to : int, kind : int, a : int, b : int, c : int) :
 import function W3C_SendReward(to : int, a : int, b : int, c : int, d : int, e : int, f : int, g : int, h : int, i : int, j : int) : int;
 // As W3C_SendEvent, but queued only while the stream with `to` still has `key` (0 = refused).
 import function W3C_SendEventOn(to : int, key : int, kind : int, a : int, b : int, c : int) : int;
+// An ITEM event (kind 9, w3c_item.ws): key 0 = any stream (returns the key), else only on that stream; the name packed
+// as W3C_SendReward's, all 0 for none.
+import function W3C_SendItem(to : int, key : int, a : int, b : int, c : int, n0 : int, n1 : int, n2 : int, n3 : int, n4 : int,
+	n5 : int, n6 : int, n7 : int, n8 : int, n9 : int) : int;
 import function W3C_EventKey(id : int) : int;
 import function W3C_PeerMember(id : int) : int;
 import function W3C_NextEvent() : int;
@@ -1215,7 +1219,7 @@ function W3CMobHitSend(npc : CNewNPC, act : W3DamageAction, raw : float) : void
 }
 
 // T106: every received event, every frame (the queue is bounded; a client drains it too, to refuse): HIT (1), EFFECT (2),
-// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176), GOLD (7), REWARD (8, M11).
+// NEST (3, T129), MOBHIT (4, T134), QUEST (5, T164), DUEL (6, T176), GOLD (7), REWARD (8, M11), ITEM (9, M12).
 @addMethod(CR4Player)
 function W3CMobEvents(hosting : bool, area : int) : void
 {
@@ -1246,6 +1250,8 @@ function W3CMobEvents(hosting : bool, area : int) : void
 			theGame.W3CGoldEvent(from, id, enc, value, W3C_EventField(4));  // GOLD: op, transfer id, amount (w3c_gold.ws)
 		else if (kind == 8)
 			theGame.W3CXpEvent(from, W3CXpEventName(from));  // REWARD: the authority's reward name (w3c_xp.ws)
+		else if (kind == 9)
+			theGame.W3CItemEvent(from, id, enc, value, W3C_EventField(4), W3C_EventName());  // ITEM (w3c_item.ws)
 		kind = W3C_NextEvent();
 	}
 	W3CNestRetry();

@@ -3,6 +3,16 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Every player and the relay need the new version. Protocol 31 (an ITEM event).
+- **Drop gives** on the Co-op options page (off by default): while it is on, dropping an item in the inventory gives it
+  to the nearest player within 10 m. The item keeps its level, bonuses and durability; the exact numbers inside each
+  bonus roll again in the receiver's game, within the item's own range, so passing an item back and forth can change
+  them a little. An item that comes back (the other player left, or their game does not know it) is rebuilt the same
+  way. Quest items, potions, oils, bombs, unique items, Gwent cards, equipped items and items with runes, glyphs, an
+  enchantment or a dye are not given.
+
 ## 0.22.0
 
 - Every player and the relay need 0.22.0: the relay refuses 0.21.0. The public relay `w3pvp.oisis.pl` runs 0.22.0.

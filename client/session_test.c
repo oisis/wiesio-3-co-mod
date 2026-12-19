@@ -1039,7 +1039,7 @@ int main(void)
         const uint32_t zero_mob_first[3] = {0, 6, 7};
         const uint32_t ack_args[3] = {0, 0, 0}; /* a valid ACK body */
         assert(session_event_send(&s, 3, W3C_EVENT_ACK, ack_args, NULL, 1) == 0); /* an ACK is the channel's own */
-        assert(session_event_send(&s, 3, W3C_EVENT_REWARD + 1, arg, NULL, 1) == 0); /* unknown kind */
+        assert(session_event_send(&s, 3, W3C_EVENT_ITEM + 1, arg, NULL, 1) == 0); /* unknown kind */
         const uint32_t duel_bad[3] = {W3C_DUEL_HIT, 2, W3C_DUEL_POINTS};
         assert(session_event_send(&s, 3, W3C_EVENT_DUEL, duel_bad, NULL, 1) == 0);
         const uint32_t quest_inactive[3] = {5, 6, 0};
@@ -1071,7 +1071,11 @@ int main(void)
         assert(session_event_send(&s, 3, W3C_EVENT_REWARD, none, "q-1", 1) == 0);     /* not [A-Za-z0-9_] */
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, "q002_x", 1) == 0);      /* a name on another kind */
         assert(session_event_send(&s, 3, W3C_EVENT_REWARD, none, "q002_x", 1) != 0);
-        for (int i = 7; i < W3C_REL_WINDOW; i++)
+        const uint32_t give[3] = {W3C_ITEM_GIVE | 51u << 8 | 1u << 16, 1, 1}, got[3] = {W3C_ITEM_GOT, 1, 1};
+        assert(session_event_send(&s, 3, W3C_EVENT_ITEM, give, NULL, 1) == 0);           /* GIVE needs a name */
+        assert(session_event_send(&s, 3, W3C_EVENT_ITEM, got, "Short sword 1", 1) == 0); /* GOT has none */
+        assert(session_event_send(&s, 3, W3C_EVENT_ITEM, give, "Short sword 1", 1) != 0);
+        for (int i = 8; i < W3C_REL_WINDOW; i++)
             assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, NULL, 1) != 0);
         assert(session_event_send(&s, 3, W3C_EVENT_HIT, arg, NULL, 1) == 0); /* the window is full */
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.kind == W3C_EVENT_EFFECT && out.seq == 1 && out.ack == 3);
@@ -1083,6 +1087,7 @@ int main(void)
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 5 && out.kind == W3C_EVENT_DUEL && out.arg[2] == 255);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 6 && out.kind == W3C_EVENT_GOLD && out.arg[2] == 100);
         assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 7 && out.kind == W3C_EVENT_REWARD && !strcmp(out.name, "q002_x"));
+        assert(session_event_poll(&s, &last, 1, &out) == 3 && out.seq == 8 && out.kind == W3C_EVENT_ITEM && !strcmp(out.name, "Short sword 1"));
 
         /* a re-join keeps the streams, as it keeps the chans; the own echo is set again by net.c. Not JOINED, nothing is
          * read and nothing is lost */
