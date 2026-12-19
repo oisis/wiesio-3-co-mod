@@ -8,6 +8,7 @@
 			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
 			<Var id="Duel" displayName="Duel" displayType="TOGGLE"/>
 			<Var id="GiveGold" displayName="Give gold" displayType="TOGGLE"/>
+			<Var id="DropGives" displayName="Drop gives" displayType="TOGGLE"/>
 			<Var id="TravelTo" displayName="Travel to" displayType="OPTIONS">
 				<OptionsArray>
 					<Option id="0" displayName="Player 1"><Entry varId="TravelTo" value="0"/></Option>
