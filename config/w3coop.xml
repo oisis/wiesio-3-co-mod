@@ -8,6 +8,17 @@
 			<Var id="NewSession" displayName="New session" displayType="TOGGLE"/>
 			<Var id="Duel" displayName="Duel" displayType="TOGGLE"/>
 			<Var id="GiveGold" displayName="Give gold" displayType="TOGGLE"/>
+			<Var id="TravelTo" displayName="Travel to" displayType="OPTIONS">
+				<OptionsArray>
+					<Option id="0" displayName="Player 1"><Entry varId="TravelTo" value="0"/></Option>
+					<Option id="1" displayName="Player 2"><Entry varId="TravelTo" value="1"/></Option>
+					<Option id="2" displayName="Player 3"><Entry varId="TravelTo" value="2"/></Option>
+					<Option id="3" displayName="Player 4"><Entry varId="TravelTo" value="3"/></Option>
+					<Option id="4" displayName="Player 5"><Entry varId="TravelTo" value="4"/></Option>
+				</OptionsArray>
+			</Var>
+			<Var id="Travel" displayName="Travel" displayType="TOGGLE"/>
+			<Var id="PartyPanel" displayName="Party panel" displayType="TOGGLE"/>
 			<Var id="OpenWorld" displayName="Open world" displayType="TOGGLE"/>
 			<Var id="Browse" displayName="Browse worlds" displayType="TOGGLE"/>
 			<Var id="World" displayName="World" displayType="OPTIONS">

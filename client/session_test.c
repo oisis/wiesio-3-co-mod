@@ -253,6 +253,7 @@ int main(void)
     struct w3c_packet keep = pkt(W3C_PONG, 2, 0);
     keep.member_gen[2] = 5; /* peer 3 is listed with its generation */
     feed(&s, keep, 4000);
+    assert(s.rtt_ms == 1); /* T245: the answered PING's round trip */
     session_ping_sent(&s, 1, 7999);
     feed(&s, pkt(W3C_PONG, 3, 1), 8000); /* another player's id does not count, though the PING is open */
     assert(s.since_ms == 4000);

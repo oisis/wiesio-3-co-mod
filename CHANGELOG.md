@@ -3,6 +3,16 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- Every player and the relay need the next version: the relay refuses 0.20.1. Protocol 29 is unchanged, but the
+  relay checks the mod version.
+- Partners show as a blue dot on the minimap (before: the quest "!"), and on the world map as a "?" named "Player N".
+- **Party panel** on the Co-op options page (off by default): each partner's health, distance or area and connection,
+  as a notice refreshed every 5 s that waits behind any other notice.
+- **Travel to** and **Travel** on the Co-op options page take you to a partner: next to them in the same world, or by a
+  world change to theirs. No autosave; refused in combat, on a horse or a boat, swimming, in a scene or a duel.
+
 ## 0.20.1
 
 - Every player and the relay need 0.20.1: the relay refuses 0.20.0. The public relay `w3pvp.oisis.pl` runs 0.20.1.

@@ -491,6 +491,7 @@ int session_on_packet(struct w3c_session *s, struct w3c_packet *p, uint32_t now_
         uint32_t sent_ms;
         if (answers_ping(s, p->seq, now_ms, &sent_ms)) {
             s->since_ms = now_ms;
+            s->rtt_ms = now_ms - sent_ms;
             for (int id = 1; id <= W3C_MAX_PLAYERS; id++) { /* a LEAVE lost on the way: the relay lists no such member */
                 struct w3c_peer *peer = &s->peers[id];
                 if (id != s->own_id && peer->present && p->member_gen[id - 1] != peer->gen &&

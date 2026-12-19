@@ -12,6 +12,7 @@ import function W3C_TestScenario() : name;
 // the same way (0 = unknown).
 import function W3C_SetState(x, y, z, yaw, speed : float, area : int, flags : int, time : int, weather : int);
 import function W3C_Status() : int;
+import function W3C_Rtt() : int;
 import function W3C_PlayerId() : int;
 import function W3C_PeerSeq(id : int) : int;
 import function W3C_Peer(id : int, field : int) : float;
