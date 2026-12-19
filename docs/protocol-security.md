@@ -66,6 +66,22 @@ does not pin the code down uniquely (about one other code matches on average), b
 guess. That is acceptable for game positions, and NewSession resets the clock. A slow KDF such as Argon2 would raise
 the cost per guess; it also delays every join and every NewSession on slow machines. Decision: no slow KDF in v9.
 
+Session password (M14). The launcher can derive the code from a password, so players need not type 16 hex digits:
+`code = u64 little-endian of crypto_argon2(hash_size = 8, Argon2id, 65536 blocks (64 MiB), 3 passes, 1 lane,
+password = the UTF-8 bytes with leading and trailing ASCII whitespace removed, salt = "witcher3-coop session v1")`,
+0 mapped to 1 (launcher/core.c, `core_password_code`; known-answer vectors: RFC 9106 §5.3 for the primitive and our
+own vector in launcher/core_test.c). The salt is fixed because every player must derive the same code from the same
+password; it only separates this use from other Argon2 uses. The plugin, the protocol and the relay do not change: the
+launcher writes `session=` into witcher3-coop.ini and never stores or logs the password. Strength now rests on the
+password: the routing id still confirms a guess offline, but each guess costs one Argon2id run with 64 MiB (0.11 s on
+one Zen 5 core; on a GPU memory bandwidth limits it to roughly hundreds to a few thousand guesses a second, an
+estimate, not measured). The launcher refuses passwords under 12 code points and over 128 bytes. **Random password**
+draws 5 of 256 words with the system CSPRNG (BCryptGenRandom, getrandom): 40 bits, on the order of 10^12 guesses,
+years on one GPU at the rate above. A password a person makes up, such as a phrase or a name with a year, can be far
+weaker and fall to a dictionary in hours; howto says to prefer Random password and share it privately. A per-group
+random salt would stop precomputation across groups but needs a second value to share; the code digits remain for
+players who want the full 64 bits.
+
 `key` lives in the plugin's memory only and is never logged. It is wiped with `crypto_wipe` on leave and on a code
 change. The wipe is cheap and protects little, since the code the key comes from stays in memory (the network
 thread, the config, the options page).
