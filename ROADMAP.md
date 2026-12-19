@@ -197,6 +197,10 @@ Goal: a member gains something in their own save for playing in a session. Propo
 Exit: on two machines, a member who finishes a quest and a monster fight with the host gets the agreed experience in
 their own save, once, and nothing they did not take part in.
 
+Status: built (0.22.0, Sprint 81 spike S3 and group 77): checked under Proton with the fakeclient (`xp_host`,
+`xp_member`, `mob_hit_client`, `gold_receive`, `nest_client`); quest and contract rewards only. Awaiting the owner's
+two-machine exit test (release scenario D16), which also covers the save backup on Windows.
+
 ## Parking lot
 
 Ideas with no milestone yet. Each needs a reason before it moves into the backlog.
