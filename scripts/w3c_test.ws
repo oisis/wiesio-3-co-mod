@@ -7403,6 +7403,20 @@ function W3CTestCoopMenuEnd(reason : string) : void
 @addField(CR4Game)
 var w3cPlIdx : int;
 
+// The tab open in the root menu (CommonMenu's submenu), '' for none.
+@addMethod(CR4Game)
+function W3CTestOpenTab() : name
+{
+	var sub : CMenu;
+
+	if (!GetGuiManager().GetRootMenu())
+		return '';
+	sub = GetGuiManager().GetRootMenu().GetSubMenu();
+	if (!sub)
+		return '';
+	return sub.GetMenuName();
+}
+
 // The panels panel_nopause opens (T382), in order; '' past the last.
 function W3CPlName(i : int) : name
 {
@@ -7444,6 +7458,8 @@ function W3CTestPanelNoPause() : void
 	{
 		if (!GetGuiManager().GetRootMenu())
 			W3CTestPanelNoPauseEnd(false, panel + " did not open");
+		else if (W3CTestOpenTab() != W3CPlName(w3cPlIdx))  // CommonMenu may open on another tab
+			W3CTestPanelNoPauseEnd(false, panel + " is not the open tab (" + NameToString(W3CTestOpenTab()) + ")");
 		else if (IsPaused() || GameTimeToSeconds(GetGameTime()) <= w3cNpGameTime || thePlayer.w3cTestTime <= w3cNpTestTime)
 			W3CTestPanelNoPauseEnd(false, panel + " pauses the world 3 s on (game +"
 				+ IntToString(GameTimeToSeconds(GetGameTime()) - w3cNpGameTime) + " s, timers +"
