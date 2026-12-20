@@ -142,7 +142,8 @@ function W3CWorldTick(area : int) : void
 	var hidden : bool;
 
 	now = theGame.GetEngineTimeAsSeconds();
-	hidden = theGame.IsLoadingScreenVideoPlaying() || theGame.IsBlackscreenOrFading();  // also a fade out (UNKNOWN: no direction)
+	// fully black, not fading: a fade out of a visible world is partly seen (the tick after a loading screen is black, VERIFIED)
+	hidden = theGame.IsLoadingScreenVideoPlaying() || theGame.IsBlackscreen();
 	if (!hidden)
 	{
 		w3cWorldHidTime = false;
@@ -205,7 +206,7 @@ function W3CWorldTick(area : int) : void
 	// questPause true, quest_function.ws:1622).
 	if (weather != '' && weather != GetWeatherConditionName() && !IsWeatherPauseRequested() && area != 0
 		&& (int)W3C_Peer(a, 5) == area
-		&& ((hidden && !w3cWorldHidWeather) || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
+		&& ((hidden && !w3cWorldHidWeather && W3C_Peer(a, 12) <= 1000.0) || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
 	{
 		w3cWorldHidWeather = hidden;
 		w3cWorldWeatherAt = now;
