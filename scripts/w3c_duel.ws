@@ -1241,6 +1241,7 @@ function W3CDuelHostile() : void
 	{
 		puppet.SetTemporaryAttitudeGroup('hostile_to_player', AGP_Default);
 		puppet.SetAttackableByPlayerPersistent(true);  // else vanilla AllowAttack refuses the swing (docs/re 4.3b)
+		puppet.SetTatgetableByPlayer(true);  // a target only in the duel (W3CPuppetNeutralise)
 		w3cDuelPuppet = puppet;
 	}
 }
