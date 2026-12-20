@@ -531,8 +531,9 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Finding each other (in development)
 
-- The other players show as a blue dot on the minimap, and on the world map as a "?" (Player N) when the map shows
-  the area they are in.
+- In your area the other players show as arrows pointing where they face: on the minimap in their own colour (player 1
+  green, 2 blue, 3 yellow, 4 red, 5 violet), at the minimap's edge pointing their way once they are farther than it
+  shows; on the world map as the game's own player arrow. On the world map of another area they are a "?" (Player N).
 - **Party panel** in the Co-op options (off by default) shows a notice with one line per player, refreshed every 5 s:
   their health, the distance to them (or their area), and how long ago their last update came (more than a second or
   two: a bad connection). The first line has your own round trip to the relay. The panel waits until other notices,
