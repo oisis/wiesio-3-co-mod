@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
@@ -1562,6 +1562,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'puppet_sword')
 	{
 		if (!W3CTestPuppetSword())
+			return;
+	}
+	else if (scenario == 'puppet_noai')
+	{
+		if (!W3CTestPuppetNoAI())
 			return;
 	}
 	else if (scenario == 'area_change')
@@ -6557,4 +6562,92 @@ function W3CTestPuppetSword() : bool
 		}
 	}
 	return false;
+}
+// puppet_noai (83f): the orbiter walks round us at 2.5 m. With its AI stopped the puppet must still face where it walks
+// (W3CPuppetFace) and must not react to us: from 30 s on we hold the steel sword drawn (an NPC's AI cowers or backs
+// away), and the puppet stays on its peer's track as well as in the 30 s before (at most 1 m farther off, and 3 m is always fine) until 60 s. Facing: the mean of
+// |puppet heading - its move direction| over the samples where it moves above 0.5 m/s, under 45 degrees.
+@addField(CR4Player)
+var w3cNoAiFacing : float;
+
+@addField(CR4Player)
+var w3cNoAiWaiting : bool;
+
+@addField(CR4Player)
+var w3cNoAiOffBefore : float;
+
+@addField(CR4Player)
+var w3cNoAiOffAfter : float;
+
+@addField(CR4Player)
+var w3cNoAiSamples : int;
+
+@addField(CR4Player)
+var w3cNoAiDrawn : bool;
+
+@addField(CR4Player)
+var w3cNoAiHeld : bool;
+
+@addMethod(CR4Player)
+function W3CTestPuppetNoAI() : bool
+{
+	var id : int;
+	var npc : CNewNPC;
+	var v : Vector;
+	var off : float;
+	var item : SItemUniqueId;
+
+	if (!w3cNoAiWaiting)
+	{
+		w3cNoAiWaiting = true;
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+	}
+	id = W3CTestAnyPuppet();
+	if (id == 0)
+	{
+		if (w3cTestTime > 60.0)
+			return W3CTestGhostFail("no puppet after 60 s");
+		return false;
+	}
+	npc = w3cPuppets[id];
+	v = npc.GetMovingAgentComponent().GetVelocity();
+	if (VecLength2D(v) > 0.5)
+	{
+		w3cNoAiFacing += AbsF(AngleDistance(npc.GetHeading(), VecHeading(v)));
+		w3cNoAiSamples += 1;
+	}
+	if (w3cTestTime >= 30.0 && !w3cNoAiDrawn)
+	{
+		w3cNoAiDrawn = true;
+		OnEquipMeleeWeapon(PW_Steel, true);
+		LogChannel('W3C', "W3C-TEST-INFO puppet_noai steel sword drawn, facing so far "
+			+ FloatToStringPrec(w3cNoAiFacing / MaxF(1.0, (float)w3cNoAiSamples), 0) + " over " + IntToString(w3cNoAiSamples));
+	}
+	if (w3cTestTime >= 32.0 && !w3cNoAiHeld)
+	{
+		w3cNoAiHeld = GetInventory().GetItemEquippedOnSlot(EES_SteelSword, item) && GetInventory().IsItemHeld(item);
+		if (!w3cNoAiHeld && w3cTestTime >= 35.0)
+			return W3CTestGhostFail("our steel sword is not drawn 5 s after OnEquipMeleeWeapon");
+	}
+	// The orbit catches on the scenery twice a lap (the puppet stands, then catches up: up to 3.4 m off, seen before
+	// any sword, 2026-12-20): the sword must not make it worse than the 30 s before it.
+	off = VecDistance2D(npc.GetWorldPosition(), w3cPuppetTarget[id]);
+	if (w3cTestTime < 30.0)
+		w3cNoAiOffBefore = MaxF(w3cNoAiOffBefore, off);
+	else if (w3cTestTime >= 32.0)
+		w3cNoAiOffAfter = MaxF(w3cNoAiOffAfter, off);
+	if (w3cTestTime < 60.0)
+		return false;
+	LogChannel('W3C', "W3C-TEST-INFO puppet_noai off the track at most " + FloatToStringPrec(w3cNoAiOffBefore, 1) + " m before the sword, "
+		+ FloatToStringPrec(w3cNoAiOffAfter, 1) + " m with it");
+	if (w3cNoAiOffAfter > MaxF(3.0, w3cNoAiOffBefore + 1.0))
+		return W3CTestGhostFail("sword drawn: the puppet went " + FloatToStringPrec(w3cNoAiOffAfter, 1) + " m off its peer's track");
+	off = w3cNoAiFacing / MaxF(1.0, (float)w3cNoAiSamples);
+	LogChannel('W3C', "W3C-TEST-INFO puppet_noai facing " + FloatToStringPrec(off, 0) + " over " + IntToString(w3cNoAiSamples)
+		+ " samples");
+	if (w3cNoAiSamples < 100 || off > 45.0)
+		return W3CTestGhostFail("facing " + FloatToStringPrec(off, 0) + " degrees off its move direction over "
+			+ IntToString(w3cNoAiSamples) + " samples");
+	LogChannel('W3C', "W3C-TEST PASS puppet_noai");
+	return true;
 }

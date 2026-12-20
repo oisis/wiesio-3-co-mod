@@ -370,6 +370,10 @@ var w3cPuppetCollide : array<bool>;
 @addField(CR4Player)
 var w3cPuppetStill : array<bool>;
 
+// Engine time a puppet on foot was last turned (W3CPuppetFace), 0 before its first turn.
+@addField(CR4Player)
+var w3cPuppetFaceAt : array<float>;
+
 // The puppet's horse while the peer rides, else NULL.
 @addField(CR4Player)
 var w3cPuppetHorse : array<CNewNPC>;
@@ -474,6 +478,34 @@ function W3CPuppetNeutralise(puppet : CNewNPC) : void
 	puppet.DisableTalking(true);
 	puppet.GetComponent("talk").SetEnabled(false);
 	puppet.EnableCharacterCollisions(false);
+}
+
+// A puppet does what the STATEs say and nothing of its own (83f): an NPC's AI reacts to a drawn sword, rain, the player
+// near it (greetings, look-at) and fights as a hostile NPC in a duel. The AI is stopped as a monster puppet's
+// (w3c_mob.ws, section 1.9), the head no longer follows the player. Once per puppet, at its spawn.
+function W3CPuppetStopAI(puppet : CNewNPC) : void
+{
+	var tree : CAIDoNothingAction;
+
+	tree = new CAIDoNothingAction in puppet;
+	tree.OnCreated();
+	puppet.ForceAIBehavior(tree, BTAP_AboveCombat);
+	puppet.DisableLookAt();
+}
+
+// Turns a puppet on foot toward a heading: with its AI stopped locomotion C does not turn an NPC (the wolf, section
+// 1.9), so it turns it as a monster puppet is turned, at most W3CMobTurnRate() degrees a second.
+@addMethod(CR4Player)
+function W3CPuppetFace(id : int, mac : CMovingAgentComponent, heading : float, now : float) : void
+{
+	var dt : float;
+
+	dt = 0.0;
+	if (w3cPuppetFaceAt[id] > 0.0)
+		dt = ClampF(now - w3cPuppetFaceAt[id], 0.0, 0.2);
+	w3cPuppetFaceAt[id] = now;
+	mac.AddCustomDelta(Vector(0, 0, 0, 0), EulerAngles(0, ClampF(AngleDistance(heading, w3cPuppets[id].GetHeading()),
+		-W3CMobTurnRate() * dt, W3CMobTurnRate() * dt), 0));
 }
 
 // Stores the peer's latest snapshot (read after W3C_PeerSeq(id)).
@@ -1248,6 +1280,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 		mac = npc.GetMovingAgentComponent();
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
+		if (!horse)
+			W3CPuppetFace(id, mac, w3cPuppetYaw[id], now);
 		return;
 	}
 	// Water holds a swimming puppet's height (a diving peer is deeper); one still on a ledge above the water is not afloat.
@@ -1300,6 +1334,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 		w3cPuppetStill[id] = true;
 		mac.SetGameplayRelativeMoveSpeed(0.0);
 		mac.SetGameplayMoveDirection(w3cPuppetYaw[id]);
+		if (!horse)
+			W3CPuppetFace(id, mac, w3cPuppetYaw[id], now);
 		return;
 	}
 	if (!horse && speed > W3CPuppetMaxFootSpeed())  // a horse keeps its gallop and the distance teleport
@@ -1321,6 +1357,8 @@ function W3CPuppetDrive(id : int, now : float) : void
 	if (VecLength2D(delta) >= 0.05)
 		heading = VecHeading(delta);
 	mac.SetGameplayMoveDirection(heading);
+	if (!horse)
+		W3CPuppetFace(id, mac, heading, now);
 	if (horse)  // the horse's own gaits follow its relative speed (T30)
 	{
 		// Locomotion C never turns a riderless horse: it walks on in the heading of its last teleport (T74 spike).
@@ -1404,6 +1442,8 @@ function W3CPuppetSpawn(id : int, now : float) : void
 	w3cPuppetClockSent[id] = 0.0;
 	w3cPuppetStoreTime[id] = 0.0;
 	W3CPuppetNeutralise(w3cPuppets[id]);
+	W3CPuppetStopAI(w3cPuppets[id]);
+	w3cPuppetFaceAt[id] = 0.0;
 	w3cPuppetCollide[id] = false;  // W3CPuppetNeutralise switched them off: it may stand on the player
 	W3CPuppetDress(id);
 	W3CPuppetStoreTarget(id, now);
@@ -1778,6 +1818,7 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetInBoat.Resize(6);
 		w3cPuppetCollide.Resize(6);
 		w3cPuppetStill.Resize(6);
+		w3cPuppetFaceAt.Resize(6);
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);

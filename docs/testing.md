@@ -40,7 +40,7 @@ Areas and their level 4 scenarios (`smoke` always):
 |---|---|
 | plugin ↔ script boundary (natives, `client/bridge.c`, test mode) | `smoke` |
 | session, transport, relay (`client/net.c`, `client/session.c`, `shared/`, `server/`) | `connect`, `send_state`, `ghost_leave`, `version_mismatch`, `relay_down`, `relay_unresolved`, `relay_restart` |
-| player puppets on foot (`scripts/w3c_puppet.ws`, `scripts/w3c_net.ws`) | `ghost`, `ghost_run`, `ghost_sprint`, `ghost_wall`, `ghost_skew_slow`, `ghost_skew_fast`, `ghost_toggle`, `ghost_transitions`, `ghost_bump` |
+| player puppets on foot (`scripts/w3c_puppet.ws`, `scripts/w3c_net.ws`) | `ghost`, `ghost_run`, `ghost_sprint`, `ghost_wall`, `ghost_skew_slow`, `ghost_skew_fast`, `ghost_toggle`, `ghost_transitions`, `ghost_bump`; the puppet's AI (`W3CPuppetStopAI`, `W3CPuppetFace`): also `puppet_noai`, `puppet_attack`, `ghost_horse`, `ghost_swim`, `ghost_boat`, `duel_attack` |
 | horse, swimming, boat | `ghost_horse`, `ghost_gallop`, `ghost_swim`, `ghost_boat`, `ghost_boat_land` |
 | looks (equipment, `scripts/w3c_core.ws` look code) | `ghost_look` |
 | players' health and death (`scripts/w3c_health.ws`, STATE health and down bits) | `peer_health`, `player_death` |
