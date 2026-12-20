@@ -567,12 +567,13 @@ function W3CMenuOthers() : bool
 // Every frame (CR4Game.OnTick): while paused in a session with another player, the pauses that menus add from the
 // scripts go (T320): every CommonMenu tab, the world map, book and painting popups, quick item selection and the
 // meditation tab; and the one the engine adds for the Esc menu, named after its class (VERIFIED 2026-12-20). The save
-// panel, tutorials and the death screen stay paused. Unpause of a reason that is not set does
+// panel, tutorials and the death screen stay paused, and so does everything in a dialogue or cutscene: it is ours alone,
+// and vanilla expects Esc to stop it (commonIngameMenu.ws:66). Unpause of a reason that is not set does
 // nothing (docs/re/witcherscript-api.md).
 @addMethod(CR4Game)
 function W3CMenuNoPause() : void
 {
-	if (!IsPaused() || !W3CMenuOthers())
+	if (!IsPaused() || IsDialogOrCutscenePlaying() || !W3CMenuOthers())
 		return;
 	Unpause("menus");
 	Unpause("MapMenuNotTraveling");
