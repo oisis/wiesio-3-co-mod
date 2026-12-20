@@ -479,6 +479,14 @@ function W3CFindArrowSize() : float
 	return 6.0;
 }
 
+// Farther than this (m), a partner's arrow stands this far from us toward it, pointing at it: the minimap shows about
+// 38 m round the player on foot (measured on a screenshot, 83h) and gives no cue at its rim (HorseRacingNPC pin at 200 m:
+// none). ponytail: a fixed reach, inside the rim when the minimap zooms out (horse); the minimap's zoom is UNKNOWN to us.
+function W3CFindArrowReach() : float
+{
+	return 34.0;
+}
+
 // ARGB colour per player id: 1 green, 2 blue, 3 yellow, 4 red, 5 violet.
 function W3CFindArrowColor(id : int) : int
 {
@@ -501,7 +509,7 @@ function W3CFindArrowColor(id : int) : int
 function W3CFindArrows(now : float) : void
 {
 	var id : int;
-	var pos : Vector;
+	var pos, dir : Vector;
 	var yaw : float;
 
 	if (w3cFindArrowOn.Size() != 6)
@@ -520,6 +528,12 @@ function W3CFindArrows(now : float) : void
 		{
 			pos = w3cPuppets[id].GetWorldPosition();
 			yaw = w3cPuppetYaw[id];
+			if (VecDistance2D(pos, GetWorldPosition()) > W3CFindArrowReach())  // at the rim, pointing the way
+			{
+				dir = VecNormalize2D(pos - GetWorldPosition());
+				pos = GetWorldPosition() + dir * W3CFindArrowReach();
+				yaw = VecHeading(dir);
+			}
 			if (!w3cFindArrowOn[id] || VecDistance2D(pos, w3cFindArrowPos[id]) > 0.3
 				|| AbsF(AngleDistance(yaw, w3cFindArrowYaw[id])) > 5.0 || now - w3cFindArrowDrawn[id] > 2.0
 				|| now < w3cFindArrowDrawn[id])
@@ -550,7 +564,7 @@ function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
 	path.id = W3CFindArrowId(id);
 	path.position = pos;
 	path.color = W3CFindArrowColor(id);
-	path.lineWidth = 3.0;
+	path.lineWidth = 5.0;  // 3 was thin at 1080p (83h screenshot); the Deck's 1280x800 is smaller still
 	// points relative to the position (MapPath.DrawCurve adds them): back left, tip, back right, notch, back left
 	path.splinePoints.PushBack(fwd * (-0.5) - side);
 	path.splinePoints.PushBack(fwd * 0.5);

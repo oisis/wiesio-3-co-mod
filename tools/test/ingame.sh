@@ -278,7 +278,8 @@ case $SCENARIO in
     # area 4 (the Novigrad world, on the ground under Velen's default spawn, which is 186 m up) from White Orchard
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
     # 83h: close enough for the minimap; the orbit moves the arrow
-    map_arrows) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 15 --orbit-speed 2 --seconds 400) ;;
+    # ARROW_ORBIT=200: the partner beyond the minimap's reach (its arrow at the rim, judged on a screenshot)
+    map_arrows) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit "${ARROW_ORBIT:-15}" --orbit-speed 2 --seconds 400) ;;
     party_panel) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --health 80 --seconds 400) ;;
     travel_peer) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.3 --area-away 20 900 1
         --away-at -29.6 417.9 14.2 --seconds 900) ;;
