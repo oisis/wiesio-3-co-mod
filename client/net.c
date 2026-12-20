@@ -755,6 +755,16 @@ void net_set_state(float x, float y, float z, float yaw, float speed, int area, 
     ReleaseSRWLockExclusive(&lock);
 }
 
+void net_keep_state(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    if (local_state.updated_ms != 0) {
+        local_state.speed = 0.0f; /* standing in the menu */
+        local_state.updated_ms = GetTickCount64();
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
 int net_rtt(void)
 {
     AcquireSRWLockShared(&lock);

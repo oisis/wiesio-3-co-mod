@@ -215,6 +215,15 @@ static void native_player_id(void *ctx, void *frame, void *result)
     return_int(frame, result, net_player_id());
 }
 
+/* W3C_KeepState(): the last state is sent on, standing, while a menu pauses the scripts that set it */
+static void native_keep_state(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    net_keep_state();
+    return_void(frame);
+}
+
 static void native_peer_seq(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -524,6 +533,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_Rtt", native_rtt},
         {"W3C_PlayerId", native_player_id},
         {"W3C_PeerSeq", native_peer_seq},
+        {"W3C_KeepState", native_keep_state},
         {"W3C_Peer", native_peer},
         {"W3C_SetLook", native_set_look},
         {"W3C_PeerLook", native_peer_look},

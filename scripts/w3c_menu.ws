@@ -590,7 +590,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	w3cMenuSeenCode = code;
 }
 
-// In a session with another player (joined, and a peer announced that has not left): menus do not pause the world.
+// In a session with another player (joined, and a peer announced that has not left, or one the plugin hears: a peer
+// who joins while a menu pauses us is never shown, the player's timers stand still): menus do not pause the world.
 @addMethod(CR4Game)
 function W3CMenuOthers() : bool
 {
@@ -601,7 +602,7 @@ function W3CMenuOthers() : bool
 	own = W3C_PlayerId();
 	for (id = 1; id <= 5; id += 1)
 	{
-		if (id != own && W3CPeerKnown(id))
+		if (id != own && (W3CPeerKnown(id) || W3C_PeerSeq(id) != 0))
 			return true;
 	}
 	return false;
@@ -609,8 +610,10 @@ function W3CMenuOthers() : bool
 
 // Every frame (CR4Game.OnTick): while paused in a session with another player, the pauses that menus add from the
 // scripts go (T320): every CommonMenu tab, the world map, book and painting popups, quick item selection and the
-// meditation tab; and the one the engine adds for the Esc menu, named after its class (VERIFIED 2026-12-20). The save
-// panel, tutorials and the death screen stay paused, and so does everything in a dialogue or cutscene: it is ours alone,
+// meditation tab; and the ones the engine adds for the Esc menu, the character (skill tree), alchemy and journal panels,
+// named after their class (VERIFIED 2026-12-20, T382). The inventory's stays: lifting it froze the game; crafting, the
+// glossary panels and the books hold a pause of another, unknown name. The save panel, tutorials and the death screen
+// stay paused, and so does everything in a dialogue or cutscene: it is ours alone,
 // and vanilla expects Esc to stop it (commonIngameMenu.ws:66). Unpause of a reason that is not set does
 // nothing (docs/re/witcherscript-api.md).
 @addMethod(CR4Game)
@@ -624,6 +627,9 @@ function W3CMenuNoPause() : void
 	Unpause("ItemSelectionPopup");
 	Unpause("MeditationLock");
 	Unpause("CR4CommonIngameMenu");
+	Unpause("CR4CharacterDupeMenu");
+	Unpause("CR4AlchemyMenu");
+	Unpause("CR4JournalQuestMenu");
 }
 
 @addField(CR4Player)

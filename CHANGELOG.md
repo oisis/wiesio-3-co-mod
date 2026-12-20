@@ -3,6 +3,14 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- In a session with another player, the character (skill tree), alchemy and journal panels no longer pause the game.
+  The inventory, crafting, the glossary and saving still pause.
+- A player who joins while you have the Esc menu open sees you, and you see them, at once. Before, neither saw the
+  other until the menu closed. With the inventory open you still see each other only after it closes.
+- A partner riding without armour shows Geralt's bare body on the horse, as on foot, instead of only floating hair.
+
 ## 0.27.0
 
 - Every player and the relay need 0.27.0: the relay refuses 0.26.0. The public relay `w3pvp.oisis.pl` runs 0.27.0.

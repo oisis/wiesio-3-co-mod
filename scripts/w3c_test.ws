@@ -8,14 +8,14 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'horse_rider' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'horse_rider' || scenario == 'horse_rider_bare' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'menu_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'panel_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -85,6 +85,10 @@ function W3CTestOnTick() : void
 		W3CTestNoPause();
 	else if (w3cTestScenario == 'coop_menu')
 		W3CTestCoopMenu();
+	else if (w3cTestScenario == 'join_menu')
+		W3CTestJoinMenu();
+	else if (w3cTestScenario == 'panel_nopause')
+		W3CTestPanelNoPause();
 
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
@@ -1539,7 +1543,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestTransitions())
 			return;
 	}
-	else if (scenario == 'horse_rider')
+	else if (scenario == 'horse_rider' || scenario == 'horse_rider_bare')
 	{
 		if (!W3CTestHorseRider())
 			return;
@@ -1611,7 +1615,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
-	else if (scenario == 'menu_nopause' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
+	else if (scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu' || scenario == 'panel_nopause')  // driven from CR4Game.OnTick, which also ends it
 		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
@@ -6496,6 +6500,70 @@ function W3CTestNoPause() : void
 	}
 }
 
+// join_menu (T380): the Esc menu is open, paused for want of a partner, when the orbiter joins. Within 30 s of wall
+// time the world goes on with the menu still open (the peer the plugin hears counts, W3CMenuOthers), and the orbiter's
+// puppet comes up while it stays open. Driven from CR4Game.OnTick. Phases: 1 settling, 2 menu open, 3 waiting for the
+// peer, 4 unpaused, waiting for the puppet. Reuses menu_nopause's fields.
+@addMethod(CR4Game)
+function W3CTestJoinMenu() : void
+{
+	var now : float;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
+	if (w3cNpPhase == 0)
+		W3CTestNoPauseMark(1, "settling");
+	else if (w3cNpPhase == 1 && now - w3cNpSince >= 8.0 && !IsFading())
+	{
+		W3CTestNoPauseMark(2, "Esc menu open");
+		RequestMenu('CommonIngameMenu');
+	}
+	else if (w3cNpPhase == 2 && now - w3cNpSince >= 3.0)
+	{
+		if (!GetGuiManager().GetRootMenu() || !IsPaused())
+			W3CTestJoinMenuEnd(false, "the Esc menu is not open and paused before the peer");
+		else
+		{
+			W3CTestNoPauseMark(3, "the Esc menu pauses, no peer yet");
+			LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+		}
+	}
+	else if (w3cNpPhase == 3 && !IsPaused())
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestJoinMenuEnd(false, "the Esc menu closed");
+		else
+			W3CTestNoPauseMark(4, "unpaused " + FloatToStringPrec(now - w3cNpSince, 1) + " s after the wait began");
+	}
+	else if (w3cNpPhase == 3 && now - w3cNpSince > 30.0)
+		W3CTestJoinMenuEnd(false, "still paused 30 s after the wait began (others " + W3CTestBool(W3CMenuOthers()) + ")");
+	else if (w3cNpPhase == 4 && thePlayer.W3CTestAnyPuppet() != 0)
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestJoinMenuEnd(false, "the Esc menu closed before the puppet came");
+		else
+		{
+			LogChannel('W3C', "W3C-TEST-INFO join_menu puppet up " + FloatToStringPrec(now - w3cNpSince, 1) + " s after the unpause, the menu open");
+			GetGuiManager().GetRootMenu().CloseMenu();
+			W3CTestJoinMenuEnd(true, "");
+		}
+	}
+	else if (w3cNpPhase == 4 && now - w3cNpSince > 20.0)
+		W3CTestJoinMenuEnd(false, "no puppet 20 s after the unpause");
+}
+
+@addMethod(CR4Game)
+function W3CTestJoinMenuEnd(pass : bool, reason : string) : void
+{
+	if (pass)
+		LogChannel('W3C', "W3C-TEST PASS join_menu");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL join_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
+}
+
 @addMethod(CR4Player)
 function W3CTestSetDone() : void
 {
@@ -7129,7 +7197,7 @@ function W3CTestHorseRider() : bool
 	{
 		if (!W3CTestHolds(w3cPuppets[id], 'Long Steel Sword'))
 			return W3CTestGhostFail("the puppet does not hold the drawn steel sword after the ride");
-		LogChannel('W3C', "W3C-TEST PASS horse_rider");
+		LogChannel('W3C', "W3C-TEST PASS " + NameToString(theGame.W3CTestWorldScenario()));  // horse_rider or horse_rider_bare
 		return true;
 	}
 	else
@@ -7328,6 +7396,102 @@ function W3CTestCoopMenuEnd(reason : string) : void
 		LogChannel('W3C', "W3C-TEST PASS coop_menu");
 	else
 		LogChannel('W3C', "W3C-TEST FAIL coop_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
+}
+
+@addField(CR4Game)
+var w3cPlIdx : int;
+
+// The tab open in the root menu (CommonMenu's submenu), '' for none.
+@addMethod(CR4Game)
+function W3CTestOpenTab() : name
+{
+	var sub : CMenu;
+
+	if (!GetGuiManager().GetRootMenu())
+		return '';
+	sub = GetGuiManager().GetRootMenu().GetSubMenu();
+	if (!sub)
+		return '';
+	return sub.GetMenuName();
+}
+
+// The panels panel_nopause opens (T382), in order; '' past the last.
+function W3CPlName(i : int) : name
+{
+	switch (i)
+	{
+		case 0: return 'CharacterMenuDupe';
+		case 1: return 'AlchemyMenu';
+		case 2: return 'JournalQuestMenu';
+	}
+	return '';
+}
+
+// panel_nopause (T382): with the orbiter's puppet up, opens each panel W3CPlName names with the CommonMenu around it, as
+// the hotkeys do; 3 s on the world must run with the panel still open, then it closes and the next one opens.
+@addMethod(CR4Game)
+function W3CTestPanelNoPause() : void
+{
+	var now : float;
+	var panel : string;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
+	panel = NameToString(W3CPlName(w3cPlIdx));
+	if (w3cNpPhase == 0)
+	{
+		w3cPlIdx = 0;
+		W3CTestNoPauseMark(1, "panels");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // starts the orbiter
+	}
+	else if (w3cNpPhase == 1 && thePlayer.W3CTestAnyPuppet() != 0 && W3CMenuOthers() && !IsFading())
+	{
+		W3CTestNoPauseMark(2, "open " + panel);
+		RequestMenuWithBackground(W3CPlName(w3cPlIdx), 'CommonMenu');
+	}
+	else if (w3cNpPhase == 1 && now - w3cNpSince >= 120.0)
+		W3CTestPanelNoPauseEnd(false, "no peer within 120 s");
+	else if (w3cNpPhase == 2 && now - w3cNpSince >= 3.0)
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestPanelNoPauseEnd(false, panel + " did not open");
+		else if (W3CTestOpenTab() != W3CPlName(w3cPlIdx))  // CommonMenu may open on another tab
+			W3CTestPanelNoPauseEnd(false, panel + " is not the open tab (" + NameToString(W3CTestOpenTab()) + ")");
+		else if (IsPaused() || GameTimeToSeconds(GetGameTime()) <= w3cNpGameTime || thePlayer.w3cTestTime <= w3cNpTestTime)
+			W3CTestPanelNoPauseEnd(false, panel + " pauses the world 3 s on (game +"
+				+ IntToString(GameTimeToSeconds(GetGameTime()) - w3cNpGameTime) + " s, timers +"
+				+ FloatToStringPrec(thePlayer.w3cTestTime - w3cNpTestTime, 1) + " s)");
+		else
+		{
+			W3CTestNoPauseMark(3, panel + " open and the world on");
+			GetGuiManager().GetRootMenu().CloseMenu();
+		}
+	}
+	else if (w3cNpPhase == 3 && now - w3cNpSince >= 3.0 && !IsFading())
+	{
+		w3cPlIdx += 1;
+		if (W3CPlName(w3cPlIdx) == '')
+			W3CTestPanelNoPauseEnd(true, "");
+		else
+		{
+			W3CTestNoPauseMark(2, "open " + NameToString(W3CPlName(w3cPlIdx)));
+			RequestMenuWithBackground(W3CPlName(w3cPlIdx), 'CommonMenu');
+		}
+	}
+}
+
+@addMethod(CR4Game)
+function W3CTestPanelNoPauseEnd(pass : bool, reason : string) : void
+{
+	if (GetGuiManager().GetRootMenu())
+		GetGuiManager().GetRootMenu().CloseMenu();
+	if (pass)
+		LogChannel('W3C', "W3C-TEST PASS panel_nopause");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL panel_nopause: " + reason);
 	thePlayer.W3CTestSetDone();
 	RequestExit();
 }

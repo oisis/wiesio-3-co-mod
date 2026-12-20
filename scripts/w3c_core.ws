@@ -13,6 +13,8 @@ import function W3C_BackupDone() : int;
 // 3 down, 4 scene, 5 steel sword drawn, 6 silver sword drawn), 7 time of day (W3CTimeOfDay), 8 weather code
 // (W3CWeatherName); 0.0 for no peer or bad field. W3C_SetState takes time and weather the same way (0 = unknown).
 import function W3C_SetState(x, y, z, yaw, speed : float, area : int, flags : int, time : int, weather : int);
+// The last state is sent on, standing, while a menu pauses the world (the player's timers that set it stand still).
+import function W3C_KeepState();
 import function W3C_Status() : int;
 import function W3C_Rtt() : int;
 import function W3C_PlayerId() : int;
@@ -113,5 +115,6 @@ function OnTick() : void
 {
 	wrappedMethod();
 	W3CTestOnTick();
+	W3CNetKeepState();
 	W3CMenuNoPause();
 }

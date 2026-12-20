@@ -366,6 +366,21 @@ timer function W3CNetTick(dt : float, id : int) : void
 	theGame.W3CXpTick(area, pos);
 }
 
+// While the Esc menu pauses the world (T380) the player's timers stand still and W3CNetTick sets no state: until a partner
+// is known, the plugin sends the last one on, so a partner who joins meanwhile hears us (and echoes us), and
+// W3CMenuNoPause lifts the pause. Only where it will lift it: the Esc menu's own pause, not with the save panel's
+// (IngameMenu) nor in a dialogue or cutscene; any other paused menu stays quiet, else the partner would see us come and
+// go once known. Once a partner is known it stays quiet as before: a duel ends `quiet` (w3c_duel.ws). Only in a loaded
+// world (IsActive, as sound.ws:581 checks before thePlayer), so the main menu after a quit stays quiet, and not under a
+// loading screen.
+@addMethod(CR4Game)
+function W3CNetKeepState() : void
+{
+	if (IsPausedForReason("CR4CommonIngameMenu") && !IsPausedForReason("IngameMenu") && !IsDialogOrCutscenePlaying()
+		&& IsActive() && thePlayer && !IsLoadingScreenVideoPlaying() && !W3CMenuOthers())
+		W3C_KeepState();
+}
+
 // The only CR4Player.OnSpawned wrap of the mod: every timer of ours is added here.
 @wrapMethod(CR4Player)
 function OnSpawned(spawnData : SEntitySpawnData) : void

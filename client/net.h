@@ -13,6 +13,8 @@ void net_start(const struct w3c_config *c);
 
 /* Stores the local player state; the net thread sends it while it is fresh. Non-finite values are ignored. */
 void net_set_state(float x, float y, float z, float yaw, float speed, int area, int flags, int time, int weather);
+/* the last state stays fresh, standing (a menu pauses the world and the scripts that set it, T380) */
+void net_keep_state(void);
 
 /* Session changes from the scripts (T60), done by the network thread: net_join leaves the current session (LEAVE when
  * joined) and joins code (no-op for the session it is already in or joining; code 0 is ignored); net_leave sends LEAVE
