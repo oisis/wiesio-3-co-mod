@@ -681,7 +681,8 @@ int main(int argc, char **argv)
             long at = strtol(argv[++i], &end1, 10);
             long f = strtol(argv[++i], &end2, 10);
             if (end1 == argv[i - 1] || end2 == argv[i] || *end1 || *end2 || at < 0
-                || (f != 0 && f != W3C_STATE_MOUNTED && f != W3C_STATE_SWIMMING && f != W3C_STATE_SAILING && f != W3C_STATE_SCENE)
+                || (f != 0 && f != W3C_STATE_MOUNTED && f != W3C_STATE_SWIMMING && f != W3C_STATE_SAILING && f != W3C_STATE_SCENE
+                    && f != W3C_STATE_STEEL && f != W3C_STATE_SILVER)
                 || (flags_ats && at <= flags_at[flags_ats - 1]))
                 return usage();
             flags_at[flags_ats] = at;

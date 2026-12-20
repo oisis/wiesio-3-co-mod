@@ -6,7 +6,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
-		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
+		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
 		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
@@ -1557,6 +1557,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost_look')
 	{
 		if (!W3CTestGhostLook())
+			return;
+	}
+	else if (scenario == 'puppet_sword')
+	{
+		if (!W3CTestPuppetSword())
 			return;
 	}
 	else if (scenario == 'area_change')
@@ -6463,4 +6468,93 @@ function W3CTestNoPauseEnd(pass : bool, reason : string) : void
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + reason);
 	thePlayer.W3CTestSetDone();  // a field of another object cannot be assigned (compile error, 2026-12-19)
 	RequestExit();
+// puppet_sword (83e): the orbiter wears both swords and draws the steel one, then the silver one, then none, swinging
+// all the while. The puppet holds the drawn one in hand and the other on its back, held for 6 s each (its AI must not
+// sheathe it), and its swings with a sword in hand do us no harm (rule 6: our health stays).
+@addField(CR4Player)
+var w3cSwordPhase : int;
+
+@addField(CR4Player)
+var w3cSwordSince : float;
+
+@addField(CR4Player)
+var w3cSwordHealth : float;
+
+// Whether the puppet holds an item of that name in hand.
+function W3CTestHolds(npc : CNewNPC, item : name) : bool
+{
+	var ids : array<SItemUniqueId>;
+
+	ids = npc.GetInventory().GetItemsByName(item);
+	return ids.Size() > 0 && npc.GetInventory().IsItemHeld(ids[0]);
+}
+
+@addMethod(CR4Player)
+function W3CTestSwordHold(npc : CNewNPC, want : int) : bool
+{
+	var steel, silver : bool;
+
+	steel = W3CTestHolds(npc, 'Long Steel Sword');
+	silver = W3CTestHolds(npc, 'Witcher Silver Sword');
+	return steel == (want == 1) && silver == (want == 2);
+}
+
+@addMethod(CR4Player)
+function W3CTestPuppetSword() : bool
+{
+	var id, want : int;
+	var npc : CNewNPC;
+
+	id = W3CTestAnyPuppet();
+	if (id != 0)
+		npc = w3cPuppets[id];
+	if (w3cSwordPhase == 0)
+	{
+		SetImmortalityMode(AIM_Immortal, AIC_Default);  // a hit still costs health (the check below), we never die
+		w3cSwordHealth = GetStat(BCS_Vitality);
+		w3cSwordPhase = 1;
+		LogChannel('W3C', "W3C-TEST-INFO puppet_sword own sword flags " + IntToString(W3CNetSwordFlags()));
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+		return false;
+	}
+	if (w3cTestTime > 200.0)  // before the phases' early returns
+		return W3CTestGhostFail("phase " + IntToString(w3cSwordPhase) + " after 200 s");
+	if (w3cSwordPhase >= 2 && !npc)
+		return W3CTestGhostFail("the puppet is gone");
+	if (w3cSwordPhase >= 2 && GetStat(BCS_Vitality) < w3cSwordHealth - 0.5)
+		return W3CTestGhostFail("the puppet's swing with a sword in hand hurt us");
+	if (w3cSwordPhase == 1 && npc && W3CTestWears(npc, 'Long Steel Sword') && W3CTestWears(npc, 'Witcher Silver Sword'))
+	{
+		w3cSwordPhase = 2;
+		LogChannel('W3C', "W3C-TEST-INFO puppet_sword look applied, player " + IntToString(id));
+	}
+	else if (w3cSwordPhase >= 2 && w3cSwordPhase <= 4)
+	{
+		want = w3cSwordPhase - 1;  // 1 steel, 2 silver, 3 none
+		if (want == 3)
+			want = 0;
+		if (w3cPuppetSword[id] != want)
+		{
+			w3cSwordSince = 0.0;
+			return false;
+		}
+		if (w3cSwordSince == 0.0)
+			w3cSwordSince = w3cTestTime;
+		if (w3cTestTime - w3cSwordSince < 6.0)
+		{
+			if (w3cTestTime - w3cSwordSince >= 2.0 && !W3CTestSwordHold(npc, want))
+				return W3CTestGhostFail("drawn " + IntToString(want) + ": steel in hand " + W3CTestBool(W3CTestHolds(npc,
+					'Long Steel Sword')) + ", silver " + W3CTestBool(W3CTestHolds(npc, 'Witcher Silver Sword')));
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO puppet_sword drawn " + IntToString(want) + " in hand from 2 s to 6 s");
+		w3cSwordPhase += 1;
+		w3cSwordSince = 0.0;
+		if (w3cSwordPhase == 5)
+		{
+			LogChannel('W3C', "W3C-TEST PASS puppet_sword");
+			return true;
+		}
+	}
+	return false;
 }

@@ -417,6 +417,17 @@ var w3cPuppetLookTime : array<float>;
 @addField(CR4Player)
 var w3cPuppetWorn : array<name>;
 
+// The peer's drawn sword from its STATE (0 none, 1 steel, 2 silver; W3C_STATE_STEEL/SILVER, protocol 33), the one the
+// puppet holds (-1: not applied yet, so W3CPuppetSyncSword puts it right), and when it last tried.
+@addField(CR4Player)
+var w3cPuppetSword : array<int>;
+
+@addField(CR4Player)
+var w3cPuppetSwordShown : array<int>;
+
+@addField(CR4Player)
+var w3cPuppetSwordAt : array<float>;
+
 @addMethod(CR4Player)
 function W3CPuppetUp(id : int) : bool
 {
@@ -517,6 +528,11 @@ function W3CPuppetStoreTarget(id : int, now : float) : void
 	w3cPuppetMounted[id] = (((int)W3C_Peer(id, 6)) & 1) != 0;
 	w3cPuppetSwimming[id] = (((int)W3C_Peer(id, 6)) & 2) != 0;
 	w3cPuppetSailing[id] = (((int)W3C_Peer(id, 6)) & 4) != 0;
+	w3cPuppetSword[id] = 0;
+	if ((((int)W3C_Peer(id, 6)) & 32) != 0)  // W3C_STATE_STEEL
+		w3cPuppetSword[id] = 1;
+	else if ((((int)W3C_Peer(id, 6)) & 64) != 0)  // W3C_STATE_SILVER
+		w3cPuppetSword[id] = 2;
 	W3CPuppetHealthUpdate(id);  // T138
 	W3CPuppetActionUpdate(id);  // T124
 }
@@ -1085,11 +1101,65 @@ function W3CPuppetWear(id : int, slot : int, item : name) : void
 		}
 	}
 	w3cPuppetWorn[id * 9 + slot] = item;
+	if (slot == 4 || slot == 5)
+		w3cPuppetSwordShown[id] = -1;  // a new sword goes on the back: in hand again if drawn
 	if (item == '')
 		return;
 	ids = inv.AddAnItem(item, 1);  // an unknown name adds nothing
 	if (ids.Size() > 0)
 		inv.MountItem(ids[0]);
+}
+
+// The drawn sword in the puppet's hand, the other ones on its back (83e): the item of look slot 4 (steel) or 5 (silver)
+// goes to the hand with MountItem(id, true), as a mob's weapon (w3c_mob.ws); back with MountItem(id, false), and if it
+// is still held, unmounted and mounted again. Only when the wanted sword changes, the look changes it, or the puppet no
+// longer holds it (its AI may sheathe it), at most once a second; a sword the look has not brought yet waits for it.
+@addMethod(CR4Player)
+function W3CPuppetSyncSword(id : int, now : float) : void
+{
+	var inv : CInventoryComponent;
+	var ids : array<SItemUniqueId>;
+	var slot : int;
+	var hand : bool;
+
+	if (w3cPuppetSword[id] == w3cPuppetSwordShown[id] && w3cPuppetSword[id] == 0)
+		return;
+	inv = w3cPuppets[id].GetInventory();
+	if (w3cPuppetSword[id] == w3cPuppetSwordShown[id])
+	{
+		ids = inv.GetItemsByName(w3cPuppetWorn[id * 9 + 3 + w3cPuppetSword[id]]);
+		if (ids.Size() > 0 && inv.IsItemHeld(ids[0]))
+			return;
+	}
+	if (w3cPuppetSwordAt[id] > 0.0 && now - w3cPuppetSwordAt[id] < 1.0)
+		return;
+	w3cPuppetSwordAt[id] = now;
+	for (slot = 4; slot <= 5; slot += 1)
+	{
+		hand = w3cPuppetSword[id] == slot - 3;
+		ids.Clear();
+		if (w3cPuppetWorn[id * 9 + slot] != '')
+			ids = inv.GetItemsByName(w3cPuppetWorn[id * 9 + slot]);
+		if (ids.Size() == 0)
+		{
+			if (hand)
+				return;  // not in the look yet: tried again later
+			continue;
+		}
+		if (hand && !inv.IsItemHeld(ids[0]))
+			inv.MountItem(ids[0], true);
+		else if (!hand && inv.IsItemHeld(ids[0]))
+		{
+			inv.MountItem(ids[0], false);
+			if (inv.IsItemHeld(ids[0]))
+			{
+				inv.UnmountItem(ids[0], false);
+				inv.MountItem(ids[0]);
+			}
+		}
+	}
+	w3cPuppetSwordShown[id] = w3cPuppetSword[id];
+	LogChannel('W3C', "W3C puppet sword " + IntToString(id) + " " + IntToString(w3cPuppetSword[id]));
 }
 
 @addMethod(CR4Player)
@@ -1626,6 +1696,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetSyncBoat(id, now);
 		W3CPuppetSyncSwim(id);
 		W3CPuppetLook(id, now);
+		W3CPuppetSyncSword(id, now);
 		W3CPuppetDrive(id, now);
 		W3CPuppetSyncCollide(id);
 	}
@@ -1710,6 +1781,9 @@ function W3CPuppetTick(area : int) : void
 		w3cPuppetLookVer.Resize(6);
 		w3cPuppetLookTime.Resize(6);
 		w3cPuppetWorn.Resize(6 * 9);
+		w3cPuppetSword.Resize(6);
+		w3cPuppetSwordShown.Resize(6);
+		w3cPuppetSwordAt.Resize(6);
 		for (id = 0; id <= 5; id += 1)
 			w3cPuppetArea[id] = -1;
 		W3CPuppetDestroyOrphans();

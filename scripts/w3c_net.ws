@@ -354,6 +354,7 @@ timer function W3CNetTick(dt : float, id : int) : void
 	flags += W3CHealthTick(saving);  // T139: before the STATE, which carries W3C_STATE_DOWN
 	if (theGame.IsDialogOrCutscenePlaying())
 		flags += 16;  // W3C_STATE_SCENE (T168): the others are told we talk
+	flags += W3CNetSwordFlags();
 	W3C_SetState(pos.X, pos.Y, pos.Z, heading, speed, area, flags + W3CHealthFlags() + W3CActionFlags(), W3CTimeOfDay(),
 		W3CWeatherCode(GetWeatherConditionName()));
 	if (theCamera)
@@ -384,4 +385,20 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 		AddTimer('W3CMenuTimer', 1.0, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);
+}
+
+// The drawn sword for the STATE (83e): W3C_STATE_STEEL 32 or W3C_STATE_SILVER 64 (shared/protocol.h), the equipped one
+// that is held, as vanilla checks it (r4Player.ws:3068, inventoryComponent.ws:3238).
+@addMethod(CR4Player)
+function W3CNetSwordFlags() : int
+{
+	var inv : CInventoryComponent;
+	var item : SItemUniqueId;
+
+	inv = GetInventory();
+	if (inv.GetItemEquippedOnSlot(EES_SteelSword, item) && inv.IsItemHeld(item))
+		return 32;
+	if (inv.GetItemEquippedOnSlot(EES_SilverSword, item) && inv.IsItemHeld(item))
+		return 64;
+	return 0;
 }

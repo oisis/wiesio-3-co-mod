@@ -12,6 +12,8 @@ What changed for players in each release. Every player and the relay need the sa
 - In a session with another player, the world map, the Esc menu and books no longer pause the game, so the others keep
   seeing you. Your character stands still and can be hit meanwhile. The inventory still pauses, and so may other
   character panels; saving pauses too.
+- Protocol 33: every player and the relay need the next version.
+- A partner with a sword drawn holds it in hand instead of swinging with an empty hand and the sword in its scabbard.
 - The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
   starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
   most visibly on the Steam Deck. Saved values are kept.

@@ -905,7 +905,8 @@ float net_peer_field(int id, int field)
     case 5:
         return (float)st->state.area;
     case 6:
-        return (float)(st->state.flags & (W3C_STATE_MOUNTED | W3C_STATE_SWIMMING | W3C_STATE_SAILING | W3C_STATE_DOWN | W3C_STATE_SCENE)); /* known bits */
+        return (float)(st->state.flags & (W3C_STATE_MOUNTED | W3C_STATE_SWIMMING | W3C_STATE_SAILING | W3C_STATE_DOWN | W3C_STATE_SCENE
+                                          | W3C_STATE_STEEL | W3C_STATE_SILVER)); /* known bits */
     case 7:
         return (float)st->state.time; /* at most W3C_DAY_SECONDS: exact in a float */
     case 8:
