@@ -366,13 +366,16 @@ timer function W3CNetTick(dt : float, id : int) : void
 	theGame.W3CXpTick(area, pos);
 }
 
-// While a menu pauses the world (T380) the player's timers stand still and W3CNetTick sets no state: the plugin sends
-// the last one on, so a partner who joins meanwhile hears us (and echoes us), and the menu stops pausing
-// (W3CMenuOthers). Not under a loading screen: a load or a fast travel stays quiet for the others.
+// While a menu pauses the world (T380) the player's timers stand still and W3CNetTick sets no state: until a partner is
+// known, the plugin sends the last one on, so a partner who joins meanwhile hears us (and echoes us), and the menu stops
+// pausing (W3CMenuOthers). Once one is known, a menu that still pauses goes quiet as before: a duel ends `quiet`
+// (w3c_duel.ws). Only in a loaded world (IsActive, as sound.ws:581 checks before thePlayer), so the main menu after a
+// quit stays quiet, and not under a loading screen: a load or a fast travel stays quiet for the others.
 @addMethod(CR4Game)
 function W3CNetKeepState() : void
 {
-	if (IsPaused() && GetGuiManager().IsAnyMenu() && !IsLoadingScreenVideoPlaying())
+	if (IsPaused() && IsActive() && thePlayer && GetGuiManager().IsAnyMenu() && !IsLoadingScreenVideoPlaying()
+		&& !W3CMenuOthers())
 		W3C_KeepState();
 }
 
