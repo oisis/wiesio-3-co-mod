@@ -241,8 +241,9 @@ by the owner on 2026-12-19 ("retyping a 16-digit code is not a good idea").
 - The launcher window (Windows, Linux, Steam Deck) and launcher-cli take a password, derive the 64-bit session code from
   it with Argon2 (Monocypher, already in the repo) and write it to the plugin's ini (`session=`), which the plugin
   joins at every game start. The protocol and the relay do not change; the 16 digits in the game stay as a fallback.
-- A password is only as strong as its length: the launcher refuses short ones and offers a random one of several words
-  to copy. Threat model: `docs/protocol-security.md` section 2.
+- A password is only as strong as its length. The launcher takes any password of 1 to 128 bytes (the owner decided on
+  2026-12-19 that there is no minimum: a game session is no bank account) and offers a random one of 6 words to copy.
+  Threat model: `docs/protocol-security.md` section 2.
 
 Exit: on two machines, both players type the same password in the launcher, start the game and are in one session
 without touching the code digits.
@@ -250,6 +251,23 @@ without touching the code digits.
 Status: built (0.25.0, Sprint 84): launcher windows and `launcher-cli password`, a random password of 6 words, the
 session from the ini taking precedence over the Co-op page once per game start. Checked under Proton (`join_ingame` with
 the password); two machines: D19 (`docs/release-testing.md`).
+
+### M15: Session password in the game
+
+Goal: a player can type the session password in the game, with no launcher step, including on a Steam Deck. It joins
+the same session as the same password set in the launcher.
+- Online on the Co-op page gets **Type password**. The plugin reads the keyboard while the player types and shows the
+  text on the screen as typed, Polish letters included. Enter derives the code with the launcher's Argon2id and joins
+  it; Esc cancels. The password is not stored or logged, and the protocol and the relay do not change.
+- On Steam Big Picture and the Deck the plugin also opens Steam's text input. A keyboard plugged into the Deck works as
+  on a PC.
+- The main menu and the Esc menu get a **Co-op** entry after Options that opens only the co-op options.
+
+Exit: on a Steam Deck in Game Mode, the player types the password with Steam's text input and joins the same session
+as a PC player who set it in the launcher (T302, D20 in `docs/release-testing.md`).
+
+Status: built (0.27.0, Sprint 85). Checked under Proton with SendInput and with real keys through uinput (`pw_input`,
+`coop_menu`). Not checked yet: the Deck and Big Picture (T302), and D20 on two machines.
 
 ## Parking lot
 
