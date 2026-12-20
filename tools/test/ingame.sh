@@ -131,7 +131,7 @@ case $SCENARIO in
     # through the game's start until cleanup ends it
     # the options page leaves, re-joins (the orbiter's puppet comes) and starts a new session (it goes)
     join_ingame) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --seconds 400) ;;
-    world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --seconds 86400) ;;
+    world_sync) FIXTURE=white-orchard RELAY=1 EARLY=1 ORBIT=(--orbit 3 --orbit-speed 0.8 --world 1800 2 --early-state --seconds 86400) ;;
     # player 1 (the world authority, noon and clear) sends the White Orchard wolf pack as 6 wolves around itself; record 0
     # dies at 100 s of its orbit, id 2 is knocked down, burns, bleeds and is poisoned from 102 to 122 s (T118), the pack stops at 130 s (its orbit starts with the game's first state, ~35 s before the
     # script's clock; scripts/w3c_test.ws, mob_client)
