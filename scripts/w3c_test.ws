@@ -6372,7 +6372,7 @@ function W3CTestNoPauseCheck(what : string) : bool
 	clock = thePlayer.w3cTestTime - w3cNpTestTime;
 	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + what + ": paused " + W3CTestBool(IsPaused()) + ", menus "
 		+ W3CTestBool(IsPausedForReason("menus")) + ", game time +" + IntToString(game) + " s, timers +" + FloatToStringPrec(clock, 1) + " s");
-	if (!GetGuiManager().IsAnyMenu())
+	if (!GetGuiManager().GetRootMenu())  // IsAnyMenu is false with the inventory open (2026-12-20)
 	{
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: the " + what + " is not open");
 		return false;
