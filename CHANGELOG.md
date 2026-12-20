@@ -3,8 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.26.0
 
+- Every player and the relay need 0.26.0: the relay refuses 0.25.1. The public relay `w3pvp.oisis.pl` runs 0.26.0.
+  Protocol 33 (was 32): STATE carries the drawn sword.
 - A swing near another player no longer shows "you cannot attack this target" and no longer stops the attack: outside
   a duel the other players are not targets.
 - After a load, also after death, a player who is not the host gets the host's time of day and weather before the
@@ -12,7 +14,6 @@ What changed for players in each release. Every player and the relay need the sa
 - In a session with another player, the world map, the Esc menu and books no longer pause the game, so the others keep
   seeing you. Your character stands still and can be hit meanwhile. The inventory still pauses, and so may other
   character panels; saving pauses too.
-- Protocol 33: every player and the relay need the next version.
 - A partner with a sword drawn holds it in hand instead of swinging with an empty hand and the sword in its scabbard.
 - A partner's character no longer acts on its own: it does not shy away from a drawn sword, greet you, follow you with
   its head or fight by itself in a duel.
