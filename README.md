@@ -23,15 +23,15 @@ What works in the code today:
 - Time of day and weather follow one player, the world authority.
 - Duels (0.11.0): turn on **Duel** in the Co-op options to challenge the nearest player. Melee only; ten hits
   knock the loser out.
-- Open worlds (M9, in development): a host can turn on **Open world**, and others find it with **Browse worlds** and join it
-  with **Join world**, without typing a code. An open world is public: its code goes to the relay and to everyone who
-  lists it, and anyone who joins is a full player, with no way to kick them; only **New session** closes it for good.
-  Open a world only to people you would give the code to, and join only worlds you were told about (a fake entry can
-  copy a real one's tag).
+- Open worlds (M9, in development): a host can turn on **Open world**, and others find it with **Open worlds**,
+  **Refresh list**, and join it there with **Join world**, without typing a code. An open world is public: its code goes
+  to the relay and to everyone who lists it, and anyone who joins is a full player, with no way to kick them; only a new
+  session (**Online**, **New session**) closes it for good. Open a world only to people you would give the code to, and
+  join only worlds you were told about (a fake entry can copy a real one's tag).
 - Proximity voice chat (M9, in development, off by default): in the Co-op options set **Voice** to Push-to-talk
-  (hold the **Voice key**: Mouse 4 by default, or Mouse 5, Caps Lock, Insert, Pause) or Open mic. Players hear each
+  (hold the key picked in **Voice**: Mouse 4, Mouse 5, Caps Lock, Insert or Pause) or Open mic. Players hear each
   other at full volume up to 5 m, fading linearly to silence at 40 m, and not at all in another area; the sound is
-  panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute player 1..5** toggle
+  panned by where they stand relative to your camera. **Voice volume** (25 to 100 %) and a **Mute or unmute** list
   per player are on the same page; mutes are not saved and clear when the session changes. Open mic sends everything
   your microphone picks up to every member of the session (the game shows a notice at every session change), and
   recording only runs while the game window has focus and no menu is open (loopback, a test mode, records without

@@ -12,6 +12,11 @@ What changed for players in each release. Every player and the relay need the sa
 - The Co-op options can be found again. They are at the end of the Gameplay page (Options → Gameplay), each name
   starting with "Co-op:". The separate Co-op entry had no name (the mod ships no translation files), so it did not show,
   most visibly on the Steam Deck. Saved values are kept.
+- Fewer Co-op options: 30 instead of 40. Actions are now lists that go back to "-" once they have acted: **Give gold**
+  (pick the amount), **Travel to** (pick the player), **Open worlds** (Refresh list, Join world 1 to 4) and **Mute or
+  unmute** (pick the player). **Online** has a third choice, **New session**, and **Voice** includes the push-to-talk
+  key. Online and the voice mode keep their saved values; a push-to-talk key other than Mouse 4 has to be picked again.
+  Mutes no longer last past the end of a launch.
 
 ## 0.25.1
 

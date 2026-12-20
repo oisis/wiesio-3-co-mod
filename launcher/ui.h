@@ -124,8 +124,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "Session password: every player types the same password (or one presses Random password and sends it "
             "privately to the others), presses Set and then Play. The 16-digit code in the game's Co-op options still "
             "works without a password.\n\n"
-            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host turns on New session "
-            "and sends the 16-digit code to the others; they enter it and turn on Online.\n\n"
+            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host sets Online to New "
+            "session and sends the 16-digit code to the others; they enter it and set Online to On.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, into Documents\\The "
             "Witcher 3 and shows the file. Send it with a few lines on what happened.",
         [T_RT_NONE] = "VC++ runtime not checked: no Proton prefix next to the game.",
@@ -150,8 +150,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "Session password: every player types the same password (or one presses Random password and sends it "
             "privately to the others), presses Set and then Play. The 16-digit code in the game's Co-op options still "
             "works without a password.\n\n"
-            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host turns on New session "
-            "and sends the 16-digit code to the others; they enter it and turn on Online.\n\n"
+            "In the game: Options, Gameplay, the Co-op options at the end of the page. The host sets Online to New "
+            "session and sends the 16-digit code to the others; they enter it and set Online to On.\n\n"
             "Report a problem: writes the mod's logs, without addresses and your user name, next to the game's own "
             "logs (Documents/The Witcher 3 in the Proton prefix) and shows the folder. Send the file with a few "
             "lines on what happened.",
@@ -252,8 +252,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
             "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod w opcjach Co-op w grze nadal działa "
             "bez hasła.\n\n"
-            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host włącza New session i wysyła "
-            "pozostałym 16-cyfrowy kod; oni go wpisują i włączają Online.\n\n"
+            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host ustawia Online na New "
+            "session i wysyła pozostałym 16-cyfrowy kod; oni go wpisują i ustawiają Online na On.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, do Dokumenty\\The Witcher 3 i "
             "pokazuje plik. Wyślij go z kilkoma zdaniami o tym, co się stało.",
         [T_RT_NONE] = "Środowiska VC++ nie sprawdzono: obok gry nie ma prefiksu Protona.",
@@ -278,8 +278,8 @@ static const char *const UI_TEXT[LANG_COUNT][T_COUNT] = {
             "Hasło sesji: każdy gracz wpisuje to samo hasło (albo jeden naciska Losowe hasło i wysyła je "
             "pozostałym prywatnie), naciska Ustaw, a potem Graj. 16-cyfrowy kod w opcjach Co-op w grze nadal działa "
             "bez hasła.\n\n"
-            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host włącza New session i wysyła "
-            "pozostałym 16-cyfrowy kod; oni go wpisują i włączają Online.\n\n"
+            "W grze: Opcje, Rozgrywka, opcje Co-op na końcu strony. Host ustawia Online na New "
+            "session i wysyła pozostałym 16-cyfrowy kod; oni go wpisują i ustawiają Online na On.\n\n"
             "Zgłoś problem: zapisuje logi moda, bez adresów i nazwy użytkownika, obok logów gry (Documents/The "
             "Witcher 3 w prefiksie Protona) i pokazuje folder. Wyślij plik z kilkoma zdaniami o tym, co się stało.",
     },

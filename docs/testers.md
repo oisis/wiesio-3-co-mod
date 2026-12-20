@@ -64,18 +64,19 @@ relay `w3pvp.oisis.pl` by itself: you need no `witcher3-coop.ini`.
 
 ## 4. Play together
 
-1. One player, the host, loads a save, opens Options, picks the **Co-op** page and turns on **New session**. Back in
-   the game a message shows a 16-digit code and "Co-op: joined as Player 1".
+1. One player, the host, loads a save, opens Options → Gameplay and sets **Co-op: Online** to **New session** (the Co-op
+   options are at the end of the page). Back in the game a message shows a 16-digit code and "Co-op: joined as Player
+   1".
 2. The host sends the code to the others privately. Anyone with the code can join.
-3. Each other player loads a save, opens Options → **Co-op**, enters the code in **Code digit 1** to **Code digit
-   16** and turns **Online** on. They get "Co-op: joined as Player 2" (3, 4, 5).
+3. Each other player loads a save, opens Options → Gameplay, enters the code in **Code digit 1** to **Code digit
+   16** and sets **Online** to **On**. They get "Co-op: joined as Player 2" (3, 4, 5).
 4. Meet in the same area, for example White Orchard. You see each other once you are both there.
-5. To duel, stand within 10 m of another player and turn on **Duel** on the **Co-op** page (it turns itself off
+5. To duel, stand within 10 m of another player and turn on **Co-op: Duel** in Options → Gameplay (it turns itself off
    again). The other player gets "Player N challenges you to a duel" and accepts by turning on **Duel** too. Attack
    as usual (melee); ten hits knock the loser out. Turning **Duel** on again during a duel gives it up.
 
-To leave, turn **Online** off. What to try and what is known not to work yet: [release-testing.md](release-testing.md)
-and the Status section of [README.md](../README.md#status).
+To leave, set **Online** to **Off**. What to try and what is known not to work yet:
+[release-testing.md](release-testing.md) and the Status section of [README.md](../README.md#status).
 
 ## 5. Report a problem
 

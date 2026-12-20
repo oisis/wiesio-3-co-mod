@@ -395,19 +395,20 @@ apart from the "joined as Player n" message.
 With a session password (below) steps 3 to 5 are not needed: every player sets the same password in the launcher
 before **Play**, and the game joins that session at the start.
 
-3. Player 1, the host, loads a save, opens the options menu, picks the **Co-op** page and turns on **New session**.
+3. Player 1, the host, loads a save, opens Options → Gameplay and sets **Co-op: Online** to **New session**.
    Close the menu: changes take effect within a second once you are back in the game. A message shows the new code in
    four groups of 4 hex digits, then "Co-op: joined as Player 1".
 4. Player 1 sends the 16-digit code to the others over a private channel. Anyone who has the code can join and read
    the session.
-5. Every other player loads a save, opens Options → Gameplay, scrolls to the **Co-op:** options at the end, sets
-   **Code digit 1** to **Code digit 16** to the code, and turns **Online** on. After closing the menu they see "Co-op: joined as Player 2" (3, 4, 5).
+5. Every other player loads a save, opens Options → Gameplay, scrolls to the **Co-op:** options at the end, sets **Code
+   digit 1** to **Code digit 16** to the code, and sets **Online** to **On**. After closing the menu they see "Co-op:
+   joined as Player 2" (3, 4, 5).
 6. Meet in the same world area, such as White Orchard. The other player's character appears once you are both there.
    You get "Player n is here" when someone arrives and "Player n left for <place>" when they leave. Time of day and
    weather move to the authority's.
 
-To leave, turn **Online** off. Changing a code digit while online joins the new code. The page keeps its values for
-the next start, in `Documents/The Witcher 3/dx12user.settings`. That file holds the code, so do not share it.
+To leave, set **Online** to **Off**. Changing a code digit while online joins the new code. The page keeps its values
+for the next start, in `Documents/The Witcher 3/dx12user.settings`. That file holds the code, so do not share it.
 
 Status messages you may see:
 
@@ -421,7 +422,7 @@ Status messages you may see:
 | Co-op: the relay runs another mod version | the relay (or you) runs another version; see [Troubleshooting](#version-mismatch) |
 | Co-op: no free slot, retrying | the session already has 5 players, or the relay is full (on your own relay: its per-address limit is reached) |
 | Co-op: networking is off, see witcher3-coop.log | the options page cannot go online: the plugin switched networking off, usually a bad key in the ini |
-| Co-op: set all 16 code digits (not all 0) or turn on New session | Online was turned on without a full code |
+| Co-op: set all 16 code digits (not all 0) or pick New session | Online was set to On without a full code |
 | Player n is in the session (, in <place>) | another player is in your session, in your area or in the place named |
 | Player n left the session | no word from that player for 30 s: went offline, quit the game or lost the connection (a shorter loading screen says nothing) |
 | Co-op: you lead the world now (monsters, time and weather) / Co-op: Player m leads the world now | after "Player n left the session" when that player's game led the world: its monsters went from each game at once (not after the 30 s) and each game's own ones come back soon after, the next player by number leads |
@@ -444,7 +445,7 @@ Typing 16 hex digits into the game is slow. The launcher can make the code from 
 The launcher writes only the code made from the password, as `session=` in `witcher3-coop.ini` (game folder,
 `bin/x64_dx12`), and never stores the password. **Forget** removes the line; then the code digits in the game are used
 again for new codes. The page may still hold the password's code with **Online** on from this or an earlier launch:
-turn **Online** off (or start a **New session**) in the game if you do not want to join it again. The status above
+set **Online** to **Off** (or to **New session**) in the game if you do not want to join it again. The status above
 the box says whether a password is set.
 
 On the command line (Linux: `out/launcher-cli`; Windows: `out\launcher-cli.exe`):
@@ -493,8 +494,9 @@ traffic recorded earlier, so start a **New session** when someone leaves the gro
 - **Open world** in the Co-op options lists your session on the relay, so others can join it without the code. Only
   the host can open it (otherwise you see "only the host can open the world" and the toggle goes off). It turns itself off
   when the session changes, when you load a save or travel to another region, and at every start of the game.
-- To find one, turn on **Browse worlds** and close the menu: up to 4 open worlds show as messages ("World 1: ABCD, Velen, 2
-  players"). Pick the number under **World**, turn on **Join world** and close the menu.
+- To find one, pick **Refresh list** in **Open worlds** and close the menu: up to 4 open worlds show as messages ("World
+  1: ABCD, Velen, 2 players"). Pick **Join world** with that number in **Open worlds** and close the menu. The list goes
+  back to "-" once it has acted.
 - An open world is public. Its code goes to the relay and to everyone who lists it, and they can read and join the session
   until you start a **New session**, also after you close it to the list. Anyone who joins is a full player and there is
   no kick. Open a world only to people you would give the code to, and join only worlds you were told about: an entry can
@@ -507,15 +509,15 @@ Voice is off by default: nothing records and nothing is sent until you turn it o
 1. Open Options, Gameplay, and in the Co-op options at the end set **Voice** to **Push-to-talk** or **Open mic**.
    **Loopback (test)** plays your own microphone back to you and sends nothing; use it to check that the microphone
    works.
-2. Push-to-talk: hold the **Voice key** while you speak (Mouse 4 by default; Mouse 5, Caps Lock, Insert and Pause are
-   the other choices, none of them is bound by the game).
+2. Push-to-talk: pick the key in **Voice** (Mouse 4, Mouse 5, Caps Lock, Insert or Pause, none of them bound by the
+   game) and hold it while you speak.
 3. Open mic: the game shows "Co-op: microphone is open, everyone in the session hears you". Everyone in the session
    hears everything your microphone picks up until you set **Voice** back to Off or to Push-to-talk. Use it only
    with people you want to hear you all the time.
-4. Set **Voice volume** (25, 50, 75 or 100 %) for how loud the other players are. **Mute player 1** to **Mute player
-   5** silences one player. Mutes are not saved: they clear when the session changes. When another player takes a muted
-   slot, the toggle turns itself off with a notice ("Co-op: player N changed, mute cleared"); turn it on again to mute
-   the newcomer.
+4. Set **Voice volume** (25, 50, 75 or 100 %) for how loud the other players are. Picking a player in **Mute or unmute**
+   mutes them, or unmutes them if they were muted; a notice says which, and the list goes back to "-". Mutes are not
+   saved: they clear when the session changes or the game starts. When another player takes a muted slot, the mute
+   clears with a notice ("Co-op: player N changed, mute cleared"); pick them again to mute the newcomer.
 5. Other players are at full volume up to 5 m from you, fade out linearly to silence at 40 m, and are silent in another
    area. Their voice is panned left or right by where they stand relative to your camera.
 
@@ -537,21 +539,21 @@ player about 53 kbps download. Every player and the relay need the same version 
   their health, the distance to them (or their area), and how long ago their last update came (more than a second or
   two: a bad connection). The first line has your own round trip to the relay. The panel waits until other notices,
   queued ones too, have had 5 s each on screen, so it never covers one.
-- Travel to a player: pick them in **Travel to** and turn on **Travel** (it turns itself off again), then leave the
-  menu. In the same world you are moved next to them behind a short fade (a loading screen when they are over 100 m
-  away); in another world (White Orchard, Velen and
-  Novigrad, Skellige, Kaer Morhen, Toussaint) the game loads that world. The game does not save for this travel, unlike
-  fast travel. It is refused in combat, on a horse or a boat, swimming, in a scene, in a duel or with a duel challenge open, and where the game blocks
-  fast travel; the notice says why. If there is no safe spot next to them, you are put back where you were (in your own world) or stay
-  where the loading put you (in theirs, "could not get closer"). Loading a save while travelling cancels the travel.
+- Travel to a player: pick them in **Travel to** (the list goes back to "-"), then leave the menu. In the same world you
+  are moved next to them behind a short fade (a loading screen when they are over 100 m away); in another world (White
+  Orchard, Velen and Novigrad, Skellige, Kaer Morhen, Toussaint) the game loads that world. The game does not save for
+  this travel, unlike fast travel. It is refused in combat, on a horse or a boat, swimming, in a scene, in a duel or
+  with a duel challenge open, and where the game blocks fast travel; the notice says why. If there is no safe spot next
+  to them, you are put back where you were (in your own world) or stay where the loading put you (in theirs, "could not
+  get closer"). Loading a save while travelling cancels the travel.
 
 ### Fast travel together and map marks (in development)
 
 - When a player fast travels from a signpost, everyone else in the same world sees "Co-op: player N fast travelled ..."
   with the distance and direction, or the region. Turn on **Follow** in the Co-op options within 60 s (it turns itself
-  off again) and leave the menu: you travel to the same signpost the way **Travel** does, with the same refusals and no
-  save. Follow takes the newest offer and uses it up once the travel starts (refused, say on a horse, you can try again); an offer you do not follow simply runs out. Their own fast travel still saves
-  their game as usual.
+  off again) and leave the menu: you travel to the same signpost the way **Travel to** does, with the same refusals and
+  no save. Follow takes the newest offer and uses it up once the travel starts (refused, say on a horse, you can try
+  again); an offer you do not follow simply runs out. Their own fast travel still saves their game as usual.
 - A mark you put on the world map is sent to the others while **Share map marks** is on (the
   default). They see it on their world map as a notice board pin, "Marked by player N", for 2 minutes, and a notice
   with how far and which way it is. A new mark from the same player replaces the old one; it disappears when that
@@ -579,8 +581,8 @@ player about 53 kbps download. Every player and the relay need the same version 
 
 ### Giving gold (in development)
 
-- Choose the amount in **Gold amount** (10, 50, 100, 500, 1000 or 5000 crowns) in the Co-op options and turn on
-  **Give gold** (it turns itself off again). The nearest player within 10 m gets it: they see the coins and "Player n
+- Pick the amount in **Give gold** (10, 50, 100, 500, 1000 or 5000 crowns) in the Co-op options and leave the menu
+  (the list goes back to "-"). The nearest player within 10 m gets it: they see the coins and "Player n
   gave you n crowns", you see "Player n received n crowns". Your game does not save until then. One gift at a time.
 - If that player leaves the session first, the gold comes back to you 30 s later ("Gold for player n came back"). If that
   player's game crashes, the gold comes back about 45 s later. Do not load a save while a gift is on its way: the save
