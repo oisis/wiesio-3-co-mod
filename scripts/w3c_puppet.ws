@@ -1821,7 +1821,8 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetDropBoat(id);
 		W3CPuppetRiderGone(id);
 	}
-	if (w3cPuppetRiding[id] && !w3cPuppetRider[id])  // the engine took the rider: the puppet stands on the horse again
+	// the engine took the rider (the puppet stands on the horse again) or the horse (it shows until a new one seats it)
+	if (w3cPuppetRiding[id] && (!w3cPuppetRider[id] || !w3cPuppetHorse[id]))
 	{
 		w3cPuppetRiding[id] = false;
 		W3CPuppetRiderSight(id);

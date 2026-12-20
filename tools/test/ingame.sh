@@ -108,7 +108,9 @@ case $SCENARIO in
     horse_seat) FIXTURE=white-orchard ;;
     horse_look) FIXTURE=white-orchard ;;
     # the peer walks, rides from 10 s, walks from 50 s, rides again from 85 s, new armour at 25 s (T332)
-    horse_rider) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 1.5 --flags-at 10 1 --flags-at 50 0 --flags-at 85 1 --look-at 25 0 'Lynx Armor' --seconds 160) ;;
+    horse_rider) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 1.5 --flags-at 10 1 --flags-at 50 0 --flags-at 85 1 --look 0 'Starting Armor'
+        --look 1 'Starting Pants' --look 2 'Starting Boots' --look 3 'Starting Gloves' --look 6 'Half With Tail Hairstyle'
+        --look-at 25 0 'Lynx Armor' --seconds 160) ;;
     # T145: a bite's line of sight, at the fixture's spot in the village
     mob_wall) FIXTURE=white-orchard ;;
     # T134: we are the authority at the wolf pack, the wolves fight us; the orbiter's puppet (player 2) keeps within 1 m
