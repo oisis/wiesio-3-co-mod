@@ -498,7 +498,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	}
 	if (online == "3")  // like New session: the plugin reads the keyboard, W3CPwTimer shows the text and joins
 	{
-		if (w3cMenuOnline == "true")
+		// the first tick after a load has no w3cMenuOnline yet: the plugin's status says whether we are online
+		if (w3cMenuOnline == "true" || (w3cMenuOnline == "" && W3C_Status() != 0))
 			w.SetVarValue('W3Coop', 'Online', "1");
 		else
 			w.SetVarValue('W3Coop', 'Online', "0");
@@ -708,6 +709,8 @@ function PopulateMenuData() : CScriptedFlashArray
 	var i, at : int;
 
 	entries = wrappedMethod();
+	if (theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") < 0)  // our options are not installed: no entry
+		return entries;
 	item = CreateMenuItem("w3coop", "w3coop", NameToFlashUInt('W3Coop'), IGMActionType_Options, true);
 	item.SetMemberFlashString("label", "Co-op");  // no .w3strings: the label as written
 	item.SetMemberFlashString("listTitle", "Co-op");

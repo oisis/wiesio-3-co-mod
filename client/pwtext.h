@@ -85,6 +85,9 @@ static inline int pw_text_key(struct pw_text *t, uint16_t c)
             t->len--;
             t->cps[--t->chars] = 0;
         }
+        if (t->chars == 0) { /* all deleted: what is typed next is the whole text again */
+            t->overflow = 0;
+        }
         return PW_KEY_TEXT;
     }
     if (c >= 0x20 && c != 0x7F) {

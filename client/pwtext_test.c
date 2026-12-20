@@ -42,6 +42,10 @@ int main(void)
     assert(pw_text_key(&f, 0x17C) == PW_KEY_TEXT && f.len == PW_TEXT_CAP - 1 && f.chars == PW_TEXT_CAP - 1);
     assert(f.overflow == 1); /* pwinput.c refuses it at Enter */
     assert(pw_text_key(&f, 'b') == PW_KEY_TEXT && f.len == PW_TEXT_CAP && f.bytes[PW_TEXT_CAP - 1] == 'b');
+    while (f.chars > 0) {
+        pw_text_key(&f, '\b');
+    }
+    assert(f.len == 0 && f.overflow == 0); /* deleted to empty: typing starts over */
     struct pw_text g = {0};
     pw_text_key(&g, 'a');
     assert(g.overflow == 0);
