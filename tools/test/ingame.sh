@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, puppet_sword, puppet_noai, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, menu_nopause, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, horse_seat, horse_look, horse_rider, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, menu_nopause, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -104,6 +104,13 @@ case $SCENARIO in
     relay_restart) FIXTURE=white-orchard RELAY=1 RESTART=1 ;;
     # T125 spike: the nests round the fixture, the nearest one blown up by script
     nest_find) FIXTURE=white-orchard ;;
+    # S2 spike (83c): an NPC seated on a riderless horse by vanilla's rider sequence; geralt_npc and a 'rider' control
+    horse_seat) FIXTURE=white-orchard ;;
+    horse_look) FIXTURE=white-orchard ;;
+    # the peer walks, rides from 10 s, walks from 50 s, rides again from 85 s, new armour at 25 s (T332)
+    horse_rider) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 1.5 --flags-at 10 1 --flags-at 50 0 --flags-at 85 1 --look 0 'Starting Armor'
+        --look 1 'Starting Pants' --look 2 'Starting Boots' --look 3 'Starting Gloves' --look 6 'Half With Tail Hairstyle'
+        --look-at 25 0 'Lynx Armor' --seconds 160) ;;
     # T145: a bite's line of sight, at the fixture's spot in the village
     mob_wall) FIXTURE=white-orchard ;;
     # T134: we are the authority at the wolf pack, the wolves fight us; the orbiter's puppet (player 2) keeps within 1 m

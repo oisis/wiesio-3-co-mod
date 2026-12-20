@@ -8,7 +8,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
 		|| scenario == 'ghost_transitions' || scenario == 'ghost_sprint' || scenario == 'mob_client' || scenario == 'mob_nonhost' || scenario == 'dialog_host' || scenario == 'dialog_member' || scenario == 'quest_host' || scenario == 'quest_member' || scenario == 'host_leave' || scenario == 'mob_fast' || scenario == 'mob_host' || scenario == 'mob_save'
-		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
+		|| scenario == 'mob_hit_client' || scenario == 'mob_hit_host' || scenario == 'nest_find' || scenario == 'horse_seat' || scenario == 'horse_look' || scenario == 'horse_rider' || scenario == 'mob_wall' || scenario == 'peer_health' || scenario == 'player_death' || scenario == 'puppet_attack'
 		|| scenario == 'mob_ghoul' || scenario == 'mob_host_nest' || scenario == 'nest_host' || scenario == 'nest_fanout' || scenario == 'nest_client' || scenario == 'snapshot_rejoin' || scenario == 'snapshot_lead' || scenario == 'lead_handover' || scenario == 'mobhit_host' || scenario == 'mobhit_client' || scenario == 'mobhit_client_ghoul' || scenario == 'mobhit_chase' || scenario == 'mobhit_chase_ghoul'
 		|| scenario == 'ghost_wall' || scenario == 'ghost_skew_slow' || scenario == 'ghost_skew_fast'
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
@@ -1497,6 +1497,16 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!W3CTestXpMember())
 			return;
 	}
+	else if (scenario == 'horse_look')
+	{
+		if (!W3CTestHorseLook())
+			return;
+	}
+	else if (scenario == 'horse_seat')
+	{
+		if (!W3CTestHorseSeat())
+			return;
+	}
 	else if (scenario == 'nest_find')
 	{
 		if (!W3CTestNestFind())
@@ -1520,6 +1530,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 	else if (scenario == 'ghost_transitions')
 	{
 		if (!W3CTestTransitions())
+			return;
+	}
+	else if (scenario == 'horse_rider')
+	{
+		if (!W3CTestHorseRider())
 			return;
 	}
 	else if (scenario == 'ghost_leave')
@@ -6563,6 +6578,361 @@ function W3CTestPuppetSword() : bool
 	}
 	return false;
 }
+
+// horse_seat (spike S2, group 83c): can an NPC look seated on a riderless horse we drive? Vanilla seats a rider with
+// ActivateBehaviors(['VehicleHorse']), the variables below, RaiseForceEvent('InstantMount') and CreateAttachment(horse,
+// '') with no offset (btBaseRidingManager.ws:51-104). A is the puppet's template (geralt_npc), B a vanilla 'rider' as
+// control; each on its own still horse, 4 m to the left and right. The pelvis height above the horse tells the pose: a
+// standing NPC fixed to the horse's root has it near 1 m, one in the saddle higher. Logs only; PASS when all is logged.
+@addField(CR4Player)
+var w3cHsPhase : int;
+
+@addField(CR4Player)
+var w3cHsSince : float;
+
+@addField(CR4Player)
+var w3cHlReady : bool;
+
+@addField(CR4Player)
+var w3cHsNpc : array<CNewNPC>;
+
+@addField(CR4Player)
+var w3cHsHorse : array<CNewNPC>;
+
+@addField(CR4Player)
+var w3cHsMounted : array<bool>;
+
+function W3CTestHsName(k : int) : string
+{
+	if (k == 0)
+		return "A geralt_npc";
+	return "B rider";
+}
+
+function W3CTestHsUp(e : CEntity) : bool
+{
+	if (e)
+		return true;
+	return false;
+}
+
+function W3CTestHsGraphs(e : CEntity) : string
+{
+	return NameToString(e.GetBehaviorGraphInstanceName(0)) + "/" + NameToString(e.GetBehaviorGraphInstanceName(1)) + "/"
+		+ NameToString(e.GetBehaviorGraphInstanceName(2));
+}
+
+function W3CTestHsPelvis(npc : CNewNPC, horse : CNewNPC) : string
+{
+	var bone : int;
+	var pos, root : Vector;
+
+	bone = npc.GetBoneIndex('pelvis');
+	if (bone < 0)
+		return "no pelvis bone";
+	pos = MatrixGetTranslation(npc.GetBoneWorldMatrixByIndex(bone));
+	root = horse.GetWorldPosition();  // no member access on a call's result (compile error, 2026-12-19)
+	return "pelvis " + FloatToStringPrec(pos.Z - root.Z, 2) + " m above the horse, "
+		+ FloatToStringPrec(VecDistance2D(pos, root), 2) + " m off its root";
+}
+
+@addMethod(CR4Player)
+function W3CTestHsSpawn(k : int) : void
+{
+	var npcT, horseT : CEntityTemplate;
+	var tree : CAIHorseDoNothingAction;
+	var pos : Vector;
+	var side : float;
+
+	side = -90.0;
+	if (k == 1)
+		side = 90.0;
+	pos = GetWorldPosition() + VecFromHeading(GetHeading() + side) * 4.0 + VecFromHeading(GetHeading()) * 3.0;
+	if (k == 0)
+		npcT = (CEntityTemplate)LoadResource("characters\npc_entities\main_npc\geralt_npc.w2ent", true);
+	else
+		npcT = (CEntityTemplate)LoadResource('rider');
+	horseT = (CEntityTemplate)LoadResource('horse');
+	w3cHsHorse[k] = (CNewNPC)theGame.CreateEntity(horseT, pos, EulerAngles(0, GetHeading(), 0), true, false, false,
+		PM_DontPersist);
+	w3cHsNpc[k] = (CNewNPC)theGame.CreateEntity(npcT, pos + VecFromHeading(GetHeading() + side) * 1.5,
+		EulerAngles(0, GetHeading(), 0), true, false, false, PM_DontPersist);
+	if (w3cHsHorse[k])
+	{
+		w3cHsHorse[k].SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+		w3cHsHorse[k].GetHorseComponent().SetMountableByPlayer(false);
+		tree = new CAIHorseDoNothingAction in w3cHsHorse[k];
+		tree.OnCreated();
+		w3cHsHorse[k].ForceAIBehavior(tree, BTAP_AboveEmergency2);
+	}
+	if (w3cHsNpc[k])
+		w3cHsNpc[k].SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+	LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " spawned: npc " + W3CTestBool(W3CTestHsUp(w3cHsNpc[k]))
+		+ ", horse " + W3CTestBool(W3CTestHsUp(w3cHsHorse[k])));
+}
+
+// Vanilla's seating sequence without the riding manager; the horse stays riderless for our drive.
+@addMethod(CR4Player)
+function W3CTestHsSeat(k : int) : void
+{
+	var npc : CNewNPC;
+	var graphs : array<name>;
+	var act, attach : bool;
+
+	npc = w3cHsNpc[k];
+	LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " graphs before " + W3CTestHsGraphs(npc)
+		+ ", " + W3CTestHsPelvis(npc, w3cHsHorse[k]));
+	graphs.PushBack('VehicleHorse');
+	act = npc.ActivateBehaviorsSync(graphs);
+	npc.EnableCollisions(false);
+	attach = npc.CreateAttachment(w3cHsHorse[k], '', Vector(0, 0, 0), EulerAngles(0, 0, 0));
+	LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " VehicleHorse " + W3CTestBool(act) + ", graphs "
+		+ W3CTestHsGraphs(npc) + ", MountType " + W3CTestBool(npc.SetBehaviorVariable('MountType', 0))
+		+ ", isPassenger " + W3CTestBool(npc.SetBehaviorVariable('isPassenger', 0))
+		+ ", rider " + W3CTestBool(npc.SetBehaviorVariable('rider', 1)) + ", isCart " + W3CTestBool(npc.SetBehaviorVariable('isCart', 0))
+		+ ", attached " + W3CTestBool(attach));
+}
+
+@addMethod(CR4Player)
+function W3CTestHorseSeat() : bool
+{
+	var k : int;
+	var waited : float;
+
+	waited = w3cTestTime - w3cHsSince;
+	if (w3cHsPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		w3cHsNpc.Resize(2);
+		w3cHsHorse.Resize(2);
+		w3cHsMounted.Resize(2);
+		LogChannel('W3C', "W3C-TEST-INFO horse_seat player graphs " + W3CTestHsGraphs(this));
+		W3CTestHsSpawn(0);
+		W3CTestHsSpawn(1);
+		w3cHsPhase = 1;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 1 && waited >= 3.0)
+	{
+		for (k = 0; k < 2; k += 1)
+		{
+			if (!w3cHsNpc[k] || !w3cHsHorse[k])
+				return W3CTestGhostFail(W3CTestHsName(k) + " did not spawn");
+			W3CTestHsSeat(k);
+		}
+		w3cHsPhase = 2;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 2)
+	{
+		for (k = 0; k < 2; k += 1)  // vanilla raises it after the latent ActivateBehaviors: retried every tick for 3 s
+		{
+			if (!w3cHsMounted[k] && w3cHsNpc[k].RaiseForceEvent('InstantMount'))
+			{
+				w3cHsMounted[k] = true;
+				LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " InstantMount true after "
+					+ FloatToStringPrec(waited, 2) + " s");
+			}
+		}
+		if (waited >= 3.0)
+		{
+			for (k = 0; k < 2; k += 1)
+			{
+				if (!w3cHsMounted[k])
+					LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " InstantMount false for 3 s, without test check "
+						+ W3CTestBool(w3cHsNpc[k].RaiseForceEventWithoutTestCheck('InstantMount')));
+			}
+			w3cHsPhase = 3;
+			w3cHsSince = w3cTestTime;
+		}
+	}
+	else if (w3cHsPhase == 3 && waited >= 3.0)
+	{
+		for (k = 0; k < 2; k += 1)
+			LogChannel('W3C', "W3C-TEST-INFO horse_seat " + W3CTestHsName(k) + " after: graphs " + W3CTestHsGraphs(w3cHsNpc[k])
+				+ ", rider var " + FloatToStringPrec(w3cHsNpc[k].GetBehaviorVariable('rider'), 1) + ", "
+				+ W3CTestHsPelvis(w3cHsNpc[k], w3cHsHorse[k]));
+		LogChannel('W3C', "W3C-TEST PASS horse_seat (spike: judge the pelvis heights above)");
+		return true;
+	}
+	return false;
+}
+
+// horse_look (spike S3, group 83c): does a `rider` take the peer's look? Two riders 5 m ahead facing us, with our own
+// equipped items (A), and with our head too and the template's own meshes hidden (B); shots on foot, then seated on their horses (the
+// harness's screenshot watcher takes them on the "shot" lines). Judged by eye.
+@addMethod(CR4Player)
+function W3CTestHlSpawn(k : int) : void
+{
+	var npcT, horseT : CEntityTemplate;
+	var tree : CAIHorseDoNothingAction;
+	var pos : Vector;
+	var side : float;
+
+	side = 6.0;  // on the fixture's road, right ahead of the camera (straight ahead is the notice board's house)
+	if (k == 1)
+		side = 8.0;
+	pos = GetWorldPosition() + VecFromHeading(GetHeading() - 55.0) * side;
+	npcT = (CEntityTemplate)LoadResource('rider');
+	horseT = (CEntityTemplate)LoadResource('horse');
+	w3cHsNpc[k] = (CNewNPC)theGame.CreateEntity(npcT, pos, EulerAngles(0, GetHeading() + 125.0, 0), true, false, false,
+		PM_DontPersist);
+	w3cHsHorse[k] = (CNewNPC)theGame.CreateEntity(horseT, pos + VecFromHeading(GetHeading() - 55.0) * 5.0,
+		EulerAngles(0, GetHeading() + 180.0, 0), true, false, false, PM_DontPersist);
+	if (w3cHsHorse[k])
+	{
+		w3cHsHorse[k].SetImmortalityMode(AIM_Invulnerable, AIC_Default, true);
+		w3cHsHorse[k].GetHorseComponent().SetMountableByPlayer(false);
+		tree = new CAIHorseDoNothingAction in w3cHsHorse[k];
+		tree.OnCreated();
+		w3cHsHorse[k].ForceAIBehavior(tree, BTAP_AboveEmergency2);
+	}
+	if (w3cHsNpc[k])
+		W3CPuppetNeutralise(w3cHsNpc[k]);  // the rider template is a hostile guard
+}
+
+@addMethod(CR4Player)
+function W3CTestHlDress(k : int) : void
+{
+	var own, ids : array<SItemUniqueId>;
+	var inv : CInventoryComponent;
+	var i : int;
+	var item : name;
+	var worn : string;
+	var own_meshes : array<CComponent>;
+
+	inv = w3cHsNpc[k].GetInventory();
+	GetInventory().GetAllItems(own);
+	for (i = 0; i < own.Size(); i += 1)
+	{
+		item = GetInventory().GetItemName(own[i]);
+		if (!GetInventory().IsItemMounted(own[i]) || (k == 0 && GetInventory().GetItemCategory(own[i]) == 'head'))
+			continue;  // B also takes our head
+		ids = inv.AddAnItem(item, 1);
+		if (ids.Size() > 0)
+		{
+			inv.MountItem(ids[0]);
+			worn += " " + NameToString(item) + "(" + NameToString(GetInventory().GetItemCategory(own[i])) + ")";
+		}
+	}
+	if (k == 1)  // B: the template's own meshes (the guard's outfit and head) hidden, only the mounted items show
+	{
+		own_meshes = w3cHsNpc[k].GetComponentsByClassName('CDrawableComponent');
+		for (i = 0; i < own_meshes.Size(); i += 1)
+			((CDrawableComponent)own_meshes[i]).SetVisible(false);
+		worn += ", own drawables hidden " + IntToString(own_meshes.Size());
+	}
+	LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " wears" + worn);
+}
+
+// Every mounted item of rider k has its entity (the item meshes load after AddAnItem and MountItem).
+@addMethod(CR4Player)
+function W3CTestHlLoaded(k : int) : bool
+{
+	var inv : CInventoryComponent;
+	var ids : array<SItemUniqueId>;
+	var i : int;
+
+	inv = w3cHsNpc[k].GetInventory();
+	inv.GetAllItems(ids);
+	for (i = 0; i < ids.Size(); i += 1)
+		if (inv.IsItemMounted(ids[i]) && !inv.GetItemEntityUnsafe(ids[i]))
+			return false;
+	return true;
+}
+
+@addMethod(CR4Player)
+function W3CTestHorseLook() : bool
+{
+	var k : int;
+	var waited : float;
+
+	waited = w3cTestTime - w3cHsSince;
+	if (w3cHsPhase == 0)
+	{
+		SetImmortalityMode(AIM_Invulnerable, AIC_Default);
+		w3cHsNpc.Resize(2);
+		w3cHsHorse.Resize(2);
+		for (k = 0; k < 2; k += 1)
+			W3CTestHlSpawn(k);
+		w3cHsPhase = 1;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 1 && waited >= 2.0)
+	{
+		for (k = 0; k < 2; k += 1)
+		{
+			if (!w3cHsNpc[k] || !w3cHsHorse[k])
+				return W3CTestGhostFail("rider " + IntToString(k) + " did not spawn");
+			W3CTestHlDress(k);
+		}
+		w3cHsPhase = 2;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 2 && !w3cHlReady && W3CTestHlLoaded(1))
+	{
+		w3cHlReady = true;
+		LogChannel('W3C', "W3C-TEST-INFO horse_look rider 1 items loaded " + FloatToStringPrec(waited, 2) + " s after dressing");
+	}
+	else if (w3cHsPhase == 2 && waited >= 4.0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot foot");
+		w3cHsPhase = 3;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 3 && waited >= 2.0)
+	{
+		for (k = 0; k < 2; k += 1)
+		{
+			W3CTestHsSeat(k);
+			LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " InstantMount "
+				+ W3CTestBool(w3cHsNpc[k].RaiseForceEventWithoutTestCheck('InstantMount')));
+		}
+		w3cHsPhase = 4;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 4 && waited >= 4.0)
+	{
+		for (k = 0; k < 2; k += 1)
+			LogChannel('W3C', "W3C-TEST-INFO horse_look rider " + IntToString(k) + " " + W3CTestHsPelvis(w3cHsNpc[k], w3cHsHorse[k]));
+		LogChannel('W3C', "W3C-TEST-INFO shot mounted");
+		w3cHsPhase = 5;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 5 && waited >= 2.0)
+	{
+		w3cHsNpc[0].SetHideInGame(true);  // a hide/show swap: do the rider's items hide with it?
+		w3cHsHorse[0].SetHideInGame(true);
+		w3cHsPhase = 6;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 6 && waited >= 2.0)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot hidden");
+		w3cHsPhase = 7;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 7 && waited >= 2.0)
+	{
+		w3cHsNpc[0].SetHideInGame(false);
+		w3cHsHorse[0].SetHideInGame(false);
+		w3cHsPhase = 8;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 8 && waited >= 0.5)
+	{
+		LogChannel('W3C', "W3C-TEST-INFO shot shown");
+		w3cHsPhase = 9;
+		w3cHsSince = w3cTestTime;
+	}
+	else if (w3cHsPhase == 9 && waited >= 3.0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS horse_look (spike: judge the shots)");
+		return true;
+	}
+	return false;
+}
+
 // puppet_noai (83f): the orbiter walks round us at 2.5 m. With its AI stopped the puppet must still face where it walks
 // (W3CPuppetFace) and must not react to us: from 30 s on we hold the steel sword drawn (an NPC's AI cowers or backs
 // away), and the puppet stays on its peer's track as well as in the 30 s before (at most 1 m farther off, and 3 m is always fine) until 60 s. Facing: the mean of
@@ -6650,4 +7020,86 @@ function W3CTestPuppetNoAI() : bool
 			+ IntToString(w3cNoAiSamples) + " samples");
 	LogChannel('W3C', "W3C-TEST PASS puppet_noai");
 	return true;
+}
+
+// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 50 s and rides again from 85 s (--flags-at); at 25 s
+// it changes its armour (a new item on the hidden puppet must not show over the horse). From 3 s
+// after each change on: while it rides its rider sits in sight and the puppet is hidden, on foot the reverse. The
+// screenshot watcher takes `riding`, `foot` and `riding2` (judged by eye: a seated rider in the peer's look, no second
+// figure; the harness's watcher takes a series over half an orbit). PASS 20 s after the third with no wrong sample. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
+@addField(CR4Player)
+var w3cRiderMounted : bool;  // the peer's mounted flag last seen
+
+@addField(CR4Player)
+var w3cRiderSince : float;  // test time it last changed
+
+@addField(CR4Player)
+var w3cRiderShots : int;  // screenshots asked for
+
+@addMethod(CR4Player)
+function W3CTestHorseRider() : bool
+{
+	var id : int;
+	var mounted : bool;
+	var t : float;
+
+	id = W3CTestAnyPuppet();
+	if (w3cGhostPhase == 0)
+	{
+		if (id != 0)
+			return W3CTestGhostFail("puppet " + IntToString(id) + " before any peer");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");
+		w3cGhostPhase = 1;
+		return false;
+	}
+	if (w3cGhostPhase == 1)
+	{
+		if (id == 0)
+		{
+			if (w3cTestTime > 120.0)
+				return W3CTestGhostFail("no puppet within 120 s");
+			return false;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO puppet up " + IntToString(id));
+		w3cGhostPhase = 2;
+		w3cGhostId = id;
+		w3cRiderMounted = false;
+		w3cRiderSince = w3cTestTime;
+		return false;
+	}
+	id = w3cGhostId;
+	if (!W3CPuppetUp(id))
+		return W3CTestGhostFail("puppet " + IntToString(id) + " gone");
+	if (!w3cPuppetRider[id])
+		return W3CTestGhostFail("no rider for puppet " + IntToString(id));
+	mounted = w3cPuppetMounted[id];
+	if (mounted != w3cRiderMounted)
+	{
+		w3cRiderMounted = mounted;
+		w3cRiderSince = w3cTestTime;
+		LogChannel('W3C', "W3C-TEST-INFO horse_rider peer mounted " + W3CTestBool(mounted));
+	}
+	t = w3cTestTime - w3cRiderSince;
+	if (t < 3.0)
+		return false;
+	if (W3CPuppetRiderShown(id) != mounted)
+		return W3CTestGhostFail("rider in sight " + W3CTestBool(W3CPuppetRiderShown(id)) + " " + FloatToStringPrec(t, 1)
+			+ " s after the peer's mounted flag became " + W3CTestBool(mounted));
+	if (t < 5.0)
+		return false;
+	if (mounted && w3cRiderShots == 0 && t >= 17.0)  // after the armour change
+		LogChannel('W3C', "W3C-TEST-INFO shot riding");
+	else if (!mounted && w3cRiderShots == 1)
+		LogChannel('W3C', "W3C-TEST-INFO shot foot");
+	else if (mounted && w3cRiderShots == 2)
+		LogChannel('W3C', "W3C-TEST-INFO shot riding2");
+	else if (w3cRiderShots == 3 && t >= 25.0)
+	{
+		LogChannel('W3C', "W3C-TEST PASS horse_rider");
+		return true;
+	}
+	else
+		return false;
+	w3cRiderShots += 1;
+	return false;
 }
