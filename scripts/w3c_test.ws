@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -81,6 +81,9 @@ function W3CTestOnTick() : void
 {
 	var popup : CR4TutorialPopup;
 
+	if (w3cTestScenario == 'menu_nopause')
+		W3CTestNoPause();
+
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
 
@@ -102,13 +105,6 @@ function W3CTestOnTick() : void
 				LogChannel('W3C', "W3C-TEST-INFO tutorial unpaused");
 		}
 	}
-}
-
-@wrapMethod(CR4Game)
-function OnTick() : void
-{
-	wrappedMethod();
-	W3CTestOnTick();
 }
 
 @addMethod(CR4Game)
@@ -1583,6 +1579,8 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
+	else if (scenario == 'menu_nopause')  // driven from CR4Game.OnTick (W3CTestNoPause), which also ends it
+		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
 }
@@ -6338,4 +6336,131 @@ function W3CTestParty(scenario : name) : bool
 			return thePlayer.W3CTestGhostFail("no follow to area 4 within 300 s");
 	}
 	return false;
+}
+
+
+// menu_nopause (T321): with the orbiter in the session, menus opened by the scripts no longer pause the world. Driven
+// from CR4Game.OnTick, which runs while paused, so a pause still there fails instead of stopping the test. Phases: 1
+// waiting for the peer, 2 inventory open, 3 map open, 4 Esc menu open.
+@addField(CR4Game)
+var w3cNpPhase : int;
+
+@addField(CR4Game)
+var w3cNpSince : float;
+
+@addField(CR4Game)
+var w3cNpGameTime : int;
+
+@addField(CR4Game)
+var w3cNpTestTime : float;
+
+@addMethod(CR4Game)
+function W3CTestNoPauseMark(phase : int, info : string) : void
+{
+	w3cNpPhase = phase;
+	w3cNpSince = (float)GetLocalTimeAsMilliseconds() / 1000.0;  // wall time: engine time stops while paused
+	w3cNpGameTime = GameTimeToSeconds(GetGameTime());
+	w3cNpTestTime = thePlayer.w3cTestTime;
+	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + info);
+}
+
+// The open menu ran 5 s of wall time without a pause: game time and the player's timers (the test clock, STATE sending) went on.
+@addMethod(CR4Game)
+function W3CTestNoPauseCheck(what : string) : bool
+{
+	var game : int;
+	var clock : float;
+
+	game = GameTimeToSeconds(GetGameTime()) - w3cNpGameTime;
+	clock = thePlayer.w3cTestTime - w3cNpTestTime;
+	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + what + ": paused " + W3CTestBool(IsPaused()) + ", menus "
+		+ W3CTestBool(IsPausedForReason("menus")) + ", game time +" + IntToString(game) + " s, timers +" + FloatToStringPrec(clock, 1) + " s");
+	if (!GetGuiManager().GetRootMenu())
+	{
+		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: the " + what + " is not open");
+		return false;
+	}
+	if (IsPaused() || game <= 0 || clock < 1.0)  // paused: 0; opening a menu stalls a few frames (about 2.4 s of 5 seen)
+	{
+		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + what + " paused the world");
+		return false;
+	}
+	return true;
+}
+
+@addMethod(CR4Game)
+function W3CTestNoPause() : void
+{
+	var now : float;
+	var pass : bool;
+
+	if (!w3cTestWorldUp)  // OnTick runs on the main menu too, without a player
+		return;
+	if (thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
+	if (w3cNpPhase == 0)
+	{
+		W3CTestNoPauseMark(1, "waiting");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+	}
+	// not while fading: CommonMenu closes itself then (commonMenu.ws:120; fading after the peer came, seen 2026-12-20)
+	else if (w3cNpPhase == 1 && W3CMenuOthers() && thePlayer.W3CTestAnyPuppet() != 0 && now - w3cNpSince >= 5.0 && !IsFading())
+	{
+		W3CTestNoPauseMark(2, "inventory open");
+		RequestMenuWithBackground('InventoryMenu', 'CommonMenu');
+	}
+	else if (w3cNpPhase == 1 && now - w3cNpSince > 120.0)
+		W3CTestNoPauseEnd(false, "no peer within 120 s");
+	else if (w3cNpPhase == 2 && now - w3cNpSince >= 5.0)
+	{
+		// the inventory stays paused under its class name (lifting it froze the game, docs/re)
+		if (!GetGuiManager().GetRootMenu() || !IsPausedForReason("CR4InventoryMenu"))
+			W3CTestNoPauseEnd(false, "the inventory is not open and paused");
+		else
+		{
+			GetGuiManager().GetRootMenu().CloseMenu();
+			W3CTestNoPauseMark(5, "inventory closed");  // a menu requested while one closes does not open
+		}
+	}
+	else if (w3cNpPhase == 5 && now - w3cNpSince >= 2.0)
+	{
+		W3CTestNoPauseMark(3, "map open");
+		RequestMenuWithBackground('MapMenu', 'CommonMenu');
+	}
+	else if (w3cNpPhase == 3 && now - w3cNpSince >= 5.0)
+	{
+		if (!W3CTestNoPauseCheck("map"))
+			W3CTestNoPauseEnd(false, "");
+		else
+		{
+			GetGuiManager().GetRootMenu().CloseMenu();
+			W3CTestNoPauseMark(4, "Esc menu open");
+			RequestMenu('CommonIngameMenu');
+		}
+	}
+	else if (w3cNpPhase == 4 && now - w3cNpSince >= 5.0)
+	{
+		pass = W3CTestNoPauseCheck("Esc menu");
+		if (GetGuiManager().GetRootMenu())
+			GetGuiManager().GetRootMenu().CloseMenu();
+		W3CTestNoPauseEnd(pass, "");
+	}
+}
+
+@addMethod(CR4Player)
+function W3CTestSetDone() : void
+{
+	w3cTestDone = true;
+}
+
+@addMethod(CR4Game)
+function W3CTestNoPauseEnd(pass : bool, reason : string) : void
+{
+	if (pass)
+		LogChannel('W3C', "W3C-TEST PASS menu_nopause");
+	else if (reason != "")
+		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + reason);
+	thePlayer.W3CTestSetDone();  // a field of another object cannot be assigned (compile error, 2026-12-19)
+	RequestExit();
 }

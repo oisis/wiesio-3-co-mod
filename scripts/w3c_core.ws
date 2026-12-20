@@ -96,3 +96,12 @@ exec function w3cping(v : int)
 	LogChannel('W3C', text);
 	theGame.GetGuiManager().ShowNotification(text);
 }
+
+// The one wrap of CR4Game.OnTick, which runs every frame, also while the game is paused (docs/re/witcherscript-api.md).
+@wrapMethod(CR4Game)
+function OnTick() : void
+{
+	wrappedMethod();
+	W3CTestOnTick();
+	W3CMenuNoPause();
+}

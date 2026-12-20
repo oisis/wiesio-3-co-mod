@@ -407,6 +407,10 @@ before **Play**, and the game joins that session at the start.
    You get "Player n is here" when someone arrives and "Player n left for <place>" when they leave. Time of day and
    weather move to the authority's.
 
+In a session with another player, the world map, the Esc menu and books do not pause the game: the world goes on, and
+your character stands where it is and can be hit. The inventory still pauses, and so may other character panels; saving
+pauses too.
+
 To leave, set **Online** to **Off**. Changing a code digit while online joins the new code. The page keeps its values
 for the next start, in `Documents/The Witcher 3/dx12user.settings`. That file holds the code, so do not share it.
 
