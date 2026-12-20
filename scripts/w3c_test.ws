@@ -6391,6 +6391,8 @@ function W3CTestPuppetSword() : bool
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
 		return false;
 	}
+	if (w3cTestTime > 200.0)  // before the phases' early returns
+		return W3CTestGhostFail("phase " + IntToString(w3cSwordPhase) + " after 200 s");
 	if (w3cSwordPhase >= 2 && !npc)
 		return W3CTestGhostFail("the puppet is gone");
 	if (w3cSwordPhase >= 2 && GetStat(BCS_Vitality) < w3cSwordHealth - 0.5)
@@ -6419,7 +6421,7 @@ function W3CTestPuppetSword() : bool
 					'Long Steel Sword')) + ", silver " + W3CTestBool(W3CTestHolds(npc, 'Witcher Silver Sword')));
 			return false;
 		}
-		LogChannel('W3C', "W3C-TEST-INFO puppet_sword drawn " + IntToString(want) + " held 6 s");
+		LogChannel('W3C', "W3C-TEST-INFO puppet_sword drawn " + IntToString(want) + " in hand from 2 s to 6 s");
 		w3cSwordPhase += 1;
 		w3cSwordSince = 0.0;
 		if (w3cSwordPhase == 5)
@@ -6428,7 +6430,5 @@ function W3CTestPuppetSword() : bool
 			return true;
 		}
 	}
-	if (w3cTestTime > 200.0)
-		return W3CTestGhostFail("phase " + IntToString(w3cSwordPhase) + " after 200 s");
 	return false;
 }
