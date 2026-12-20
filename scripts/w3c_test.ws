@@ -6372,6 +6372,11 @@ function W3CTestNoPauseCheck(what : string) : bool
 	clock = thePlayer.w3cTestTime - w3cNpTestTime;
 	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + what + ": paused " + W3CTestBool(IsPaused()) + ", menus "
 		+ W3CTestBool(IsPausedForReason("menus")) + ", game time +" + IntToString(game) + " s, timers +" + FloatToStringPrec(clock, 1) + " s");
+	if (!GetGuiManager().IsAnyMenu())
+	{
+		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: the " + what + " is not open");
+		return false;
+	}
 	if (IsPaused() || game <= 0 || clock < 1.0)  // paused: 0; opening a menu stalls a few frames (about 2.4 s of 5 seen)
 	{
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + what + " paused the world");
