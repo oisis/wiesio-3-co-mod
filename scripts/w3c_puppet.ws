@@ -1147,7 +1147,7 @@ function W3CPuppetWear(id : int, slot : int, item : name) : void
 	if (slot == 4 || slot == 5)
 		w3cPuppetSwordShown[id] = -1;  // a new sword goes on the back: in hand again if drawn
 	W3CPuppetWearOn(w3cPuppets[id], old, item);
-	W3CPuppetWearOn(w3cPuppetRider[id], old, item);
+	W3CPuppetWearOn(w3cPuppetRider[id], W3CPuppetRiderItem(slot, old), W3CPuppetRiderItem(slot, item));
 	W3CPuppetRiderSight(id);  // the new item on the hidden one hides too (horse_rider changes the look while riding)
 }
 
@@ -1242,6 +1242,28 @@ function W3CPuppetSyncSword(id : int, now : float) : void
 	LogChannel('W3C', "W3C puppet sword " + IntToString(id) + " " + IntToString(w3cPuppetSword[id]));
 }
 
+// What the rider wears for a look slot: the peer's item, or for an empty armour, trousers, boots or gloves slot Geralt's
+// bare body part (the game's own items tagged Body, gameplay/items/_technical_items_defs.xml). geralt_npc shows its own
+// body where it wears nothing; the rider's own meshes are a guard's and hidden (horse_look), so it would show nothing.
+function W3CPuppetRiderItem(slot : int, item : name) : name
+{
+	if (item != '')
+		return item;
+	switch (slot)
+	{
+		case 0:
+			return 'Body torso 01';
+		case 1:
+			return 'Body underwear 01';  // Body legs 01 is bare (VERIFIED by screenshot)
+		case 2:
+			return 'Body feet 01';
+		case 3:
+			return 'Body palms 01';
+		default:
+			return '';
+	}
+}
+
 // The rider's face: the look has no head slot, and the puppet shows geralt_npc's own (Geralt's heads are head_0..,
 // questGeraltHeadCondition.ws:69).
 function W3CPuppetRiderHead() : name
@@ -1312,7 +1334,7 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 		item = inv.GetItemName(ids[i]);
 		keep = item == W3CPuppetRiderHead();
 		for (slot = 0; slot < 9; slot += 1)
-			keep = keep || item == w3cPuppetWorn[id * 9 + slot];
+			keep = keep || item == W3CPuppetRiderItem(slot, w3cPuppetWorn[id * 9 + slot]);
 		if (!keep)
 			inv.RemoveItem(ids[i], inv.GetItemQuantity(ids[i]));
 	}
