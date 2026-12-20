@@ -6439,7 +6439,8 @@ function W3CTestNoPause() : void
 	else if (w3cNpPhase == 4 && now - w3cNpSince >= 5.0)
 	{
 		pass = W3CTestNoPauseCheck("Esc menu");
-		GetGuiManager().GetRootMenu().CloseMenu();
+		if (GetGuiManager().GetRootMenu())
+			GetGuiManager().GetRootMenu().CloseMenu();
 		W3CTestNoPauseEnd(pass, "");
 	}
 }
