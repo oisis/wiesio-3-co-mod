@@ -7142,6 +7142,24 @@ var w3cPwPhase : int;
 @addField(CR4Player)
 var w3cPwAt : float;
 
+@addField(CR4Player)
+var w3cPwDiffer : int;
+
+// The first character where two strings differ, -1 when equal (no text logged).
+function W3CTestPwDiffer(a, b : string) : int
+{
+	var i : int;
+
+	for (i = 0; i < StrLen(a) && i < StrLen(b); i += 1)
+	{
+		if (StrMid(a, i, 1) != StrMid(b, i, 1))
+			return i;
+	}
+	if (StrLen(a) != StrLen(b))
+		return i;
+	return -1;
+}
+
 // pw_input (spike M15): the plugin reads the typed session password from the game window. Phase 0 starts typing and
 // sends game keys (map, inventory, journal), a Backspace and Esc: cancelled within 15 s, the game still unpaused (no
 // menu took the keys). Phase 1 types the test password (Polish letters as Unicode) and Enter: joined within 30 s with
@@ -7149,7 +7167,7 @@ var w3cPwAt : float;
 @addMethod(CR4Player)
 function W3CTestPwInput() : bool
 {
-	var state : int;
+	var pw : int;
 
 	if (W3C_NetReady() == 0)
 	{
@@ -7160,7 +7178,7 @@ function W3CTestPwInput() : bool
 		}
 		return false;
 	}
-	state = W3C_PwState();
+	pw = W3C_PwState();
 	if (w3cPwPhase == 0)
 	{
 		if (W3C_PwBegin() != 1)
@@ -7180,7 +7198,7 @@ function W3CTestPwInput() : bool
 	}
 	if (w3cPwPhase == 1)
 	{
-		if (state == 4)
+		if (pw == 4)
 		{
 			LogChannel('W3C', "W3C-TEST-INFO pw cancelled, game keys did not reach the game");
 			if (W3C_PwBegin() != 1)
@@ -7195,21 +7213,24 @@ function W3CTestPwInput() : bool
 		}
 		else if (w3cTestTime - w3cPwAt > 15.0)
 		{
-			LogChannel('W3C', "W3C-TEST FAIL pw_input: not cancelled, state " + IntToString(state) + " typed " + IntToString(W3C_PwLen()));
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: not cancelled, state " + IntToString(pw) + " typed " + IntToString(W3C_PwLen()));
 			return true;
 		}
 		return false;
 	}
-	if (w3cPwPhase == 2 && state == 1 && W3C_PwLen() == 20)
+	if (w3cPwPhase == 2 && pw == 1 && W3C_PwLen() == 20)
 	{
 		w3cPwPhase = 3;  // all typed, Enter comes 8 s later: the screen shows the text now
-		if (W3CPwText() == "Zażółć gęślą jaźń 42")
-			LogChannel('W3C', "W3C-TEST-INFO pw shown, matches the literal");
-		else
-			LogChannel('W3C', "W3C-TEST-INFO pw shown, differs from the literal");
 		LogChannel('W3C', "W3C-TEST-INFO shot pw_typed");  // the harness's screenshot watcher: the text on the screen
+		w3cPwDiffer = W3CTestPwDiffer(W3CPwText(), "Za&#380;&#243;&#322;&#263; g&#281;&#347;l&#261; ja&#378;&#324; 42");  // judged at the join: the shot comes first
 	}
-	if (state == 3)
+	if (pw == 3 && w3cPwDiffer >= 0)
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: the text on the screen differs from the typed one at character "
+			+ IntToString(w3cPwDiffer));
+		return true;
+	}
+	if (pw == 3)
 	{
 		if (W3CMenuPluginCode() == "64bc4af6fb327702")
 			LogChannel('W3C', "W3C-TEST PASS pw_input");
@@ -7217,9 +7238,9 @@ function W3CTestPwInput() : bool
 			LogChannel('W3C', "W3C-TEST FAIL pw_input: the plugin's code is not the test password's");
 		return true;
 	}
-	if (w3cTestTime - w3cPwAt > 30.0 || (state != 1 && state != 2))
+	if (w3cTestTime - w3cPwAt > 30.0 || (pw != 1 && pw != 2))
 	{
-		LogChannel('W3C', "W3C-TEST FAIL pw_input: state " + IntToString(state) + " typed " + IntToString(W3C_PwLen()));
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: state " + IntToString(pw) + " typed " + IntToString(W3C_PwLen()));
 		return true;
 	}
 	return false;

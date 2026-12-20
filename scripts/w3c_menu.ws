@@ -623,15 +623,23 @@ function W3CMenuNoPause() : void
 @addField(CR4Player)
 var w3cPwShown : string;
 
-// The typed session password as the plugin holds it (StrChar of each code point): shown on the screen as typed.
+// The typed session password as the plugin holds it, shown on the screen as typed. StrChar keeps only the low byte of a
+// code and a non-ASCII literal does not survive the script compiler (VERIFIED 2026-12-20): every character outside
+// printable ASCII, and & < > of the notification's HTML, goes as a numeric character reference.
 function W3CPwText() : string
 {
-	var i, n : int;
+	var i, n, cp : int;
 	var text : string;
 
 	n = W3C_PwLen();
 	for (i = 0; i < n; i += 1)
-		text += StrChar(W3C_PwChar(i));
+	{
+		cp = W3C_PwChar(i);
+		if (cp >= 32 && cp < 127 && cp != 38 && cp != 60 && cp != 62)
+			text += StrChar(cp);
+		else
+			text += "&#" + IntToString(cp) + ";";
+	}
 	return text;
 }
 
@@ -639,12 +647,12 @@ function W3CPwText() : string
 @addMethod(CR4Player)
 timer function W3CPwTimer(dt : float, id : int) : void
 {
-	var state : int;
+	var pw : int;
 	var text : string;
 	var w : CInGameConfigWrapper;
 
-	state = W3C_PwState();
-	if (state == 1)
+	pw = W3C_PwState();
+	if (pw == 1)
 	{
 		text = "Co-op session password: " + W3CPwText() + "_  (Enter: join, Esc: cancel)";
 		if (text != w3cPwShown)
@@ -654,7 +662,7 @@ timer function W3CPwTimer(dt : float, id : int) : void
 		}
 		return;
 	}
-	if (state == 2)
+	if (pw == 2)
 	{
 		if (w3cPwShown != "")
 			theGame.GetGuiManager().ShowNotification("Co-op: checking the password...");
@@ -664,14 +672,14 @@ timer function W3CPwTimer(dt : float, id : int) : void
 	w3cPwShown = "";
 	RemoveTimer('W3CPwTimer');
 	w = theGame.GetInGameConfigWrapper();
-	if (state == 3 && W3CMenuJoined(w))
+	if (pw == 3 && W3CMenuJoined(w))
 	{
 		theGame.SaveUserSettings();
 		theGame.GetGuiManager().ShowNotification("Co-op: joining the password's session " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)));
 	}
-	else if (state == 4)
+	else if (pw == 4)
 		theGame.GetGuiManager().ShowNotification("Co-op: password cancelled");
-	else if (state == 5)
+	else if (pw == 5)
 		theGame.GetGuiManager().ShowNotification("Co-op: the password is empty");
 	else
 		theGame.GetGuiManager().ShowNotification("Co-op: the password could not be used, see witcher3-coop.log");

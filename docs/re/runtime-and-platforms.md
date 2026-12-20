@@ -366,9 +366,11 @@ scenario, a probe thread in the plugin, local branch `spike/voice`, never merged
 |---|---|
 | The Steam build's `bin/x64_dx12/steam_api64.dll` exports `SteamAPI_SteamUtils_v011` (interface `SteamUtils011`), `SteamAPI_ISteamUtils_ShowGamepadTextInput`, `..._GetEnteredGamepadTextLength`, `..._GetEnteredGamepadTextInput`, `..._DismissGamepadTextInput`, `..._ShowFloatingGamepadTextInput`, `..._DismissFloatingGamepadTextInput`, `..._IsSteamInBigPictureMode`, `SteamAPI_RegisterCallback`, `SteamAPI_RunCallbacks`, `SteamAPI_ManualDispatch_Init` (1064 exports read from the PE export table) | VERIFIED (static) |
 | It has no `IsSteamRunningOnSteamDeck` export: the plugin cannot ask whether it runs on a Deck through this DLL | VERIFIED (static) |
-| `ShowGamepadTextInput` / `ShowFloatingGamepadTextInput` return false on desktop Steam outside Big Picture; the game calls `SteamAPI_RunCallbacks`, so a callback registered with `SteamAPI_RegisterCallback` (GamepadTextInputDismissed_t, id 714) is delivered | UNKNOWN: in-game run held (the account was playing on the Deck) |
+| `ShowGamepadTextInput` / `ShowFloatingGamepadTextInput` return false on desktop Steam outside Big Picture (`pw steam text input 0 floating keyboard 0 big picture 0`) | VERIFIED (oisis-pc, 2026-12-20) |
+| The Steam text input's dismissed callback (GamepadTextInputDismissed_t, id 714, `SteamAPI_RegisterCallback`; the game calls `SteamAPI_RunCallbacks`) on the Deck or in Big Picture | UNKNOWN: the owner's Deck check |
+| Under Proton the game window's procedure gets `WM_KEYDOWN`, `WM_CHAR` (UTF-16, Polish letters included) and `WM_INPUT` for keys sent with `SendInput`; swallowed there while typing, the map, inventory and journal keys and Esc do not reach the game, and no menu opens; the Argon2id hash on its own thread takes about 220 ms (pw_input PASS, 2026-12-20) | VERIFIED (SendInput) |
 | A second launch on the same Steam account while it plays on another device: Steam holds `-applaunch` at `LaunchApp waiting for user response to KickingOtherSession` (`<Steam>/logs/console_log.txt`); answering it stops the game on the other device. `tools/test/ingame.sh` stops with exit 2 when it sees that line | VERIFIED (2026-12-19, oisis-pc while the owner played on the Deck) |
-| `StrChar(i : int) : string` (`core/string.ws:63`) builds a one-character string from a code; whether codes above 255 (Polish letters) come out right | VERIFIED exists / UNKNOWN above 255 |
+| Showing the typed text: `StrChar` above 127 and non-ASCII literals fail, numeric character references work (`witcherscript-api.md`, "Text above ASCII on the screen") | VERIFIED |
 
 ## Recommended launch strategy per platform
 
