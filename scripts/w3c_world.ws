@@ -100,6 +100,14 @@ var w3cWorldSets : int;
 @addField(CR4Player)
 var w3cWorldLoadSets : int;
 
+// The clock was set (time) and the weather asked for (weather) in the present hidden window: once each per window, a
+// hostile authority cannot step our clock every frame of a fade (each step forward across midnight adds a day).
+@addField(CR4Player)
+var w3cWorldHidTime : bool;
+
+@addField(CR4Player)
+var w3cWorldHidWeather : bool;
+
 @addField(CR4Player)
 var w3cWorldWeatherAt : float;
 
@@ -134,7 +142,12 @@ function W3CWorldTick(area : int) : void
 	var hidden : bool;
 
 	now = theGame.GetEngineTimeAsSeconds();
-	hidden = theGame.IsLoadingScreenVideoPlaying() || theGame.IsBlackscreenOrFading();
+	hidden = theGame.IsLoadingScreenVideoPlaying() || theGame.IsBlackscreenOrFading();  // also a fade out (UNKNOWN: no direction)
+	if (!hidden)
+	{
+		w3cWorldHidTime = false;
+		w3cWorldHidWeather = false;
+	}
 	if (now - w3cWorldTickAt > 0.5)
 		w3cWorldOutAt = 0.0;
 	w3cWorldTickAt = now;
@@ -169,8 +182,9 @@ function W3CWorldTick(area : int) : void
 	}
 	if ((w3cWorldOutAt > 0.0 && now - w3cWorldOutAt >= W3CWorldTimeSettle()
 		&& (w3cWorldSetAt == 0.0 || now - w3cWorldSetAt >= 10.0))
-		|| (hidden && w3cWorldOutAt > 0.0 && W3C_Peer(a, 12) <= 1000.0))
+		|| (hidden && !w3cWorldHidTime && w3cWorldOutAt > 0.0 && W3C_Peer(a, 12) <= 1000.0))
 	{
+		w3cWorldHidTime = hidden;
 		w3cWorldSetAt = now;
 		w3cWorldOutAt = 0.0;
 		t = GameTimeToSeconds(theGame.GetGameTime());
@@ -191,8 +205,9 @@ function W3CWorldTick(area : int) : void
 	// questPause true, quest_function.ws:1622).
 	if (weather != '' && weather != GetWeatherConditionName() && !IsWeatherPauseRequested() && area != 0
 		&& (int)W3C_Peer(a, 5) == area
-		&& (hidden || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
+		&& ((hidden && !w3cWorldHidWeather) || w3cWorldWeatherAt == 0.0 || now - w3cWorldWeatherAt >= 10.0))
 	{
+		w3cWorldHidWeather = hidden;
 		w3cWorldWeatherAt = now;
 		if (hidden)
 		{

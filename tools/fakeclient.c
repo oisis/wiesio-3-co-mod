@@ -853,7 +853,7 @@ int main(int argc, char **argv)
     uint64_t sent_token = bad_token ? token ^ 1 : token;
 
     uint32_t sent = 0, voices = 0;
-    struct w3c_packet centre;
+    struct w3c_packet centre = {0};  /* --early-state sends before it is heard */
     int have_centre = 0;
     float own_x = 0, own_y = 0, own_z = 0; /* the position of our last STATE: the mobs orbit it */
     double state_t = 0;                   /* the clock of that STATE */
