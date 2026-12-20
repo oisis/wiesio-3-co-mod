@@ -510,6 +510,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		}
 		else if (W3C_PwState() == 2)
 			theGame.GetGuiManager().ShowNotification("Co-op: still checking the last password");
+		else if (W3C_NetReady() == 1)  // the game window was not found (the log says why)
+			theGame.GetGuiManager().ShowNotification("Co-op: the password cannot be typed here, see witcher3-coop.log");
 		else
 			W3CMenuNetOff();
 		return;
@@ -626,6 +628,9 @@ function W3CMenuNoPause() : void
 @addField(CR4Player)
 var w3cPwShown : string;
 
+@addField(CR4Player)
+var w3cPwShownAt : float;
+
 // The typed session password as the plugin holds it, shown on the screen as typed. StrChar keeps only the low byte of a
 // code and a non-ASCII literal does not survive the script compiler (VERIFIED 2026-12-20): every character outside
 // printable ASCII, and & < > of the notification's HTML, goes as a numeric character reference.
@@ -658,10 +663,12 @@ timer function W3CPwTimer(dt : float, id : int) : void
 	if (pw == 1)
 	{
 		text = "Co-op session password: " + W3CPwText() + "_  (Enter: join, Esc: cancel)";
-		if (text != w3cPwShown)
+		// 15 s, again every 10 s: it stays up while typing, and the party panel waits only that long after it
+		if (text != w3cPwShown || theGame.GetEngineTimeAsSeconds() - w3cPwShownAt > 10.0)
 		{
 			w3cPwShown = text;
-			theGame.GetGuiManager().ShowNotification(text, 60000.0);
+			w3cPwShownAt = theGame.GetEngineTimeAsSeconds();
+			theGame.GetGuiManager().ShowNotification(text, 15000.0);
 		}
 		return;
 	}

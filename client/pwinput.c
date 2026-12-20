@@ -14,6 +14,7 @@ static WNDPROC game_proc;
 static int state = PW_IDLE;  /* guarded by lock, like the rest below */
 static struct pw_text typed;
 static int steam_shown; /* our ShowGamepadTextInput is open: only its one dismissed callback counts */
+static int steam_floating; /* our floating keyboard is open */
 static int seen;             /* which keyboard messages came while typing (bits), logged once: no text, no length */
 
 enum { SEEN_KEYDOWN = 1, SEEN_CHAR = 2, SEEN_RAWKB = 4 };
@@ -72,6 +73,12 @@ static void steam_dismissed_run(void *self, void *param)
     char in[4 * W3C_PW_MAX_BYTES + 8];
     steam_len_fn len_fn;
     steam_text_fn text_fn;
+    AcquireSRWLockShared(&lock);
+    int ours = state == PW_TYPING && steam_shown;
+    ReleaseSRWLockShared(&lock);
+    if (!ours) { /* another text input of the game: its text is not read */
+        return;
+    }
     void *utils = steam_utils();
     int got = d->submitted && utils != NULL && steam_get("SteamAPI_ISteamUtils_GetEnteredGamepadTextLength", &len_fn) &&
               steam_get("SteamAPI_ISteamUtils_GetEnteredGamepadTextInput", &text_fn) && len_fn(utils) < sizeof in &&
@@ -123,12 +130,14 @@ static void steam_keyboard(int show)
     }
     if (!show) {
         AcquireSRWLockExclusive(&lock);
-        steam_shown = 0; /* a dismissed callback that comes after this is not ours */
+        int input = steam_shown, floating = steam_floating;
+        steam_shown = steam_floating = 0; /* a dismissed callback that comes after this is not ours */
         ReleaseSRWLockExclusive(&lock);
-        if (steam_get("SteamAPI_ISteamUtils_DismissGamepadTextInput", &flag_fn)) {
+        /* only what we opened: an input the game opened stays */
+        if (input && steam_get("SteamAPI_ISteamUtils_DismissGamepadTextInput", &flag_fn)) {
             flag_fn(utils);
         }
-        if (steam_get("SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput", &flag_fn)) {
+        if (floating && steam_get("SteamAPI_ISteamUtils_DismissFloatingGamepadTextInput", &flag_fn)) {
             flag_fn(utils);
         }
         return;
@@ -146,13 +155,14 @@ static void steam_keyboard(int show)
                     ? input_fn(utils, 0 /* normal: shown as typed */, 0 /* single line */, "Co-op session password",
                                W3C_PW_MAX_BYTES, "")
                     : -1;
-    AcquireSRWLockExclusive(&lock);
-    steam_shown = input == 1;
-    ReleaseSRWLockExclusive(&lock);
     int floating = input == 1 ? 0
                    : steam_get("SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", &show_fn)
                        ? show_fn(utils, 0 /* single line */, 0, 0, 0, 0)
                        : -1;
+    AcquireSRWLockExclusive(&lock);
+    steam_shown = input == 1;
+    steam_floating = floating == 1;
+    ReleaseSRWLockExclusive(&lock);
     log_line("pw steam text input %d floating keyboard %d big picture %d", input, floating, big);
 }
 
@@ -206,6 +216,10 @@ static int on_char(WCHAR c)
 {
     switch (pw_text_key(&typed, c)) {
     case PW_KEY_ENTER:
+        if (typed.overflow) { /* longer than any password: never hash a cut one */
+            finish(PW_FAILED);
+            return 0;
+        }
         state = PW_HASHING;
         return 1;
     case PW_KEY_ESC:
@@ -368,6 +382,9 @@ int pw_length(void)
 
 static void send_key(WORD vk, WCHAR unicode)
 {
+    if (GetForegroundWindow() != window) { /* keys go to whatever has the focus: never to another program */
+        return;
+    }
     INPUT in[2] = {{.type = INPUT_KEYBOARD}, {.type = INPUT_KEYBOARD}};
     in[0].ki.wVk = in[1].ki.wVk = vk;
     in[0].ki.wScan = in[1].ki.wScan = unicode;
@@ -384,6 +401,9 @@ static void send_char(WCHAR c)
     SHORT k = VkKeyScanW(c);
     if (k == -1 || (k & 0x600) != 0) {
         send_key(0, c);
+        return;
+    }
+    if (GetForegroundWindow() != window) {
         return;
     }
     INPUT shift = {.type = INPUT_KEYBOARD};

@@ -17,11 +17,12 @@ struct pw_text {
     unsigned cps[PW_TEXT_CAP]; /* the same text as code points, for the screen */
     int chars;                 /* code points */
     uint16_t high;             /* a UTF-16 high surrogate waiting for its pair */
+    int overflow;              /* a character was dropped: the text is not what was typed */
 };
 
 enum { PW_KEY_TEXT, PW_KEY_ENTER, PW_KEY_ESC };
 
-/* A character that does not fit is dropped whole. */
+/* A character that does not fit is dropped whole, and the text is marked as overflowed. */
 static inline void pw_text_append(struct pw_text *t, unsigned cp)
 {
     char u[4];
@@ -49,6 +50,8 @@ static inline void pw_text_append(struct pw_text *t, unsigned cp)
         memcpy(t->bytes + t->len, u, n);
         t->len += n;
         t->cps[t->chars++] = cp;
+    } else {
+        t->overflow = 1;
     }
 }
 
