@@ -590,7 +590,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	w3cMenuSeenCode = code;
 }
 
-// In a session with another player (joined, and a peer announced that has not left): menus do not pause the world.
+// In a session with another player (joined, and a peer announced that has not left, or one the plugin hears: a peer
+// who joins while a menu pauses us is never shown, the player's timers stand still): menus do not pause the world.
 @addMethod(CR4Game)
 function W3CMenuOthers() : bool
 {
@@ -601,7 +602,7 @@ function W3CMenuOthers() : bool
 	own = W3C_PlayerId();
 	for (id = 1; id <= 5; id += 1)
 	{
-		if (id != own && W3CPeerKnown(id))
+		if (id != own && (W3CPeerKnown(id) || W3C_PeerSeq(id) != 0))
 			return true;
 	}
 	return false;

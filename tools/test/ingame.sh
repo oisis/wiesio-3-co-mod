@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, puppet_sword, puppet_noai, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, horse_seat, horse_look, horse_rider, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, map_arrows, menu_nopause, coop_menu, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, horse_seat, horse_look, horse_rider, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, map_arrows, menu_nopause, join_menu, coop_menu, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -294,6 +294,8 @@ case $SCENARIO in
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
     # T321: in a session with the orbiter, the inventory and the map do not pause the world; the Esc menu is probed
     menu_nopause) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --seconds 400) ;;
+    # T380: the Esc menu is open when the orbiter joins
+    join_menu) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 6 --orbit-speed 0.3 --early-state --seconds 400) ;; # STATEs from the start, as a player
     coop_menu) FIXTURE=white-orchard KEEP_USER=1 ;; # T304: the Co-op entry of the pause menu
     # 83h: close enough for the minimap; the orbit moves the arrow
     # ARROW_ORBIT=200: the partner beyond the minimap's reach (its arrow at the rim, judged on a screenshot)

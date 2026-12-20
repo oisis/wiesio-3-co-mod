@@ -366,6 +366,16 @@ timer function W3CNetTick(dt : float, id : int) : void
 	theGame.W3CXpTick(area, pos);
 }
 
+// While a menu pauses the world (T380) the player's timers stand still and W3CNetTick sets no state: the plugin sends
+// the last one on, so a partner who joins meanwhile hears us (and echoes us), and the menu stops pausing
+// (W3CMenuOthers). Not under a loading screen: a load or a fast travel stays quiet for the others.
+@addMethod(CR4Game)
+function W3CNetKeepState() : void
+{
+	if (IsPaused() && GetGuiManager().IsAnyMenu() && !IsLoadingScreenVideoPlaying())
+		W3C_KeepState();
+}
+
 // The only CR4Player.OnSpawned wrap of the mod: every timer of ours is added here.
 @wrapMethod(CR4Player)
 function OnSpawned(spawnData : SEntitySpawnData) : void

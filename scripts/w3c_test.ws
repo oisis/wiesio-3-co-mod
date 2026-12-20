@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'menu_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -85,6 +85,8 @@ function W3CTestOnTick() : void
 		W3CTestNoPause();
 	else if (w3cTestScenario == 'coop_menu')
 		W3CTestCoopMenu();
+	else if (w3cTestScenario == 'join_menu')
+		W3CTestJoinMenu();
 
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
@@ -1611,7 +1613,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
-	else if (scenario == 'menu_nopause' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
+	else if (scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
 		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
@@ -6494,6 +6496,70 @@ function W3CTestNoPause() : void
 			GetGuiManager().GetRootMenu().CloseMenu();
 		W3CTestNoPauseEnd(pass, "");
 	}
+}
+
+// join_menu (T380): the Esc menu is open, paused for want of a partner, when the orbiter joins. Within 30 s of wall
+// time the world goes on with the menu still open (the peer the plugin hears counts, W3CMenuOthers), and the orbiter's
+// puppet comes up while it stays open. Driven from CR4Game.OnTick. Phases: 1 settling, 2 menu open, 3 waiting for the
+// peer, 4 unpaused, waiting for the puppet. Reuses menu_nopause's fields.
+@addMethod(CR4Game)
+function W3CTestJoinMenu() : void
+{
+	var now : float;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
+	if (w3cNpPhase == 0)
+		W3CTestNoPauseMark(1, "settling");
+	else if (w3cNpPhase == 1 && now - w3cNpSince >= 8.0 && !IsFading())
+	{
+		W3CTestNoPauseMark(2, "Esc menu open");
+		RequestMenu('CommonIngameMenu');
+	}
+	else if (w3cNpPhase == 2 && now - w3cNpSince >= 3.0)
+	{
+		if (!GetGuiManager().GetRootMenu() || !IsPaused())
+			W3CTestJoinMenuEnd(false, "the Esc menu is not open and paused before the peer");
+		else
+		{
+			W3CTestNoPauseMark(3, "the Esc menu pauses, no peer yet");
+			LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
+		}
+	}
+	else if (w3cNpPhase == 3 && !IsPaused())
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestJoinMenuEnd(false, "the Esc menu closed");
+		else
+			W3CTestNoPauseMark(4, "unpaused " + FloatToStringPrec(now - w3cNpSince, 1) + " s after the wait began");
+	}
+	else if (w3cNpPhase == 3 && now - w3cNpSince > 30.0)
+		W3CTestJoinMenuEnd(false, "still paused 30 s after the wait began (others " + W3CTestBool(W3CMenuOthers()) + ")");
+	else if (w3cNpPhase == 4 && thePlayer.W3CTestAnyPuppet() != 0)
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestJoinMenuEnd(false, "the Esc menu closed before the puppet came");
+		else
+		{
+			LogChannel('W3C', "W3C-TEST-INFO join_menu puppet up " + FloatToStringPrec(now - w3cNpSince, 1) + " s after the unpause, the menu open");
+			GetGuiManager().GetRootMenu().CloseMenu();
+			W3CTestJoinMenuEnd(true, "");
+		}
+	}
+	else if (w3cNpPhase == 4 && now - w3cNpSince > 20.0)
+		W3CTestJoinMenuEnd(false, "no puppet 20 s after the unpause");
+}
+
+@addMethod(CR4Game)
+function W3CTestJoinMenuEnd(pass : bool, reason : string) : void
+{
+	if (pass)
+		LogChannel('W3C', "W3C-TEST PASS join_menu");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL join_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
 }
 
 @addMethod(CR4Player)
