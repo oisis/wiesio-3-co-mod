@@ -7226,6 +7226,8 @@ function W3CTestPwInput() : bool
 		LogChannel('W3C', "W3C-TEST-INFO shot pw_typed");  // the harness's screenshot watcher: the text on the screen
 		w3cPwDiffer = W3CTestPwDiffer(W3CPwText(), "Za&#380;&#243;&#322;&#263; g&#281;&#347;l&#261; ja&#378;&#324; 42");  // judged at the join: the shot comes first
 	}
+	if (pw == 0 && w3cPwPhase == 3)  // W3CPwTimer showed the outcome first and acknowledged it
+		pw = 3;
 	if (pw == 3 && w3cPwDiffer >= 0)
 	{
 		LogChannel('W3C', "W3C-TEST FAIL pw_input: the text on the screen differs from the typed one at character "

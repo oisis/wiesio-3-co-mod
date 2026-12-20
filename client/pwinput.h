@@ -8,6 +8,8 @@ enum { PW_IDLE, PW_TYPING, PW_HASHING, PW_JOINED, PW_CANCELLED, PW_EMPTY, PW_FAI
  * its floating keyboard (Steam Deck, Big Picture); it types into the window like a keyboard. */
 int pw_begin(void);
 int pw_state(void);
+/* an outcome (PW_JOINED and later) was shown: back to PW_IDLE */
+void pw_ack(void);
 int pw_length(void);    /* characters typed so far (0 when not typing) */
 unsigned pw_char(int i); /* code point i of the typed text, shown on the screen as typed (0 when not typing) */
 /* Test only (scenario pw_input): types into the game window through SendInput, as a keyboard would. which: 0 a cancel

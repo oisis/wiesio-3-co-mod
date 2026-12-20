@@ -55,7 +55,7 @@ WORLD_PEER=()    # world_open: a fakeclient that joins the game's open world (--
 SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
-    pw_input) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ;; # spike M15: the typed session password
+    pw_input) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ;; # M15: the session password typed in the game
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
     ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
     # the peer mounts and dismounts every 0.2 s for 30 s, then leaves: at most one horse a second, none left behind

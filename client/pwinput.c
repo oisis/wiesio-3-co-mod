@@ -339,6 +339,15 @@ int pw_state(void)
     return s;
 }
 
+void pw_ack(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    if (state >= PW_JOINED) {
+        state = PW_IDLE;
+    }
+    ReleaseSRWLockExclusive(&lock);
+}
+
 unsigned pw_char(int i)
 {
     AcquireSRWLockShared(&lock);

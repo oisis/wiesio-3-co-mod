@@ -369,6 +369,15 @@ static void native_pw_state(void *ctx, void *frame, void *result)
     return_int(frame, result, pw_state());
 }
 
+/* W3C_PwAck(): the outcome was shown, the state goes back to idle */
+static void native_pw_ack(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    pw_ack();
+    return_void(frame);
+}
+
 /* W3C_PwLen(): int, characters typed so far (0 when not typing) */
 static void native_pw_len(void *ctx, void *frame, void *result)
 {
@@ -536,6 +545,7 @@ int bridge_init(const char *test_scenario)
         {"W3C_PwState", native_pw_state},
         {"W3C_PwLen", native_pw_len},
         {"W3C_PwChar", native_pw_char},
+        {"W3C_PwAck", native_pw_ack},
         {"W3C_PwTest", native_pw_test},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {

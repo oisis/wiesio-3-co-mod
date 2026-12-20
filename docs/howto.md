@@ -472,8 +472,8 @@ type passwords with letters outside English (ą, ż, é) in the launcher window 
 
 The password can also be typed in the game, with no launcher step:
 
-1. Open the Esc menu (or the main menu), pick **Co-op**, open the **Co-op** folder and set **Online** to
-   **Type password**.
+1. Open the Esc menu, pick **Co-op**, open the **Co-op** folder and set **Online** to **Type password**. (Picked in
+   the main menu, typing starts once a save has loaded.)
 2. Close the menu. A message shows the password as you type it, letters such as ą and ż included. While you type,
    keys go only to the password; Alt+F4 still closes the game.
 3. **Enter** joins the password's session and puts its code on the options page, as **New session** does. **Esc**

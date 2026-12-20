@@ -458,7 +458,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	if (!theGame.W3CMenuSynced() && W3CMenuJoined(w))  // at the first tick the plugin's code is the ini's
 		online = "true";
 	code = W3CMenuCode();
-	if (!w3cMenuOpenInit || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
+	// Type password changes nothing until a join (W3CMenuJoined closes the open world then); Esc keeps it
+	if (!w3cMenuOpenInit || (online != w3cMenuOnline && online != "3") || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
 	{
 		w3cMenuOpenInit = true;
 		W3CMenuOpenOff(w);
@@ -673,6 +674,9 @@ timer function W3CPwTimer(dt : float, id : int) : void
 	}
 	w3cPwShown = "";
 	RemoveTimer('W3CPwTimer');
+	if (pw == 0)  // the outcome was already shown
+		return;
+	W3C_PwAck();  // shown once, also when it came during a load (OnSpawned starts this timer again)
 	w = theGame.GetInGameConfigWrapper();
 	if (pw == 3 && W3CMenuJoined(w))
 	{
