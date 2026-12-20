@@ -13,6 +13,7 @@ static HWND window;
 static WNDPROC game_proc;
 static int state = PW_IDLE;  /* guarded by lock, like the rest below */
 static struct pw_text typed;
+static int steam_shown; /* our ShowGamepadTextInput is open: only its one dismissed callback counts */
 static int seen;             /* which keyboard messages came while typing (bits), logged once: no text, no length */
 
 enum { SEEN_KEYDOWN = 1, SEEN_CHAR = 2, SEEN_RAWKB = 4 };
@@ -79,7 +80,8 @@ static void steam_dismissed_run(void *self, void *param)
     size_t n = got ? strlen(in) : 0;
     AcquireSRWLockExclusive(&lock);
     int start = 0;
-    if (state == PW_TYPING) {
+    if (state == PW_TYPING && steam_shown) {
+        steam_shown = 0;
         if (!d->submitted) {
             finish(PW_CANCELLED);
         } else if (!got || n > sizeof typed.bytes) {
@@ -120,6 +122,9 @@ static void steam_keyboard(int show)
         return;
     }
     if (!show) {
+        AcquireSRWLockExclusive(&lock);
+        steam_shown = 0; /* a dismissed callback that comes after this is not ours */
+        ReleaseSRWLockExclusive(&lock);
         if (steam_get("SteamAPI_ISteamUtils_DismissGamepadTextInput", &flag_fn)) {
             flag_fn(utils);
         }
@@ -141,6 +146,9 @@ static void steam_keyboard(int show)
                     ? input_fn(utils, 0 /* normal: shown as typed */, 0 /* single line */, "Co-op session password",
                                W3C_PW_MAX_BYTES, "")
                     : -1;
+    AcquireSRWLockExclusive(&lock);
+    steam_shown = input == 1;
+    ReleaseSRWLockExclusive(&lock);
     int floating = input == 1 ? 0
                    : steam_get("SteamAPI_ISteamUtils_ShowFloatingGamepadTextInput", &show_fn)
                        ? show_fn(utils, 0 /* single line */, 0, 0, 0, 0)
@@ -261,7 +269,8 @@ static LRESULT CALLBACK pw_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     if (typing) {
         return msg == WM_INPUT ? DefWindowProcW(hwnd, msg, wp, lp) : 0; /* raw input still needs its cleanup */
     }
-    return CallWindowProcW(game_proc, hwnd, msg, wp, lp);
+    /* a message between SetWindowLongPtrW and game_proc being set (no other thread installs, but cheap) */
+    return game_proc != NULL ? CallWindowProcW(game_proc, hwnd, msg, wp, lp) : DefWindowProcW(hwnd, msg, wp, lp);
 }
 
 static BOOL CALLBACK pick_window(HWND hwnd, LPARAM arg)

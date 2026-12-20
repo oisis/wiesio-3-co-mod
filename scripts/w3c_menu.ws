@@ -502,13 +502,15 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		else
 			w.SetVarValue('W3Coop', 'Online', "0");
 		theGame.SaveUserSettings();
-		if (W3C_PwBegin() == 0)
-			W3CMenuNetOff();
-		else
+		if (W3C_PwBegin() == 1)
 		{
 			w3cPwShown = "";
 			AddTimer('W3CPwTimer', 0.1, true);
 		}
+		else if (W3C_PwState() == 2)
+			theGame.GetGuiManager().ShowNotification("Co-op: still checking the last password");
+		else
+			W3CMenuNetOff();
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot: what it does depends on the duel state (w3c_duel.ws)

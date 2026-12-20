@@ -480,7 +480,8 @@ The password can also be typed in the game, with no launcher step:
    cancels.
 
 Everyone who types or sets the same password joins the same session, in the game or in the launcher. The game keeps
-no copy of the password and writes it to no log or file. On a Steam Deck in Game Mode or in Steam Big Picture the plugin
+no copy of the password and writes it to no log or file, but it is on the screen while you type: hide the game when
+you stream or record. On a Steam Deck in Game Mode or in Steam Big Picture the plugin
 also asks Steam for its text input; whether that opens has not been checked on a Deck yet. A keyboard plugged into the
 Deck works as on a PC.
 
