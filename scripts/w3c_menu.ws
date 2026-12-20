@@ -684,3 +684,91 @@ timer function W3CPwTimer(dt : float, id : int) : void
 	else
 		theGame.GetGuiManager().ShowNotification("Co-op: the password could not be used, see witcher3-coop.log");
 }
+
+// A "Co-op" entry in the main menu and the pause menu, right after Options (T304): the menu is built by this script
+// (docs/re/witcherscript-api.md §9). It opens the options panel with only the W3Coop group (W3CMenuCoopPanel).
+@wrapMethod(IngameMenuStructureCreator)
+function PopulateMenuData() : CScriptedFlashArray
+{
+	var entries : CScriptedFlashArray;
+	var item : CScriptedFlashObject;
+	var i, at : int;
+
+	entries = wrappedMethod();
+	item = CreateMenuItem("w3coop", "w3coop", NameToFlashUInt('W3Coop'), IGMActionType_Options, true);
+	item.SetMemberFlashString("label", "Co-op");  // no .w3strings: the label as written
+	item.SetMemberFlashString("listTitle", "Co-op");
+	at = entries.GetLength();
+	for (i = 0; i < entries.GetLength(); i += 1)
+	{
+		if (entries.GetElementFlashObject(i).GetMemberFlashString("id") == "mainmenu_options")
+			at = i + 1;
+	}
+	entries.PushBackFlashObject(item);
+	for (i = entries.GetLength() - 1; i > at; i -= 1)
+		entries.SetElementFlashObject(i, entries.GetElementFlashObject(i - 1));
+	entries.SetElementFlashObject(at, item);
+	LogChannel('W3C', "W3C menu coop entry " + IntToString(at));
+	if (thePlayer)  // none in the main menu
+		thePlayer.W3CMenuCoopSeen(at, -1);
+	return entries;
+}
+
+// The Co-op entry is an Options entry with our tag: the vanilla panel opens, then gets only the W3Coop group.
+@wrapMethod(CR4IngameMenu)
+function OnItemActivated(actionType : int, menuTag : int) : void
+{
+	wrappedMethod(actionType, menuTag);
+	if (actionType == IGMActionType_Options && menuTag == NameToFlashUInt('W3Coop'))
+		W3CMenuCoopPanel();
+}
+
+// coop_menu: the Co-op entry activated as by a click.
+@addMethod(CR4IngameMenu)
+function W3CMenuCoopActivate() : void
+{
+	OnItemActivated(IGMActionType_Options, NameToFlashUInt('W3Coop'));
+}
+
+@addMethod(CR4IngameMenu)
+function W3CMenuCoopPanel() : void
+{
+	var entries : CScriptedFlashArray;
+
+	entries = m_flashValueStorage.CreateTempFlashArray();
+	IngameMenu_FillArrayFromConfigGroup(m_flashValueStorage, mInGameConfigWrapper.GetGroupIdx("W3Coop"), entries, isMainMenu);
+	if (entries.GetLength() > 0)  // the group's folder: named after its displayName "gameplay" (the Gameplay page)
+	{
+		entries.GetElementFlashObject(0).SetMemberFlashString("label", "Co-op");
+		entries.GetElementFlashObject(0).SetMemberFlashString("listTitle", "Co-op");
+	}
+	m_flashValueStorage.SetFlashArray("ingamemenu.options.entries", entries);
+	LogChannel('W3C', "W3C menu coop panel " + IntToString(entries.GetLength()));
+	if (thePlayer)
+		thePlayer.W3CMenuCoopSeen(-1, entries.GetLength());
+}
+
+// What the Co-op entry last did, for coop_menu: where it went in the menu, and the panel's entries.
+@addField(CR4Player)
+var w3cMenuCoopEntry : int;
+
+@addField(CR4Player)
+var w3cMenuCoopPanel : int;
+
+@addMethod(CR4Player)
+function W3CMenuCoopSeen(at, count : int) : void  // not "entry": a keyword (entry function), like "state"
+{
+	if (at >= 0)
+		w3cMenuCoopEntry = at;
+	if (count >= 0)
+		w3cMenuCoopPanel = count;
+}
+
+// Read from other classes through this (a field of another class read directly may not compile, witcherscript-api.md).
+@addMethod(CR4Player)
+function W3CMenuCoopGet(panel : bool) : int
+{
+	if (panel)
+		return w3cMenuCoopPanel;
+	return w3cMenuCoopEntry;
+}

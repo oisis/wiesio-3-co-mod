@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'menu_nopause' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -83,6 +83,8 @@ function W3CTestOnTick() : void
 
 	if (w3cTestScenario == 'menu_nopause')
 		W3CTestNoPause();
+	else if (w3cTestScenario == 'coop_menu')
+		W3CTestCoopMenu();
 
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
@@ -1609,7 +1611,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
-	else if (scenario == 'menu_nopause')  // driven from CR4Game.OnTick (W3CTestNoPause), which also ends it
+	else if (scenario == 'menu_nopause' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
 		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
@@ -7244,4 +7246,86 @@ function W3CTestPwInput() : bool
 		return true;
 	}
 	return false;
+}
+
+// coop_menu (T304): the pause menu has a Co-op entry after Options, and it opens the options panel with the W3Coop
+// group. Driven from CR4Game.OnTick: the menu pauses the world. Phases 1 waiting, 2 menu open, 3 entry checked (shot),
+// 4 entry activated, 5 panel checked (shot), then the menu closes.
+@addMethod(CR4Game)
+function W3CTestCoopMenu() : void
+{
+	var now : float;
+	var root : CR4Menu;
+	var menu : CR4IngameMenu;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;  // wall time: engine time stops while paused
+	if (w3cNpPhase == 0)
+	{
+		w3cNpPhase = 1;
+		w3cNpSince = now;
+		return;
+	}
+	if (w3cNpPhase == 1 && now - w3cNpSince >= 5.0 && !IsFading())
+	{
+		RequestMenu('CommonIngameMenu');
+		w3cNpPhase = 2;
+		w3cNpSince = now;
+		return;
+	}
+	if (w3cNpPhase < 2 || now - w3cNpSince < 3.0)
+		return;
+	root = GetGuiManager().GetRootMenu();
+	if (root)
+		menu = (CR4IngameMenu)root.GetSubMenu();
+	if (!menu)
+	{
+		W3CTestCoopMenuEnd("the pause menu is not open");
+		return;
+	}
+	w3cNpSince = now;
+	if (w3cNpPhase == 2)
+	{
+		if (thePlayer.W3CMenuCoopGet(false) <= 0)
+		{
+			W3CTestCoopMenuEnd("no Co-op entry in the pause menu");
+			return;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO coop_menu entry at " + IntToString(thePlayer.W3CMenuCoopGet(false)));
+		LogChannel('W3C', "W3C-TEST-INFO shot coop_entry");
+		w3cNpPhase = 3;
+	}
+	else if (w3cNpPhase == 3)
+	{
+		menu.W3CMenuCoopActivate();  // as a click on the entry
+		w3cNpPhase = 4;
+	}
+	else if (w3cNpPhase == 4)
+	{
+		if (thePlayer.W3CMenuCoopGet(true) <= 0)
+		{
+			W3CTestCoopMenuEnd("the Co-op entry opened no W3Coop panel");
+			return;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO coop_menu panel entries " + IntToString(thePlayer.W3CMenuCoopGet(true)));
+		LogChannel('W3C', "W3C-TEST-INFO shot coop_panel");
+		w3cNpPhase = 5;
+	}
+	else
+	{
+		GetGuiManager().GetRootMenu().CloseMenu();
+		W3CTestCoopMenuEnd("");
+	}
+}
+
+@addMethod(CR4Game)
+function W3CTestCoopMenuEnd(reason : string) : void
+{
+	if (reason == "")
+		LogChannel('W3C', "W3C-TEST PASS coop_menu");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL coop_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
 }
