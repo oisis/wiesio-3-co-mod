@@ -6504,6 +6504,8 @@ function W3CTestNoPauseEnd(pass : bool, reason : string) : void
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: " + reason);
 	thePlayer.W3CTestSetDone();  // a field of another object cannot be assigned (compile error, 2026-12-19)
 	RequestExit();
+}
+
 // puppet_sword (83e): the orbiter wears both swords and draws the steel one, then the silver one, then none, swinging
 // all the while. The puppet holds the drawn one in hand and the other on its back, held for 6 s each (its AI must not
 // sheathe it), and its swings with a sword in hand do us no harm (rule 6: our health stays).
