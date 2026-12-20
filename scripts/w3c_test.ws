@@ -6372,7 +6372,7 @@ function W3CTestNoPauseCheck(what : string) : bool
 	clock = thePlayer.w3cTestTime - w3cNpTestTime;
 	LogChannel('W3C', "W3C-TEST-INFO menu_nopause " + what + ": paused " + W3CTestBool(IsPaused()) + ", menus "
 		+ W3CTestBool(IsPausedForReason("menus")) + ", game time +" + IntToString(game) + " s, timers +" + FloatToStringPrec(clock, 1) + " s");
-	if (!GetGuiManager().GetRootMenu())  // IsAnyMenu is false with the inventory open (2026-12-20)
+	if (!GetGuiManager().GetRootMenu())
 	{
 		LogChannel('W3C', "W3C-TEST FAIL menu_nopause: the " + what + " is not open");
 		return false;
@@ -6401,7 +6401,8 @@ function W3CTestNoPause() : void
 		W3CTestNoPauseMark(1, "waiting");
 		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // the harness starts the orbiter on it
 	}
-	else if (w3cNpPhase == 1 && W3CMenuOthers() && thePlayer.W3CTestAnyPuppet() != 0 && now - w3cNpSince >= 5.0)
+	// not while fading: CommonMenu closes itself then (commonMenu.ws:120; fading after the peer came, seen 2026-12-20)
+	else if (w3cNpPhase == 1 && W3CMenuOthers() && thePlayer.W3CTestAnyPuppet() != 0 && now - w3cNpSince >= 5.0 && !IsFading())
 	{
 		W3CTestNoPauseMark(2, "inventory open");
 		RequestMenuWithBackground('InventoryMenu', 'CommonMenu');
@@ -6410,14 +6411,19 @@ function W3CTestNoPause() : void
 		W3CTestNoPauseEnd(false, "no peer within 120 s");
 	else if (w3cNpPhase == 2 && now - w3cNpSince >= 5.0)
 	{
-		if (!W3CTestNoPauseCheck("inventory"))
-			W3CTestNoPauseEnd(false, "");
+		// the inventory stays paused under its class name (lifting it froze the game, docs/re)
+		if (!GetGuiManager().GetRootMenu() || !IsPausedForReason("CR4InventoryMenu"))
+			W3CTestNoPauseEnd(false, "the inventory is not open and paused");
 		else
 		{
 			GetGuiManager().GetRootMenu().CloseMenu();
-			W3CTestNoPauseMark(3, "map open");
-			RequestMenuWithBackground('MapMenu', 'CommonMenu');
+			W3CTestNoPauseMark(5, "inventory closed");  // a menu requested while one closes does not open
 		}
+	}
+	else if (w3cNpPhase == 5 && now - w3cNpSince >= 2.0)
+	{
+		W3CTestNoPauseMark(3, "map open");
+		RequestMenuWithBackground('MapMenu', 'CommonMenu');
 	}
 	else if (w3cNpPhase == 3 && now - w3cNpSince >= 5.0)
 	{
