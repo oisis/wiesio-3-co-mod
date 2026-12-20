@@ -794,10 +794,10 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 @addMethod(CR4Player)
 function W3CPuppetDropHorse(id : int) : void
 {
+	if (!w3cPuppetHorse[id] && !w3cPuppetRiding[id])  // riding without a horse: one the engine took
+		return;
 	if (w3cPuppetRiding[id])
 		W3CPuppetRiderDismount(id);
-	if (!w3cPuppetHorse[id])
-		return;
 	if (w3cPuppets[id])
 	{
 		w3cPuppets[id].BreakAttachment();
@@ -809,7 +809,8 @@ function W3CPuppetDropHorse(id : int) : void
 		w3cPuppetStuckSince[id] = 0.0;
 		W3CPuppetResetSpeed(id);
 	}
-	w3cPuppetHorse[id].Destroy();
+	if (w3cPuppetHorse[id])
+		w3cPuppetHorse[id].Destroy();
 	w3cPuppetHorse[id] = NULL;
 }
 
@@ -1237,9 +1238,9 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 			inv.RemoveItem(ids[i], inv.GetItemQuantity(ids[i]));
 	}
 	graphs.PushBack('VehicleHorse');
-	rider.ActivateBehaviorsSync(graphs);
 	rider.EnableCollisions(false);
-	if (!rider.CreateAttachment(horse, '', Vector(0, 0, 0), EulerAngles(0, 0, 0)))
+	// Any step failing leaves it hidden and the puppet standing on the horse in sight, as before riders.
+	if (!rider.ActivateBehaviorsSync(graphs) || !rider.CreateAttachment(horse, '', Vector(0, 0, 0), EulerAngles(0, 0, 0)))
 	{
 		LogChannel('W3C', "W3C puppet rider seat failed " + IntToString(id));
 		return;
@@ -1248,7 +1249,12 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 	rider.SetBehaviorVariable('isPassenger', 0);
 	rider.SetBehaviorVariable('rider', 1);
 	rider.SetBehaviorVariable('isCart', 0);
-	rider.RaiseForceEventWithoutTestCheck('InstantMount');
+	if (!rider.RaiseForceEventWithoutTestCheck('InstantMount'))
+	{
+		rider.BreakAttachment();
+		LogChannel('W3C', "W3C puppet rider seat failed " + IntToString(id));
+		return;
+	}
 	w3cPuppetRiding[id] = true;
 	W3CPuppetRiderSight(id);
 	meshes = rider.GetComponentsByClassName('CDrawableComponent');  // after the show: it may make them visible again
@@ -1814,6 +1820,11 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 		W3CPuppetDropHorse(id);
 		W3CPuppetDropBoat(id);
 		W3CPuppetRiderGone(id);
+	}
+	if (w3cPuppetRiding[id] && !w3cPuppetRider[id])  // the engine took the rider: the puppet stands on the horse again
+	{
+		w3cPuppetRiding[id] = false;
+		W3CPuppetRiderSight(id);
 	}
 	if (w3cPuppets[id])
 	{
