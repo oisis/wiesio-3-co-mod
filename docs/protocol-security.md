@@ -426,7 +426,7 @@ fills 16 open sessions hides the worlds behind them in the table (a denial of se
 
 ## 4b. Travel to a partner (M10)
 
-No new packet. Travel (Co-op options, **Travel to**, **Travel**) starts only on the local player's own action and reads a
+No new packet. Travel (Co-op options, a player picked in **Travel to**) starts only on the local player's own action and reads a
 partner's last authenticated STATE: its position and area code, both untrusted. The area code must be on a fixed list of
 open-world areas (`W3CFindWorldPath`, `scripts/w3c_find.ws`) whose world path comes from the game's own table, never
 from peer data; the position must be finite and within ±20 km (±5 km in height); and the player lands only on a spot
