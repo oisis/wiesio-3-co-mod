@@ -11,6 +11,7 @@
 					<Option id="0" displayName="Off"><Entry varId="Online" value="0"/></Option>
 					<Option id="1" displayName="On"><Entry varId="Online" value="1"/></Option>
 					<Option id="2" displayName="New session"><Entry varId="Online" value="2"/></Option>
+					<Option id="3" displayName="Type password"><Entry varId="Online" value="3"/></Option>
 				</OptionsArray>
 			</Var>
 			<Var id="Duel" displayName="Co-op: Duel" displayType="TOGGLE" tags="nonLocalizedName;nonLocalized"/>

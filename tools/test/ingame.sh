@@ -3,7 +3,7 @@
 #
 #   ingame.sh <scenario> [timeout_s]     scenarios: compile, smoke, connect, send_state, ghost_leave, ghost, ghost_run, ghost_sprint, ghost_horse, ghost_gallop, ghost_swim, ghost_boat, ghost_bump, version_mismatch,
 #                                        relay_down, relay_unresolved, relay_restart, fast_travel, area_change, ghost_look, puppet_sword, puppet_noai, world_sync,
-#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, horse_seat, horse_look, horse_rider, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, map_arrows, menu_nopause, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
+#                                        join_ingame, ghost_toggle, ghost_boat_land, ghost_transitions, mob_client, mob_fast, mob_nonhost, host_leave, quest_host, quest_member, dialog_host, dialog_member, ghost_wall, ghost_skew_slow, ghost_skew_fast, mob_host, mob_save, mob_hit_client, mob_hit_host, mob_ghoul, mob_host_nest, nest_find, horse_seat, horse_look, horse_rider, nest_host, nest_fanout, nest_client, snapshot_rejoin, snapshot_lead, lead_handover, mobhit_host, mobhit_chase, mobhit_chase_ghoul, mobhit_client, mobhit_client_ghoul, mob_wall, peer_health, player_death, puppet_attack, duel_host, duel_member, duel_attack, duel_referee, duel_sign_host, duel_sign_attack, duel_bomb_host, duel_bomb_attack, duel_bolt_host, duel_bolt_attack, gold_give, gold_receive, item_give, item_receive, world_open, world_browse, voice_hear, map_pins, map_arrows, menu_nopause, coop_menu, party_panel, travel_peer, travel_world, xp_host, xp_member. Default timeout 420 s (intro movies,
 #                                        ~3 min), 600 s for scenarios that load a fixture save.
 #
 #   RELAY_TARGET=ovh ingame.sh <scenario>   against the public relay (scenarios that need a relay and leave it alone)
@@ -55,6 +55,7 @@ WORLD_PEER=()    # world_open: a fakeclient that joins the game's open world (--
 SNAP_IDS=""   # quest_host: the fixture's tracked quest and highlighted objective, the snapshot's ids
 case $SCENARIO in
     connect) FIXTURE=white-orchard RELAY=1 ;;
+    pw_input) FIXTURE=white-orchard RELAY=1 KEEP_USER=1 ;; # M15: the session password typed in the game
     send_state) FIXTURE=white-orchard RELAY=1 RECORDER=1 ;;
     ghost_leave) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 5 --seconds 20) ;;
     # the peer mounts and dismounts every 0.2 s for 30 s, then leaves: at most one horse a second, none left behind
@@ -293,6 +294,7 @@ case $SCENARIO in
     map_pins) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 40 --orbit-speed 0.3 --seconds 400) ;;
     # T321: in a session with the orbiter, the inventory and the map do not pause the world; the Esc menu is probed
     menu_nopause) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 10 --orbit-speed 0.3 --seconds 400) ;;
+    coop_menu) FIXTURE=white-orchard KEEP_USER=1 ;; # T304: the Co-op entry of the pause menu
     # 83h: close enough for the minimap; the orbit moves the arrow
     # ARROW_ORBIT=200: the partner beyond the minimap's reach (its arrow at the rim, judged on a screenshot)
     map_arrows) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit "${ARROW_ORBIT:-15}" --orbit-speed 2 --seconds 400) ;;
@@ -397,6 +399,14 @@ DOCS=$(sed -n 's/^docs  *//p' <<<"$paths")
 APPDATA=$(sed -n 's/^prefix  *//p' <<<"$paths")/drive_c/users/steamuser/AppData
 [[ -n $GAME_DIR && -n $DOCS ]] || { echo "ingame: game or Documents dir not found (tools/launch/linux.sh paths)" >&2; exit 2; }
 BIN=$GAME_DIR/bin/x64_dx12
+STEAM_LOG=$(sed -n 's/^steam  *//p' <<<"$paths")/logs/console_log.txt
+# The same Steam account plays the game on another device (the owner's Deck): Steam holds our launch at "waiting for
+# user response to KickingOtherSession" and answering it would stop the owner's game. Never answered, never relaunched.
+steam_kick_pending() {
+    [[ -r $STEAM_LOG ]] || return 1
+    grep -aE 'GameAction \[AppID 292030, ActionID [0-9]+\] : LaunchApp' "$STEAM_LOG" | tail -n 1 |
+        grep -q 'waiting for user response to KickingOtherSession'
+}
 CONTROL=$BIN/witcher3-coop.test
 # the plugin reads the ini before the control file: a relay or port there would take the game off the player's path
 if [[ ${RELAY_TARGET:-local} == ovh ]] && grep -qiE '^[[:space:]]*(relay|port)[[:space:]]*=' "$BIN/witcher3-coop.ini" 2>/dev/null; then
@@ -661,6 +671,7 @@ elif [[ -n $NO_RELAY ]]; then
     printf 'relay=%s\nport=40197\nsession=%s\n' "$NO_RELAY" "$(od -An -N8 -tx8 /dev/urandom | tr -d ' \n')" >>"$CONTROL"  # nothing listens on 40197
 fi
 touch "$MARK"
+steam_kick_pending && finish 2 "ingame: Steam asks to stop the game on another device (KickingOtherSession): not launched, leave that dialog unanswered"
 launch_pending=1
 tools/launch/linux.sh run
 
@@ -701,6 +712,7 @@ echo "ingame: waiting for the game process"
 for i in $(seq 600); do
     pgrep -f "$GAME_RE" >/dev/null && break
     crash_check
+    steam_kick_pending && finish 2 "ingame: the account plays the game on another device: Steam asks to stop it there (KickingOtherSession); run stopped, leave that dialog unanswered"
     sleep 1
     if (( i % ${INGAME_LAUNCH_EVERY:-30} == 0 )) && ! pgrep -f "$GAME_RE" >/dev/null; then
         echo "ingame: no game after $i s, launching it again"

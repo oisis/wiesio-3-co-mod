@@ -395,7 +395,8 @@ apart from the "joined as Player n" message.
 With a session password (below) steps 3 to 5 are not needed: every player sets the same password in the launcher
 before **Play**, and the game joins that session at the start.
 
-3. Player 1, the host, loads a save, opens Options → Gameplay and sets **Co-op: Online** to **New session**.
+3. Player 1, the host, loads a save, opens Options → Gameplay (or **Co-op** in the Esc menu) and sets **Co-op: Online**
+   to **New session**.
    Close the menu: changes take effect within a second once you are back in the game. A message shows the new code in
    four groups of 4 hex digits, then "Co-op: joined as Player 1".
 4. Player 1 sends the 16-digit code to the others over a private channel. Anyone who has the code can join and read
@@ -466,6 +467,23 @@ session, so choose a new one when someone leaves the group. A short password mad
 by anyone who sees the relay's traffic or a plugin log (see [docs/protocol-security.md](protocol-security.md), section
 2); a **Random password** is far harder to guess. On Windows, `launcher-cli.exe` reads the console in its own code page:
 type passwords with letters outside English (ą, ż, é) in the launcher window instead.
+
+### Session password in the game
+
+The password can also be typed in the game, with no launcher step:
+
+1. Open the Esc menu, pick **Co-op**, open the **Co-op** folder and set **Online** to **Type password**. (Picked in
+   the main menu, typing starts once a save has loaded.)
+2. Close the menu. A message shows the password as you type it, letters such as ą and ż included. While you type,
+   keys go only to the password; Alt+F4 still closes the game.
+3. **Enter** joins the password's session and puts its code on the options page, as **New session** does. **Esc**
+   cancels.
+
+Everyone who types or sets the same password joins the same session, in the game or in the launcher. The game keeps
+no copy of the password and writes it to no log or file, but it is on the screen while you type: hide the game when
+you stream or record. On a Steam Deck in Game Mode or in Steam Big Picture the plugin
+also asks Steam for its text input; whether that opens has not been checked on a Deck yet. A keyboard plugged into the
+Deck works as on a PC.
 
 ### The session code
 

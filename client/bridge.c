@@ -6,6 +6,7 @@
 #include "config.h"
 #include "log.h"
 #include "net.h"
+#include "pwinput.h"
 #include "voice.h"
 #include "wnb.h"
 
@@ -354,6 +355,55 @@ static void native_code_quarter(void *ctx, void *frame, void *result)
     return_int(frame, result, net_code_quarter(read_int_parameter(frame)));
 }
 
+/* W3C_PwBegin(): int, 1 when typing the session password started (the plugin reads the keyboard until Enter or Esc) */
+static void native_pw_begin(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, pw_begin());
+}
+
+/* W3C_PwState(): int, PW_* of pwinput.h */
+static void native_pw_state(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, pw_state());
+}
+
+/* W3C_PwAck(): the outcome was shown, the state goes back to idle */
+static void native_pw_ack(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    pw_ack();
+    return_void(frame);
+}
+
+/* W3C_PwLen(): int, characters typed so far (0 when not typing) */
+static void native_pw_len(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, pw_length());
+}
+
+/* W3C_PwChar(i: int): int, code point i of the typed text (the screen shows the password as typed) */
+static void native_pw_char(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    return_int(frame, result, (int)pw_char(read_int_parameter(frame)));
+}
+
+/* W3C_PwTest(which: int): scenario pw_input only, types keys into the game window */
+static void native_pw_test(void *ctx, void *frame, void *result)
+{
+    (void)ctx;
+    (void)result;
+    int which = read_int_parameter(frame);
+    if (strcmp(scenario, "pw_input") == 0) {
+        pw_test_type(which);
+    }
+    return_void(frame);
+}
+
 static void native_set_open(void *ctx, void *frame, void *result)
 {
     (void)ctx;
@@ -491,6 +541,12 @@ int bridge_init(const char *test_scenario)
         {"W3C_Voice", native_voice},
         {"W3C_VoiceCleared", native_voice_cleared},
         {"W3C_Listener", native_listener},
+        {"W3C_PwBegin", native_pw_begin},
+        {"W3C_PwState", native_pw_state},
+        {"W3C_PwLen", native_pw_len},
+        {"W3C_PwChar", native_pw_char},
+        {"W3C_PwAck", native_pw_ack},
+        {"W3C_PwTest", native_pw_test},
     };
     for (size_t i = 0; i < sizeof natives / sizeof *natives; i++) {
         if (!register_native(natives[i].name, natives[i].impl)) {

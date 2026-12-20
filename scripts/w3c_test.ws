@@ -3,7 +3,7 @@
 
 function W3CIsWorldScenario(scenario : name) : bool
 {
-	return scenario == 'connect' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
+	return scenario == 'connect' || scenario == 'pw_input' || scenario == 'send_state' || scenario == 'ghost_leave' || scenario == 'ghost' || scenario == 'ghost_run'
 		|| scenario == 'ghost_horse' || scenario == 'ghost_gallop' || scenario == 'ghost_swim' || scenario == 'ghost_boat' || scenario == 'version_mismatch' || scenario == 'relay_down'
 		|| scenario == 'relay_unresolved' || scenario == 'relay_restart' || scenario == 'fast_travel'
 		|| scenario == 'area_change' || scenario == 'ghost_look' || scenario == 'puppet_sword' || scenario == 'puppet_noai' || scenario == 'ghost_bump' || scenario == 'world_sync' || scenario == 'join_ingame' || scenario == 'ghost_toggle' || scenario == 'ghost_boat_land'
@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'menu_nopause' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -83,6 +83,8 @@ function W3CTestOnTick() : void
 
 	if (w3cTestScenario == 'menu_nopause')
 		W3CTestNoPause();
+	else if (w3cTestScenario == 'coop_menu')
+		W3CTestCoopMenu();
 
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
@@ -1297,6 +1299,11 @@ timer function W3CTestTick(dt : float, id : int) : void
 		else
 			return;
 	}
+	else if (scenario == 'pw_input')
+	{
+		if (!W3CTestPwInput())
+			return;
+	}
 	else if (scenario == 'send_state')
 	{
 		if (!W3CTestSendState())
@@ -1604,7 +1611,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
-	else if (scenario == 'menu_nopause')  // driven from CR4Game.OnTick (W3CTestNoPause), which also ends it
+	else if (scenario == 'menu_nopause' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
 		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
@@ -7129,4 +7136,198 @@ function W3CTestHorseRider() : bool
 		return false;
 	w3cRiderShots += 1;
 	return false;
+}
+
+@addField(CR4Player)
+var w3cPwPhase : int;
+
+@addField(CR4Player)
+var w3cPwAt : float;
+
+@addField(CR4Player)
+var w3cPwDiffer : int;
+
+// The first character where two strings differ, -1 when equal (no text logged).
+function W3CTestPwDiffer(a, b : string) : int
+{
+	var i : int;
+
+	for (i = 0; i < StrLen(a) && i < StrLen(b); i += 1)
+	{
+		if (StrMid(a, i, 1) != StrMid(b, i, 1))
+			return i;
+	}
+	if (StrLen(a) != StrLen(b))
+		return i;
+	return -1;
+}
+
+// pw_input (spike M15): the plugin reads the typed session password from the game window. Phase 0 starts typing and
+// sends game keys (map, inventory, journal), a Backspace and Esc: cancelled within 15 s, the game still unpaused (no
+// menu took the keys). Phase 1 types the test password (Polish letters as Unicode) and Enter: joined within 30 s with
+// the code the launcher derives from it. True when the scenario ended (PASS or FAIL logged).
+@addMethod(CR4Player)
+function W3CTestPwInput() : bool
+{
+	var pw : int;
+
+	if (W3C_NetReady() == 0)
+	{
+		if (w3cTestTime > 20.0)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: no relay");
+			return true;
+		}
+		return false;
+	}
+	pw = W3C_PwState();
+	if (w3cPwPhase == 0)
+	{
+		if (W3C_PwBegin() != 1)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: W3C_PwBegin refused");
+			return true;
+		}
+		W3C_PwTest(0);
+		w3cPwPhase = 1;
+		w3cPwAt = w3cTestTime;
+		return false;
+	}
+	if (theGame.IsPaused() || theGame.GetGuiManager().IsAnyMenu())
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: a menu opened while typing (phase " + IntToString(w3cPwPhase) + ")");
+		return true;
+	}
+	if (w3cPwPhase == 1)
+	{
+		if (pw == 4)
+		{
+			LogChannel('W3C', "W3C-TEST-INFO pw cancelled, game keys did not reach the game");
+			if (W3C_PwBegin() != 1)
+			{
+				LogChannel('W3C', "W3C-TEST FAIL pw_input: second W3C_PwBegin refused");
+				return true;
+			}
+			W3C_PwTest(1);
+			AddTimer('W3CPwTimer', 0.1, true);  // the menu's display of the typed text
+			w3cPwPhase = 2;
+			w3cPwAt = w3cTestTime;
+		}
+		else if (w3cTestTime - w3cPwAt > 15.0)
+		{
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: not cancelled, state " + IntToString(pw) + " typed " + IntToString(W3C_PwLen()));
+			return true;
+		}
+		return false;
+	}
+	if (w3cPwPhase == 2 && pw == 1 && W3C_PwLen() == 20)
+	{
+		w3cPwPhase = 3;  // all typed, Enter comes 8 s later: the screen shows the text now
+		LogChannel('W3C', "W3C-TEST-INFO shot pw_typed");  // the harness's screenshot watcher: the text on the screen
+		w3cPwDiffer = W3CTestPwDiffer(W3CPwText(), "Za&#380;&#243;&#322;&#263; g&#281;&#347;l&#261; ja&#378;&#324; 42");  // judged at the join: the shot comes first
+	}
+	if (pw == 0 && w3cPwPhase == 3)  // W3CPwTimer showed the outcome first and acknowledged it
+		pw = 3;
+	if (pw == 3 && w3cPwDiffer >= 0)
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: the text on the screen differs from the typed one at character "
+			+ IntToString(w3cPwDiffer));
+		return true;
+	}
+	if (pw == 3)
+	{
+		if (W3CMenuPluginCode() == "64bc4af6fb327702")
+			LogChannel('W3C', "W3C-TEST PASS pw_input");
+		else
+			LogChannel('W3C', "W3C-TEST FAIL pw_input: the plugin's code is not the test password's");
+		return true;
+	}
+	if (w3cTestTime - w3cPwAt > 30.0 || (pw != 1 && pw != 2))
+	{
+		LogChannel('W3C', "W3C-TEST FAIL pw_input: state " + IntToString(pw) + " typed " + IntToString(W3C_PwLen()));
+		return true;
+	}
+	return false;
+}
+
+// coop_menu (T304): the pause menu has a Co-op entry after Options, and it opens the options panel with the W3Coop
+// group. Driven from CR4Game.OnTick: the menu pauses the world. Phases 1 waiting, 2 menu open, 3 entry checked (shot),
+// 4 entry activated, 5 panel checked (shot), then the menu closes.
+@addMethod(CR4Game)
+function W3CTestCoopMenu() : void
+{
+	var now : float;
+	var root : CR4Menu;
+	var menu : CR4IngameMenu;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;  // wall time: engine time stops while paused
+	if (w3cNpPhase == 0)
+	{
+		w3cNpPhase = 1;
+		w3cNpSince = now;
+		return;
+	}
+	if (w3cNpPhase == 1 && now - w3cNpSince >= 5.0 && !IsFading())
+	{
+		RequestMenu('CommonIngameMenu');
+		w3cNpPhase = 2;
+		w3cNpSince = now;
+		return;
+	}
+	if (w3cNpPhase < 2 || now - w3cNpSince < 3.0)
+		return;
+	root = GetGuiManager().GetRootMenu();
+	if (root)
+		menu = (CR4IngameMenu)root.GetSubMenu();
+	if (!menu)
+	{
+		W3CTestCoopMenuEnd("the pause menu is not open");
+		return;
+	}
+	w3cNpSince = now;
+	if (w3cNpPhase == 2)
+	{
+		if (thePlayer.W3CMenuCoopGet(false) <= 0)
+		{
+			W3CTestCoopMenuEnd("no Co-op entry in the pause menu");
+			return;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO coop_menu entry at " + IntToString(thePlayer.W3CMenuCoopGet(false)));
+		LogChannel('W3C', "W3C-TEST-INFO shot coop_entry");
+		w3cNpPhase = 3;
+	}
+	else if (w3cNpPhase == 3)
+	{
+		menu.W3CMenuCoopActivate();  // as a click on the entry
+		w3cNpPhase = 4;
+	}
+	else if (w3cNpPhase == 4)
+	{
+		if (thePlayer.W3CMenuCoopGet(true) <= 0)
+		{
+			W3CTestCoopMenuEnd("the Co-op entry opened no W3Coop panel");
+			return;
+		}
+		LogChannel('W3C', "W3C-TEST-INFO coop_menu panel entries " + IntToString(thePlayer.W3CMenuCoopGet(true)));
+		LogChannel('W3C', "W3C-TEST-INFO shot coop_panel");
+		w3cNpPhase = 5;
+	}
+	else
+	{
+		GetGuiManager().GetRootMenu().CloseMenu();
+		W3CTestCoopMenuEnd("");
+	}
+}
+
+@addMethod(CR4Game)
+function W3CTestCoopMenuEnd(reason : string) : void
+{
+	if (reason == "")
+		LogChannel('W3C', "W3C-TEST PASS coop_menu");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL coop_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
 }

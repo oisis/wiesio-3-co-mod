@@ -3,6 +3,13 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
+## Unreleased
+
+- The session password can be typed in the game: Esc menu → **Co-op** → **Online** → **Type password**. The text
+  shows as you type it, Polish letters included; Enter joins, Esc cancels. The same password set in the launcher joins
+  the same session.
+- The main menu and the Esc menu have a **Co-op** entry after Options. It opens only the co-op options.
+
 ## 0.26.0
 
 - Every player and the relay need 0.26.0: the relay refuses 0.25.1. The public relay `w3pvp.oisis.pl` runs 0.26.0.

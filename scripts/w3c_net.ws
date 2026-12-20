@@ -383,6 +383,8 @@ function OnSpawned(spawnData : SEntitySpawnData) : void
 			|| W3C_TestScenario() == 'travel_peer' || W3C_TestScenario() == 'travel_world'
 			|| W3C_TestScenario() == 'follow_peer' || W3C_TestScenario() == 'follow_world'))
 		AddTimer('W3CMenuTimer', 1.0, true);
+	if (W3C_PwState() != 0)  // the session password over a load: the text shows again and Esc works, or its outcome shows
+		AddTimer('W3CPwTimer', 0.1, true);
 	if (theGame.W3CTestWorldScenario() != '')
 		AddTimer('W3CTestTick', 0.f, true);
 }

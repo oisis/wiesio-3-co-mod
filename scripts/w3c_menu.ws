@@ -1,5 +1,5 @@
 // The co-op options (T60, on the Gameplay page): config/w3coop.xml, installed into bin/config/r4game/user_config_matrix/pc/. The player
-// sets Online to Off or On, picks the 16 hex digits of a session code, or picks New session for a fresh code. The page
+// sets Online to Off or On, picks the 16 hex digits of a session code, picks New session for a fresh code, or Type password to type the session password. The page
 // keeps its values in the user settings, so the next start joins the same way. Facts: docs/re/witcherscript-api.md §9.
 // The code admits anyone to the session: it is shown on the page and in one notification, never logged.
 
@@ -260,7 +260,7 @@ function W3CMenuOpenTick(w : CInGameConfigWrapper) : void
 		host = own == 1 || (own > 1 && W3CWorldAuthority() == 0 && now - w3cMenuJoinedAt >= 10.0);
 		other = own > 1 && W3CWorldAuthority() != 0;
 	}
-	if (w.GetVarValue('W3Coop', 'Online') == "2" || StringToInt(w.GetVarValue('W3Coop', 'Worlds'), 0) >= 2)
+	if (StringToInt(w.GetVarValue('W3Coop', 'Online'), 0) >= 2 || StringToInt(w.GetVarValue('W3Coop', 'Worlds'), 0) >= 2)
 		return;
 	if (other && w.GetVarValue('W3Coop', 'OpenWorld') == "true")
 	{
@@ -427,7 +427,7 @@ function W3CMenuBrowseTick() : void
 }
 
 // Every second while playing, not while a menu is open or the game paused: changes apply once it closes. Online's New session
-// draws a code, puts it on the page and goes online; On joins the page's code (again when a digit changes), Off leaves.
+// draws a code, puts it on the page and goes online; Type password reads the keyboard (W3CPwTimer); On joins the page's code (again when a digit changes), Off leaves.
 // The ini's session (the launcher's session password) wins once per launch, whatever the page saved:
 // the page gets its code and Online on. Not saved here; a later save of the settings keeps them, as after any join.
 @addMethod(CR4Player)
@@ -442,7 +442,7 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 		|| theGame.GetGuiManager().IsAnyMenu())  // the HUD, out of menus (they no longer pause in a session, T320)
 		return;
 	w = theGame.GetInGameConfigWrapper();
-	online = w.GetVarValue('W3Coop', 'Online');  // the list: 0 Off, 1 On, 2 New session
+	online = w.GetVarValue('W3Coop', 'Online');  // the list: 0 Off, 1 On, 2 New session, 3 Type password
 	if (online == "true" || online == "false")  // saved by the toggle before T310: the list's On or Off
 	{
 		if (online == "true")
@@ -458,7 +458,8 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 	if (!theGame.W3CMenuSynced() && W3CMenuJoined(w))  // at the first tick the plugin's code is the ini's
 		online = "true";
 	code = W3CMenuCode();
-	if (!w3cMenuOpenInit || online != w3cMenuOnline || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
+	// Type password changes nothing until a join (W3CMenuJoined closes the open world then); Esc keeps it
+	if (!w3cMenuOpenInit || (online != w3cMenuOnline && online != "3") || (w3cMenuSeenCode != "" && code != w3cMenuSeenCode))
 	{
 		w3cMenuOpenInit = true;
 		W3CMenuOpenOff(w);
@@ -493,6 +494,27 @@ timer function W3CMenuTimer(dt : float, id : int) : void
 				+ StrUpper(StrMid(w3cMenuSeenCode, 12, 4)));
 		}
 		theGame.SaveUserSettings();
+		return;
+	}
+	if (online == "3")  // like New session: the plugin reads the keyboard, W3CPwTimer shows the text and joins
+	{
+		// the first tick after a load has no w3cMenuOnline yet: the plugin's status says whether we are online
+		if (w3cMenuOnline == "true" || (w3cMenuOnline == "" && W3C_Status() != 0))
+			w.SetVarValue('W3Coop', 'Online', "1");
+		else
+			w.SetVarValue('W3Coop', 'Online', "0");
+		theGame.SaveUserSettings();
+		if (W3C_PwBegin() == 1)
+		{
+			w3cPwShown = "";
+			AddTimer('W3CPwTimer', 0.1, true);
+		}
+		else if (W3C_PwState() == 2)
+			theGame.GetGuiManager().ShowNotification("Co-op: still checking the last password");
+		else if (W3C_NetReady() == 1)  // the game window was not found (the log says why)
+			theGame.GetGuiManager().ShowNotification("Co-op: the password cannot be typed here, see witcher3-coop.log");
+		else
+			W3CMenuNetOff();
 		return;
 	}
 	if (w.GetVarValue('W3Coop', 'Duel') == "true")  // one-shot: what it does depends on the duel state (w3c_duel.ws)
@@ -602,4 +624,167 @@ function W3CMenuNoPause() : void
 	Unpause("ItemSelectionPopup");
 	Unpause("MeditationLock");
 	Unpause("CR4CommonIngameMenu");
+}
+
+@addField(CR4Player)
+var w3cPwShown : string;
+
+@addField(CR4Player)
+var w3cPwShownAt : float;
+
+// The typed session password as the plugin holds it, shown on the screen as typed. StrChar keeps only the low byte of a
+// code and a non-ASCII literal does not survive the script compiler (VERIFIED 2026-12-20): every character outside
+// printable ASCII, and & < > of the notification's HTML, goes as a numeric character reference.
+function W3CPwText() : string
+{
+	var i, n, cp : int;
+	var text : string;
+
+	n = W3C_PwLen();
+	for (i = 0; i < n; i += 1)
+	{
+		cp = W3C_PwChar(i);
+		if (cp >= 32 && cp < 127 && cp != 38 && cp != 60 && cp != 62)
+			text += StrChar(cp);
+		else
+			text += "&#" + IntToString(cp) + ";";
+	}
+	return text;
+}
+
+// While the session password is typed: the text as typed, then the outcome. Never logged.
+@addMethod(CR4Player)
+timer function W3CPwTimer(dt : float, id : int) : void
+{
+	var pw : int;
+	var text : string;
+	var w : CInGameConfigWrapper;
+
+	pw = W3C_PwState();
+	if (pw == 1)
+	{
+		text = "Co-op session password: " + W3CPwText() + "_  (Enter: join, Esc: cancel)";
+		// 15 s, again every 10 s: it stays up while typing, and the party panel waits only that long after it
+		if (text != w3cPwShown || theGame.GetEngineTimeAsSeconds() - w3cPwShownAt > 10.0)
+		{
+			w3cPwShown = text;
+			w3cPwShownAt = theGame.GetEngineTimeAsSeconds();
+			theGame.GetGuiManager().ShowNotification(text, 15000.0);
+		}
+		return;
+	}
+	if (pw == 2)
+	{
+		if (w3cPwShown != "")
+			theGame.GetGuiManager().ShowNotification("Co-op: checking the password...");
+		w3cPwShown = "";
+		return;
+	}
+	w3cPwShown = "";
+	RemoveTimer('W3CPwTimer');
+	if (pw == 0)  // the outcome was already shown
+		return;
+	W3C_PwAck();  // shown once, also when it came during a load (OnSpawned starts this timer again)
+	w = theGame.GetInGameConfigWrapper();
+	if (pw == 3 && W3CMenuJoined(w))
+	{
+		theGame.SaveUserSettings();
+		theGame.GetGuiManager().ShowNotification("Co-op: joining the password's session " + StrUpper(StrMid(w3cMenuSeenCode, 0, 4)));
+	}
+	else if (pw == 4)
+		theGame.GetGuiManager().ShowNotification("Co-op: password cancelled");
+	else if (pw == 5)
+		theGame.GetGuiManager().ShowNotification("Co-op: the password is empty");
+	else
+		theGame.GetGuiManager().ShowNotification("Co-op: the password could not be used, see witcher3-coop.log");
+}
+
+// A "Co-op" entry in the main menu and the pause menu, right after Options (T304): the menu is built by this script
+// (docs/re/witcherscript-api.md §9). It opens the options panel with only the W3Coop group (W3CMenuCoopPanel).
+@wrapMethod(IngameMenuStructureCreator)
+function PopulateMenuData() : CScriptedFlashArray
+{
+	var entries : CScriptedFlashArray;
+	var item : CScriptedFlashObject;
+	var i, at : int;
+
+	entries = wrappedMethod();
+	if (theGame.GetInGameConfigWrapper().GetGroupIdx("W3Coop") < 0)  // our options are not installed: no entry
+		return entries;
+	item = CreateMenuItem("w3coop", "w3coop", NameToFlashUInt('W3Coop'), IGMActionType_Options, true);
+	item.SetMemberFlashString("label", "Co-op");  // no .w3strings: the label as written
+	item.SetMemberFlashString("listTitle", "Co-op");
+	at = entries.GetLength();
+	for (i = 0; i < entries.GetLength(); i += 1)
+	{
+		if (entries.GetElementFlashObject(i).GetMemberFlashString("id") == "mainmenu_options")
+			at = i + 1;
+	}
+	entries.PushBackFlashObject(item);
+	for (i = entries.GetLength() - 1; i > at; i -= 1)
+		entries.SetElementFlashObject(i, entries.GetElementFlashObject(i - 1));
+	entries.SetElementFlashObject(at, item);
+	LogChannel('W3C', "W3C menu coop entry " + IntToString(at));
+	if (thePlayer)  // none in the main menu
+		thePlayer.W3CMenuCoopSeen(at, -1);
+	return entries;
+}
+
+// The Co-op entry is an Options entry with our tag: the vanilla panel opens, then gets only the W3Coop group.
+@wrapMethod(CR4IngameMenu)
+function OnItemActivated(actionType : int, menuTag : int) : void
+{
+	wrappedMethod(actionType, menuTag);
+	if (actionType == IGMActionType_Options && menuTag == NameToFlashUInt('W3Coop'))
+		W3CMenuCoopPanel();
+}
+
+// coop_menu: the Co-op entry activated as by a click.
+@addMethod(CR4IngameMenu)
+function W3CMenuCoopActivate() : void
+{
+	OnItemActivated(IGMActionType_Options, NameToFlashUInt('W3Coop'));
+}
+
+@addMethod(CR4IngameMenu)
+function W3CMenuCoopPanel() : void
+{
+	var entries : CScriptedFlashArray;
+
+	entries = m_flashValueStorage.CreateTempFlashArray();
+	IngameMenu_FillArrayFromConfigGroup(m_flashValueStorage, mInGameConfigWrapper.GetGroupIdx("W3Coop"), entries, isMainMenu);
+	if (entries.GetLength() > 0)  // the group's folder: named after its displayName "gameplay" (the Gameplay page)
+	{
+		entries.GetElementFlashObject(0).SetMemberFlashString("label", "Co-op");
+		entries.GetElementFlashObject(0).SetMemberFlashString("listTitle", "Co-op");
+	}
+	m_flashValueStorage.SetFlashArray("ingamemenu.options.entries", entries);
+	LogChannel('W3C', "W3C menu coop panel " + IntToString(entries.GetLength()));
+	if (thePlayer)
+		thePlayer.W3CMenuCoopSeen(-1, entries.GetLength());
+}
+
+// What the Co-op entry last did, for coop_menu: where it went in the menu, and the panel's entries.
+@addField(CR4Player)
+var w3cMenuCoopEntry : int;
+
+@addField(CR4Player)
+var w3cMenuCoopPanel : int;
+
+@addMethod(CR4Player)
+function W3CMenuCoopSeen(at, count : int) : void  // not "entry": a keyword (entry function), like "state"
+{
+	if (at >= 0)
+		w3cMenuCoopEntry = at;
+	if (count >= 0)
+		w3cMenuCoopPanel = count;
+}
+
+// Read from other classes through this (a field of another class read directly may not compile, witcherscript-api.md).
+@addMethod(CR4Player)
+function W3CMenuCoopGet(panel : bool) : int
+{
+	if (panel)
+		return w3cMenuCoopPanel;
+	return w3cMenuCoopEntry;
 }

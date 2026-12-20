@@ -89,6 +89,20 @@ word in 65536 to try against the relay with JOIN. howto says to prefer Random pa
 post logs publicly. A per-group random salt would stop the shared table but needs a second value to share; the code
 digits remain for players who want the full 64 bits.
 
+Session password typed in the game (M15). The plugin derives the code with the same function as the launcher (`shared/password.h`)
+and joins it; the protocol and the relay do not change. While the player types, the plugin's window procedure keeps
+the text in one static buffer (the UTF-8 bytes, and the code points the script draws). Enter hands it to a hashing
+thread, which copies the bytes, wipes the buffer, wipes its copy after the hash and joins the code; Esc, a failure and
+the next start wipe the buffer too. No log line of a normal game holds the text or its length (the test scenario
+`pw_input` logs the typed length of its fixed test password when it fails). The script reads the characters through
+`W3C_PwChar` to build the on-screen message, again every 0.1 s while typing, and drops it when typing ends; the engine
+does not wipe script strings, and the HUD keeps its own copy of the message, so the text can stay in the game's memory
+until the space is reused. The message shows the password on the screen, so a stream or a recording shows it too. On
+Steam Big Picture or a Steam Deck the text may come from Steam's text input, which runs in Steam's own process; the
+plugin copies it into a stack buffer and the typing buffer and wipes the stack copy at once. Only the one dismissed
+callback after our own request counts, so another text input of the game cannot become the password. The password never goes on the wire
+and is never written to the ini or the settings: only the joined code is, as with New session.
+
 `key` lives in the plugin's memory only and is never logged. It is wiped with `crypto_wipe` on leave and on a code
 change. The wipe is cheap and protects little, since the code the key comes from stays in memory (the network
 thread, the config, the options page).
