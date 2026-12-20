@@ -7040,11 +7040,12 @@ function W3CTestPuppetNoAI() : bool
 	return true;
 }
 
-// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 50 s and rides again from 85 s (--flags-at); at 25 s
-// it changes its armour (a new item on the hidden puppet must not show over the horse). From 3 s
+// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 50 s, rides again from 85 s with its steel sword
+// drawn and walks with it drawn from 115 s (--flags-at); at 25 s it changes its armour (a new item on the hidden puppet
+// must not show over the horse). The drawn sword is in the rider's hand, then the puppet's. From 3 s
 // after each change on: while it rides its rider sits in sight and the puppet is hidden, on foot the reverse. The
 // screenshot watcher takes `riding`, `foot` and `riding2` (judged by eye: a seated rider in the peer's look, no second
-// figure; the harness's watcher takes a series over half an orbit). PASS 20 s after the third with no wrong sample. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
+// figure; the harness's watcher takes a series over half an orbit). PASS 8 s after the fourth with no wrong sample. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
 @addField(CR4Player)
 var w3cRiderMounted : bool;  // the peer's mounted flag last seen
 
@@ -7111,8 +7112,16 @@ function W3CTestHorseRider() : bool
 		LogChannel('W3C', "W3C-TEST-INFO shot foot");
 	else if (mounted && w3cRiderShots == 2)
 		LogChannel('W3C', "W3C-TEST-INFO shot riding2");
-	else if (w3cRiderShots == 3 && t >= 25.0)
+	else if (w3cRiderShots == 3 && mounted && t >= 8.0)  // steel drawn on the horse: in the rider's hand
 	{
+		if (!W3CTestHolds(w3cPuppetRider[id], 'Long Steel Sword'))
+			return W3CTestGhostFail("the rider does not hold the drawn steel sword " + FloatToStringPrec(t, 1) + " s on");
+		LogChannel('W3C', "W3C-TEST-INFO horse_rider rider holds the steel sword");
+	}
+	else if (w3cRiderShots == 4 && !mounted && t >= 8.0)  // off the horse, still drawn: in the puppet's hand
+	{
+		if (!W3CTestHolds(w3cPuppets[id], 'Long Steel Sword'))
+			return W3CTestGhostFail("the puppet does not hold the drawn steel sword after the ride");
 		LogChannel('W3C', "W3C-TEST PASS horse_rider");
 		return true;
 	}
