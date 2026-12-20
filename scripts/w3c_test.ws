@@ -7207,6 +7207,7 @@ function W3CTestPwInput() : bool
 			LogChannel('W3C', "W3C-TEST-INFO pw shown, matches the literal");
 		else
 			LogChannel('W3C', "W3C-TEST-INFO pw shown, differs from the literal");
+		LogChannel('W3C', "W3C-TEST-INFO shot pw_typed");  // the harness's screenshot watcher: the text on the screen
 	}
 	if (state == 3)
 	{
