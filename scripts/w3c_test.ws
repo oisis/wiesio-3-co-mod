@@ -15,7 +15,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
 		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
-		|| scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
+		|| scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'panel_nopause' || scenario == 'coop_menu' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
 @addField(CR4Game)
@@ -87,6 +87,8 @@ function W3CTestOnTick() : void
 		W3CTestCoopMenu();
 	else if (w3cTestScenario == 'join_menu')
 		W3CTestJoinMenu();
+	else if (w3cTestScenario == 'panel_nopause')
+		W3CTestPanelNoPause();
 
 	if (w3cTestPhase == 1 && GetEngineTimeAsSeconds() - w3cTestMenuTime >= 12.0)
 		W3CTestLoadFixture();
@@ -1613,7 +1615,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestParty(scenario))
 			return;
 	}
-	else if (scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu')  // driven from CR4Game.OnTick, which also ends it
+	else if (scenario == 'menu_nopause' || scenario == 'join_menu' || scenario == 'coop_menu' || scenario == 'panel_nopause')  // driven from CR4Game.OnTick, which also ends it
 		return;
 	w3cTestDone = true;
 	theGame.RequestExit();
@@ -7394,6 +7396,86 @@ function W3CTestCoopMenuEnd(reason : string) : void
 		LogChannel('W3C', "W3C-TEST PASS coop_menu");
 	else
 		LogChannel('W3C', "W3C-TEST FAIL coop_menu: " + reason);
+	thePlayer.W3CTestSetDone();
+	RequestExit();
+}
+
+@addField(CR4Game)
+var w3cPlIdx : int;
+
+// The panels panel_nopause opens (T382), in order; '' past the last.
+function W3CPlName(i : int) : name
+{
+	switch (i)
+	{
+		case 0: return 'CharacterMenuDupe';
+		case 1: return 'AlchemyMenu';
+		case 2: return 'JournalQuestMenu';
+	}
+	return '';
+}
+
+// panel_nopause (T382): with the orbiter's puppet up, opens each panel W3CPlName names with the CommonMenu around it, as
+// the hotkeys do; 3 s on the world must run with the panel still open, then it closes and the next one opens.
+@addMethod(CR4Game)
+function W3CTestPanelNoPause() : void
+{
+	var now : float;
+	var panel : string;
+
+	if (!w3cTestWorldUp || thePlayer.w3cTestDone)
+		return;
+	now = (float)GetLocalTimeAsMilliseconds() / 1000.0;
+	panel = NameToString(W3CPlName(w3cPlIdx));
+	if (w3cNpPhase == 0)
+	{
+		w3cPlIdx = 0;
+		W3CTestNoPauseMark(1, "panels");
+		LogChannel('W3C', "W3C-TEST-INFO waiting for peer");  // starts the orbiter
+	}
+	else if (w3cNpPhase == 1 && thePlayer.W3CTestAnyPuppet() != 0 && W3CMenuOthers() && !IsFading())
+	{
+		W3CTestNoPauseMark(2, "open " + panel);
+		RequestMenuWithBackground(W3CPlName(w3cPlIdx), 'CommonMenu');
+	}
+	else if (w3cNpPhase == 1 && now - w3cNpSince >= 120.0)
+		W3CTestPanelNoPauseEnd(false, "no peer within 120 s");
+	else if (w3cNpPhase == 2 && now - w3cNpSince >= 3.0)
+	{
+		if (!GetGuiManager().GetRootMenu())
+			W3CTestPanelNoPauseEnd(false, panel + " did not open");
+		else if (IsPaused() || GameTimeToSeconds(GetGameTime()) <= w3cNpGameTime || thePlayer.w3cTestTime <= w3cNpTestTime)
+			W3CTestPanelNoPauseEnd(false, panel + " pauses the world 3 s on (game +"
+				+ IntToString(GameTimeToSeconds(GetGameTime()) - w3cNpGameTime) + " s, timers +"
+				+ FloatToStringPrec(thePlayer.w3cTestTime - w3cNpTestTime, 1) + " s)");
+		else
+		{
+			W3CTestNoPauseMark(3, panel + " open and the world on");
+			GetGuiManager().GetRootMenu().CloseMenu();
+		}
+	}
+	else if (w3cNpPhase == 3 && now - w3cNpSince >= 3.0 && !IsFading())
+	{
+		w3cPlIdx += 1;
+		if (W3CPlName(w3cPlIdx) == '')
+			W3CTestPanelNoPauseEnd(true, "");
+		else
+		{
+			W3CTestNoPauseMark(2, "open " + NameToString(W3CPlName(w3cPlIdx)));
+			RequestMenuWithBackground(W3CPlName(w3cPlIdx), 'CommonMenu');
+		}
+	}
+}
+
+@addMethod(CR4Game)
+function W3CTestPanelNoPauseEnd(pass : bool, reason : string) : void
+{
+	if (GetGuiManager().GetRootMenu())
+		GetGuiManager().GetRootMenu().CloseMenu();
+	if (pass)
+		LogChannel('W3C', "W3C-TEST PASS panel_nopause");
+	else
+		LogChannel('W3C', "W3C-TEST FAIL panel_nopause: " + reason);
 	thePlayer.W3CTestSetDone();
 	RequestExit();
 }
