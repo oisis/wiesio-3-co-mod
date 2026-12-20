@@ -782,7 +782,7 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 		LogChannel('W3C', "W3C puppet mounted " + IntToString(id));
 		W3CPuppetRiderMount(id, horse);
 	}
-	else if (!w3cPuppetMounted[id] && horse)
+	else if (!w3cPuppetMounted[id] && (horse || w3cPuppetRiding[id]))  // riding: its horse may be gone
 	{
 		W3CPuppetDropHorse(id);
 		npc.TeleportWithRotation(W3CPuppetClear(npc.GetWorldPosition(), w3cPuppetTarget[id], false),
@@ -794,9 +794,10 @@ function W3CPuppetSyncHorse(id : int, now : float) : void
 @addMethod(CR4Player)
 function W3CPuppetDropHorse(id : int) : void
 {
+	if (w3cPuppetRiding[id])
+		W3CPuppetRiderDismount(id);
 	if (!w3cPuppetHorse[id])
 		return;
-	W3CPuppetRiderDismount(id);
 	if (w3cPuppets[id])
 	{
 		w3cPuppets[id].BreakAttachment();
@@ -1124,6 +1125,17 @@ function W3CPuppetWear(id : int, slot : int, item : name) : void
 	w3cPuppetWorn[id * 9 + slot] = item;
 	W3CPuppetWearOn(w3cPuppets[id], old, item);
 	W3CPuppetWearOn(w3cPuppetRider[id], old, item);
+	W3CPuppetRiderSight(id);  // the new item on the hidden one hides too (horse_rider changes the look while riding)
+}
+
+// Shows the rider or the puppet, whichever stands for the peer now, and hides the other with its items.
+@addMethod(CR4Player)
+function W3CPuppetRiderSight(id : int) : void
+{
+	if (w3cPuppetRider[id])
+		w3cPuppetRider[id].SetHideInGame(!w3cPuppetRiding[id]);
+	if (w3cPuppets[id])
+		w3cPuppets[id].SetHideInGame(w3cPuppetRiding[id]);
 }
 
 function W3CPuppetWearOn(npc : CNewNPC, old : name, item : name) : void
@@ -1157,8 +1169,15 @@ function W3CPuppetRiderHead() : name
 	return 'head_0';
 }
 
-// Spawns the puppet's rider, hidden (horse_look: the template is a hostile guard). Tagged as the horse, so the puppet's
-// map pin and tag lookups never find it, and W3CPuppetDestroyOrphans does.
+// The riders' tag: not the puppet's (its map pin and tests look it up) nor the horse's (ghost_transitions checks no horse
+// is left), for W3CPuppetDestroyOrphans.
+function W3CPuppetRiderTag() : name
+{
+	return 'w3c_rider';
+}
+
+// Spawns the puppet's rider, hidden (horse_look: the template is a hostile guard), in place of a rider left from an
+// earlier puppet of this id (one the engine destroyed).
 @addMethod(CR4Player)
 function W3CPuppetRiderSpawn(id : int, pos : Vector) : void
 {
@@ -1167,9 +1186,9 @@ function W3CPuppetRiderSpawn(id : int, pos : Vector) : void
 	var tags : array<name>;
 	var ids : array<SItemUniqueId>;
 
-	w3cPuppetRiding[id] = false;
+	W3CPuppetRiderGone(id);
 	template = (CEntityTemplate)LoadResource('rider');
-	tags.PushBack(W3CPuppetHorseTag(id));
+	tags.PushBack(W3CPuppetRiderTag());
 	if (template)
 		rider = (CNewNPC)theGame.CreateEntity(template, pos, EulerAngles(0, W3C_Peer(id, 3), 0), true, false, false,
 			PM_DontPersist, tags);
@@ -1217,9 +1236,6 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 		if (!keep)
 			inv.RemoveItem(ids[i], inv.GetItemQuantity(ids[i]));
 	}
-	meshes = rider.GetComponentsByClassName('CDrawableComponent');
-	for (i = 0; i < meshes.Size(); i += 1)
-		((CDrawableComponent)meshes[i]).SetVisible(false);
 	graphs.PushBack('VehicleHorse');
 	rider.ActivateBehaviorsSync(graphs);
 	rider.EnableCollisions(false);
@@ -1233,10 +1249,21 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 	rider.SetBehaviorVariable('rider', 1);
 	rider.SetBehaviorVariable('isCart', 0);
 	rider.RaiseForceEventWithoutTestCheck('InstantMount');
-	rider.SetHideInGame(false);
-	w3cPuppets[id].SetHideInGame(true);
 	w3cPuppetRiding[id] = true;
+	W3CPuppetRiderSight(id);
+	meshes = rider.GetComponentsByClassName('CDrawableComponent');  // after the show: it may make them visible again
+	for (i = 0; i < meshes.Size(); i += 1)
+		((CDrawableComponent)meshes[i]).SetVisible(false);
 	LogChannel('W3C', "W3C puppet rider seated " + IntToString(id));
+}
+
+@addMethod(CR4Player)
+function W3CPuppetRiderGone(id : int) : void
+{
+	if (w3cPuppetRider[id])
+		w3cPuppetRider[id].Destroy();
+	w3cPuppetRider[id] = NULL;
+	w3cPuppetRiding[id] = false;
 }
 
 // Off the horse: the rider hides where it is and the puppet shows again.
@@ -1244,13 +1271,9 @@ function W3CPuppetRiderMount(id : int, horse : CNewNPC) : void
 function W3CPuppetRiderDismount(id : int) : void
 {
 	if (w3cPuppetRider[id])
-	{
 		w3cPuppetRider[id].BreakAttachment();
-		w3cPuppetRider[id].SetHideInGame(true);
-	}
-	if (w3cPuppets[id])
-		w3cPuppets[id].SetHideInGame(false);
 	w3cPuppetRiding[id] = false;
+	W3CPuppetRiderSight(id);
 }
 
 @addMethod(CR4Player)
@@ -1533,9 +1556,7 @@ function W3CPuppetDespawn(id : int) : void
 	W3CPuppetDropHorse(id);
 	W3CPuppetDropBoat(id);
 	w3cPuppetBoatRefused[id] = false;  // the next puppet of this id logs its own refusal
-	if (w3cPuppetRider[id])
-		w3cPuppetRider[id].Destroy();
-	w3cPuppetRider[id] = NULL;
+	W3CPuppetRiderGone(id);
 	if (w3cPuppets[id])
 		w3cPuppets[id].Destroy();
 	w3cPuppets[id] = NULL;
@@ -1792,6 +1813,7 @@ function W3CPuppetUpdate(id : int, area : int, now : float) : void
 	{
 		W3CPuppetDropHorse(id);
 		W3CPuppetDropBoat(id);
+		W3CPuppetRiderGone(id);
 	}
 	if (w3cPuppets[id])
 	{
@@ -1833,6 +1855,10 @@ function W3CPuppetDestroyOrphans() : void
 		if (entities.Size() > 0 && module)
 			module.OnRemoveOneliner(W3CPuppetOnelinerId(id));
 	}
+	horses.Clear();
+	theGame.GetEntitiesByTag(W3CPuppetRiderTag(), horses);
+	for (i = 0; i < horses.Size(); i += 1)
+		horses[i].Destroy();
 }
 
 // Called every frame from W3CNetTick.

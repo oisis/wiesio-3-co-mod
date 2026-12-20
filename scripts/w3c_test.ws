@@ -6800,7 +6800,8 @@ function W3CTestPuppetNoAI() : bool
 	return true;
 }
 
-// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 40 s and rides again from 75 s (--flags-at). From 3 s
+// horse_rider (T332): the orbiter walks, rides from 10 s, walks from 50 s and rides again from 85 s (--flags-at); at 25 s
+// it changes its armour (a new item on the hidden puppet must not show over the horse). From 3 s
 // after each change on: while it rides its rider sits in sight and the puppet is hidden, on foot the reverse. The
 // screenshot watcher takes `riding`, `foot` and `riding2` (judged by eye: a seated rider in the peer's look, no second
 // figure; the harness's watcher takes a series over half an orbit). PASS 20 s after the third with no wrong sample. (w3cGhostPhase, w3cGhostId as in ghost_toggle)
@@ -6864,7 +6865,7 @@ function W3CTestHorseRider() : bool
 			+ " s after the peer's mounted flag became " + W3CTestBool(mounted));
 	if (t < 5.0)
 		return false;
-	if (mounted && w3cRiderShots == 0)
+	if (mounted && w3cRiderShots == 0 && t >= 17.0)  // after the armour change
 		LogChannel('W3C', "W3C-TEST-INFO shot riding");
 	else if (!mounted && w3cRiderShots == 1)
 		LogChannel('W3C', "W3C-TEST-INFO shot foot");

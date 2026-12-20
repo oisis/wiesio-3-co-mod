@@ -107,8 +107,8 @@ case $SCENARIO in
     # S2 spike (83c): an NPC seated on a riderless horse by vanilla's rider sequence; geralt_npc and a 'rider' control
     horse_seat) FIXTURE=white-orchard ;;
     horse_look) FIXTURE=white-orchard ;;
-    # the peer walks, rides from 10 s, walks from 40 s, rides again from 75 s (T332)
-    horse_rider) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 1.5 --flags-at 10 1 --flags-at 40 0 --flags-at 75 1 --seconds 140) ;;
+    # the peer walks, rides from 10 s, walks from 50 s, rides again from 85 s, new armour at 25 s (T332)
+    horse_rider) FIXTURE=white-orchard RELAY=1 ORBIT=(--orbit 8 --orbit-speed 1.5 --flags-at 10 1 --flags-at 50 0 --flags-at 85 1 --look-at 25 0 'Lynx Armor' --seconds 160) ;;
     # T145: a bite's line of sight, at the fixture's spot in the village
     mob_wall) FIXTURE=white-orchard ;;
     # T134: we are the authority at the wolf pack, the wolves fight us; the orbiter's puppet (player 2) keeps within 1 m
