@@ -427,11 +427,14 @@ function W3CFindTravelTick() : void
 	w3cFindTravel = 0;
 }
 
-// A heading in degrees as the map's "rotation", as vanilla UpdatePlayerPin turns its arrow (mapMenu.ws:821).
+// A heading in degrees as the map's "rotation", as vanilla UpdatePlayerPin turns its arrow (mapMenu.ws:821). A peer's
+// heading is only checked to be finite: a huge one would never leave the loops below (Codex review), so it points north.
 function W3CFindMapRotation(heading : float) : float
 {
 	var r : float;
 
+	if (heading < -720.0 || heading > 720.0)
+		return 0.0;
 	r = -heading;
 	while (r < 0.0)
 		r += 360.0;
