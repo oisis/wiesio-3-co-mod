@@ -23,6 +23,8 @@ rm -f test-results/out-in-use.pid
 # The relay image tag is the chart's appVersion and the relay accepts only its own mod version: it must equal VERSION
 chart_app=$(sed -nE 's/^appVersion: *"?([0-9.]+)"?.*/\1/p' deploy/helm/witcher3-coop-relay/Chart.yaml)
 [[ "$chart_app" == "$(<VERSION)" ]] || { echo "FAIL Chart.yaml appVersion '$chart_app' != VERSION $(<VERSION)" >&2; exit 1; }
+# The game disables the mod on a script compile error without a log line: catch unbalanced braces here
+tools/test/ws_braces.py scripts/*.ws
 mapfile -t sh_files < <(find tools -name '*.sh' | sort)
 # A shellcheck on PATH (GitHub runners have one) avoids Docker Hub, whose anonymous pulls fail on shared runner IPs
 if command -v shellcheck >/dev/null; then

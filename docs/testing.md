@@ -11,7 +11,7 @@ machine that has a GPU, Steam and a licensed copy (the dev machine). GitHub-host
 
 | Level | What | Needs the game | Time | Tool |
 |---|---|---|---|---|
-| 0 Static | shellcheck, PowerShell parse, C build with warnings as errors for every target (the GTK window when GTK 3 development files are installed) | no | seconds | `tools/test.sh` |
+| 0 Static | shellcheck, PowerShell parse, balanced `{}` in `scripts/*.ws` (`tools/test/ws_braces.py`; the game reports no compile error), C build with warnings as errors for every target (the GTK window when GTK 3 development files are installed) | no | seconds | `tools/test.sh` |
 | 1 Unit | protocol encode/decode, relay session logic, queues; plain C with `assert`, built and run natively on Linux; the launcher's core through its Linux CLI against a fake release and game dir, a fake Steam library with its Proton prefix and a fake process list (`tools/test/launcher.sh`), its parsers, `user.reg` edits and status lines (`launcher_test`), its Windows build under wine when wine is installed: store detection, wide paths, and the Linux build's dinput8 override read back by Wine (`tools/test/launcher-wine.sh`); the launch scripts' `report` against fake logs (`tools/test/report.sh`) | no | seconds | `tools/test.sh` |
 | 2 Network integration | relay in Docker plus fakeclients: join, version reject, state relay, timeouts, packet loss and reordering | no | < 1 min | `tools/test.sh --net` |
 | 3 Script compile | the game compiles our `.ws` files and logs our build marker | yes | ~1 min (the harness skips the intro movies with Space; ~4–5 min without `/dev/uinput`) | `tools/test/ingame.sh compile` |
