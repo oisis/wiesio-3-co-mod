@@ -552,7 +552,7 @@ function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
 {
 	var path : SMapPathInstance;
 	var fwd, side : Vector;
-	var len : float;
+	var len, k : float;
 	var was : bool;
 
 	was = w3cFindArrowOn[id];
@@ -564,13 +564,17 @@ function W3CFindArrowDraw(id : int, pos : Vector, yaw : float) : void
 	path.id = W3CFindArrowId(id);
 	path.position = pos;
 	path.color = W3CFindArrowColor(id);
-	path.lineWidth = 5.0;  // 3 was thin at 1080p (83h screenshot); the Deck's 1280x800 is smaller still
-	// points relative to the position (MapPath.DrawCurve adds them): back left, tip, back right, notch, back left
-	path.splinePoints.PushBack(fwd * (-0.5) - side);
-	path.splinePoints.PushBack(fwd * 0.5);
-	path.splinePoints.PushBack(fwd * (-0.5) + side);
-	path.splinePoints.PushBack(fwd * (-0.25));
-	path.splinePoints.PushBack(fwd * (-0.5) - side);
+	path.lineWidth = 3.0;  // 5 looked the same (2026-12-20 screenshot): the outlines nested below make it bold
+	// points relative to the position (MapPath.DrawCurve adds them): back left, tip, back right, notch, back left, for
+	// the arrow and two smaller ones inside it (one path: an outline alone is thin, above all on the Deck's 1280x800)
+	for (k = 1.0; k > 0.3; k -= 0.3)
+	{
+		path.splinePoints.PushBack((fwd * (-0.5) - side) * k);
+		path.splinePoints.PushBack(fwd * (0.5 * k));
+		path.splinePoints.PushBack((fwd * (-0.5) + side) * k);
+		path.splinePoints.PushBack(fwd * (-0.25 * k));
+		path.splinePoints.PushBack((fwd * (-0.5) - side) * k);
+	}
 	theGame.GetCommonMapManager().AddMapPathToMinimap(path);
 	if (!was)
 		LogChannel('W3C', "W3C minimap arrow " + IntToString(id) + " on");
