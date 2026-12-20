@@ -3,8 +3,10 @@
 What changed for players in each release. Every player and the relay need the same version. How to install and test:
 [docs/testers.md](docs/testers.md).
 
-## Unreleased
+## 0.28.0
 
+- Every player and the relay need 0.28.0: the relay refuses 0.27.0. The public relay `w3pvp.oisis.pl` runs 0.28.0.
+  The protocol is unchanged (33).
 - In a session with another player, the character (skill tree), alchemy and journal panels no longer pause the game.
   The inventory, crafting, the glossary and saving still pause.
 - A player who joins while you have the Esc menu open sees you, and you see them, at once. Before, neither saw the
