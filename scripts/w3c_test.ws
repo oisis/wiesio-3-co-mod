@@ -14,7 +14,7 @@ function W3CIsWorldScenario(scenario : name) : bool
 		|| scenario == 'duel_host' || scenario == 'duel_member' || scenario == 'duel_attack' || scenario == 'duel_referee'
 		|| scenario == 'duel_sign_host' || scenario == 'duel_sign_attack' || scenario == 'duel_bomb_host' || scenario == 'duel_bomb_attack' || scenario == 'duel_bolt_host' || scenario == 'duel_bolt_attack' || scenario == 'gold_give' || scenario == 'gold_receive' || scenario == 'item_give' || scenario == 'item_receive'
 		|| scenario == 'world_open' || scenario == 'world_browse' || scenario == 'voice_hear'
-		|| scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
+		|| scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world'
 		|| scenario == 'menu_nopause' || scenario == 'xp_host' || scenario == 'xp_member' || W3CIsPartyScenario(scenario);
 }
 
@@ -1594,7 +1594,7 @@ timer function W3CTestTick(dt : float, id : int) : void
 		if (!theGame.W3CTestFastTravel())
 			return;
 	}
-	else if (scenario == 'map_pins' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world')
+	else if (scenario == 'map_pins' || scenario == 'map_arrows' || scenario == 'party_panel' || scenario == 'travel_peer' || scenario == 'travel_world')
 	{
 		if (!theGame.W3CTestFind(scenario))
 			return;
@@ -5950,14 +5950,14 @@ var w3cFindTestDue : float;
 @addMethod(CR4Game)
 function W3CTestMapPin(id : int, pos : Vector) : void
 {
-	if (W3C_TestScenario() != 'map_pins' || w3cTravelPhase != 3)
+	if ((W3C_TestScenario() != 'map_pins' && W3C_TestScenario() != 'map_arrows') || w3cTravelPhase != 3)
 		return;
 	if (id != w3cFindTestId)
 	{
 		LogChannel('W3C', "W3C-TEST FAIL map_pins: pin for player " + IntToString(id) + ", the peer is " + IntToString(w3cFindTestId));
 		return;
 	}
-	LogChannel('W3C', "W3C-TEST PASS map_pins: pin for player " + IntToString(id) + " at " + FloatToStringPrec(VecDistance2D(pos,
+	LogChannel('W3C', "W3C-TEST PASS " + NameToString(W3C_TestScenario()) + ": pin for player " + IntToString(id) + " at " + FloatToStringPrec(VecDistance2D(pos,
 		thePlayer.GetWorldPosition()), 1) + " m from us");
 	w3cTravelPhase = 4;
 }
@@ -5995,6 +5995,22 @@ function W3CTestFind(scenario : name) : bool
 	}
 	else if (w3cTravelPhase == 1 && waited > 120.0)
 		return thePlayer.W3CTestGhostFail("no puppet within 120 s");
+	else if (scenario == 'map_arrows')
+	{
+		// 83h: the partner's minimap arrow is on and follows it (drawn again as it moves), then the world map shows its
+		// pin (the player's arrow in our own area); both looked at by eye in the run's screenshots
+		if (w3cTravelPhase == 2 && waited >= 15.0)
+		{
+			if (!thePlayer.W3CFindArrowShown(w3cFindTestId) || thePlayer.W3CFindArrowDraws() < 20)
+				return thePlayer.W3CTestGhostFail("minimap arrow on " + W3CTestBool(thePlayer.W3CFindArrowShown(w3cFindTestId))
+					+ ", drawn " + IntToString(thePlayer.W3CFindArrowDraws()) + " times in 15 s");
+			LogChannel('W3C', "W3C-TEST-INFO minimap arrow drawn " + IntToString(thePlayer.W3CFindArrowDraws()) + " times");
+			W3CTestTravelPhase(3, "map open");
+			RequestMenuWithBackground('MapMenu', 'CommonMenu');  // W3CTestMapPin passes while the map is open
+		}
+		else if (w3cTravelPhase == 3 && waited > 30.0)
+			return thePlayer.W3CTestGhostFail("no partner pin within 30 s of opening the map");
+	}
 	else if (scenario == 'map_pins')
 	{
 		if (w3cTravelPhase == 2 && waited >= 5.0)
